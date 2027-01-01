@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager, ExitStack
 import hashlib
+import os
 import sys
 import tempfile
 import threading
@@ -12,6 +13,7 @@ from regression import require
 
 LIMIT = 320 << 20
 BLOCK = 512 << 10
+LIBRARY_LIMIT = 48 << 20
 
 
 class CompilerReads:
@@ -25,6 +27,8 @@ class CompilerReads:
         self.staged = False
         self.reader = None
         self.failure = None
+        self.library = None
+        self.library_blocks = None
 
     def start(self):
         # Overlap a single sequential read with solver imports. Only this
@@ -112,7 +116,37 @@ class CompilerReads:
             yield chunk
         require(not self.backing.read(1), "snapshot length drift")
 
+    def select_library(self, path):
+        # Called by the inventory thread only, after validating Z3's actual
+        # loaded library. Other tools and non-batch callers keep streaming.
+        require(self.library in (None, path), "solver library path drift")
+        self.library = path
+
+    def library_digest(self, stream):
+        if self.library_blocks is None:
+            size = os.fstat(stream.fileno()).st_size
+            if not 0 < size <= LIBRARY_LIMIT:
+                return "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
+            digest = hashlib.sha256()
+            blocks = []
+            for offset in range(0, size, BLOCK):
+                requested = min(size - offset, BLOCK)
+                chunk = stream.read(requested)
+                require(len(chunk) == requested, "short solver library read")
+                digest.update(chunk)
+                blocks.append(chunk)
+            require(not stream.read(1), "solver library length drift")
+            self.library_identity = "sha256:" + digest.hexdigest()
+            self.library_blocks = tuple(blocks)
+            return self.library_identity
+        for block in self.library_blocks:
+            require(stream.read(len(block)) == block, "solver library byte drift")
+        require(not stream.read(1), "solver library length drift")
+        return self.library_identity
+
     def digest(self, path, stream):
+        if path == self.library and path != self.path:
+            return self.library_digest(stream)
         if path != self.path or self.size is None:
             return "sha256:" + hashlib.file_digest(stream, "sha256").hexdigest()
         # Even the first live identity check must inspect the newly opened
@@ -125,9 +159,10 @@ class CompilerReads:
 
 
 @contextmanager
-def checking(compiler, *, scratch=None):
+def checking(compiler, *, scratch=None, batch=False):
     with ExitStack() as resources:
         reads = CompilerReads(compiler, scratch, resources)
+        reads.batch = batch
         reads.start()
         resources.callback(reads.join)
         token = review._tool_reads.set(reads)

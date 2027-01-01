@@ -197,8 +197,11 @@ names and installs only a wheel that matches the caller's digest.
 For [independent files](../scripts/graph_review/VERIFY-CONTRACTS.md#verify-independent-files-together),
 `src/cli/verify/contracts.rs` bounds one worker and checks the ordered path
 digests and aggregate status. The bundled `compiler_batch.py` pins the inputs,
-calls the ordinary full verifier per module, and rechecks the inventory and
-tool identities before returning a single replayable receipt.
+calls the ordinary full verifier in a fresh Z3 context per module, and
+rechecks the inventory and tool identities before returning a single
+replayable receipt. In this serial worker, `compiler_reads.py` compares
+the loaded library byte for byte against a bounded private snapshot.
+The pinned Z3Py default context is scoped to the current proof.
 
 For [repeated checks](../scripts/graph_review/VERIFY-CONTRACTS.md#recheck-edits-to-one-file),
 `src/cli/verify/contract_session.rs` bounds request and receipt frames,

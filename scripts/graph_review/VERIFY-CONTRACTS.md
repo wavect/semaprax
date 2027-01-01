@@ -465,6 +465,13 @@ Two files can declare the same stable ID. A path repeated through a hard link
 or symbolic link is refused. Use separate invocations for Projects, sessions,
 other projections, specialized proof modes or runtime exercises.
 
+The dedicated worker verifies one module at a time. Each gets a fresh Z3
+context so earlier queries cannot influence model selection. The first
+inventory loads the pinned Z3Py 5.5.0.0 wheel. Between modules the worker
+temporarily replaces its private default-context reference and restores it
+even on error. This relies on a single proof thread and the pinned binding.
+It never resets native solver memory. A deadline can still interrupt a proof.
+
 The worker shares initialization and pinned tool reads. It checks the input
 inventory before analysis, compares each receipt with its pinned source and
 tools, then checks the inventory and tool identities again before returning.
@@ -543,8 +550,15 @@ refuses to publish a verdict if unexpected files prevent scratch cleanup.
 The embedded modules are staged as a single `verifier.bundle`, not as loose
 Python files. The [loader](bundle_loader.py) checks its SHA-256 against the
 digest supplied by the compiler and imports only those bytes from memory.
-Every tool inventory rereads the whole archive. Receipts still list each
-module's own digest. An archive over 8 MiB is refused.
+Every tool inventory rereads the whole archive and compares its bytes with
+the authenticated copy. Receipts still list each module's own digest. An
+archive over 8 MiB is refused.
+
+For independent-file batches the first inventory also retains up to 48 MiB
+of the loaded solver library while hashing it. Each later inventory validates
+the loaded path and compares a newly opened stream through EOF with those
+bytes. Larger libraries use streaming SHA-256 every time. Neither the file
+metadata nor a previous proof can satisfy a later check.
 
 For executables up to 320 MiB, a background reader snapshots the compiler
 while the verifier loads its tools. A standalone check holds the bytes in

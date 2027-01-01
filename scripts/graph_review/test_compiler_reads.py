@@ -1,6 +1,7 @@
 """Byte drift remains observable even when the file metadata agrees."""
 
 import hashlib
+import os
 from pathlib import Path
 import sys
 import tempfile
@@ -13,6 +14,36 @@ import review
 
 
 class CompilerIdentity(unittest.TestCase):
+    def test_solver_snapshot_detects_same_size_drift_and_eof(self):
+        with tempfile.TemporaryDirectory() as work:
+            exe, lib = Path(work) / "compiler", Path(work) / "solver"
+            exe.write_bytes(b"compiler")
+            original = b"s" * compiler_reads.BLOCK + b"olver"
+            lib.write_bytes(original)
+            stat = lib.stat()
+            with compiler_reads.checking(exe, batch=True):
+                reads = review._tool_reads.get()
+                reads.select_library(lib)
+                self.assertEqual(review._file_digest(lib), review.digest(original))
+                for changed in (b"!" + original[1:], original[:-1] + b"!", original[:-1], original + b"!"):
+                    lib.write_bytes(changed)
+                    os.utime(lib, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+                    with self.assertRaisesRegex(ValueError, "solver library .* drift"):
+                        review._file_digest(lib)
+                lib.write_bytes(original)
+                self.assertEqual(review._file_digest(lib), review.digest(original))
+                with self.assertRaisesRegex(ValueError, "solver library path drift"):
+                    reads.select_library(exe)
+            with patch.object(compiler_reads, "LIBRARY_LIMIT", len(original) - 1):
+                with compiler_reads.checking(exe, batch=True):
+                    reads = review._tool_reads.get()
+                    reads.select_library(lib)
+                    self.assertEqual(review._file_digest(lib), review.digest(original))
+                    self.assertIsNone(reads.library_blocks)
+                    changed = original[:-1] + b"!"
+                    lib.write_bytes(changed)
+                    self.assertEqual(review._file_digest(lib), review.digest(changed))
+
     def test_first_live_read_and_private_backing(self):
         with tempfile.TemporaryDirectory() as work:
             exe = Path(work) / "compiler"

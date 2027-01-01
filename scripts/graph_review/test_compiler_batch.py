@@ -41,6 +41,42 @@ def digest(data):
 @unittest.skipUnless(SPX and Path(SPX).is_absolute() and importlib.util.find_spec("z3"),
                      "absolute SPX and local z3-solver required")
 class CompilerBatch(unittest.TestCase):
+    def test_calendar_receipt_is_independent_of_neighbor_order(self):
+        # The two calendar cases are the exact inputs used in the 34-file run.
+        root = HERE.parents[1] / "benchmarks/cross-language-v1/ailang"
+        sys.path.insert(0, str(root / "proof-obligations-v1"))
+        try:
+            from matrix_cases import calendar
+        finally:
+            sys.path.pop(0)
+        good, bad, _ = calendar(root)
+        with tempfile.TemporaryDirectory() as name:
+            folder = Path(name).resolve()
+            scratch = folder / "scratch"
+            scratch.mkdir()
+            a, b, c = (folder / f"{i}.spx" for i in range(3))
+            a.write_bytes(good.spx)
+            b.write_bytes(bad.spx)
+            c.write_text(SOURCE)
+
+            def verify(paths):
+                args = [SPX, "verify", "--contracts"]
+                if len(paths) > 1:
+                    args.append("--batch")
+                result = subprocess.run(
+                    [*args, *paths, "--full", "--solver", SOLVER, "--scratch", scratch],
+                    capture_output=True, timeout=60,
+                )
+                self.assertEqual(result.returncode, 3, result.stderr)
+                return json.loads(result.stdout)
+
+            expected = verify([b])
+            self.assertEqual(expected["status"], "refuted")
+            for paths in ([a, c, b], [c, b, a], [b, a, c]):
+                rows = verify(paths)["modules"]
+                self.assertEqual(rows[paths.index(b)]["receipt"], expected)
+            self.assertEqual(list(scratch.iterdir()), [])
+
     def test_batch_parity_replay_precedence_and_refusals(self):
         with tempfile.TemporaryDirectory() as name:
             root = Path(name).resolve()
@@ -107,9 +143,41 @@ class CompilerBatch(unittest.TestCase):
                 stall.write_text("#!/bin/sh\nexec /bin/sleep 5\n")
                 stall.chmod(0o700)
                 run([first, second], solver=stall, deadline="300", code=2)
+                stall.write_text("#!/bin/sh\necho '{\"modules\":[]}'\n")
+                run([first, second], solver=stall, code=2)
 
 
 class BatchDrift(unittest.TestCase):
+    def test_solver_library_changed_between_modules(self):
+        sys.path.insert(0, str(HERE))
+        try:
+            import compiler_batch
+        finally:
+            sys.path.pop(0)
+        with tempfile.TemporaryDirectory() as name:
+            root = Path(name).resolve()
+            compiler, library = root / "compiler", root / "library"
+            compiler.write_bytes(b"compiler")
+            library.write_bytes(b"solver")
+            first, second = root / "first.spx", root / "second.spx"
+            first.write_text(SOURCE)
+            second.write_text(SOURCE)
+
+            def verify(exe, source, *args, **kwargs):
+                scope = compiler_batch.review._tool_reads.get()
+                scope.select_library(library)
+                identity = compiler_batch.review._file_digest(library)
+                report = dict(schema="semaprax.contract-verification.v1", authority="none",
+                              status="proved", runtime_limits_proved=False,
+                              source=digest(source.read_bytes()), compiler=digest(exe.read_bytes()),
+                              tools={"library": identity})
+                library.write_bytes(b"solvEr")
+                return 0, compiler_batch.review.encode(report)
+
+            with mock.patch.object(compiler_batch.compiler_verify, "_verify", side_effect=verify):
+                with self.assertRaisesRegex(ValueError, "solver library byte drift"):
+                    compiler_batch.verify_batch(compiler, [first, second], None)
+
     def test_source_and_tool_drift_refused_before_publication(self):
         sys.path.insert(0, str(HERE))
         try:

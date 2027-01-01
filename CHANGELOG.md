@@ -1,3 +1,15 @@
+## Isolate proofs and pin package dependencies during parallel editing
+
+- Compare [complete receipts across 34 programs](benchmarks/cross-language-v1/ailang/proof-obligations-v1/README.md#isolated-solver-contexts-on-macos-arm64).
+  Each batch proof gets its own solver context. Repeated tool checks compare
+  the archive and solver library byte for byte. The local median improved
+  by 3.1% with 23.6% more sampled peak memory (#4037, #4038).
+- Use [local package checkpoints](scripts/package_checkpoints/README.md)
+  to keep working while a provider is broken. Review dependencies and
+  commit just the staged blobs of one claimed package (#4022).
+- [Calibrate agent guidance](benchmarks/cross-language-v1/ailang/model-bank/calibration/README.md)
+  from matched offline records. The model study remains open (#4048).
+
 ## Explain backend refusals and forward application arguments
 
 - Inspect the [shortest call paths to blocked declarations](docs/BACKEND-BLOCKERS-V1.md)

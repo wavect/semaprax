@@ -76,6 +76,11 @@ the 16-file workspace limit. Check, test, run, image, lock, Web, npm, and native
 routes therefore consume one authenticated dependency closure without a cache,
 registry, subprocess, acquisition step, or source rewrite.
 
+To keep a consumer on a checked provider while another agent edits it, use the
+opt-in [package checkpoint tool](../scripts/package_checkpoints/README.md). It
+writes these subject files from an explicit checkpoint and never from a live
+provider during refresh.
+
 ## Owned-data stream commands
 
 The [release verifier regression](../examples/release-inspector/stream/README.md#reuse)

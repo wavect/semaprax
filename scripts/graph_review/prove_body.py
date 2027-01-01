@@ -66,6 +66,9 @@ def tool_ids():
         library.is_absolute() and library.resolve().parent == location == root / "lib",
         "expected the bundled Z3 library",
     )
+    reads = review._tool_reads.get()
+    if getattr(reads, "batch", False):
+        reads.select_library(library)
     files = sorted(root.glob("*.py"))
     require(0 < len(files) <= 64, "unexpected solver package")
     return dict(

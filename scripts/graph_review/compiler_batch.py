@@ -1,5 +1,6 @@
 """One ordered, all-or-nothing inventory of independent contract receipts."""
 
+from contextlib import contextmanager
 from pathlib import Path
 import sys
 import tempfile
@@ -33,6 +34,27 @@ def inventory(sources):
     return pins
 
 
+@contextmanager
+def independent_solver():
+    # The first inventory imports the pinned wheel from its checked directory.
+    # Do not import it any earlier. The CLI runs one proof at a time in a
+    # dedicated process and joins both inventory threads before returning.
+    z3 = sys.modules.get("z3")
+    if z3 is None:
+        yield
+        return
+    # Z3Py 5.5.0.0 uses this slot for implicit constructors. Swap the Python
+    # reference only. Never reset native memory or invalidate existing ASTs.
+    previous = z3.z3._main_ctx
+    fresh = z3.Context()
+    try:
+        z3.z3._main_ctx = fresh
+        require(z3.main_ctx() is fresh, "unsupported Z3 default context")
+        yield
+    finally:
+        z3.z3._main_ctx = previous
+
+
 def verify_batch(compiler, sources, replay):
     require(2 <= len(sources) <= MAX_MODULES, "invalid batch size")
     prior = review.read(replay, review.MAX_REPORT) if replay is not None else None
@@ -41,13 +63,14 @@ def verify_batch(compiler, sources, replay):
     remaining = review.MAX_REPORT
     tools = binary = None
     overall = 0
-    with compiler_reads.checking(compiler, scratch=ROOT):
+    with compiler_reads.checking(compiler, scratch=ROOT, batch=True):
         for path, (name, expected) in zip(sources, pins, strict=True):
             # Each call creates a fresh graph and runs the normal engine, including
             # interpreter replay for counterexamples. Share only pinned tool reads.
-            code, wire = compiler_verify._verify(
-                compiler, path, "full", None, None, None, pinned_tools=tools
-            )
+            with independent_solver():
+                code, wire = compiler_verify._verify(
+                    compiler, path, "full", None, None, None, pinned_tools=tools
+                )
             remaining -= len(wire)
             require(remaining >= 0, "combined receipts too large")
             receipt = review.decode(wire, review.MAX_REPORT)

@@ -62,13 +62,13 @@ class Bundle:
         data = read(path)
         if digest(data) != expected:
             raise ValueError("verifier archive digest mismatch")
-        self.expected = expected
+        self.archive = data
         self.modules = parse(data)
         self.digests = {name: digest(text) for name, text in self.modules.items()}
 
     def paths(self):
         """Reread the whole archive, then name every module it contains."""
-        if digest(read(self.path)) != self.expected:
+        if read(self.path) != self.archive:
             raise ValueError("verifier archive drift")
         return [self.root / name for name in sorted(self.modules)]
 

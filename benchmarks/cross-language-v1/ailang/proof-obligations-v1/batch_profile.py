@@ -7,7 +7,7 @@ import re
 import shutil
 import sys
 import tempfile
-from time import perf_counter_ns as now
+from time import perf_counter_ns as now, thread_time_ns
 from unittest.mock import patch
 
 
@@ -48,7 +48,41 @@ def profile(compiler, receipt_path, *sources):
                     counts[key] += 1
             return patch.object(owner, attr, run)
 
+        # The main and compiler-reader threads overlap. Charge CPU on the
+        # calling thread and keep the module index instead of adding wall times.
+        per_module = [{} for _ in range(len(sources) + 1)]
+        original_verify = compiler_verify._verify
+        original_digest = review._file_digest
+        index = 0
+
+        def verify(*args, **kwargs):
+            nonlocal index
+            result = original_verify(*args, **kwargs)
+            index += 1
+            return result
+
+        def digest(path):
+            if path == compiler:
+                kind = "compiler"
+            elif path == Path(sys.executable):
+                kind = "python"
+            elif path.parent == Path(z3.__file__).parent:
+                kind = "solver_bindings"
+            elif path.parent == Path(z3.__file__).parent / "lib":
+                kind = "solver_library"
+            else:
+                kind = "review_modules"
+            begin = thread_time_ns()
+            value = original_digest(path)
+            elapsed = thread_time_ns() - begin
+            row = per_module[index].setdefault(kind, {"calls": 0, "cpu_ns": 0})
+            row["calls"] += 1
+            row["cpu_ns"] += elapsed
+            return value
+
         with (
+            patch.object(compiler_verify, "_verify", verify),
+            patch.object(review, "_file_digest", digest),
             timed(z3.Solver, "check", "solver_check"),
             timed(compiler_verify, "tools", "inventory"),
             timed(compiler_verify, "check", "analysis_including_replay"),
@@ -62,7 +96,11 @@ def profile(compiler, receipt_path, *sources):
             raise ValueError("profiled worker disagrees with batch receipt")
         if not counts["solver_check"] or not counts["interpreter_process"]:
             raise ValueError("missing proof or counterexample phase")
+        if index != len(sources) or any(row.get("solver_library", {}).get("calls") != n
+                                        for row, n in zip(per_module, [2] * index + [1])):
+            raise ValueError("solver library inventory coverage changed")
         return {"elapsed_ns": dict(costs), "calls": dict(counts),
+                "module_digests": per_module[:-1], "final_digests": per_module[-1],
                 "receipt": review.digest(wire), "exact_cli_match": True}
 
 

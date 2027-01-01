@@ -28,6 +28,8 @@ def main():
         parser.add_argument("--" + flag, required=True, type=Path)
     parser.add_argument("--repetitions", type=int, default=3)
     parser.add_argument("--timeout-ms", type=int, default=300000)
+    parser.add_argument("--require-identical", action="store_true",
+                        help="fail if any standalone witness or full receipt differs from the batch")
     args = parser.parse_args()
     if not (1 <= args.repetitions <= 20 and 1000 <= args.timeout_ms <= 300000):
         parser.error("repetitions must be 1..20 and timeout-ms 1000..300000")
@@ -127,6 +129,9 @@ def main():
                                if left != right]
         receipt_differences = [case.name for case, run, module in zip(cases, runs, modules)
                                if json.loads(run["stdout"]) != module["receipt"]]
+        if args.require_identical:
+            need(not witness_differences and not receipt_differences,
+                 "standalone and batch drift: " + str((witness_differences, receipt_differences)))
         if i:
             need(receipt_path.read_bytes() == batched["stdout"], "repeated batch changed")
         receipt_path.write_bytes(batched["stdout"])
@@ -138,6 +143,7 @@ def main():
                         "receipt_differences": receipt_differences,
                         "classifications": {case.name: row for case, row in zip(cases, combined)},
                         "standalone_first_process_ns": runs[0]["wall_ns"],
+                        "standalone_per_case_ns": {c.name: r["wall_ns"] for c, r in zip(cases, runs)},
                         "standalone_leader_peak_kib": max(r["leader_wait4_peak_kib"] for r in runs),
                         "standalone_wall_ns": sum(r["wall_ns"] for r in runs),
                         "standalone_peak_tree_kib": max((r["sampled_tree_peak_kib"] for r in runs if r["sampled_tree_peak_kib"] is not None), default=None),

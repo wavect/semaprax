@@ -170,3 +170,40 @@ It does include checked, unchecked, neighbor and caller controls where
 applicable to a witness. AILANG finished sooner even with those controls.
 The coverage, controls, solver versions and process isolation differ.
 These numbers compare the listed workflows only.
+
+### Isolated solver contexts on macOS arm64
+
+The [January 1 repeat](batch-isolated-macos-arm64.json) used the same 34
+source digests, host, release settings and solver wheel as the previous
+SEMAPRAX measurement. Add `--require-identical` to the command above to
+reject any per-file difference in a witness or complete receipt. Each module
+now gets a fresh solver context in the serial worker. Tool inventories compare
+the archive and loaded library against authenticated bytes through EOF.
+
+| Measurement | Previous median | Repeat median |
+| --- | ---: | ---: |
+| 34 standalone processes | 9.474 s | 9.568 s |
+| First standalone process of each round | 263 ms | 263 ms |
+| One batch | 2.661 s | 2.578 s |
+| Replay of that batch | 2.676 s | 2.558 s |
+| Sampled peak tree RSS for the batch | 158,688 KiB | 196,080 KiB |
+
+Batch times were 2.679, 2.554 and 2.578 seconds. The median fell 3.1% and
+sampled peak memory rose 23.6%. The ranges overlap. These are three local
+observations per build, with other compiler changes between builds. They
+do not establish a general speedup. The earlier 2.444 s AILANG result
+with its witness controls remains faster on this workload, with the
+different coverage described above.
+
+All 102 per-module receipt comparisons matched, including both paths to
+`date.leap` clause `ensures.0`. Each round retained 34 static proofs, two
+bounded proofs and 16 interpreter-replayed refutations. Every aggregate
+receipt replayed byte for byte. The original measurements remain unchanged.
+
+The independent loose-module probe regenerated the exact CLI receipt. The
+69 inventories used 974 ms of overlapping wall time. The probe records
+thread CPU for each module and the final check separately. Compiler reads
+accounted for 979 ms, solver library reads 205 ms, loose review modules
+250 ms, solver bindings 42 ms and Python 4 ms. The CLI loads review modules
+from an archive. The probe uses individual files. CPU and overlapping wall
+times cannot be added to predict the effect of another optimization.

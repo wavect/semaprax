@@ -43,9 +43,11 @@ pub(super) mod evidence;
 mod exports;
 mod handoff;
 mod inventory;
+mod modules;
 mod names;
 mod testing;
 mod unreached;
+pub use modules::JoinedSource;
 use names::Names;
 pub use unreached::{reached_yield, without_unreached, without_untested};
 
@@ -138,21 +140,31 @@ impl ProjectProgram {
     /// profile would link it. A Project with another profile has its own entry
     /// and is refused.
     pub fn load(manifest_path: &Path) -> Result<Self, Vec<Diagnostic>> {
+        Self::with_loaded(manifest_path, Ok)
+    }
+
+    /// Like [Self::load], holding and rechecking the inputs around the operation.
+    pub(crate) fn with_loaded<T>(
+        manifest_path: &Path,
+        operation: impl FnOnce(Self) -> Result<T, Vec<Diagnostic>>,
+    ) -> Result<T, Vec<Diagnostic>> {
         match super::with_authenticated_project(manifest_path, |_| Ok(())) {
-            Err(errors) => Self::after_refusal(manifest_path, errors),
-            Ok(()) => link(manifest_path).map_err(|errors| {
-                if !errors.is_empty() {
-                    return errors;
-                }
-                vec![Diagnostic::io(
-                    "SPX-G172",
-                    "this Project does not run as one program, so it takes no program option",
-                )
-                .with_help(
-                    "a Project without a `profile`, native law sources, interfaces and agents \
+            Err(errors) => Self::with_after_refusal(manifest_path, errors, operation),
+            Ok(()) => with_held_program(manifest_path, |_, program| operation(program)).map_err(
+                |errors| {
+                    if !errors.is_empty() {
+                        return errors;
+                    }
+                    vec![Diagnostic::io(
+                        "SPX-G172",
+                        "this Project does not run as one program, so it takes no program option",
+                    )
+                    .with_help(
+                        "a Project without a `profile`, native law sources, interfaces and agents \
                      does; run this one without `--native`, `--allow-*` and arguments",
-                )]
-            }),
+                    )]
+                },
+            ),
         }
     }
 
@@ -191,10 +203,21 @@ impl ProjectProgram {
         manifest_path: &Path,
         errors: Vec<Diagnostic>,
     ) -> Result<Self, Vec<Diagnostic>> {
+        Self::with_after_refusal(manifest_path, errors, Ok)
+    }
+
+    /// [`Self::after_refusal`], and `operation` on the program while its inputs
+    /// are held. They are rechecked when it returns, so no result describes
+    /// sources that changed in the meantime.
+    pub fn with_after_refusal<T>(
+        manifest_path: &Path,
+        errors: Vec<Diagnostic>,
+        operation: impl FnOnce(Self) -> Result<T, Vec<Diagnostic>>,
+    ) -> Result<T, Vec<Diagnostic>> {
         if !Self::may_follow(&errors) {
             return Err(errors);
         }
-        link(manifest_path).map_err(|refusal| {
+        with_held_program(manifest_path, |_, program| operation(program)).map_err(|refusal| {
             if refusal.is_empty() {
                 errors.into_iter().map(explain_permits).collect()
             } else {
@@ -319,10 +342,14 @@ fn explain_permits(error: Diagnostic) -> Diagnostic {
 }
 
 impl Layout {
-    /// The part that holds `line`, which counts from 1.
-    fn part(&self, line: usize) -> &Part {
+    /// The index of the part that holds `line`, which counts from 1.
+    fn index(&self, line: usize) -> usize {
         let after = self.parts.partition_point(|part| part.lines < line);
-        &self.parts[after.saturating_sub(1)]
+        after.saturating_sub(1)
+    }
+
+    fn part(&self, line: usize) -> &Part {
+        &self.parts[self.index(line)]
     }
 
     fn authored(&self, text: &str) -> String {
@@ -413,13 +440,6 @@ impl Layout {
             })
             .collect()
     }
-}
-
-/// Read the sources once more and join them. The scalar link has already
-/// checked their paths and their canonical text; the program is verified from
-/// the bytes read here.
-fn link(manifest_path: &Path) -> Result<ProjectProgram, Refusal> {
-    with_held_program(manifest_path, |_, program| Ok(program))
 }
 
 struct Inputs {
@@ -613,6 +633,16 @@ fn imported<'a>(
         .collect())
 }
 
+/// `source` behind blank text of `bytes` bytes with `lines` line breaks. Every
+/// module ends with a line break, so there are never more line breaks than
+/// bytes, and the first module has neither before it.
+fn placed_source(bytes: usize, lines: usize, source: &str) -> String {
+    let mut placed = " ".repeat(bytes - lines);
+    placed.extend(std::iter::repeat_n('\n', lines));
+    placed.push_str(source);
+    placed
+}
+
 /// The own modules of the Project, the entry module first, so that its spans
 /// are those of its file, then those of the dependencies.
 fn parse<'a>(
@@ -636,11 +666,7 @@ fn parse<'a>(
     let mut lines = 0;
     for source in ordered {
         let bytes = layout.text.len();
-        // Every module ends with a line break, so there are never more line
-        // breaks than bytes, and the first module has neither before it.
-        let mut placed = " ".repeat(bytes - lines);
-        placed.extend(std::iter::repeat_n('\n', lines));
-        placed.push_str(&source.source);
+        let placed = placed_source(bytes, lines, &source.source);
         let program = crate::parse(&placed, &source.path).map_err(|_| Refusal::new())?;
         let words = lex(&source.source, &source.path)
             .map_err(|_| Refusal::new())?

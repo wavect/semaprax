@@ -21,8 +21,8 @@ mod command_policy;
 pub(super) use command_policy::{print_case, run_with_policy, SupervisedCommandHook};
 pub(super) fn run_interpret(args: &[String]) -> Result<(), u8> {
     let path = required_path(args, 1)?;
-    if args[0] == "interpret" && failure_site::selected(args) {
-        return failure_site::run(args, &path);
+    if let Some(result) = failure_site::route(args, &path) {
+        return result;
     }
     if let Some(filtered) = contract_trace_options(args)? {
         return run_contract_trace(&filtered, &path);

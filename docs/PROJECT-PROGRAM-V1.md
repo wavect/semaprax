@@ -1,8 +1,8 @@
 # Project Program v1
 
-Status: implemented for `check`, `run`, `run --native`, `test`,
+Status: implemented for `check`, [`check --lint`](LINT-V1.md#projects-and-files-with-imports), `run`, `run --native`, `test`,
 `build --target native` and `build --target web`. The gates are `project::program_link::tests` and
-`tests/project.rs::program_main`.
+`tests/project.rs::program_main`. The [joined lint regressions](../tests/cli_check_routing_v1/lint_joined.rs) cover CLI advice and sampled refutations.
 
 Audience: people and agents who write a program in several files, and compiler
 contributors.

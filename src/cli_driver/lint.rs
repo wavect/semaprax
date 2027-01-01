@@ -88,8 +88,8 @@ pub(super) fn file(
 }
 
 pub(super) use project::{
-    dependencies, file_clauses, file_refutations, fixes as project_fixes, manifest_of, observing,
-    project_refutations, prove_laws, prove_project_laws, proved_clauses,
+    dependencies, file_clauses, file_refutations, fixes as project_fixes, joined_refutations,
+    manifest_of, observing, project_refutations, prove_laws, prove_project_laws, proved_clauses,
     warnings as project_warnings, with_refutations, Chosen, Observed,
 };
 pub(super) use repair::{file_fixes, Fix};
@@ -474,12 +474,14 @@ fn checked_functions<'a>(
         .collect()
 }
 
+/// `before` counts the lines in front of the source in a joined program.
 fn advise(
     program: &Program,
     checked: &CheckedModule<'_>,
     functions: &unread::Functions<'_>,
     source: &str,
     required: Option<&[String]>,
+    before: usize,
 ) -> Advices {
     let mut found = Vec::new();
     unread::collect(program, checked, functions, &mut found);
@@ -491,7 +493,7 @@ fn advise(
     arguments::collect(program, checked, functions, &mut found);
     repeats::collect(program, checked, functions, &mut found);
     names::collect(program, functions, &mut found);
-    fallbacks::collect(program, checked, &mut found);
+    fallbacks::collect(program, checked, before, &mut found);
     let keyed = found.into_iter();
     keyed
         .map(|advice| ((location(advice.span), advice.rule), advice))
@@ -506,7 +508,7 @@ fn advice_alone(program: &Program, resolved: &hir::ResolvedProgram, source: &str
     let alone = project::manifest_of(Path::new(&program.path)).is_none();
     let nothing: &[String] = &[];
     let required = alone.then_some(nothing);
-    advise(program, &modules[0], &functions, source, required)
+    advise(program, &modules[0], &functions, source, required, 0)
 }
 
 fn findings(

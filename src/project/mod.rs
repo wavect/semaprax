@@ -95,7 +95,9 @@ pub use program_link::contracts::with_locked_contract_source;
 pub use program_link::evidence::{
     joined_instances, with_locked_list_law_source, with_program_lock,
 };
-pub use program_link::{reached_yield, without_unreached, without_untested, ProjectProgram};
+pub use program_link::{
+    reached_yield, without_unreached, without_untested, JoinedSource, ProjectProgram,
+};
 mod public_utf8_api;
 #[cfg(test)]
 mod publication_tests;

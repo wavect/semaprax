@@ -1268,6 +1268,8 @@ mod lint_generated;
 mod lint_hostile;
 #[path = "cli_check_routing_v1/lint_input.rs"]
 mod lint_input;
+#[path = "cli_check_routing_v1/lint_joined.rs"]
+mod lint_joined;
 #[path = "cli_check_routing_v1/lint_names.rs"]
 mod lint_names;
 #[path = "cli_check_routing_v1/lint_project.rs"]

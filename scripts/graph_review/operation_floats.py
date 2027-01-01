@@ -1,0 +1,383 @@
+"""Differential checks of the IEEE lowerer on checked, closed expressions."""
+
+import argparse
+from dataclasses import dataclass
+import math
+from pathlib import Path
+import struct
+import subprocess
+import sys
+import tempfile
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import z3  # noqa: E402
+import encoder_inventory  # noqa: E402
+import float_replay  # noqa: E402
+import float_terms  # noqa: E402
+import operation_backends as backends  # noqa: E402
+import operation_coverage as ops  # noqa: E402
+import operation_data  # noqa: E402
+import regression  # noqa: E402
+import review  # noqa: E402
+
+SCHEMA = "semaprax.operation-floats.v1"
+
+
+@dataclass(frozen=True)
+class Case:
+    name: str
+    key: str
+    ty: str
+    expr: str
+    failure: bool = False
+
+    @property
+    def case(self):
+        return "ops.float." + self.name
+
+    @property
+    def function(self):
+        return "case_" + self.name.replace("-", "_")
+
+    def render(self):
+        return (
+            f'@id("{self.case}") fn {self.function}() -> {self.ty} {{ {self.expr} }}\n'
+        )
+
+
+def cases():
+    compare = dict(eq="==", ne="!=", lt="<", le="<=", gt=">", ge=">=")
+    for ty, s, large, tiny in (
+        ("f32", "f32", "16777216.0", "1.401298464324817e-45"),
+        ("f64", "", "9007199254740992.0", "5.0e-324"),
+    ):
+        zero, one = "0.0" + s, "1.0" + s
+        for name, op, a, b in (
+            ("tie", "+", large + s, one),
+            ("sub", "-", zero, tiny + s),
+            ("mul", "*", "-" + zero, one),
+            ("infinity", "/", one, zero),
+            ("nan", "/", zero, zero),
+        ):
+            yield Case(ty + "-" + name, f"binary:{op}:{ty}", ty, f"{a} {op} {b}")
+        yield Case(ty + "-neg", f"unary:-:{ty}", ty, "-" + zero)
+        for name, op in compare.items():
+            for sample, left, right in (
+                ("nan", f"({zero} / {zero})", zero),
+                ("zero", "-" + zero, zero),
+                ("ordered", "-" + one, one),
+            ):
+                yield Case(
+                    f"{ty}-{name}-{sample}",
+                    f"binary:{op}:{ty}",
+                    "bool",
+                    f"{left} {op} {right}",
+                )
+    for name, op in compare.items():
+        yield Case(
+            "i64-" + name,
+            f"binary:{op}:i64",
+            "bool",
+            f"i64_from_f64(-9223372036854775808.0) {op} 9223372036854775807",
+        )
+    yield Case("literal", "unary:-:i64", "i64", "-13")
+    yield Case("not", "unary:!:bool", "bool", "!false")
+    nan = "i64_from_f64(0.0 / 0.0)"
+    inf = "i64_from_f64(1.0 / 0.0)"
+    for name, op, left, right in (
+        ("and", "&&", "false", f"({nan} == 0)"),
+        ("or", "||", "true", f"({inf} == 0)"),
+        ("eq", "==", "true", "false"),
+        ("ne", "!=", "false", "true"),
+    ):
+        yield Case("bool-" + name, f"binary:{op}:bool", "bool", f"{left} {op} {right}")
+    for name, left, right in (("nan-first", nan, inf), ("range-first", inf, nan)):
+        yield Case(name, "binary:==:i64", "bool", f"{left} == {right}", True)
+    for name in ("abs", "sqrt", "ceil", "floor", "trunc"):
+        arg = "2.0" if name == "sqrt" else "-2.75"
+        yield Case(
+            name, f"builtin:core.num.f64_{name}:f64->f64", "f64", f"f64_{name}({arg})"
+        )
+    yield Case(
+        "from-int",
+        "builtin:core.num.f64_from_i64:i64->f64",
+        "f64",
+        "f64_from_i64(9007199254740993)",
+    )
+    for name, arg, failure in (
+        ("fraction", "-2.75", False),
+        ("lower", "-9223372036854775808.0", False),
+        ("upper", "f64_from_i64(9223372036854775807)", True),
+        ("invalid", "0.0 / 0.0", True),
+        ("branch", "if true { 1.0 } else { f64_from_i64(" + nan + ") }", False),
+    ):
+        yield Case(
+            name,
+            "builtin:core.num.i64_from_f64:f64->i64",
+            "i64",
+            f"i64_from_f64({arg})",
+            failure,
+        )
+
+
+CASES = tuple(cases())
+REPRESENTATIVES = {
+    "f32-tie",
+    "f64-neg",
+    "f64-nan",
+    "bool-and",
+    "upper",
+    "invalid",
+    "lower",
+}
+
+
+def module(rows, entry="0"):
+    return (
+        "module ops;\n"
+        + "".join(row.render() for row in rows)
+        + '@id("app.main") fn main() -> i64 { '
+        + entry
+        + " }\n"
+    ).encode()
+
+
+def operation(expr):
+    if expr["kind"] == "call":
+        return (
+            f"builtin:{expr['callee']}:{expr['args'][0]['type_id']}->{expr['type_id']}"
+        )
+    child = "left" if expr["kind"] == "binary" else "value"
+    return f"{expr['kind']}:{expr['op']}:{expr[child]['type_id']}"
+
+
+def predict(row, node):
+    regression.require(
+        node["return_type_id"] == row.ty and operation(node["body"]["tail"]) == row.key,
+        "checked operation drift",
+    )
+    width = 32 if row.key.endswith(":f32") else 64
+    faults = []
+    term = float_terms.term(node["body"], {}, width, faults)
+    solver = z3.Solver()
+    solver.set(timeout=1000, rlimit=1_000_000)
+    # Force evaluation under the configured limits. Use SMT equality here
+    # so the binding preserves signed zero and permits NaN.
+    result = z3.Const("result", term.sort())
+    solver.add(result == term)
+    for i, (guard, _) in enumerate(faults):
+        solver.add(z3.Bool(f"fault_{i}") == guard)
+    if solver.check() != z3.sat:
+        reason = solver.reason_unknown()
+        raise ops.Inconclusive("timeout" if "timeout" in reason else "unknown", reason)
+    model = solver.model()
+
+    def truth(test):
+        result = model.eval(test)
+        regression.require(
+            z3.is_true(result) or z3.is_false(result), "non-ground predicate"
+        )
+        return z3.is_true(result)
+
+    for condition, code in faults:
+        if truth(condition):
+            return backends.failed("semaprax.convert.v1", code)
+    if row.ty == "bool":
+        value = str(truth(term)).lower()
+    elif row.ty == "i64":
+        value = str(model.eval(term).as_signed_long())
+    elif truth(z3.fpIsNaN(term)):
+        value = "nan"
+    else:
+        bits = model.eval(z3.fpToIEEEBV(term)).as_long()
+        value = f"{bits:0{width // 4}x}"
+    return dict(kind="returned", type=row.ty, value=value)
+
+
+def observed(outcome):
+    if outcome["kind"] == "failed":
+        fault = outcome["status"]
+        return backends.failed(fault["domain_id"], fault["code"])
+    if outcome["kind"] != "returned":
+        return dict(kind="unknown", detail=outcome["kind"])
+    ty = outcome["type"]
+    if ty in ("f32", "f64"):
+        number = struct.unpack(
+            ">f" if ty == "f32" else ">d", bytes.fromhex(outcome["value"])
+        )[0]
+        if math.isnan(number):
+            return dict(outcome, value="nan")
+    return outcome
+
+
+def wrapper(row, wanted):
+    """Transport a typed observation over the backends' i64 entry ABI."""
+    call = row.function + "()"
+    if row.ty == "i64":
+        return module([row], call), wanted if row.failure else backends.returned(
+            wanted["value"]
+        )
+    if row.ty == "bool":
+        test = "x" if wanted["value"] == "true" else "!x"
+    elif wanted["value"] == "nan":
+        test = "x != x"
+    else:
+        literal = float_replay.spelling(wanted["value"], row.ty)
+        test = f"x == {literal}"
+        if int(wanted["value"], 16) % (1 << (len(wanted["value"]) * 4 - 1)) == 0:
+            s = "f32" if row.ty == "f32" else ""
+            op = "<" if literal.startswith("-") else ">"
+            test += f" && (1.0{s} / x {op} 0.0{s})"
+    return module(
+        [row], f"let x = {call}; if {test} {{ 1 }} else {{ 0 }}"
+    ), backends.returned("1")
+
+
+def execute(checker, rows, predictor):
+    source = module(rows)
+
+    def unavailable(row, status, detail):
+        return dict(
+            name=row.name,
+            key=row.key,
+            target="interpreter",
+            status=status,
+            detail=detail,
+        )
+
+    try:
+        raw, _ = review.compile_snapshot(checker.compiler, source, checker.binary)
+    except subprocess.TimeoutExpired:
+        return [unavailable(r, "timeout", "compiler graph") for r in rows]
+    except ValueError as exc:
+        if "refused input" not in str(exc):
+            raise
+        return [unavailable(r, "rejected", str(exc)) for r in rows]
+    graph = review.decode(raw)
+    nodes = {n["id"]: n for n in graph["nodes"]}
+    regression.require(
+        len(nodes) == len(graph["nodes"]) and not graph["permits"],
+        "invalid checked graph",
+    )
+    reports = []
+    with tempfile.TemporaryDirectory(prefix="float-operations-") as work:
+        work = Path(work)
+        (work / "probe.spx").write_bytes(source)
+        for row in rows:
+            node = nodes[row.case]
+            try:
+                wanted = predictor(row, node)
+                execution = regression.evaluate(
+                    checker.compiler,
+                    work,
+                    source,
+                    dict(revision=graph["revision"]),
+                    node,
+                    [],
+                )
+                actual = observed(execution["outcome"])
+            except (ValueError, KeyError, z3.Z3Exception) as exc:
+                status = (
+                    "rejected"
+                    if "refused input" in str(exc)
+                    else "unsupported"
+                    if "unsupported float expression" in str(exc)
+                    else "malformed"
+                )
+                reports.append(unavailable(row, status, str(exc)))
+                continue
+            except subprocess.TimeoutExpired:
+                reports.append(unavailable(row, "timeout", "interpreter"))
+                continue
+            except ops.Inconclusive as exc:
+                reports.append(unavailable(row, exc.status, exc.detail))
+                continue
+            record = operation_data.compare(row, wanted, actual, "interpreter")
+            reports.append(record)
+            if record["status"] == "agreed" and row.name in REPRESENTATIVES:
+                probe, expected = wrapper(row, wanted)
+                for lane, host in checker.hosts.items():
+                    result = backends.execute(lane, checker.compiler, host, probe)
+                    checked = operation_data.compare(row, expected, result, lane)
+                    if checked["status"] != "agreed":
+                        checked["source"] = probe.decode()
+                    reports.append(checked)
+    return reports
+
+
+def run(checker, selected=(), predictor=predict):
+    rows = [r for r in CASES if not selected or r.name in selected]
+    regression.require(
+        rows and set(selected) <= {r.name for r in rows}, "unknown float case"
+    )
+    table = encoder_inventory.check(CASES)
+    reports = execute(checker, rows, predictor)
+    totals = dict.fromkeys(ops.STATUSES, 0)
+    by_name = {r.name: r for r in rows}
+    for record in reports:
+        totals[record["status"]] += 1
+        if record["status"] != "agreed":
+            # Use only a fixed case name on replay. Never execute report content.
+            row = by_name[record["name"]]
+            record.setdefault("source", module([row]).decode())
+            record["function"] = (
+                row.case if record["target"] == "interpreter" else "app.main"
+            )
+    complete = table["status"] == "complete" and totals["agreed"] == len(reports)
+    return dict(
+        schema=SCHEMA,
+        compiler=checker.binary,
+        solver=z3.get_version_string(),
+        status="disagreement"
+        if totals["disagreement"]
+        else "incomplete"
+        if not complete
+        else "selection_agreed"
+        if selected
+        else "agreed",
+        inventory=table,
+        totals=totals,
+        coverage=ops.coverage(reports),
+        rows=reports,
+    )
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--compiler", type=Path)
+    parser.add_argument("--native", type=Path)
+    parser.add_argument("--wasm", type=Path)
+    parser.add_argument("--only", action="append", default=[])
+    parser.add_argument("--inventory", action="store_true")
+    args = parser.parse_args()
+    hosts = {
+        name: getattr(args, name) for name in backends.LANES if getattr(args, name)
+    }
+    if args.inventory:
+        if args.compiler or args.only or hosts:
+            parser.error("--inventory runs alone")
+        table = encoder_inventory.check(CASES)
+        sys.stdout.buffer.write(review.encode(table))
+        return 3 if table["status"] != "complete" else 0
+    if not args.compiler or not all(
+        p.is_absolute() and p.is_file() for p in (args.compiler, *hosts.values())
+    ):
+        parser.error("supply absolute paths to the compiler and any hosts")
+    try:
+        report = run(ops.Checker(args.compiler, hosts=hosts), args.only)
+    except (
+        ValueError,
+        KeyError,
+        TypeError,
+        OSError,
+        subprocess.SubprocessError,
+    ) as error:
+        print(f"float operations: {error}", file=sys.stderr)
+        return 2
+    sys.stdout.buffer.write(review.encode(report))
+    return {"disagreement": 1, "incomplete": 3}.get(report["status"], 0)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

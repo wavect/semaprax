@@ -74,6 +74,7 @@ EXCLUDED = {
         (
             "action_records",
             "list_contracts",
+            "first_match_law",
             "list_law_induction",
             "list_laws",
             "list_lookup",
@@ -88,6 +89,7 @@ EXCLUDED = {
             "record_utf8",
             "text_list_contracts",
             "text_list_elements",
+            "vector_reverse_law",
         ),
         _STRUCTURED,
     ),
@@ -120,6 +122,8 @@ EXCLUDED = {
     ),
     **dict.fromkeys(("periodic", "smt_compare"), _COMPARISON),
     "operation_coverage": "this differential checker",
+    "encoder_inventory": "probe supported IEEE combinations",
+    "operation_floats": "differential checks for IEEE terms",
     "operation_data": "differential checks for text, vector and map terms",
 }
 

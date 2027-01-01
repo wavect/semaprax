@@ -38,6 +38,35 @@ predate the current AILANG execution engine.
 | --- | --- | --- |
 | Preview a large group | [Scalar expansion](collections/README.md) emits just the requested prefix. AILANG accepts generic groups. | Extend element coverage only with corresponding ownership checks. |
 | Aggregate sparse keys | [Measured preflight](collections/README.md) checks capacity before callbacks and increases interpreter work. | Measure the cost of the validation guarantee separately from the map insertion algorithm. |
-| Catch an empty successful fallback | [AILANG's client example](https://github.com/sunholo-data/ailang/blob/3758df99eab3f65d2007e5517a52a3962e86d8c4/docs/docs/guides/strict-fallbacks.md#L16-L47) illustrates why the distinction matters. [SPX-LINT024](../../../docs/LINT-V1.md#missing-data-that-becomes-an-empty-success) covers selected checked constructors. | Joined imports can still block lint [#4085](https://github.com/wavect/semaprax/issues/4085). Returning an owned JSON result directly from this match fails admission [#4088](https://github.com/wavect/semaprax/issues/4088). |
+| Catch an empty successful fallback | [AILANG's client example](https://github.com/sunholo-data/ailang/blob/3758df99eab3f65d2007e5517a52a3962e86d8c4/docs/docs/guides/strict-fallbacks.md#L16-L47) illustrates why the distinction matters. [SPX-LINT024](../../../docs/LINT-V1.md#missing-data-that-becomes-an-empty-success) covers selected checked constructors. | [Joined CLI lint](../../../docs/LINT-V1.md#projects-and-files-with-imports) follows the imported parser. [Editor and SARIF parity](https://github.com/wavect/semaprax/issues/4093) remains open. Returning an owned JSON result directly from this match fails admission [#4088](https://github.com/wavect/semaprax/issues/4088). |
 | Review one edited expression | [AILANG issue 3054](https://github.com/sunholo-data/ailang/issues/3054) and [PR 3061](https://github.com/sunholo-data/ailang/pull/3061) discuss long lines. The SEMAPRAX [indexed update](../../../examples/indexed-updates/src/app.spx#L26) takes 413 characters on one line. | Track review width, changed lines and agent token costs together [#4086](https://github.com/wavect/semaprax/issues/4086). |
-| Explain a rejected run | [AILANG PR 3260](https://github.com/sunholo-data/ailang/pull/3260) retains intermediate references for diagnostics. A nested field read in SEMAPRAX exposed an internal expression path. | The field read is covered by [#4084](https://github.com/wavect/semaprax/issues/4084). A readable entry-to-failure path remains [#4087](https://github.com/wavect/semaprax/issues/4087). |
+| Explain a rejected run | [AILANG PR 3260](https://github.com/sunholo-data/ailang/pull/3260) retains intermediate references for diagnostics. A nested field read in SEMAPRAX exposed an internal expression path. | The field read is covered by [#4084](https://github.com/wavect/semaprax/issues/4084). [Interpreter admission](../../../docs/INTERPRETER-V1.md#explain-a-refused-entry) can now show the path and independent blockers. |
+
+## Follow-up checks
+
+- The [two-refusal application](../../../tests/interpreter_v1/admission_explanation.rs)
+  needs two failed interpreter requests if the caller fixes only what each
+  first error names. One explanation identifies both edits before the next
+  call. This counts diagnostic rounds on a controlled fixture. It does not
+  measure model quality.
+- A [joined project regression](../../../tests/cli_check_routing_v1/lint_joined.rs)
+  checks a contract that fails only when sampled. Concatenating the module
+  texts and parsing them as one file dropped the witness. In a separate
+  pair, adding a recursive helper with `decreases n` also hid witnesses for
+  `checked(0)` and `maybe(0)`. The test requires the same two warnings and
+  source ranges in both versions.
+- [IEEE checks](../../../scripts/graph_review/OPERATION_COVERAGE.md#floating-point-operations)
+  cover 41 operation signatures with 73 closed expressions. Native and Wasm
+  each run seven representatives. These counts use a different unit from
+  AILANG's historical totals. Tuple and induction coverage remain open.
+
+Two upstream reports suggest additional application trials. In
+[AILANG issue 3099](https://github.com/sunholo-data/ailang/issues/3099)
+one unreadable directory stopped discovery. Test whether a checked agent
+can continue without hiding a denied grant
+([#4090](https://github.com/wavect/semaprax/issues/4090)).
+[AILANG issue 3111](https://github.com/sunholo-data/ailang/issues/3111)
+describes constructors lost across interactive requests. SEMAPRAX already
+accepts typed constructors in standalone sessions. Keep imports bound to the
+selected application revision when adding project sessions
+([#4091](https://github.com/wavect/semaprax/issues/4091)).

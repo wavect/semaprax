@@ -44,6 +44,29 @@ pub(super) struct Flows {
     pub(super) ends: BTreeSet<Location>,
 }
 
+impl Flows {
+    /// Count the lines that messages name from the start of each module.
+    /// `before` has the line breaks in front of each module of a joined
+    /// program; the span of a flow keeps its place there.
+    pub(super) fn relocate(&mut self, before: &[usize]) {
+        let own = |module: usize, line: usize| {
+            line.saturating_sub(before.get(module).copied().unwrap_or_default())
+        };
+        for flow in self.found.values_mut() {
+            let reads = std::mem::take(&mut flow.reads).into_iter();
+            flow.reads = reads
+                .map(|read| Read {
+                    line: own(read.module, read.line),
+                    ..read
+                })
+                .collect();
+            for write in flow.writes.values_mut() {
+                write.line = own(write.module, write.line);
+            }
+        }
+    }
+}
+
 /// Bindings whose current value came from a source. `None` is a point that no
 /// execution reaches.
 type State = Option<BTreeMap<ValueId, Sources>>;

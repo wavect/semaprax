@@ -127,13 +127,38 @@ regenerate the example from the checked-in table. A report cannot inject source
 into replay. Native and Wasm each exercise a successful representative of
 each family. Optional host paths must point to trusted executables.
 
+## Floating-point operations
+
+```sh
+"$PYTHON" -B scripts/graph_review/operation_floats.py --inventory
+"$PYTHON" -B scripts/graph_review/operation_floats.py --compiler "$SPX" --native "$CLANG" --wasm "$NODE"
+"$PYTHON" -B scripts/graph_review/operation_floats.py --compiler "$SPX" --only nan-first
+```
+
+The inventory probes `float_terms.term` with typed operands and requires a
+row for each accepted operator and builtin signature. A change to the lowerer
+or its admission wrapper requires review of the inventory, exclusions and
+source digests in `encoder_inventory.py`. The live check verifies the outer
+operation in each checked graph before lowering it. These are closed
+expressions, including integer and Boolean subexpressions supported by this
+lowerer. Function signature admission and tuple laws are outside this check.
+
+The interpreter comparison preserves IEEE bits including the sign of zero.
+NaNs compare by class. Guarded conversions compare the first selected status,
+including opposite orders of two distinct failures and skipped operands.
+The native and Wasm representatives use an integer entry point. Predicates
+observe the expected float, with reciprocal sign for zero and self-inequality
+for NaN. Integer conversions return the integer or propagate the fault.
+The host paths are optional. A report without one of them supplies no
+evidence for that host. Use `--only` with a case name to replay one example.
+
 ## Limits
 
-- The scalar inventory and data inventory cover different parts of the
+- The scalar, floating-point and data inventories cover different parts of the
   encoders. Data rows cover builtin IDs for the listed types and handpicked
   boundary values. They do not enumerate every expression or minimize new
   counterexamples. Other record operations, quantified lists, variants,
-  floats, folds and induction need separate coverage.
+  tuples, folds and induction need separate coverage.
 - Encoders are found by naming and import convention. One that follows neither
   is not detected.
 - Operators are read from comparisons and dispatch tables on the encoder's
@@ -150,6 +175,7 @@ each family. Optional host paths must point to trusted executables.
 ```sh
 "$PYTHON" -B scripts/graph_review/test_operation_coverage.py
 "$PYTHON" -B scripts/graph_review/test_operation_data.py
+"$PYTHON" -B scripts/graph_review/test_operation_floats.py
 ```
 
 Without `SPX` this runs the offline controls: a missing row, a stale row, a new

@@ -503,7 +503,8 @@ struct Fallback {
     advice: Advice,
 }
 
-fn scan(program: &Program, checked: &CheckedModule<'_>) -> Vec<Fallback> {
+/// `before` counts the lines in front of the source in a joined program.
+fn scan(program: &Program, checked: &CheckedModule<'_>, before: usize) -> Vec<Fallback> {
     let outcomes = Outcomes::of(program);
     let mut found = BTreeMap::new();
     for (function, checked) in checked_functions(program, checked) {
@@ -565,10 +566,14 @@ fn scan(program: &Program, checked: &CheckedModule<'_>) -> Vec<Fallback> {
                 }
                 let source = body.source(scrutinee);
                 let name = written.get(&location(source.span));
+                let shown = Span {
+                    line: source.span.line.saturating_sub(before),
+                    ..source.span
+                };
                 let advice = advice(
                     absent,
                     name.map(String::as_str),
-                    source.span,
+                    shown,
                     span,
                     empty,
                     !function.ensures.is_empty(),
@@ -618,8 +623,13 @@ fn advice(
     }
 }
 
-pub(super) fn collect(program: &Program, checked: &CheckedModule<'_>, found: &mut Vec<Advice>) {
-    let fallbacks = scan(program, checked);
+pub(super) fn collect(
+    program: &Program,
+    checked: &CheckedModule<'_>,
+    before: usize,
+    found: &mut Vec<Advice>,
+) {
+    let fallbacks = scan(program, checked, before);
     if fallbacks.is_empty() {
         return;
     }
@@ -637,7 +647,7 @@ pub(super) fn subjects(
     checked: &CheckedModule<'_>,
 ) -> BTreeMap<Location, Vec<String>> {
     let mut subjects = BTreeMap::<_, Vec<_>>::new();
-    for fallback in scan(program, checked) {
+    for fallback in scan(program, checked, 0) {
         let of_source = subjects.entry(fallback.source).or_default();
         of_source.push(fallback.advice.subject);
     }

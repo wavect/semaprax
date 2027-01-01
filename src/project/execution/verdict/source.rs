@@ -20,24 +20,37 @@ const WARNING_SAMPLE_STEPS: usize = 250_000;
 /// by the byte where the clause starts, with what the verdict says of it. Each
 /// is a call that was run, so it needs no verdict to be believed. Sampling is
 /// hermetic. It is for a warning, so it takes at most 250,000 steps, and no
-/// more than `budget` holds, which loses them.
+/// more than `budget` holds, which loses them. A joined program's spans point
+/// into the concatenated sources, which cannot be reparsed as one module.
 pub fn sampled_counterexamples(
     path: &str,
     source: &str,
+    joined: Option<&Program>,
     budget: &mut usize,
 ) -> Vec<(usize, String)> {
-    let Ok(program) = crate::parse(source, path) else {
-        return Vec::new();
+    let parsed;
+    let program = match joined {
+        Some(program) => program,
+        None => {
+            let Ok(single) = crate::parse(source, path) else {
+                return Vec::new();
+            };
+            parsed = single;
+            &parsed
+        }
     };
     let mut clauses = Vec::new();
     let decided = ProjectDecidedClauses::new();
-    clauses_of(path, source, &program, &decided, &mut clauses);
+    clauses_of(path, source, program, &decided, &mut clauses);
     if clauses.iter().all(|clause| clause.phase != "ensures") {
         return Vec::new();
     }
     let allowed = (*budget).min(WARNING_SAMPLE_STEPS);
     let mut left = allowed;
-    let report = crate::properties::sample_within(source, std::path::Path::new(path), &mut left);
+    // A carrier caller must be appended to one parseable module. Use the
+    // canonical checked program for a join and original text for a single file.
+    let standalone = joined.is_none().then_some(source);
+    let report = crate::properties::sample_within(program, standalone, &mut left);
     *budget -= allowed - left;
     judge_samples(report.ok(), path, &mut clauses);
     clauses

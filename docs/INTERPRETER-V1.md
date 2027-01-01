@@ -61,6 +61,75 @@ semaprax interpret <file> --function name|stable-id [--arg literal]... [--max-by
 To evaluate several expressions and named values against one module, use the
 opt-in [expression session](EVAL-SESSION-V1.md).
 
+## Explain a refused entry
+
+An ordinary `SPX-F102` refusal names the first expression that the interpreter
+does not admit. Use `--explain-admission` to see where that expression is, how
+the entry reaches it, and which other expressions are refused.
+
+```text
+semaprax interpret <file|project> --function <name|stable-id> --explain-admission [--revision <revision>] [--max-bytes N] [--json]
+```
+
+This runs no program, tries no other backend and grants no effect. It takes no
+`--arg`, because it decides about the entry and not about a call. Exit 0 means
+`admitted`, 1 `blocked` or a diagnostic, and 2 a usage error. Without `--json`
+the same facts are printed for a person.
+
+The decision and `primary` come from the admission check of the ordinary route:
+`interpret` for a file, and for a Project the calculation route of `run` on the
+[joined program](PROJECT-PROGRAM-V1.md). That route also tries the internal
+String profile, as `run` does. A function available only to a test module
+cannot be selected on that route. Only after a refusal does the report check
+the remaining reachable expressions.
+
+The `semaprax.interpreter-admission.v1` JSON object has these fields.
+
+- `authority` is `none`. `revision`, `route` (`interpret` or `run`) and `entry`
+  say what was asked.
+- `decision` is `admitted` or `blocked`. `profile` is `canonical` or
+  `internal_strings` for an admitted entry, and null otherwise.
+- `primary` has the `code`, `reason`, `message` and `help` of the ordinary
+  refusal.
+- `blockers` starts with the primary one; the others follow by path length.
+  Each has its `reason`, the `function` that contains it, the revision-scoped
+  `expression` ID and the `location` of that expression. `expression` is null
+  where the signature of the entry is refused.
+- `path` is one shortest call path from the entry, as declaration IDs. Each
+  step after the first has the place of its `call`; a generic one also names
+  its `instance`. At each function, callees are taken in the order of their
+  IDs, which decides between equal lengths. A function value counts as a call
+  of every function it can hold.
+- `path_length` counts all steps. At most 32 are shown. `path_omitted` then
+  gives the `count` that is left out `after` that many steps.
+- `omitted` counts the blockers that did not fit in `--max-bytes`. Paths are
+  shortened before the first blocker is left out. `decision` and `primary`
+  never change with the limit.
+
+Places have `file`, `line`, `column` and the byte interval `[start, end)`. In a
+Project they name the source file of the module. A place is null for code that
+the compiler added.
+
+`--revision` binds the question to a graph revision, such as the one of an
+earlier report. Another source is refused with `SPX-F106`, and a file that
+changes during the command is refused too. `--max-bytes` has the limits of
+`interpret`, includes the final LF and refuses with `SPX-F104` where not even
+`primary` fits.
+
+Limits:
+
+- The body of a refused callee is not searched, which `unobserved` says. Repair
+  the callee and ask again.
+- Unreachable functions are not listed.
+- Programs that `run` starts as commands because of their `permit`, retained
+  calls and Project profiles have other admission checks. This report does not
+  describe them.
+- An admitted call can still fail or exhaust its budget.
+
+The [focused regressions](../tests/interpreter_v1/admission_explanation.rs)
+compare the report with the ordinary refusals. Their two-blocker application
+needs two refused runs with the diagnostic alone and one report here.
+
 ## Locate a failed contract
 
 Use `--failure-site` to find the exact clause and arguments for one

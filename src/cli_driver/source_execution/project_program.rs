@@ -22,12 +22,13 @@ const PAGE_EFFECTS: &str = "the web package of a program has its output, argumen
 
 /// `check` after the ordinary link gave `errors`.
 pub(super) fn check(manifest: &Path, errors: Vec<Diagnostic>, json: bool) -> Result<(), u8> {
-    let linked =
-        ProjectProgram::after_refusal(manifest, errors).map_err(|errors| report(&errors, json))?;
+    let (linked, refuted) = ProjectProgram::with_after_refusal(manifest, errors, |linked| {
+        let refuted = lint::joined_refutations(&linked);
+        Ok((linked, refuted))
+    })
+    .map_err(|errors| report(&errors, json))?;
     report_all(linked.warnings(), json);
-    // `verified` alone would read as if no clause were known false.
-    let refuted = lint::file_refutations(&linked.program().path, linked.text(), linked.whole());
-    report_all(&linked.locate(refuted), json);
+    report_all(&refuted, json);
     if json {
         println!(
             "{{\"status\":\"verified\",\"name\":{},\"revision\":{}}}",

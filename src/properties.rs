@@ -237,21 +237,21 @@ pub(crate) fn sample_checked_source(source: &str, path: &Path) -> Result<String,
 /// most `budget` steps, which it takes from `budget`. Each function gets an
 /// equal share of what is left, so none takes the share of a later one; a
 /// function that uses up its share has no row. The inputs are those of the
-/// full report.
+/// full report. Use the checked program because a joined Project contains
+/// multiple source headers. Keep the text for measure locations.
 pub(crate) fn sample_within(
-    source: &str,
-    path: &Path,
+    program: &Program,
+    source: Option<&str>,
     budget: &mut usize,
 ) -> Result<String, Diagnostic> {
-    let program = parse(source, path)?;
     let options = PropertyTestOptions::new(
         DEFAULT_MAX_CASES,
         MAX_FUNCTIONS_LIMIT,
         graph::MAX_AGENT_CONTEXT_BYTES,
         DEFAULT_SEED,
     )?;
-    let mut analyzer = Analyzer::new(&program);
-    analyzer.source = Some(source);
+    let mut analyzer = Analyzer::new(program);
+    analyzer.source = source;
     analyzer.strict_nested = true;
     let allowed = (*budget).min(MAX_TOTAL_STEPS);
     let functions = program.functions.iter().enumerate();

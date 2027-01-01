@@ -1,3 +1,15 @@
+## Joined projects and interpreter diagnostics
+
+- Lint a [joined project](docs/LINT-V1.md#projects-and-files-with-imports) at
+  the authored file locations, including imported callbacks (#4085).
+- Preserve sampled contract counterexamples in joined projects under both
+  `check` and `check --lint`, including `Result` and `Option` witnesses beside a
+  termination measure (#4092, #4094).
+- [Explain interpreter refusals](docs/INTERPRETER-V1.md#explain-a-refused-entry)
+  with bounded call paths and source locations without running the entry (#4087).
+- [Compare the floating-point contract encoder with execution](scripts/graph_review/OPERATION_COVERAGE.md#floating-point-operations)
+  on closed expressions and detect missing operation rows (#4049).
+
 ## Bounded collections and application diagnostics
 
 - Expand a one-to-many [list pipeline](docs/STANDARD-LIBRARY-V1.md#expand-a-prefix-without-materializing-groups)

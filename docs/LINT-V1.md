@@ -470,8 +470,14 @@ type and offers the checked edits as quick fixes.
 `semaprax check <project> --lint` accepts a directory or its `semaprax.toml`. The
 Project must pass its ordinary check first. The rules 001 to 003, 010 to 012,
 014 to 021 and 024 then read every source that the manifest lists, whether or not `main` reaches it.
-This route uses the selected project profile. An application admitted only
-by the joined program route can still receive a profile diagnostic (#4085).
+A Project without a `profile` that `check` accepts as
+[one joined program](PROJECT-PROGRAM-V1.md) is accepted here after the same
+refusals, and no others. The analysis and every location then come from the one
+checked program and the source bytes that it was joined from. Those inputs are
+held and rechecked before anything is reported, so a source that changes
+meanwhile is refused. Each finding names its own file, also in its message, and
+stands once however many callbacks or types instantiate its function. An effect
+that the entry module permits for a function of another module is needed.
 Sources of dependencies are followed but not reported. At most 64 warnings are
 shown for the whole Project, sorted by source path, each with the path of its
 source. Ordinary compiler warnings are not part of this report.
@@ -486,7 +492,9 @@ A file with imports is read through the nearest `semaprax.toml` above it that
 lists the file, and only its own findings are reported. Without such a manifest it
 is refused with `SPX-G172`, as by the ordinary check. `--fatal-warnings` and
 `--json` work in both forms. `--review`, `--fix-plan`, `--fix-preview` and the
-rename routes still take one standalone file.
+rename routes still take one standalone file: they refuse a Project, and a file
+whose imports only a Project can resolve. The editor and `--sarif` do not join a
+Project yet and show the refusal of its profile.
 
 ## Limits and output
 
@@ -522,8 +530,14 @@ overflow at which every run of `main` stops, is an `SPX-S114` warning there and 
 `lint.total` and fails `--fatal-warnings`. Check the
 exit code separately for the warning policy. The sample behind that warning
 is best-effort, within 250,000 evaluation steps for a source and 1,000,000 for
-a Project, shared among the functions that state an `ensures`; the full check
-is `check --contract-verdict`. Compilation failures still exit
+a Project, shared among the functions that state an `ensures`. A joined
+Project counts as one source. Sampling uses its checked program so an imported
+helper can participate in a counterexample. Both `check` and `check --lint`
+map the witness back to the file that states the clause. The sampler generates
+callers for `Result` and `Option` from the checked joined program. A `decreases`
+clause elsewhere in the project does not change how it builds those callers.
+For a full verdict
+where supported, use `check --contract-verdict`. Compilation failures still exit
 1. Invalid arguments or input selection exit 2.
 
 ## SARIF output

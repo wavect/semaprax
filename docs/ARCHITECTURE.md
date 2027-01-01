@@ -688,6 +688,8 @@ native failure for them. `src/depth_site.rs` owns the opt-in
 [call-depth sites](CALL-DEPTH-SITES-V1.md) of native C and both Core Wasm
 emitters. `src/backend_blockers.rs` records the refusals of those emitters for
 [backend blockers](BACKEND-BLOCKERS-V1.md).
+`src/interpreter/admission_explanation.rs` puts the interpreter's own admission
+check to every reachable expression for [refused entries](INTERPRETER-V1.md#explain-a-refused-entry).
 [Suite coverage](../scripts/verification_audit/SUITE.md)
 counts complete, passing observations per root and computes the smallest
 subset preserving those counts up to the requested threshold.
@@ -780,7 +782,8 @@ and resolved functions only after ordinary admission. `lint/flow.rs` follows
 environment text with one bounded summary per function (`lint/flow/summary.rs`),
 field by field (`lint/flow/value.rs`). The operations it watches are tables in
 `lint/flow/rules.rs`. `lint/project.rs` runs the pass on every source of a Project
-through `src/project/checked_modules.rs`.
+through `src/project/checked_modules.rs`. For a joined program
+`src/project/program_link/modules.rs` splits the checked form by source.
 `src/cli_driver/lint/repair.rs` binds proposed edits to source bytes and
 checks the shifted findings on the resulting module before preview.
 Its `repair/rename.rs` submodule resolves coordinated reads before rechecking

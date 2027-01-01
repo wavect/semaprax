@@ -216,9 +216,9 @@ pub fn interpret_linked(
     })
 }
 
-fn on_evaluation_thread(
-    evaluate: impl FnOnce() -> Result<Interpretation, Vec<Diagnostic>> + Send,
-) -> Result<Interpretation, Vec<Diagnostic>> {
+pub(super) fn on_evaluation_thread<T: Send>(
+    evaluate: impl FnOnce() -> Result<T, Vec<Diagnostic>> + Send,
+) -> Result<T, Vec<Diagnostic>> {
     // A WebAssembly host starts no thread. The caller's own stack serves, and
     // the depth check of each call measures it.
     if cfg!(any(target_arch = "wasm32", target_arch = "wasm64")) {

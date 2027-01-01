@@ -2,8 +2,9 @@
 
 import argparse
 import ast
+import copy
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 import subprocess
 import sys
@@ -108,6 +109,33 @@ def cases():
     ):
         expr = f"str_char_at(string_as_str(t), {offset}usize) == '🦀'"
         yield Case(name, "core.str.char-at", observe(expr), text, fault)
+    for name, text, body, fault in (
+        ("usize-zero", "", observe("usize_from_i64(0) == 0usize"), False),
+        ("usize-negative", "", observe("usize_from_i64(-1) == 0usize"), True),
+    ):
+        yield Case(name, "core.num.usize_from_i64", body, text, fault)
+    for name, text, ordinal in (
+        ("ordinal-unicode", "é🦀", 1),
+        ("ordinal-negative", "é", -1),
+        ("ordinal-end", "é", 1),
+    ):
+        yield Case(
+            name,
+            "data.string_scalar_at",
+            f"string_scalar_at(string_as_str(t), {ordinal})",
+            text,
+        )
+    for name, text, suffix in (
+        ("suffix-match", "aé", "é"),
+        ("suffix-absent", "éa", "é"),
+        ("suffix-empty", "é", ""),
+    ):
+        yield Case(
+            name,
+            "data.string_ends_with",
+            observe(f'string_ends_with(string_as_str(t), str"{suffix}")'),
+            text,
+        )
     for name, items, index, fault in (
         ("last", (-7, 42), 1, False),
         ("at-end", (1,), 1, True),
@@ -121,37 +149,53 @@ def cases():
             "if vec_len<i64>(v) == 0usize { 3 } else { vec_get<i64>(v, 0usize) }",
             items,
         )
-    for label, ty, a, b in (("int", "i64", "9", "2"), ("text", "string", '"é"', '""')):
-        ctor = "map_new" if ty == "string" else "map_new<i64, i64>"
-        empty = f"let mut m = {ctor}(2usize); "
-        one = empty + f"m = map_set(m, {a}, 7); "
-        two = one + f"m = map_set(m, {b}, 13); "
-        again = two + f"m = map_set(m, {a}, 19); "
-        third = "4" if ty == "i64" else '"é"'
-        for name, op, body, fault in (
-            ("new", "new", empty + observe("map_len(m) == 0usize"), False),
-            ("update", "set", again + f"map_get_or(m, {a}, 0)", False),
-            ("full", "set", two + f"m = map_set(m, {third}, 1); 0", True),
-            ("len", "len", again + observe("map_len(m) == 2usize"), False),
-            ("has", "has", two + observe(f"map_has(m, {b})"), False),
-            ("missing", "get_or", one + f"map_get_or(m, {b}, 0)", False),
-            ("key", "key_at", two + observe(f"map_key_at(m, 0usize) == {b}"), False),
-            ("key-end", "key_at", one + observe(f"map_key_at(m, 1usize) == {a}"), True),
-            ("value", "value_at", again + "map_value_at(m, 1usize)", False),
-            ("value-empty", "value_at", empty + "map_value_at(m, 0usize)", True),
-        ):
-            key = "core.map." + op if ty == "string" else f"core.collection.map.{op}.v2"
-            yield Case(label + "-" + name, key, body, failure=fault)
+    for label, data in MAP_INPUTS.items():
+        yield from map_cases(label, data)
+
+
+# Three distinct keys, then the values stored by the first three insertions.
+# The third text key spells the first with a combining mark: '"é"'
+MAP_INPUTS = {
+    "int": (9, 2, 4, 7, 13, 19),
+    "text": ("\u00e9", "", "e\u0301", 7, 13, 19),
+}
+
+
+def map_cases(label, data):
+    """Render every map fixture of one key type from its keys and values."""
+    textual = label == "text"
+    a, b, third = (records.quote_text(k) if textual else str(k) for k in data[:3])
+    x, y, z = data[3:]
+    ctor = "map_new" if textual else "map_new<i64, i64>"
+    empty = f"let mut m = {ctor}(2usize); "
+    one = empty + f"m = map_set(m, {a}, {x}); "
+    two = one + f"m = map_set(m, {b}, {y}); "
+    again = two + f"m = map_set(m, {a}, {z}); "
+    for name, op, body, fault in (
+        ("new", "new", empty + observe("map_len(m) == 0usize"), False),
+        ("update", "set", again + f"map_get_or(m, {a}, 0)", False),
+        ("full", "set", two + f"m = map_set(m, {third}, 1); 0", True),
+        ("len", "len", again + observe("map_len(m) == 2usize"), False),
+        ("has", "has", two + observe(f"map_has(m, {b})"), False),
+        ("missing", "get_or", one + f"map_get_or(m, {b}, 0)", False),
+        ("key", "key_at", two + observe(f"map_key_at(m, 0usize) == {b}"), False),
+        ("key-end", "key_at", one + observe(f"map_key_at(m, 1usize) == {a}"), True),
+        ("value", "value_at", again + "map_value_at(m, 1usize)", False),
+        ("value-empty", "value_at", empty + "map_value_at(m, 0usize)", True),
+    ):
+        key = "core.map." + op if textual else f"core.collection.map.{op}.v2"
+        yield Case(label + "-" + name, key, body, failure=fault)
 
 
 CASES = tuple(cases())
+BY_NAME = {row.name: row for row in CASES}
 
 
 def inventory(rows=CASES):
     """Discover the builtin IDs referenced in the production encoders."""
     keys = set()
     for module, prefixes in (
-        (records, ("core.string.", "core.str.")),
+        (records, ("core.string.", "core.str.", "core.num.")),
         (record_utf8, ("core.string.", "core.str.")),
         (list_lookup, ("core.vec.",)),
         (map_terms, ("core.map.", "core.collection.map.")),
@@ -165,6 +209,17 @@ def inventory(rows=CASES):
             and x.value.startswith(prefixes)
             and not x.value.endswith(".")
         )
+    # These source helpers are selected by name rather than a fixed builtin ID.
+    tree = ast.parse(Path(records.__file__).read_text("utf-8"))
+    strings = {
+        n.value
+        for n in ast.walk(tree)
+        if isinstance(n, ast.Constant) and isinstance(n.value, str)
+    }
+    if "string_scalar_at" in strings:
+        keys.add("data.string_scalar_at")
+    if ".string_ends_with" in strings:
+        keys.add("data.string_ends_with")
     # Byte view metadata and the suffix helper's shadowing guard are not calls.
     keys -= {"core.string.as-str", "core.string.from_str"}
     defined = {r.key for r in rows if not r.failure}
@@ -395,6 +450,15 @@ def runtime_column(compiler, work, row, actual):
 def execute(checker, rows, predictor=predict, *, representatives=None):
     if representatives is None:
         representatives = REPRESENTATIVES
+    # The compiler-generated ordinal helper carries the loan plan of its
+    # module. Authenticate it in its own text-only snapshot, independently
+    # of the other probes that introduce collection and map plans.
+    ordinal = [r for r in rows if r.key == "data.string_scalar_at"]
+    if ordinal and len(ordinal) < len(rows):
+        ordinary = [r for r in rows if r.key != "data.string_scalar_at"]
+        return execute(
+            checker, ordinary, predictor, representatives=representatives
+        ) + execute(checker, ordinal, predictor, representatives=representatives)
     source = module(rows)
 
     def unavailable(row, status, detail):
@@ -420,6 +484,15 @@ def execute(checker, rows, predictor=predict, *, representatives=None):
         len(nodes) == len(graph["nodes"]) and not graph["permits"],
         "invalid checked graph",
     )
+    if ordinal:
+        try:
+            nodes = records.authenticate_ordinals(
+                checker.compiler, checker.binary, source, nodes
+            )
+        except subprocess.TimeoutExpired:
+            return [unavailable(r, "timeout", "ordinal reference") for r in rows]
+        except ValueError as exc:
+            return [unavailable(r, "unsupported", str(exc)) for r in rows]
     reports = []
     with tempfile.TemporaryDirectory(prefix="data-operations-") as work:
         work = Path(work)
@@ -467,6 +540,203 @@ def execute(checker, rows, predictor=predict, *, representatives=None):
 
 
 REPRESENTATIVES = {"overlap", "last", "int-value", "text-key"}
+INTERPRETER_PROBES = 32
+BACKEND_PROBES = 6
+
+
+def inputs(row):
+    """Return the reducible data of a checked-in row as a flat tuple."""
+    if isinstance(row.argument, str):
+        return (row.argument,)
+    if isinstance(row.argument, tuple):
+        return row.argument
+    return MAP_INPUTS[row.name.partition("-")[0]]
+
+
+def rebuild(row, data):
+    """Regenerate a checked-in row around other data, keeping its operation."""
+    if isinstance(row.argument, str):
+        (text,) = data
+        return replace(row, argument=text)
+    if isinstance(row.argument, tuple):
+        return replace(row, argument=data)
+    label = row.name.partition("-")[0]
+    return next(r for r in map_cases(label, data) if r.name == row.name)
+
+
+def simpler_text(value):
+    """Propose valid text with fewer bytes, or as many and more `a`s."""
+
+    def size(text):
+        return len(text.encode()), tuple((c != "a", ord(c)) for c in text)
+
+    found = {""}
+    for i in range(len(value)):
+        found.update((value[:i] + value[i + 1 :], value[:i] + "a" + value[i + 1 :]))
+    return sorted((t for t in found if size(t) < size(value)), key=size)
+
+
+def simpler_item(value):
+    if isinstance(value, str):
+        return simpler_text(value)
+    # A sign would add a negation to the source that the fixture did not have.
+    return [n for n in ops.simpler(value) if n >= 0 or value < 0]
+
+
+def candidates(row, data):
+    """List strictly smaller data in a fixed order. Replay relies on the order."""
+    found = []
+    if isinstance(row.argument, tuple) and data:
+        found.append(())
+        found += [data[:i] + data[i + 1 :] for i in range(len(data))]
+    for i, value in enumerate(data):
+        found += [(*data[:i], item, *data[i + 1 :]) for item in simpler_item(value)]
+    if row.argument is None:
+        # Merging two keys would turn an insertion into an update.
+        found = [trial for trial in found if len(set(trial[:3])) == 3]
+    return list(dict.fromkeys(found))
+
+
+def category(record):
+    """Identify how two engines differ, ignoring returned values and columns."""
+    return tuple(
+        (side["kind"], side.get("domain"), side.get("code"))
+        for side in (record["expected"], record["actual"])
+    )
+
+
+def probe(checker, row, target, predictor=predict):
+    """Recheck one row on its own target. An earlier failure is returned as is."""
+    narrowed = copy.copy(checker)
+    hosted = target != "interpreter"
+    narrowed.hosts = {target: checker.hosts[target]} if hosted else {}
+    reports = execute(
+        narrowed, [row], predictor, representatives={row.name} if hosted else set()
+    )
+    return next((r for r in reports if r["target"] == target), reports[0])
+
+
+def minimize(checker, record, predictor=predict, budget=None):
+    """Shrink one disagreement greedily. The result is not globally minimal.
+
+    A smaller input counts only if the same target still disagrees in the same
+    category. Every other outcome is tallied under its own name.
+    """
+    row, target = BY_NAME[record["name"]], record["target"]
+    if budget is None:
+        budget = INTERPRETER_PROBES if target == "interpreter" else BACKEND_PROBES
+    wanted = category(record)
+    best, data = record, inputs(row)
+    seen, steps, outcomes = {row.render()}, [], {}
+    used, exhausted, changed = 0, False, True
+    while changed:
+        changed = False
+        for index, trial in enumerate(candidates(row, data)):
+            smaller = rebuild(row, trial)
+            text = smaller.render()
+            if text in seen:
+                continue
+            if used == budget:
+                exhausted = True
+                break
+            seen.add(text)
+            used += 1
+            found = probe(checker, smaller, target, predictor)
+            outcome = found["status"]
+            if found["target"] != target:
+                outcome = f"{found['target']}_{outcome}"
+            elif outcome == "disagreement" and category(found) != wanted:
+                outcome = "other_disagreement"
+            outcomes[outcome] = outcomes.get(outcome, 0) + 1
+            if outcome == "disagreement":
+                best, data, changed = found, trial, True
+                steps.append(index)
+                break
+    return dict(
+        row=rebuild(row, data),
+        inputs=data,
+        steps=steps,
+        expected=best["expected"],
+        actual=best["actual"],
+        probes=used,
+        probe_outcomes=outcomes,
+        budget_exhausted=exhausted,
+    )
+
+
+def reproduction(checker, record, predictor=predict):
+    """Attach reduced data and its checked source, keeping the original result."""
+    result = minimize(checker, record, predictor)
+    row = result.pop("row")
+    original = dict(
+        inputs=list(inputs(BY_NAME[row.name])),
+        expected=record["expected"],
+        actual=record["actual"],
+    )
+    return {
+        **record,
+        **result,
+        "inputs": list(result["inputs"]),
+        "original": original,
+        "function": row.case,
+        "source": module([row]).decode(),
+    }
+
+
+def replay(checker, report, predictor=predict):
+    """Rerun recorded disagreements from fixed fixtures and reduction steps.
+
+    Text, values and source in the report are compared but never executed.
+    """
+    regression.require(
+        type(report) is dict
+        and report.get("schema") == SCHEMA
+        and type(report.get("rows")) is list,
+        "expected a data operation report",
+    )
+    items = [r for r in report["rows"] if r["status"] == "disagreement"]
+    regression.require(items, "report has no disagreement to replay")
+    regression.require(
+        len(items) <= len(CASES) * (1 + len(backends.LANES)), "too many replay rows"
+    )
+    # Check every item before running any of them.
+    checked = []
+    for item in items:
+        row, target, steps = BY_NAME.get(item["name"]), item["target"], item["steps"]
+        regression.require(row is not None, "recorded case no longer exists")
+        regression.require(
+            target == "interpreter" or target in checker.hosts,
+            f"replay needs the {target} host",
+        )
+        regression.require(
+            type(steps) is list and len(steps) <= INTERPRETER_PROBES,
+            "invalid reduction steps",
+        )
+        data = inputs(row)
+        for step in steps:
+            options = candidates(row, data)
+            regression.require(
+                type(step) is int and 0 <= step < len(options),
+                "invalid reduction steps",
+            )
+            data = options[step]
+        row = rebuild(row, data)
+        regression.require(
+            list(data) == item["inputs"] and module([row]).decode() == item["source"],
+            "recorded source drift",
+        )
+        checked.append((row, target))
+    results = [probe(checker, row, target, predictor) for row, target in checked]
+    states = {r["status"] for r in results}
+    return dict(
+        schema="semaprax.operation-data-replay.v1",
+        status="disagreement"
+        if "disagreement" in states
+        else "agreed"
+        if states == {"agreed"}
+        else "incomplete",
+        rows=results,
+    )
 
 
 def run(checker, selected=(), predictor=predict):
@@ -480,7 +750,9 @@ def run(checker, selected=(), predictor=predict):
     by_name = {r.name: r for r in rows}
     for record in reports:
         totals[record["status"]] += 1
-        if record["status"] != "agreed":
+        if record["status"] == "disagreement":
+            record.update(reproduction(checker, record, predictor))
+        elif record["status"] != "agreed":
             # Use only a fixed case name on replay. Never execute report content.
             row = by_name[record["name"]]
             record.update(function=row.case, source=module([row]).decode())
@@ -512,12 +784,13 @@ def main():
     parser.add_argument("--wasm", type=Path)
     parser.add_argument("--only", action="append", default=[])
     parser.add_argument("--inventory", action="store_true")
+    parser.add_argument("--replay", type=Path, metavar="REPORT")
     args = parser.parse_args()
     hosts = {
         name: getattr(args, name) for name in backends.LANES if getattr(args, name)
     }
     if args.inventory:
-        if args.compiler or args.only or hosts:
+        if args.compiler or args.only or hosts or args.replay:
             parser.error("--inventory runs alone")
         table = inventory()
         sys.stdout.buffer.write(review.encode(table))
@@ -527,7 +800,13 @@ def main():
     ):
         parser.error("supply absolute paths to the compiler and any hosts")
     try:
-        report = run(ops.Checker(args.compiler, hosts=hosts), args.only)
+        checker = ops.Checker(args.compiler, hosts=hosts)
+        if args.replay:
+            regression.require(not args.only, "--replay selects its own cases")
+            wire = review.read(args.replay, review.MAX_GRAPH)
+            report = replay(checker, review.decode(wire))
+        else:
+            report = run(checker, args.only)
     except (
         ValueError,
         KeyError,

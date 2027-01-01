@@ -80,13 +80,23 @@ class Inventory(unittest.TestCase):
         self.assertEqual(report["status"], "complete", report["problems"])
         self.assertEqual(
             set(report["families"]),
-            {"scalar", "data", "floats", "folds", "joins", "tuples", "variants"},
+            {
+                "scalar",
+                "data",
+                "floats",
+                "folds",
+                "joins",
+                "map_scalars",
+                "tuples",
+                "variants",
+            },
         )
         self.assertTrue(all(f["rows"] for f in report["families"].values()))
 
     def test_missing_cases_propagate_to_combined_inventory(self):
         import operation_data as data
         import operation_joins as joins
+        import operation_map_scalars as map_scalars
         import operation_floats as floats
         import operation_variants as variants
 
@@ -98,6 +108,7 @@ class Inventory(unittest.TestCase):
         with (
             without(data, "core.string.slice"),
             without(joins, "tuple-fault"),
+            without(map_scalars, "binary:+:i64"),
             without(floats, floats.CASES[0].key),
             mock.patch.object(variants, "REPRESENTATIVES", {"missing"}),
             tempfile.TemporaryDirectory() as work,
@@ -111,6 +122,7 @@ class Inventory(unittest.TestCase):
             {
                 ("data", "missing_row"),
                 ("joins", "inventory"),
+                ("map_scalars", "inventory"),
                 ("floats", "missing_row"),
                 ("variants", "missing_representative"),
                 ("registry", "unclassified"),

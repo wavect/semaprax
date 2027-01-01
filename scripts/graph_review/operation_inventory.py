@@ -75,16 +75,12 @@ EXCLUDED = {
             "first_match_law",
             "list_law_induction",
             "list_laws",
-            "list_lookup",
             "map_contracts",
-            "map_terms",
             "owned_variants",
             "range_contracts",
-            "record_contracts",
             "record_induction",
             "record_results",
             "record_unique",
-            "record_utf8",
             "text_list_contracts",
             "text_list_elements",
             "vector_reverse_law",
@@ -129,6 +125,11 @@ EXCLUDED = {
     "fold_contracts": "affine loop summaries tested separately by operation_folds",
     "operation_folds": "differential checks for fixed and runtime affine folds",
     "operation_data": "differential checks for text, vector and map terms",
+    "operation_map_scalars": "operator comparison for map terms",
+    "map_terms": "map builtins in operation_data and operators in operation_map_scalars",
+    "record_contracts": "text rows in operation_data and pattern rows in operation_joins",
+    "record_utf8": "UTF-8 observations tested by operation_data",
+    "list_lookup": "concrete vector reads tested by operation_data",
 }
 
 

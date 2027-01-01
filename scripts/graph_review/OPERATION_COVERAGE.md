@@ -13,7 +13,7 @@ Use a Python with `z3-solver`. The inventory needs no compiler:
 "$PYTHON" -B scripts/graph_review/operation_coverage.py --inventory
 ```
 
-The `semaprax.operation-inventory.v1` report checks seven row sets without
+The `semaprax.operation-inventory.v1` report checks eight row sets without
 executing a program. Each entry under `families` gives the number of cases
 and the underlying inventory. The top-level `problems` list names the family
 of each finding. A missing row, a stale backend representative or an
@@ -23,14 +23,15 @@ does not import unregistered runners.
 | Family | Rows | What a row exercises |
 | --- | ---: | --- |
 | scalar | 929 | A scalar expression or call with concrete arguments |
-| data | 44 | A text, vector or map operation |
+| data | 52 | A text, vector or map operation |
+| map_scalars | 119 | A scalar operation in the map encoder |
 | floats | 77 | A floating-point expression or conversion |
 | tuples | 181 | A typed tuple field operator |
 | joins | 34 | One side of a branch or a record observation |
 | variants | 73 | A local Copy variant operation |
 | folds | 83 | A counted loop or a comparison of its result |
 
-These 1,421 rows count available inputs. The families overlap in the
+These 1,548 rows count available inputs. The families overlap in the
 operations they use. A complete inventory says nothing about whether those
 inputs have run on a particular toolchain. Each section below gives the
 separate execution command and exclusions.
@@ -152,11 +153,45 @@ column, then replays just that probe with `run` and checks the reported
 function, status and source position. Other data probes compare statuses
 without resolving ties between identical failures.
 
-The `rows` output identifies each case by name. An inconclusive or disagreeing
-row includes a standalone source example. Use its name with `--only` to
-regenerate the example from the checked-in table. A report cannot inject source
-into replay. Native and Wasm each exercise a successful representative of
-each family. Optional host paths must point to trusted executables.
+The record probes include signed conversion to `usize`, Unicode ordinal
+access and suffix comparison. The compiler-generated ordinal helper is
+authenticated against a reference in its own text-only snapshot.
+
+A disagreement records the original input and a smaller reproduction where
+one was found. The checker tries up to 32 changes on the interpreter or six
+on a backend. It shortens text and vectors and simplifies map keys and
+values. It keeps a reduction only when the original target disagrees in the
+same result or failure category. Timeouts and changes in the first failing
+operation are recorded separately. A probe budget can end before a local
+minimum. Replay reconstructs the inputs from the selected rows and candidate
+indices, then compares them to the receipt before executing any case.
+
+```sh
+"$PYTHON" -B scripts/graph_review/operation_data.py --compiler "$SPX" --replay report.json
+```
+
+## Scalar operations inside map expressions
+
+[`operation_map_scalars.py`](operation_map_scalars.py) offers typed operations
+to the production map encoder. It requires a returning example for each
+of 24 admitted signatures and an overflow example for each of five fallible
+signatures. A changed encoder digest calls for a review of the inventory.
+The checker compares Z3 with the interpreter and checks a separate expected
+answer computed with Python integers and comparisons. The cases include
+signed and unsigned extremes, UTF-8 keys, short-circuit evaluation and
+pairs of failures where the first determines the status.
+
+```sh
+"$PYTHON" -B scripts/graph_review/operation_map_scalars.py --inventory
+"$PYTHON" -B scripts/graph_review/operation_map_scalars.py --compiler "$SPX" --native "$CLANG" --wasm "$NODE"
+"$PYTHON" -B scripts/graph_review/operation_map_scalars.py --compiler "$SPX" --replay report.json
+```
+
+Native C and Web Wasm each run eight representatives including arithmetic
+failures. Map-specific failure codes are checked on the interpreter only.
+Integer and Boolean disagreements get up to 24 interpreter or six backend
+reduction attempts. String inputs stay fixed. Replay checks the typed inputs
+and rendered source against the trusted form before executing the case.
 
 ## Floating-point operations
 
@@ -312,8 +347,7 @@ are greedy and preserve the fixture shape.
 
 - The scalar, floating-point, tuple and data inventories cover different parts of the
   encoders. Data rows cover builtin IDs for the listed types and handpicked
-  boundary values. They do not enumerate every expression or minimize new
-  counterexamples. Other record operations, quantified lists, calls with
+  boundary values. They do not enumerate every expression. Other record operations, quantified lists, calls with
   variant arguments, owned variants and induction need separate coverage.
 - Encoders are found by naming and import convention. One that follows neither
   is not detected.
@@ -332,6 +366,7 @@ are greedy and preserve the fixture shape.
 ```sh
 "$PYTHON" -B scripts/graph_review/test_operation_coverage.py
 "$PYTHON" -B scripts/graph_review/test_operation_data.py
+"$PYTHON" -B scripts/graph_review/test_operation_map_scalars.py
 "$PYTHON" -B scripts/graph_review/test_operation_floats.py
 "$PYTHON" -B scripts/graph_review/test_operation_tuples.py
 "$PYTHON" -B scripts/graph_review/test_operation_joins.py

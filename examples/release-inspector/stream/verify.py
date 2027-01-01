@@ -30,11 +30,90 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
+def package_policy(work, project, spx):
+    """Build the same checked subject into a scalar client and a native stream."""
+    def call(cwd, *args, refused=None):
+        done = subprocess.run([spx, *args], cwd=cwd, capture_output=True, timeout=600)
+        if refused:
+            assert done.returncode == 1 and refused in done.stderr and not done.stdout, done
+        else:
+            assert done.returncode == 0, (args, done.stderr[:1200])
+        return done.stdout
+
+    def install(root, data):
+        vendor = root / "vendor"
+        vendor.mkdir()
+        subject = vendor / "policy.subject.json"
+        subject.write_bytes(data)
+        call(root, "lock", ".", "--write")
+        call(root, "lock", ".", "--verify")
+        return subject
+
+    call(project, "fmt", ".", "--check")
+    call(project, "check", ".")
+    policy = project / "src/policy.spx"
+    # A local provider forbids main. Add the required report anchor only
+    # to the isolated package input. It never enters the linked application.
+    original = policy.read_text(encoding="utf-8") + '\n@id("release_policy.main")\nfn main() -> i64\n{\n    0\n}\n'
+    provider = work / "provider.spx"
+    provider.write_text(original, encoding="utf-8")
+    data = call(work, "package", "subject", provider, "--version", "0.1.0")
+    assert json.loads(data)["payload"]["capabilities"] == []
+    client = work / "policy-check"
+    shutil.copytree(HERE / "policy-check", client)
+    (client / "semaprax.toml.in").rename(client / "semaprax.toml")
+    install(client, data)
+    call(client, "fmt", ".", "--check")
+    call(client, "test", ".")
+    assert call(client, "run", ".") == b"42\n"
+
+    # No local copy can satisfy the imports. The native CLI must use the subject.
+    policy.unlink()
+    manifest = project / "semaprax.toml"
+    text = manifest.read_text(encoding="utf-8")
+    for old, new in (
+        ('"src/policy.spx", ', ""),
+        ("[dependencies]\n", '[dependencies]\nrelease.policy = "=0.1.0"\n'),
+        ("[targets]\n", '[dependency-sources]\nrelease.policy = "vendor/policy.subject.json"\n\n[targets]\n'),
+    ):
+        assert text.count(old) == 1, old
+        text = text.replace(old, new)
+    for table in ('[rust-dependencies]\nsame-file = ["=1.0.6"]',
+                  '[test-dependencies]\nother.lib = "=1.0.0"'):
+        manifest.write_text(text + "\n" + table + "\n", encoding="utf-8")
+        call(project, "check", ".", refused=b"SPX-J100")
+    manifest.write_text(text, encoding="utf-8")
+    held = install(project, data)
+    lock = (project / "semaprax.lock").read_bytes()
+    # A valid replacement at the same coordinate must fail explicit lock
+    # verification. Ordinary check and build do not implicitly read the lock.
+    alternate = work / "alternate.spx"
+    alternate.write_text(original.replace("code - 87", "code - 86"), encoding="utf-8")
+    replacement = call(work, "package", "subject", alternate, "--version", "0.1.0")
+    assert replacement != data
+    held.write_bytes(replacement)
+    call(project, "lock", ".", "--verify", refused=b"SPX-J123")
+    alternate.write_text(original.replace("module release.policy;", "module release.policy;\n\npermit { clock.read }"),
+                         encoding="utf-8")
+    for flags in ([], ["--minimum-compiler", "0.1.0"]):
+        extra = call(work, "package", "subject", alternate, "--version", "0.1.0", *flags)
+        assert json.loads(extra)["payload"]["capabilities"] == ["clock.read"]
+        held.write_bytes(extra)
+        call(project, "check", ".", refused=b"SPX-J123")
+    held.write_bytes(data[:len(data) // 2])
+    call(project, "lock", ".", "--verify", refused=b"SPX-J123")
+    assert (project / "semaprax.lock").read_bytes() == lock
+    held.write_bytes(data)
+    call(project, "lock", ".", "--verify")
+    print("release.policy 0.1.0 passed both locks, scalar boundaries and truncated subject refusal")
+
+
 def build(work):
     spx = Path(os.environ["SPX"]).resolve()
     project = work / "project"
     shutil.copytree(HERE / "src", project / "src")
     shutil.copyfile(HERE / "semaprax.toml", project / "semaprax.toml")
+    package_policy(work, project, spx)
     binary = work / "release-stream-verifier"
     for command in (
         ["check", "."],
@@ -53,7 +132,7 @@ def consumer_regression(work):
     shared.mkdir(parents=True)
     shutil.copyfile(HERE.parent / "semaprax.toml", project / "semaprax.toml")
     shutil.copytree(HERE.parent / "audit", project / "audit")
-    for name in ("manifest.spx", "sha256.spx"):
+    for name in ("manifest.spx", "policy.spx", "sha256.spx"):
         shutil.copyfile(HERE / "src" / name, shared / name)
 
     def call(*args, cwd=project):
@@ -71,19 +150,14 @@ def consumer_regression(work):
     assert done.returncode == 1 and done.stdout == b"", done
     assert b"SPX-G172" in done.stderr, done
 
-    packaged = work / "packaged-project"
-    shutil.copytree(HERE / "src", packaged / "src")
-    text = (HERE / "semaprax.toml").read_text(encoding="utf-8")
-    for old, new in (
-        ("[dependencies]\n", '[dependencies]\nrelease.manifest = "=0.1.0"\n'),
-        ("[targets]\n", '[dependency-sources]\nrelease.manifest = "vendor/manifest.subject.json"\n\n[targets]\n'),
-    ):
-        assert text.count(old) == 1, old
-        text = text.replace(old, new)
-    (packaged / "semaprax.toml").write_text(text, encoding="utf-8")
-    done = call("check", ".", cwd=packaged)
-    assert done.returncode == 1, done
-    assert b"SPX-J100" in done.stderr and b"require the scalar profile" in done.stderr, done
+    # The owned-data API consumer still may not add external subjects.
+    manifest = project / "semaprax.toml"
+    text = manifest.read_text(encoding="utf-8").replace(
+        "[dependencies]\n", '[dependencies]\nrelease.policy = "=0.1.0"\n')
+    text += '\n[dependency-sources]\nrelease.policy = "vendor/policy.subject.json"\n'
+    manifest.write_text(text, encoding="utf-8")
+    done = call("check", ".")
+    assert done.returncode == 1 and b"SPX-J100" in done.stderr, done
 
 
 def run(binary, *args, data=b""):

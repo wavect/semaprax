@@ -62,6 +62,9 @@ impl Default for PackageReportV2Options {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct VerifiedSemanticPackageReport {
     pub package: String,
+    /// Declared module permits from the exact program that replayed the report.
+    /// These are requirements for a consumer to check, never grants.
+    pub permits: Vec<String>,
     pub source_revision: String,
     pub exports_admitted: usize,
     pub exports_unproven: usize,
@@ -472,8 +475,8 @@ fn verify_envelope_impl(
     } else {
         wire::parse_subject(envelope)
     }?;
-    let rebuilt =
-        build_from_canonical_source(&subject.source, &subject.options).map_err(|errors| {
+    let (rebuilt, permits) =
+        build_with_permits(&subject.source, &subject.options).map_err(|errors| {
             if preserve_bound_diagnostic {
                 if let Some(error) = errors
                     .into_iter()
@@ -504,6 +507,7 @@ fn verify_envelope_impl(
     let exports_unproven = json_usize(&payload["package"]["exports_unproven"], "exports_unproven")?;
     Ok(VerifiedSemanticPackageReport {
         package,
+        permits,
         source_revision,
         exports_admitted,
         exports_unproven,
@@ -514,10 +518,17 @@ fn build_from_canonical_source(
     canonical_source: &str,
     options: &PackageReportV2Options,
 ) -> Result<String, Vec<Diagnostic>> {
+    build_with_permits(canonical_source, options).map(|(envelope, _)| envelope)
+}
+
+fn build_with_permits(
+    canonical_source: &str,
+    options: &PackageReportV2Options,
+) -> Result<(String, Vec<String>), Vec<Diagnostic>> {
     validate_options(options).map_err(|error| vec![error])?;
     enforce_source_limit(canonical_source.len()).map_err(|error| vec![error])?;
     let subject_path = PathBuf::from(SUBJECT_PATH);
-    let program = parse(canonical_source, &subject_path).map_err(|error| vec![error])?;
+    let mut program = parse(canonical_source, &subject_path).map_err(|error| vec![error])?;
     enforce_function_limit(program.functions.len()).map_err(|error| vec![error])?;
     let (reformatted, overflowed) =
         bounded_output::with_limit(MAX_SOURCE_BYTES, || format::canonical(&program));
@@ -563,7 +574,10 @@ fn build_from_canonical_source(
         ))]);
     }
     enforce_output_limit(envelope.len(), options.max_bytes).map_err(|error| vec![error])?;
-    Ok(envelope)
+    let mut permits = std::mem::take(&mut program.permits);
+    permits.sort_unstable();
+    permits.dedup();
+    Ok((envelope, permits))
 }
 
 fn validate_options(options: &PackageReportV2Options) -> Result<(), Diagnostic> {

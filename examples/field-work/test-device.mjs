@@ -20,6 +20,7 @@ function word(value) {
 // whole record atomically and return only once it is stored.
 // identity is { device, member, team }, all bigint.
 export function openDevice(functions, storage, identity) {
+  identity = Object.freeze({ device: identity.device, member: identity.member, team: identity.team });
   const call = (name, ...args) => {
     const id = "fieldwork." + name, result = functions[id](...args);
     if (!result.ok) throw new DomainRefusal(id, result.status);
@@ -91,6 +92,7 @@ export function openDevice(functions, storage, identity) {
   }
 
   return {
+    matchesIdentity: other => other?.device === identity.device && other?.member === identity.member && other?.team === identity.team,
     pending: () => pendingSequences(state).map(entry),
     acknowledge,
     // Keeps both versions of a conflicting entry: the server row stays as it is

@@ -11,7 +11,8 @@ Scalar `semaprax.manifest.v1` projects have two separate dependency routes.
 SEMAPRAX packages are replayed, resolved and linked into the checked semantic
 workspace. Rust crates are exact inputs to the generated Native Rust SDK
 package, available only to Rust host code. Neither route gives the compiler
-ambient network access.
+ambient network access. The package route also supports
+[owned-data stream commands](#owned-data-stream-commands).
 
 ## SEMAPRAX package closure
 
@@ -51,7 +52,8 @@ function is a report anchor and is omitted from the linked application; all
 other stable declarations remain available through normal `use` resolution.
 The synthetic source path includes the exact subject digest, so Project and
 workspace revisions change when any selected envelope changes.
-The scalar Project profile is the admitted package-consumer profile in v1.
+The admitted package consumers in v1 are the scalar Project profile and
+`language-command-io.owned-data.v1`.
 
 The additive ScalarV1 internal-body profile is not selected from dependency
 provenance. Any exact reachable body may contain the admitted flat concrete
@@ -73,6 +75,39 @@ the Project's 16 MiB source budget, and declared plus dependency sources share
 the 16-file workspace limit. Check, test, run, image, lock, Web, npm, and native
 routes therefore consume one authenticated dependency closure without a cache,
 registry, subprocess, acquisition step, or source rewrite.
+
+## Owned-data stream commands
+
+The [release verifier regression](../examples/release-inspector/stream/README.md#reuse)
+exercised the same local subject in a scalar consumer and a native stream
+command on macOS arm64. The run covered explicit lock verification, changed
+and truncated subjects, and denied clock access in both subject versions.
+
+A manifest with `profile = "language-command-io.owned-data.v1"` may use
+`[dependency-sources]`. The subject format, replay, offline resolution, exact
+closure, byte limits, held-file rechecks, lock and revision binding are those
+of the scalar profile. No other command profile admits the table.
+
+Run `semaprax lock . --verify` explicitly before building a pinned project.
+Ordinary `check` and `build` do not read the lock. A valid replacement at the
+same coordinate changes the lock even when its signatures are unchanged.
+
+- The stream command rejects both `[rust-dependencies]` and
+  `[test-dependencies]`.
+- The project grants stay the four fixed `process.*` capabilities. A package
+  may declare only a subset of them, and its subject must list every permit of
+  its source. Any other capability fails with `SPX-J123`.
+- `package subject` still takes one source file without imports. It derives
+  the sorted capabilities from the module permits in the checked report
+  with or without `--minimum-compiler`. A pure module has an empty list.
+  Consumers independently check the source against the list and the list
+  against the project grants.
+- Each package function that a root reaches must have a signature that the
+  stream profile admits. A subject can list a wider signature under
+  `unproven_exports`. The profile still checks each reachable signature.
+- The stream linker refuses a package module with interfaces, generic
+  functions or generic types, so the generic import below is scalar only.
+- Without `[targets]` the closure must resolve for `native64` and `wasm32`.
 
 ## Test dependencies
 
@@ -368,8 +403,9 @@ promote the broader dependency, publication, or public generic ABI surfaces.
 
 This version does not acquire packages, contact a registry, establish trusted
 publisher provenance, solve license policy, vendor a Cargo closure, or promote
-a stable ecosystem ABI. It does not admit generic or owned cross-package
-signatures, dependency types in Project source, or aggregate public exports.
+a stable ecosystem ABI. For the scalar profile it does not admit generic or
+owned cross-package signatures, dependency types in Project source, or
+aggregate public exports.
 It permits arbitrary declared crates behind explicit
 typed adapters; it does not automatically project arbitrary raw Rust APIs or
 Rust-only types into SEMAPRAX. Those require separate authority, provenance,

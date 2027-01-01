@@ -5,10 +5,11 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import { once } from "node:events";
-import { closeSync, existsSync, fsyncSync, mkdtempSync, openSync, readFileSync, renameSync, rmSync, writeFileSync, writeSync } from "node:fs";
+import { closeSync, existsSync, fsyncSync, mkdtempSync, openSync, readFileSync, readSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
+import { assignmentWorkload } from "./assignment-workload.mjs";
 import { openDevice } from "./test-device.mjs";
 
 assert.equal(process.argv.length, 4, "usage: node workload.mjs WEB_PACKAGE DASHBOARD_SITE");
@@ -81,7 +82,14 @@ async function request(method, path, { cookie, body } = {}) {
   const response = await fetch(server.base + path, {
     method, headers, body: body && JSON.stringify(body), redirect: "error", signal: AbortSignal.timeout(10000),
   });
-  const text = await response.text();
+  // Bound bytes before decoding or JSON parsing even for a faulty server.
+  const chunks = []; let received = 0;
+  for await (const chunk of response.body ?? []) {
+    received += chunk.length;
+    if (received > 262144) throw new Error("server response too large");
+    chunks.push(chunk);
+  }
+  const text = new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(chunks));
   const json = response.headers.get("content-type")?.startsWith("application/json");
   return { status: response.status, value: json && text ? JSON.parse(text) : text, cookie: response.headers.get("set-cookie")?.split(";")[0] };
 }
@@ -100,10 +108,19 @@ async function signIn(email) {
 
 function fileStorage(path, beforeRename = () => {}) {
   return {
-    read: () => existsSync(path) ? readFileSync(path, "utf8") : null,
+    read() {
+      if (!existsSync(path)) return null;
+      const file = openSync(path, "r"), data = Buffer.alloc(65537);
+      try {
+        let count = 0, n;
+        while (count < data.length && (n = readSync(file, data, count, data.length - count, null)) > 0) count += n;
+        if (count > 65536) throw new Error("device record too large");
+        return new TextDecoder("utf-8", { fatal: true }).decode(data.subarray(0, count));
+      } finally { closeSync(file); }
+    },
     write(text) {
       const stage = path + ".tmp", file = openSync(stage, "w", 0o600);
-      try { writeSync(file, text); fsyncSync(file); } finally { closeSync(file); }
+      try { writeFileSync(file, text); fsyncSync(file); } finally { closeSync(file); }
       beforeRename();
       renameSync(stage, path);
     },
@@ -347,7 +364,10 @@ try {
   await stop();
   await start();
   assert.deepEqual(await stored(), rows);
-  console.log(JSON.stringify({ status: "passed", observations: rows.length, loopbackSyncMs: syncMs, entriesSynced: 8 }));
+
+  await assignmentWorkload({ functions, root, fileStorage, request, expect, create, open, signIn, transport, revoke,
+    address: () => server.base, stop, start, people, pump, meter });
+  console.log(JSON.stringify({ status: "passed", observations: rows.length, loopbackSyncMs: syncMs, entriesSynced: 8, offlineAssignments: "passed" }));
 } finally {
   await stop();
   rmSync(root, { recursive: true, force: true });

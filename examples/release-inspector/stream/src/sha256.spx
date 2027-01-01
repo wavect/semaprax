@@ -1,4 +1,6 @@
 module release_stream.sha256;
+use function @id("release_stream.hex.value") from release.policy as hex_value;
+use function @id("release_stream.within_budget") from release.policy as within_budget;
 use type @id("std.crypto.digest") from std.crypto as Sha;
 use function @id("std.crypto.stream_initial") from std.crypto as initial;
 use function @id("std.crypto.stream_zeros") from std.crypto as zeros;
@@ -19,13 +21,6 @@ fn byte_or_zero(data: borrow Slice<u8>, index: i64) -> i64
 fn word_of(value: Sha, slot: i64) -> i64
 {
     match slot { 0 => value.h0, 1 => value.h1, 2 => value.h2, 3 => value.h3, 4 => value.h4, 5 => value.h5, 6 => value.h6, _ => value.h7, }
-}
-
-// The value of a lowercase hexadecimal digit, or -1.
-@id("release_stream.hex.value")
-fn hex_value(code: i64) -> i64
-{
-    if code >= 48 && code <= 57 { code - 48 } else { if code >= 97 && code <= 102 { code - 87 } else { -1 } }
 }
 
 @id("release_stream.hex.shape")
@@ -77,7 +72,7 @@ fn parse_size(text: borrow Slice<u8>) -> i64
 @id("release_stream.fits")
 fn fits(limit: i64, length: i64, chunk: borrow Slice<u8>) -> bool
 {
-    limit < 0 || i64_from_usize(byte_len(chunk)) <= limit - length
+    within_budget(limit, length, i64_from_usize(byte_len(chunk)))
 }
 
 // Whether two chunks in order have the expected digest. Used by the pure tests.

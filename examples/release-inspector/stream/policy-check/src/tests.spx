@@ -1,0 +1,14 @@
+module policy_check.tests;
+use function @id("policy_check.answer") from policy_check.app as answer;
+
+@id("policy_check.tests.boundaries")
+fn test_boundaries() -> i64
+{
+    if answer() == 42 { 0 } else { 1 }
+}
+
+@id("policy_check.tests.main")
+fn main() -> i64
+{
+    test_boundaries()
+}

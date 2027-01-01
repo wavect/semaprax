@@ -39,9 +39,9 @@ pub(super) fn resolve(
     if manifest.dependency_sources().is_empty() {
         return Ok((Vec::new(), Vec::new()));
     }
-    if manifest.project_profile() != super::ProjectProfile::ScalarV1 {
+    if !manifest.project_profile().admits_dependency_sources() {
         return Err(failure(
-            "ordinary local SEMAPRAX dependency subjects currently require the scalar Project profile",
+            "ordinary local SEMAPRAX dependency subjects currently require the scalar Project profile or `language-command-io.owned-data.v1`",
         ));
     }
     if inputs.len() != manifest.dependency_sources().len() {

@@ -251,7 +251,7 @@ function takeDashboard(target) {
   return rt.dashboardData(data, S);
 }
 
-async function loadRoute(target, me, setup, pin, current, initial) {
+async function loadRoute(target, me, setup, pin, current, initial, retryState) {
   const { kind, e, key } = target;
   const rows = Object.create(null), index = Object.create(null);
   if (kind === "dashboard") {
@@ -275,7 +275,7 @@ async function loadRoute(target, me, setup, pin, current, initial) {
   if (kind === "list") {
     // Reuse search terms only for the same session. Labels belong to this
     // window, never a previous filter, page or navigation.
-    const state = (sameSession(me, setup, pin) && LS[e.path]) || newListState(e);
+    const state = (sameSession(me, setup, pin) && LS[e.path]) || retryState || newListState(e);
     const response = await readWindow(e, state, pin);
     if (!current() || (ACC && response.status === 401)) return null;
     const result = decodeWindow(e, state, response);
@@ -458,7 +458,9 @@ function readWindow(e, state, pin) {
 }
 
 function decodeWindow(e, state, { status, data }) {
-  const invalid = () => new Error("invalid window (" + status + ")");
+  // A gateway failure is an outage. Repeating any other bad answer's query
+  // could fail forever, so Retry then starts with fresh controls.
+  const invalid = () => Object.assign(new Error("invalid window (" + status + ")"), { answered: status < 502 });
   const require = (ok) => { if (!ok) throw invalid(); };
   const refs = rt.windowReferences(e);
   require(status === 200 && exactKeys(data, "page", "total", "rows", ...(refs.length ? ["labels"] : [])) && Array.isArray(data.rows));
@@ -1805,14 +1807,21 @@ function requireReload() {
   $main.replaceChildren(h("div", { class: "flash", role: "alert" }, "Application changed. Reload this page.",
     " ", h("button", { onclick: () => location.reload() }, "Reload page")));
 }
-function unavailable(err) {
+function unavailable(err, previous) {
   if (err instanceof SourceMismatch) return requireReload();
-  ++seq; // Invalidate any other work on the discarded view.
+  const mine = ++seq, hash = location.hash, { kind, path } = destination(hash);
+  // Only this button can retry the failed controls. Hold no rows or labels.
+  // A second outage during session discovery may keep the same controls.
+  const retry = kind !== "list" || err.answered ? null :
+    LS[path] ? { hash, state: LS[path], pin: PIN, id: ME?.id, setup: SETUP } : previous;
   clearSession();
+  const button = h("button", { onclick: () => {
+    if (mine === seq && hash === location.hash && button.isConnected) void route(retry);
+  } }, "Retry");
   $main.replaceChildren(h("div", { class: "flash", role: "alert" }, "Cannot reach the server: " + err.message,
-    " ", h("button", { onclick: route }, "Retry")));
+    " ", button));
 }
-async function route() {
+async function route(retry) {
   if (suspended || changingSession || reloadRequired || reviewHiddenView || expireIfDue()) return;
   if (clearOnHide && document.hidden) return discardHiddenView();
   // Check on every continuation, including before dependent label reads.
@@ -1821,6 +1830,7 @@ async function route() {
   const current = () => my === seq && hash === location.hash && !expireIfDue();
   const target = destination(hash);
   if (confirmation?.hash !== hash) confirmation = null;
+  if (retry?.hash !== hash) retry = null;
   viewCursor = null;
   let tiles, links, listing, sessions, initial;
   try {
@@ -1843,16 +1853,17 @@ async function route() {
       if (!setup) me = decode(ents[ACC.entity], s.data);
       // Do not leave an old account visible under the new account's timer.
       if (!sameSession(me, setup, pin)) clearSession();
+      if (retry && (retry.pin !== pin || retry.id !== me?.id || retry.setup !== setup)) retry = null;
       if (!setup) watchLifetime(s.remaining, wall, monotonic);
       if (!current()) return;
     }
-    const data = await loadRoute(target, me, setup, pin, current, initial);
+    const data = await loadRoute(target, me, setup, pin, current, initial, retry?.state);
     if (!current()) return;
     if (!data) return signIn();
     PIN = pin; ME = me; SETUP = setup;
     D = data.rows; I = data.index; tiles = data.tiles; links = data.links; listing = data.listing; sessions = data.sessions;
   } catch (err) {
-    if (current()) unavailable(err);
+    if (current()) unavailable(err, retry);
     return;
   }
   const { kind, path, id, key, e } = target;
@@ -1935,5 +1946,5 @@ if (ACC) {
     else void route();
   });
 }
-window.addEventListener("hashchange", route);
+window.addEventListener("hashchange", () => void route());
 route();

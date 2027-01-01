@@ -305,6 +305,13 @@ already sent may still reach the server, but stale responses cannot
 replace a newer view. The delay applies only to the browser. Direct HTTP
 and Rust client requests are unchanged.
 
+If a list request loses its connection, **Retry** can repeat the read with
+the same search, filters, sort, page and view. The button holds only those
+controls and the route and session identifiers in memory. It discards the
+old rows and export link. In a signed-in app the browser checks the session
+again before requesting the list. A changed account or session pin starts
+a fresh list, as does leaving the failed route. Retry never replays a write.
+
 ## Authority
 
 As in v1, the projection only reads its source and writes the output

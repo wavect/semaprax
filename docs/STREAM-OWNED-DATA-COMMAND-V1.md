@@ -2,8 +2,9 @@
 
 Audience: coding agents, compiler contributors and reviewers.
 
-Status: source implementation; focused current-head execution is pending.
-This document defines Project v30 routing, not qualifying runtime evidence.
+The [release verifier](../examples/release-inspector/stream/README.md#reuse)
+exercised a packaged command on macOS arm64. The complete v30 runtime
+matrix remains unverified here.
 
 The table manifest explicitly selects
 `profile = "language-command-io.owned-data.v1"` and semantic schema
@@ -42,6 +43,13 @@ profile. Native emission repeats the selected-program validation. Pure entry
 and test evaluation use the same authenticated private signature set and supply
 no stdin or command provider. Prepared admission, retained revision interfaces,
 lock facts and authority-free execution report replay bind the exact v30 schema.
+
+The manifest may list exact local package subjects in `[dependency-sources]`,
+with the replay, lock and capability rules of
+[Project Dependencies v1](PROJECT-DEPENDENCIES-V1.md#owned-data-stream-commands).
+The linker retains only the package functions that a root reaches; the `main`
+of a package is not one of them unless source calls it. This adds no grant,
+Rust crate or test package.
 
 V27 and v29 retain their frozen carrier and operation sets. Every verified module
 function is scanned before reachability cropping, so an unused scalar helper

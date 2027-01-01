@@ -7,7 +7,7 @@ profile = "owned-data-api.v1"
 
 [modules]
 entry = "release_audit.app"
-sources = ["audit/app.spx", "audit/tests.spx", "stream/src/manifest.spx", "stream/src/sha256.spx"]
+sources = ["audit/app.spx", "audit/tests.spx", "stream/src/manifest.spx", "stream/src/policy.spx", "stream/src/sha256.spx"]
 tests = ["release_audit.tests"]
 
 [exports]

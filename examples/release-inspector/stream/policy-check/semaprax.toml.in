@@ -1,0 +1,19 @@
+schema = "semaprax.manifest.v1"
+
+[package]
+name = "release-policy-check"
+version = "0.1.0"
+
+[modules]
+entry = "policy_check.app"
+sources = ["src/app.spx", "src/tests.spx"]
+tests = ["policy_check.tests"]
+
+[exports]
+web = ["policy_check.answer"]
+
+[dependencies]
+release.policy = "=0.1.0"
+
+[dependency-sources]
+release.policy = "vendor/policy.subject.json"

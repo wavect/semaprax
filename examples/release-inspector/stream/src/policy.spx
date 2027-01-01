@@ -1,0 +1,15 @@
+module release.policy;
+
+// The value of a lowercase hexadecimal digit, or -1.
+@id("release_stream.hex.value")
+fn hex_value(code: i64) -> i64
+{
+    if code >= 48 && code <= 57 { code - 48 } else { if code >= 97 && code <= 102 { code - 87 } else { -1 } }
+}
+
+// Compare by subtraction so two positive lengths cannot overflow on addition.
+@id("release_stream.within_budget")
+fn within_budget(limit: i64, length: i64, chunk: i64) -> bool
+{
+    length >= 0 && chunk >= 0 && (limit < 0 || chunk <= limit - length)
+}

@@ -1,5 +1,12 @@
 ## Check application workflows and proof coverage
 
+- Protect hidden references in generated web apps, restore keyboard focus
+  after row actions and recover filtered list reads in the same session
+  (#4012, #4013, #4014, #4017).
+- Exercise [offline assignment capture](examples/field-work/README.md#offline-assignments)
+  and [list recovery across outages](examples/support-desk/BROWSER-WALK.md)
+  in the local application drivers (#3992, #3990).
+
 - Run a [support desk](examples/support-desk/README.md) in two local browsers
   and replay a [field outbox](examples/field-work/README.md) with eight queued
   observations in a synthetic workload (#3990, #3992).
@@ -16,6 +23,11 @@
   full toolchain. The standalone Windows CLI still refuses the option (#3959).
 
 ## Inspect releases, packages and scoped files
+
+- Use [local packages in owned-data stream commands](docs/PROJECT-DEPENDENCIES-V1.md#owned-data-stream-commands)
+  and preserve declared source permits when creating package subjects
+  (#4015, #4016). The [release verifier](examples/release-inspector/stream/README.md#reuse)
+  shares its digest and byte-budget rules with a scalar consumer.
 
 - [Audit locked packages](docs/PACKAGE-ADVISORIES-V1.md) using signed
   advisories and review the checkpoint before installing an update (#3994).

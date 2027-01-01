@@ -351,12 +351,16 @@ pub(super) fn parse(lines: &[&str], law_layout: bool) -> Result<TableParts, Vec<
             "{LABEL} source-local-future-indexed-rust.v1 does not admit `[dependencies]` or `[dependency-sources]`"
         )));
     }
-    if profile != ProjectProfile::ScalarV1
-        && profile != ProjectProfile::SourceLocalFutureIndexedRustV1
-        && (!dependency_sources.is_empty() || !rust_dependencies.is_empty())
-    {
+    // The indexed Rust profile refused `[dependency-sources]` above.
+    let sources_refused = !dependency_sources.is_empty() && !profile.admits_dependency_sources();
+    let crates_refused = !rust_dependencies.is_empty()
+        && !matches!(
+            profile,
+            ProjectProfile::ScalarV1 | ProjectProfile::SourceLocalFutureIndexedRustV1
+        );
+    if sources_refused || crates_refused {
         return Err(grammar(format!(
-            "{LABEL} `[dependency-sources]` and `[rust-dependencies]` require the scalar profile"
+            "{LABEL} `[dependency-sources]` and `[rust-dependencies]` require the scalar profile; `{PROJECT_PROFILE_STDIN_STREAM_OWNED_DATA_COMMAND_IO_V1}` also admits `[dependency-sources]`"
         )));
     }
     if !dependency_sources.is_empty()

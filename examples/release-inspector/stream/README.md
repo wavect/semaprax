@@ -113,29 +113,41 @@ the pin format, size and chunk budget. The
 Project uses the
 [owned-data stream profile](../../../docs/STREAM-OWNED-DATA-COMMAND-V1.md).
 
-A second Project, [release-audit](../semaprax.toml), is not a command. Its
-[`expected_size`](../audit/app.spx) checks a pinned manifest and the sums and
-returns the size to expect for an archive, or the negated fault. It lists
-[`manifest.spx`](src/manifest.spx) and [`sha256.spx`](src/sha256.spx) by path,
-so both Projects compile the same files. Its [tests](../audit/tests.spx) cover
-success, a bad pin, a replaced or malformed manifest, an unlisted name and missing sums.
-All six cases passed on the interpreter with development compiler digest
-`2a5b368b7df5`. The same run checked formatting, execution and both package
-refusals below.
+[The policy module](src/policy.spx) checks lowercase hexadecimal digits and
+tests whether the next input chunk fits the byte budget. Both the verifier
+and [a scalar consumer](policy-check/src/app.spx) can use the same local
+`release.policy` 0.1.0 package.
 
-The shared source has no version, lock entry or distributable file. Both
-files must sit under the consumer's project root.
-The [package route](../../../docs/PROJECT-DEPENDENCIES-V1.md) refuses both ends:
+With development compiler `eba04e67d805` on macOS arm64, six audit cases,
+six stream cases and the scalar boundary check passed. Explicit lock
+verification refused a changed subject at the same version and a truncated
+subject. Both subject versions preserved the clock permit and the command
+rejected it. The native verifier checked the pinned v0.15.0 and v0.14.0
+archives in 0.857 s and 0.737 s, respectively, with 1,753,088 bytes peak
+RSS per process. These were individual offline runs against cached
+distribution files and release metadata.
 
-- **Consumer:** `[dependency-sources]` in this Project's manifest is `SPX-J100`,
-  because that table requires the scalar profile. Without its `profile` the
-  command cannot be built, because native code admits `StdinReader` only in a
-  stream profile.
-- **Provider:** `semaprax package subject src/manifest.spx --version 0.1.0` is
-  `SPX-G172`. A package subject is one file without imports, and this one
-  imports `std.crypto`, `std.data.json.scan` and `sha256.spx`.
+The checked-in stream project uses the module directly. To exercise the
+[offline package route](../../../docs/PROJECT-DEPENDENCIES-V1.md#owned-data-stream-commands),
+run the [regression](#regression) without `--consumer-only`. In scratch,
+[verify.py](verify.py) adds the required report entry point to a copy of the
+module, creates the package once and vendors those bytes in both projects.
+It removes the local module from the stream project before linking. It writes
+and verifies each lock, checks the scalar boundaries and builds the native
+command from the vendored package. No registry is required.
 
-`verify.py` expects both refusals, so it fails when the compiler lifts one.
+The [release-audit project](../semaprax.toml) shares the source files for
+the parser, digest helpers and policy. Its
+[`expected_size`](../audit/app.spx) checks a pinned manifest and the sums
+and returns the expected archive size or the negated fault. Its
+[tests](../audit/tests.spx) cover success, a bad pin, a replaced or malformed
+manifest, an unlisted name and missing sums.
+
+Packaging the entire parser remains open. A subject takes one source file
+without imports. Packaging [manifest.spx](src/manifest.spx) returns
+`SPX-G172` because it imports the standard library and local helpers.
+The audit project's `owned-data-api.v1` profile also refuses vendored
+subjects with `SPX-J100`.
 
 ## Limits
 
@@ -169,8 +181,8 @@ The [package route](../../../docs/PROJECT-DEPENDENCIES-V1.md) refuses both ends:
   expansion limits and decompression (#3924).
 - Sigstore or attestation checks, authorized fetches, interface and provenance
   changes, and human-readable reports.
-- An installable package, blocked as described under [Reuse](#reuse), a cold
-  install from a release, and interrupted publication tests.
+- Packaging the parser and digest helpers, a cold install of the stream
+  project from a release, and interrupted publication tests.
 - A maintainer pilot on two release candidates, with throughput, peak memory
   and feedback.
 

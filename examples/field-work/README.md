@@ -19,16 +19,24 @@ the updated server template and the same Wasm package. The driver recorded
 comparison table, **Correct** action, stale comparison, role checks and
 keyboard walkthrough passed in headless Chromium 151.0.7922.34.
 
+With the [offline assignment snapshot](#offline-assignments), eight domain
+tests passed and development compiler `eba04e67d805` built the Wasm package.
+The Node driver reused the generated dashboard site and passed offline
+capture, interrupted refresh, revocation and isolation checks on loopback.
+The earlier sync stage recorded 14 observations and synced eight entries
+in 166 ms. This run used synthetic device storage on macOS.
+
 A worker records readings without a connection. A bounded outbox keeps
 them on the device until the server confirms each one. A supervisor then
 chooses between competing observations.
 
 | Part | Source |
 | --- | --- |
-| Outbox, entry format, upgrade, sync decisions, team rules | [src/domain.spx](src/domain.spx) |
+| Outbox, entry format, upgrade, sync decisions, assignment snapshot, team rules | [src/domain.spx](src/domain.spx) |
 | Durable server, sign-in, permissions, dashboard, conflict review | [dashboard.spx](dashboard.spx) |
 | Domain tests | [src/tests.spx](src/tests.spx) |
 | Synthetic workload and test-only device scaffolding | [workload.mjs](workload.mjs), [test-device.mjs](test-device.mjs) |
+| Offline assignment scenario and its test-only host | [assignment-workload.mjs](assignment-workload.mjs), [test-assignments.mjs](test-assignments.mjs) |
 | Synthetic browser driver | [browser.mjs](browser.mjs) |
 
 The Wasm package, its JavaScript bindings, the Swift and Kotlin bindings
@@ -66,6 +74,8 @@ a second source of application authority. It covers
   representing an expired session
 - a replacement device, an interrupted upgrade and a damaged record
 - a server restart
+- [assignments fetched once](#offline-assignments), then reopened and used
+  with the server stopped
 
 `loopbackSyncMs` is the time for eight sequential entries on loopback. It
 says nothing about a mobile network.
@@ -185,6 +195,33 @@ storage and HTTP transport.
 - **Clocks.** No rule reads a clock, so device clock skew cannot reorder or
   drop entries.
 
+## Offline assignments
+
+The device keeps a read-only copy of the assignments the signed-in worker may
+read, with their titles. It is a separate record from the outbox, so a refresh
+never rewrites unsent readings. The `fieldwork.snapshot.*` rules decide what is
+stored and what can be captured. The host fetches, orders and stores rows.
+
+- **Scope.** A refresh needs the same worker, team and registered device as the
+  record. Another worker's session is refused. If the worker's team or device
+  registration changed, the snapshot is held.
+- **Bounds.** At most 32 assignments, each with a title of 1 to 120 UTF-8
+  bytes. One row outside these bounds or from another team refuses the whole
+  refresh. Nothing is truncated.
+- **Replacement.** The host stores the complete new record in one write. A
+  refused, failed or interrupted refresh leaves the previous one. A reply that
+  arrives after a newer refresh starts is dropped within the same open client.
+- **Revocation.** A 401 or 403 holds the snapshot. Titles are hidden and
+  captures are refused, also after a restart, until a refresh succeeds. An
+  expired session has the same effect. Unsent readings stay queued.
+- **Capture.** Only an assignment in a current snapshot can be captured, and
+  the outbox must identify the same worker, team and device.
+
+The workload fetches from the generated server, stops it, reopens both records
+and captures by title. It also supplies scripted replies to exercise late
+delivery, invalid titles, a foreign team, the 32-row limit and a missing
+device.
+
 ## Operate and recover
 
 Follow [offline account setup](../../docs/WEBAPP-PROJECTION-V3.md#initialize-the-first-account-offline)
@@ -205,9 +242,21 @@ supervisors and workers. Supervisors create assignments and devices.
 
 ## Limits
 
-- Assignments are not stored on the device. The worker needs the assignment
-  number. An observation carries a number and a condition, without text or
-  photos.
+- The dashboard assigns work to a team, not a person. The offline snapshot
+  holds every assignment the worker's team can read, including settled ones,
+  without their review state.
+- An offline device cannot learn about a revocation, deletion or renamed
+  title. The snapshot has no age limit because no rule reads a clock. A reading
+  for a deleted assignment is refused by the server and then blocks the queue.
+- A team with more than 32 assignments, or one title over 120 bytes, cannot
+  refresh. The workload caps server responses at 256 KiB and device records at
+  64 KiB before decoding. Real hosts must provide their own bounds. The three
+  reads behind a refresh are not one server transaction.
+- If storing a hold is interrupted, a restart shows the earlier snapshot until
+  the next contact. The stored titles are not encrypted or erased by a hold.
+- Only the Node workload uses the snapshot. The browser regression and mobile
+  recipe do not, and there is no screen for it.
+- An observation carries a number and a condition, without text or photos.
 - There is no packaged client or capture UI that signs in and syncs. The
   JavaScript device code is synthetic test scaffolding, not an application.
   A browser client would have to share the server's origin.

@@ -42,10 +42,15 @@ pub(super) fn package_subject(args: &[String]) -> Result<(), u8> {
             &coordinate,
             &generated,
             &[],
-            &[],
+            &checked.permits,
             required,
         ),
-        None => semaprax::package_lock_v3::create_subject(&coordinate, &generated, &[], &[]),
+        None => semaprax::package_lock_v3::create_subject(
+            &coordinate,
+            &generated,
+            &[],
+            &checked.permits,
+        ),
     }
     .map_err(|errors| report(&errors, false))?;
     semaprax::package_lock_v3::verify_dependency_subject(&subject)

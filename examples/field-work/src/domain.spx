@@ -166,6 +166,80 @@ fn sync_lookup(found: bool, same: bool) -> i64
     if found { if same { 0 } else { 5 } } else { 3 }
 }
 
+@id("fieldwork.snapshot.access")
+fn snapshot_access(state: i64) -> i64
+    requires state >= 0
+{
+    i64_bit_and(state, 3)
+}
+
+@id("fieldwork.snapshot.valid")
+fn snapshot_valid(state: i64, count: i64) -> bool
+{
+    state >= 0 && state < 4294967296 && snapshot_access(state) <= 2 && count >= 0 && count <= 32 && (snapshot_access(state) != 0 || state == 0 && count == 0)
+}
+
+@id("fieldwork.snapshot.refresh")
+fn snapshot_refresh(state: i64, started: i64, status: i64) -> i64
+    requires snapshot_valid(state, 0) && snapshot_valid(started, 0)
+    requires status >= 0 && status <= 599
+    ensures result >= 0 && result <= 4
+    ensures result != 0 || state == started && status == 200
+{
+    if state != started { 3 } else { match status { 200 => 0, 401 | 403 => 1, 0 | 409 | 429 => 2, n if n >= 500 => 2, _ => 4, } }
+}
+
+@id("fieldwork.snapshot.identity")
+fn snapshot_identity(session_member: i64, session_team: i64, device_id: i64, device_member: i64, device_team: i64, member: i64, team: i64, device: i64) -> i64
+    requires member >= 1 && team >= 1 && device >= 1
+    ensures result == 0 || result == 1 || result == 4
+    ensures result != 0 || session_member == member && team_allows(session_team, team)
+{
+    if session_member != member { 4 } else { if team_allows(session_team, team) && device_id == device && device_member == member && team_allows(device_team, team) { 0 } else { 1 } }
+}
+
+@id("fieldwork.snapshot.row")
+fn snapshot_row(assignment: i64, row_team: i64, my_team: i64, previous: i64, label_bytes: i64) -> bool
+    requires previous >= 0
+{
+    assignment > previous && assignment <= 16777215 && team_allows(row_team, my_team) && label_bytes >= 1 && label_bytes <= 120
+}
+
+@id("fieldwork.snapshot.can_publish")
+fn snapshot_can_publish(state: i64, count: i64) -> bool
+    requires snapshot_valid(state, 0)
+{
+    count >= 0 && count <= 32 && i64_ushr(state, 2) < 1073741823
+}
+
+@id("fieldwork.snapshot.publish")
+fn snapshot_publish(state: i64, count: i64) -> i64
+    requires snapshot_valid(state, 0)
+    requires snapshot_can_publish(state, count)
+    ensures snapshot_valid(result, count)
+    ensures snapshot_access(result) == 1
+    ensures i64_ushr(result, 2) == i64_ushr(state, 2) + 1
+{
+    state - snapshot_access(state) + 5
+}
+
+@id("fieldwork.snapshot.hold")
+fn snapshot_hold(state: i64) -> i64
+    requires snapshot_valid(state, 0)
+    ensures snapshot_valid(result, 0)
+    ensures snapshot_access(result) == 2
+    ensures i64_ushr(result, 2) == i64_ushr(state, 2)
+{
+    state - snapshot_access(state) + 2
+}
+
+@id("fieldwork.snapshot.may_capture")
+fn snapshot_may_capture(state: i64, cached: i64, selected: i64, row_team: i64, my_team: i64) -> bool
+    requires snapshot_valid(state, 0)
+{
+    snapshot_access(state) == 1 && cached > 0 && cached == selected && team_allows(row_team, my_team)
+}
+
 @id("fieldwork.valid_reading")
 fn valid_reading(reading: i64) -> bool
 {

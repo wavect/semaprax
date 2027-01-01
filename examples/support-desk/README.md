@@ -45,7 +45,9 @@ node examples/support-desk/check.mjs "$DESK/site" "$DESK/site-v1"
 Success ends with `support-desk-ok`, the request count and the elapsed time.
 That time belongs to this small sequential scenario. It is not a load test.
 
-With an installed Playwright package, drive the generated UI in two browsers:
+The [browser walkthrough](BROWSER-WALK.md) checks five pages of tickets,
+role-specific search results, a connection outage and a lost submission
+reply. Use an installed Playwright package to run it in Chromium.
 
 ```sh
 node examples/support-desk/browser.mjs "$DESK/site" /absolute/path/to/node_modules/playwright

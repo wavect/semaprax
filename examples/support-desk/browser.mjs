@@ -6,6 +6,7 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
+import { scaleWalk, startRelay } from "./browser-scale.mjs";
 import { SERVE, member, password, start, succeed } from "./client.mjs";
 import { splitSite, startProxy } from "./split.mjs";
 
@@ -18,7 +19,7 @@ if (!site || !playwright) {
 const { chromium } = createRequire(import.meta.url)(path.resolve(playwright));
 const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "semaprax-desk-browser-")));
 const data = path.join(root, "data"), browsers = [], errors = [];
-let desk = null, proxy = null, url = null;
+let desk = null, relay = null, proxy = null, url = null;
 
 async function person(email, hash) {
   const browser = await chromium.launch({ headless: true, ...(executable && { executablePath: path.resolve(executable) }) });
@@ -51,14 +52,17 @@ try {
   const app = roots?.backend ?? path.resolve(site);
   succeed(app, ["--init-account", "--data", data], JSON.stringify({ ...member(OPS, 0, "Operator"), password: password(OPS) }));
   desk = await start(app, data, SERVE);
-  if (roots) proxy = await startProxy(roots.frontend, desk.url);
-  url = (proxy ?? desk).url;
+  // Browsers reach the desk through a relay, so that the walk can cut the connection.
+  relay = await startRelay(desk.url);
+  if (roots) proxy = await startProxy(roots.frontend, relay.url);
+  url = (proxy ?? relay).url;
   const hire = async (by, row) => {
     const reply = await desk.create(by, "member", { ...row, password: password(row.email) });
     assert.equal(reply.status, 201, reply.text);
     return String(reply.value.id);
   };
-  await hire(await desk.signIn(OPS), member(LEAD, 1, "Lead"));
+  const ops = await desk.signIn(OPS);
+  await hire(ops, member(LEAD, 1, "Lead"));
   const lead = await desk.signIn(LEAD);
   const agentId = await hire(lead, member(AGENT, 1, "Agent")), userId = await hire(lead, member(USER, 1, "Requester"));
   const contact = await desk.create(lead, "contact", { tenant: 1, member_id: Number(userId), name: "User One" });
@@ -99,11 +103,15 @@ try {
   await sees(user, "Done");
   await sees(user, "Installed version 8");
   assert.equal(await user.getByRole("link", { name: "Edit", exact: true }).count(), 0);
+
+  await scaleWalk({ desk, relay, url, person, hire, ops, lead, agent, user, first: "VPN rejects my login",
+    requester: { id: Number(userId), contact: contact.value.id } });
   assert.deepEqual(errors, []);
   console.log(split ? "support-desk-browser-split-ok" : "support-desk-browser-ok");
 } finally {
   await Promise.allSettled(browsers.map((browser) => browser.close()));
   await proxy?.stop();
+  await relay?.stop();
   await desk?.stop();
   fs.rmSync(root, { recursive: true, force: true });
 }

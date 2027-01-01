@@ -125,6 +125,7 @@ EXCLUDED = {
     "encoder_inventory": "probe supported IEEE combinations",
     "operation_floats": "differential checks for IEEE terms",
     "operation_tuples": "differential checks for tuple fields and operators",
+    "operation_joins": "differential checks for aggregate choices and patterns",
     "operation_data": "differential checks for text, vector and map terms",
 }
 

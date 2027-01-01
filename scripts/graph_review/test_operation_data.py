@@ -55,6 +55,36 @@ class Live(unittest.TestCase):
         self.assertIn("é🦀", row["source"])
         self.assertEqual(data.run(checker, [row["name"]])["status"], "selection_agreed")
 
+    def test_same_status_wrong_site_disagrees(self):
+        def wrong(row, nodes):
+            actual = data.predict(row, nodes)
+            return dict(actual, column=row.render().rindex("string_slice(") + 1)
+
+        checker = data.ops.Checker(SPX)
+        report = data.run(checker, ["slice-twice"], predictor=wrong)
+        self.assertEqual(report["status"], "disagreement")
+        (record,) = report["rows"]
+        line = record["source"].splitlines()[1]
+        status = data.backends.failed("semaprax.text.v1", 1)
+        self.assertEqual(
+            record["actual"], dict(status, column=line.index("string_slice(") + 1)
+        )
+        self.assertEqual(
+            record["expected"], dict(status, column=line.rindex("string_slice(") + 1)
+        )
+
+    def test_slice_fault_order_and_lazy_skip(self):
+        report = data.run(data.ops.Checker(SPX), ["slice-twice", "slice-lazy-second"])
+        self.assertEqual(report["status"], "selection_agreed", report["rows"])
+        by_name = {row["name"]: row for row in report["rows"]}
+        for name, position in (
+            ("slice-twice", "index"),
+            ("slice-lazy-second", "rindex"),
+        ):
+            case = next(row for row in data.CASES if row.name == name)
+            column = getattr(case.render(), position)("string_slice(") + 1
+            self.assertEqual(by_name[name]["actual"]["column"], column)
+
     def test_checked_data_operations(self):
         hosts = {
             key: Path(os.environ[var])

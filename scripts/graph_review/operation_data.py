@@ -2,6 +2,7 @@
 
 import argparse
 import ast
+import re
 from dataclasses import dataclass
 from pathlib import Path
 import subprocess
@@ -85,6 +86,21 @@ def cases():
         ),
     ):
         yield Case(name, "core.string." + operation, body, text, fault)
+    for name, body in (
+        (
+            "slice-twice",
+            observe(
+                "string_len(string_slice(t, 0, 1)) == string_len(string_slice(t, 0, 1))"
+            ),
+        ),
+        (
+            "slice-lazy-second",
+            observe(
+                'false && string_slice(t, 0, 1) == "a" || string_slice(t, 0, 1) == "b"'
+            ),
+        ),
+    ):
+        yield Case(name, "core.string.slice", body, "", True)
     for name, text, offset, fault in (
         ("char", "x🦀", 1, False),
         ("continuation", "🦀", 2, True),
@@ -181,6 +197,55 @@ def calls(node):
             yield from calls(child)
 
 
+SITE_ROWS = {"slice-twice", "slice-lazy-second"}
+
+
+def slice_sites(row, body):
+    """Bind checked call identities to byte columns in these ASCII fixtures."""
+
+    def visit(node):
+        if node.get("callee") == "core.string.slice":
+            yield node["id"]
+        for field in ("tail", "condition", "then", "else", "left", "right", "value"):
+            child = node.get(field)
+            if isinstance(child, dict):
+                yield from visit(child)
+        for arg in node.get("args", []):
+            yield from visit(arg)
+
+    line = row.render().splitlines()[0]
+    regression.require(line.isascii(), "site fixture must be ASCII")
+    columns = [m.start() + 1 for m in re.finditer(r"\bstring_slice\(", line)]
+    sites = dict(zip(visit(body), columns, strict=True))
+    regression.require(len(sites) == len(columns) == 2, "slice site drift")
+    return sites
+
+
+class SiteLower(records.Lower):
+    """Record the checked call responsible for each emitted fault."""
+
+    def __init__(self, nodes, root):
+        super().__init__(nodes, root)
+        self.emitting = None
+        self.site_faults = []
+
+    def lower(self, n, env):
+        previous = self.emitting
+        self.emitting = n
+        try:
+            return super().lower(n, env)
+        finally:
+            self.emitting = previous
+
+    def fail_if(self, condition, overflow=None, *, adapter=None):
+        regression.require(
+            self.emitting.get("callee") == "core.string.slice",
+            "unexpected fault emitter",
+        )
+        super().fail_if(condition, overflow, adapter=adapter)
+        self.site_faults.append(self.emitting["id"])
+
+
 def lower(row, nodes):
     root = nodes[row.target]
     body = root["body"]
@@ -188,7 +253,11 @@ def lower(row, nodes):
         row.key in set(calls(body)), "fixture did not reach expected builtin"
     )
     if isinstance(row.argument, str):
-        engine = records.Lower(nodes, root)
+        engine = (
+            SiteLower(nodes, root)
+            if row.name in SITE_ROWS
+            else records.Lower(nodes, root)
+        )
         choices = sorted({row.argument, *records.literals(root)})
         engine.text_choices = choices
         value = record_utf8.field(row.argument, choices)
@@ -202,6 +271,24 @@ def lower(row, nodes):
         env = {binding["binding"]["id"]: records.Term("string", value)}
         result, faults = engine.segment(body["tail"], env, "body")
         regression.require(result.kind == "i64", "expected i64 observation")
+        if row.name in SITE_ROWS:
+            sites = slice_sites(row, body)
+            regression.require(
+                sorted(
+                    (site, fault.adapter)
+                    for (_, fault), site in zip(faults, engine.site_faults, strict=True)
+                )
+                == sorted(
+                    (site, ("semaprax.text.v1", code))
+                    for site in sites
+                    for code in (1, 2)
+                ),
+                "missing slice fault",
+            )
+            return result.value, [
+                (guard, (*fault.adapter, sites[site]))
+                for (guard, fault), site in zip(faults, engine.site_faults, strict=True)
+            ]
         return result.value, [(guard, fault.adapter) for guard, fault in faults]
     if isinstance(row.argument, tuple):
         env = {root["params"][0]["id"]: [z3.IntVal(v) for v in row.argument]}
@@ -245,6 +332,8 @@ def predict(row, nodes):
     for term, status in terms:
         if z3.is_true(model.eval(term)):
             regression.require(status is not None, "unclassified failure")
+            if len(status) == 3:
+                return dict(backends.failed(*status[:2]), column=status[2])
             return backends.failed(*status)
     answer = model.eval(result)
     regression.require(z3.is_int_value(answer), "non-concrete result")
@@ -267,6 +356,40 @@ def compare(row, wanted, actual, target):
         expected=wanted,
         actual=actual,
     )
+
+
+def runtime_column(compiler, work, row, actual):
+    """Replay through the interpreter CLI to obtain its reported source column."""
+    source = module([row])
+    path = work / "site.spx"
+    path.write_bytes(source)
+    done = subprocess.run(
+        [compiler, "run", path.name],
+        cwd=work,
+        env={"LC_ALL": "C"},
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        timeout=60,
+    )
+    regression.require(
+        done.returncode == 1 and not done.stdout and path.read_bytes() == source,
+        "failure location replay refused",
+    )
+    lines = done.stderr.decode().splitlines()
+    prefix = "single-file execution failed with language status "
+    status = f"semaprax.status.v1/{actual['domain']}/{actual['code']}"
+    locations = [line for line in lines if line.startswith("  source: ")]
+    faults = [line for line in lines if line.startswith("  fault: ")]
+    regression.require(
+        [line.split(" (")[0] for line in lines if line.startswith(prefix)]
+        == [prefix + status]
+        and len(locations) == len(faults) == 1
+        and faults[0].endswith(" in " + row.target),
+        "failure location replay drift",
+    )
+    match = re.fullmatch(r"  source: site\.spx:2:([1-9][0-9]*)", locations[0])
+    regression.require(match, "unexpected failure location")
+    return int(match[1])
 
 
 def execute(checker, rows, predictor=predict, *, representatives=None):
@@ -322,6 +445,16 @@ def execute(checker, rows, predictor=predict, *, representatives=None):
             if traced["kind"] == "failed":
                 failure = traced["status"]
                 traced = backends.failed(failure["domain_id"], failure["code"])
+                if row.name in SITE_ROWS:
+                    try:
+                        traced["column"] = runtime_column(
+                            checker.compiler, work, row, traced
+                        )
+                    except subprocess.TimeoutExpired:
+                        reports.append(
+                            unavailable(row, "timeout", "failure location replay")
+                        )
+                        continue
             record = compare(row, wanted, traced, "interpreter")
             reports.append(record)
             if record["status"] == "agreed" and row.name in representatives:

@@ -118,8 +118,16 @@ overlapping search, skipped reads, duplicate inserts and exhausted capacity.
 Each failing case has a body fault. For text operations the encoder supplies
 the ordered guards and adapter codes. For collections the checker maps safety
 conditions to the corresponding vector or map operation's status. It compares
-the selected domain and code with the interpreter. This cannot tell apart two
-sites that would select identical statuses.
+the selected domain and code with the interpreter.
+
+Two ASCII probes, `slice-twice` and `slice-lazy-second`, also check the source
+column of a range error. Each has two identical failing slices. The first
+probe evaluates both operands eagerly until a failure. The second skips the
+first slice. The checker records the active graph call when the encoder
+emits each guard. It maps the selected identity to the corresponding lexical
+column, then replays just that probe with `run` and checks the reported
+function, status and source position. Other data probes compare statuses
+without resolving ties between identical failures.
 
 The `rows` output identifies each case by name. An inconclusive or disagreeing
 row includes a standalone source example. Use its name with `--only` to
@@ -197,13 +205,37 @@ by addition. Each divergent row carries a standalone example and the name
 to pass to `--only`. On macOS use the SDK-selecting `/usr/bin/clang` as
 the native host in the restricted environment.
 
+## Branches and record patterns
+
+[`operation_joins.py`](operation_joins.py) lowers each checked function with
+a symbolic boolean parameter. Only after both branches have been encoded
+does the solver bind the parameter to the literal used by the interpreter.
+This exercises the tuple field merge that a constant condition would skip.
+
+```sh
+"$PYTHON" -B scripts/graph_review/operation_joins.py --inventory
+"$PYTHON" -B scripts/graph_review/operation_joins.py --compiler "$SPX" --native "$CLANG" --wasm "$NODE"
+"$PYTHON" -B scripts/graph_review/operation_joins.py --compiler "$SPX" --only option-payload-no
+```
+
+The inventory requires both paths of 17 cases. These include the eight
+admitted scalar types in a tuple, both tags of each modeled Option type,
+two present values with different payloads, and two texts of equal byte
+length with different bytes. A flat record is read by projection and by
+pattern binding. In the two overflow probes the unselected path must leave
+the result intact. Each observation has an independent expected integer
+or arithmetic status. A negative control swaps the payloads under the same
+tag and requires a standalone disagreement. Eight examples run on each
+requested backend. These are bounded observations of the returned fields,
+without a claim about all record layouts or arbitrary symbolic inputs.
+
 ## Limits
 
 - The scalar, floating-point, tuple and data inventories cover different parts of the
   encoders. Data rows cover builtin IDs for the listed types and handpicked
   boundary values. They do not enumerate every expression or minimize new
   counterexamples. Other record operations, quantified lists, variants,
-  tuple branch merges, folds and induction need separate coverage.
+  folds and induction need separate coverage.
 - Encoders are found by naming and import convention. One that follows neither
   is not detected.
 - Operators are read from comparisons and dispatch tables on the encoder's
@@ -212,8 +244,8 @@ the native host in the restricted environment.
   within one line, and it does not show that a branch is correct.
 - The scalar solver gives definedness and a site. The code is
   checked between the replay evaluator and execution.
-- Only the floating-point interpreter check resolves individual conversion
-  sites within a function body.
+- Only the floating-point conversion and paired slice interpreter checks
+  distinguish individual sites within a function body for identical statuses.
 - Backend lanes do not compare failure sites or rerun every boundary value.
 
 ## Tests
@@ -223,6 +255,7 @@ the native host in the restricted environment.
 "$PYTHON" -B scripts/graph_review/test_operation_data.py
 "$PYTHON" -B scripts/graph_review/test_operation_floats.py
 "$PYTHON" -B scripts/graph_review/test_operation_tuples.py
+"$PYTHON" -B scripts/graph_review/test_operation_joins.py
 ```
 
 Without `SPX` this runs the offline controls: a missing row, a stale row, a new

@@ -1,3 +1,11 @@
+## Generated web application contracts
+
+- Generate [OpenAPI 3.1](scripts/webapp_openapi/README.md) from the checked
+  application inventory and a verified site. The document pins the source
+  and deployed projection and lists resource, action and session routes (#4123).
+- Discover [deployment preconditions](docs/WEBAPP-CLIENT-V1.md#discover-serving-requirements)
+  and HTTP and HTTPS cookie names in full and scoped Web API inventories (#4124).
+
 ## Support search
 
 - [Rank support passages](examples/support-search/README.md) with a checked

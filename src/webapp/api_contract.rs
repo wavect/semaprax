@@ -136,6 +136,77 @@ pub(super) fn exposed_enums(model: &Model, include_actions: bool) -> BTreeMap<&s
         .collect()
 }
 
+/// Request conditions of the generated server. A `serving_policy` names a
+/// startup switch and its effect, never whether a process enabled it. A null
+/// `get_header` means that no response advertises the policy.
+fn preconditions(accounts: bool) -> Value {
+    let mut conditions = json!({
+        "source":{"header":"X-Semaprax-Source","required":false,"from":"source_digest",
+                  "applies_to":"all_api_requests","mismatch":412,
+                  "mismatch_header":"X-Semaprax-Source-Mismatch"},
+        "csrf":{"header":"X-CSRF-Token","cookie":"csrfSeed","tls_cookie":"__Host-csrfSeed",
+                "from":"csrf","required_on":["POST","PUT","DELETE"],"mismatch":403},
+        "create_ticket":{"issue":{"method":"GET","path":"/api/session/csrf",
+            "header":"X-Semaprax-Create-For","value":"{entity}",
+            "response_header":"X-Semaprax-Create-Ticket"},
+            "header":"X-Semaprax-Create-Ticket","format":"112_lowercase_hex",
+            "required_on":["create_once","create_status"],"missing":428,"rejected":409,
+            "serving_policy":{"flag":"--require-create-ticket","default":false,
+                "additional_required_on":["create"],
+                "get_header":"X-Semaprax-Require-Create-Ticket","value":"1"},
+            "binding":["csrfSeed","session"]},
+        "session":null,
+    });
+    // The digest also covers the title and bundled runtime, which this
+    // source inventory does not fix. Name its origin instead of a value.
+    conditions["projection"] = json!({
+        "header":"X-Semaprax-Projection","required":false,
+        "from":"deployed_schema.projectionDigest",
+        "covers":["source_digest","schema_body_with_title","runtime_files"],
+        "applies_to":"all_api_requests","mismatch":412,
+        "mismatch_header":"X-Semaprax-Source-Mismatch",
+        "serving_policy":{"flag":"--require-projection","default":false,
+            "applies_to":"all_api_requests","except":["readiness"],
+            "missing":412,"get_header":null},
+    });
+    // Without a digest, a guarded action fails its row comparison (412).
+    // The switch refuses unguarded writes earlier (428), including every
+    // ordinary action URL even when the request supplies the row header.
+    conditions["row_match"] = json!({
+        "header":"X-Semaprax-If-Row","required":false,
+        "detail_header":"X-Semaprax-Row",
+        "applies_to":["update","delete","guarded_action"],
+        "required_on":["guarded_action"],"missing":412,"mismatch":412,
+        "serving_policy":{"flag":"--require-row-guards","default":false,
+            "additional_required_on":["update","delete"],"missing":428,
+            "unguarded_action":{"status":428,"even_with_header":true,"use":"guarded_path"},
+            "get_header":"X-Semaprax-Require-Row","value":"1"},
+    });
+    if accounts {
+        let except = ["csrf", "login", "session", "readiness"];
+        conditions["session"] = json!({
+            "header":"X-Semaprax-Session","required":false,"from":"session",
+            "response_header":"X-Semaprax-Session",
+            "cookie":"sid","tls_cookie":"__Host-sid",
+            "except":except,"missing":401,"mismatch":401,
+            "required_on":["sessions","logout_all","logout_others","change_password"],
+            "serving_policy":{"flag":"--require-session-pin","default":false,
+                "applies_to":"all_api_requests","except":except,
+                "missing":401,"get_header":null},
+        });
+    }
+    conditions
+}
+
+/// What only a running process can establish. TLS selects every `tls_cookie`.
+fn serving() -> Value {
+    json!({
+        "active_settings":"not_recorded","default":"flag_absent",
+        "tls":{"flags":["--https-origin","--tls-cert","--tls-key"],"default":false,
+               "cookie_names":"tls_cookie"},
+    })
+}
+
 pub(super) fn render(model: &Model, module: &str, digest: &str, scoped: bool) -> String {
     let entities: Vec<_> = model.entities.iter().map(entity).collect();
     let enums = exposed_enums(model, true);
@@ -143,38 +214,12 @@ pub(super) fn render(model: &Model, module: &str, digest: &str, scoped: bool) ->
         .login
         .as_ref()
         .map(|(entity, login)| json!({"entity":entity,"login":login,"password":{"write_only":true,"min_bytes":8,"required_on_create_outside_setup":true}}));
-    let session = model.login.as_ref().map(|_| {
-        json!({
-            "header":"X-Semaprax-Session","required":false,"from":"session",
-            "except":["csrf","login","session","readiness"],"mismatch":401,
-            "required_on":["sessions","logout_all","logout_others","change_password"],
-        })
-    });
     let mut contract = json!({
         "schema":"semaprax.webapp-api.v1", "source_digest":digest, "module":module,
         "account":account, "enums":enums, "entities":entities,
         "routes":routes(model.login.is_some()),
-        "preconditions":{
-            "source":{"header":"X-Semaprax-Source","required":false,"from":"source_digest",
-                      "applies_to":"all_api_requests","mismatch":412,
-                      "mismatch_header":"X-Semaprax-Source-Mismatch"},
-            "csrf":{"header":"X-CSRF-Token","cookie":"csrfSeed","from":"csrf",
-                    "required_on":["POST","PUT","DELETE"],"mismatch":403},
-            "create_ticket":{"issue":{"method":"GET","path":"/api/session/csrf",
-                "header":"X-Semaprax-Create-For","value":"{entity}",
-                "response_header":"X-Semaprax-Create-Ticket"},
-                "header":"X-Semaprax-Create-Ticket","format":"112_lowercase_hex",
-                "required_on":["create_once","create_status"],"missing":428,"rejected":409,
-                "serving_policy":{"flag":"--require-create-ticket","default":false,
-                    "additional_required_on":["create"],
-                    "get_header":"X-Semaprax-Require-Create-Ticket","value":"1"},
-                "binding":["csrfSeed","session"]},
-            "session":session,
-            "row_match":{"header":"X-Semaprax-If-Row","required":false,
-                         "detail_header":"X-Semaprax-Row",
-                         "applies_to":["update","delete","guarded_action"],
-                         "required_on":["guarded_action"],"mismatch":412}
-        },
+        "preconditions":preconditions(model.login.is_some()),
+        "serving":serving(),
         "authority":{
             "authentication":if model.login.is_some() { "session_cookie_or_setup" } else { "none" },
             "authorization":"server","unreadable_row":404,"denied":403

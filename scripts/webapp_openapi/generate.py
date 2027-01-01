@@ -1,0 +1,130 @@
+"""Emit an OpenAPI document for one verified SEMAPRAX Web deployment."""
+import argparse
+import json
+from pathlib import Path
+import re
+import subprocess
+import sys
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from render import render
+
+MAX_BYTES = 16 * 1024 * 1024
+PINS = re.compile(
+    rb'export const projectionDigest = "(sha256:[0-9a-f]{64})";\n'
+    rb'export const sourceDigest = "(sha256:[0-9a-f]{64})";\n\Z'
+)
+
+
+def inventory(api):
+    """Expand the public inventory independently of schema rendering."""
+    operations = {}
+
+    def add(route, entity=None, *, head=False, guarded=False, field=None):
+        path = route["guarded_path" if guarded else "path"]
+        if entity is not None:
+            path = path.replace("{entity}", entity["path"])
+        if field is not None:
+            path = path.replace("{field}", field)
+        key = (path, "head" if head else route["method"].lower())
+        if key in operations:
+            raise ValueError("duplicate route")
+        operations[key] = str(route["status"])
+
+    for route in api["routes"].values():
+        if "{entity}" in route["path"]:
+            for entity in api["entities"]:
+                add(route, entity)
+        else:
+            add(route)
+            if route.get("head"):
+                add(route, head=True)
+    for entity in api["entities"]:
+        for action in entity["actions"]:
+            add(action)
+            add(action, guarded=True)
+        for field in entity["fields"]:
+            if field["type"] == "upload":
+                add(api["uploads"]["download"], entity, field=field["name"])
+    if "live" in api:
+        add(api["live"])
+    return operations
+
+
+def check_document(api, projection, doc):
+    if (doc["openapi"] != "3.1.0" or doc["x-semaprax-source"] != api["source_digest"]
+            or doc["x-semaprax-projection"] != projection):
+        raise ValueError("unexpected document binding")
+    expected = inventory(api)
+    seen = set()
+    for path, methods in doc["paths"].items():
+        for method, operation in methods.items():
+            if method == "parameters":
+                continue
+            status = expected.pop((path, method), None)
+            if not status or status not in operation["responses"]:
+                raise ValueError("unexpected method, path or response")
+            name = operation["operationId"]
+            if not name or name in seen:
+                raise ValueError("operation name collision")
+            seen.add(name)
+    if expected:
+        raise ValueError("incomplete document")
+
+
+def generate(compiler, source, site, limit=MAX_BYTES, title=None):
+    if not 1 <= limit <= MAX_BYTES:
+        raise ValueError("invalid output budget")
+    command = [str(Path(compiler).resolve(strict=True)), "webapp", str(Path(source).absolute())]
+    directory = Path(site).absolute()
+
+    def invoke(*args):
+        return subprocess.run([*command, *args], stdout=subprocess.PIPE,
+                              stderr=subprocess.DEVNULL, check=True, timeout=30).stdout
+
+    title_args = [] if title is None else ["--title", title]
+    # Trust only the installed compiler and an immutable site. Read the
+    # compiler-owned trailer as bytes. Never import or evaluate schema.js.
+    invoke("--verify-site", str(directory), *title_args)
+    with (directory / "schema.js").open("rb") as schema:
+        schema.seek(-220, 2)
+        pins = PINS.search(schema.read(220))
+    if not pins:
+        raise ValueError("unrecognized projection")
+    projection, source_digest = (value.decode("ascii") for value in pins.groups())
+    raw = invoke("--api", "--json")
+    if len(raw) > MAX_BYTES:
+        raise ValueError("inventory too large")
+    api = json.loads(raw)
+    if api["schema"] != "semaprax.webapp-api.v1" or api["source_digest"] != source_digest:
+        raise ValueError("source changed")
+    doc = render(api, projection)
+    check_document(api, projection, doc)
+    output = (json.dumps(doc, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
+                         allow_nan=False) + "\n").encode()
+    if len(output) > limit:
+        raise ValueError("document exceeds output budget")
+    invoke("--verify-site", str(directory), *title_args)
+    return output
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--compiler", required=True, type=Path)
+    parser.add_argument("--title")
+    parser.add_argument("--max-bytes", type=int, default=MAX_BYTES)
+    parser.add_argument("source", type=Path)
+    parser.add_argument("site", type=Path)
+    args = parser.parse_args()
+    try:
+        output = generate(args.compiler, args.source, args.site, args.max_bytes, args.title)
+    except (OSError, KeyError, TypeError, ValueError, subprocess.SubprocessError) as error:
+        reason = "check the compiler, source and generated site"
+        if type(error) is ValueError:
+            reason = str(error)
+        parser.exit(1, f"Web OpenAPI refused: {reason}\n")
+    sys.stdout.buffer.write(output)
+
+
+if __name__ == "__main__":
+    main()

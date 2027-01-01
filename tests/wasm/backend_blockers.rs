@@ -483,3 +483,35 @@ fn web_exports_report_the_overriding_output_refusal() {
     assert_eq!(blockers(&report)[0]["code"], error.code);
     assert!(!output.exists());
 }
+
+#[test]
+fn profile_admission_uses_the_package_emitter_for_borrowed_slice_exports() {
+    // The checked Project exports a borrowed byte slice. The ordinary
+    // scalar exporter must refuse it even though its Useful Data package works.
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("examples/json-integer/semaprax.toml");
+    semaprax::project::with_authenticated_project(&path, |snapshot| {
+        snapshot.check()?;
+        let revision = snapshot.retain_revision();
+        let exports = revision.manifest().web_exports();
+        let refused = semaprax::wasm::emit_resolved_module_with_scalar_exports(
+            revision.public_api_program(),
+            exports,
+        )
+        .unwrap_err();
+        assert_eq!(refused.code, "SPX-W115", "{}", refused.message);
+        let result = snapshot.explain_profile_build(
+            Some("json.exact.read_document"),
+            semaprax::backend_blockers::Target::Web,
+            4096,
+        )?;
+        assert_eq!(
+            result.decision,
+            semaprax::backend_blockers::Decision::Admitted,
+            "{}",
+            result.report
+        );
+        Ok(())
+    })
+    .unwrap();
+}

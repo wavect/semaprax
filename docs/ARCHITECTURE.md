@@ -700,7 +700,10 @@ expression and operands of [other faults](INTERPRETER-V1.md#locate-a-run-time-fa
 native failure for them. `src/depth_site.rs` owns the opt-in
 [call-depth sites](CALL-DEPTH-SITES-V1.md) of native C and both Core Wasm
 emitters. `src/backend_blockers.rs` records the refusals of those emitters for
-[backend blockers](BACKEND-BLOCKERS-V1.md).
+[backend blockers](BACKEND-BLOCKERS-V1.md). For named Project profiles,
+`src/project/profile_admission.rs` shares native admission and C generation
+with the build. `src/project/npm/snapshot.rs` shares Web package preparation.
+The reporting path stops before reserving output or invoking external tools.
 `src/interpreter/admission_explanation.rs` puts the interpreter's own admission
 check to every reachable expression for [refused entries](INTERPRETER-V1.md#explain-a-refused-entry).
 [Suite coverage](../scripts/verification_audit/SUITE.md)

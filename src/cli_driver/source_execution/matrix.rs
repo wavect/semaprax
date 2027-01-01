@@ -37,6 +37,7 @@ struct Request<'a> {
     target: Target,
     entry: Option<&'a str>,
     max_bytes: usize,
+    revision: Option<&'a str>,
 }
 
 fn explanation(args: &[String]) -> Option<Request<'_>> {
@@ -51,12 +52,15 @@ fn explanation(args: &[String]) -> Option<Request<'_>> {
         "web" | "wasm" => Target::Web,
         _ => return None,
     };
-    let (mut entry, mut max_bytes) = (None, None);
+    let (mut entry, mut max_bytes, mut revision) = (None, None, None);
     for pair in tail.chunks(2) {
         let [flag, value] = pair else { return None };
         match flag.as_str() {
             "--entry" if entry.is_none() && !value.is_empty() && !value.starts_with('-') => {
                 entry = Some(value.as_str());
+            }
+            "--revision" if revision.is_none() && !value.is_empty() && !value.starts_with('-') => {
+                revision = Some(value.as_str())
             }
             "--max-bytes" if max_bytes.is_none() => {
                 let limit = value.parse().ok()?;
@@ -71,6 +75,7 @@ fn explanation(args: &[String]) -> Option<Request<'_>> {
         path,
         target,
         entry,
+        revision,
         max_bytes: max_bytes.unwrap_or(DEFAULT_EXPLANATION_BYTES),
     })
 }
@@ -80,12 +85,25 @@ fn explain(args: &[String]) -> Result<(), u8> {
     let Some(request) = explanation(args) else {
         eprintln!(
             "check requires <project> --targets --target <native|web|wasm> --explain \
-             [--entry <stable-id>] [--max-bytes <1..{MAX_REPORT_BYTES}>]"
+             [--entry <stable-id>] [--revision <revision>] [--max-bytes <1..{MAX_REPORT_BYTES}>]"
         );
         return Err(2);
     };
     let path = &request.path;
+    let current = |revision: &str| {
+        if request
+            .revision
+            .is_some_and(|expected| expected != revision)
+        {
+            return Err(vec![Diagnostic::io(
+                "SPX-G527",
+                "backend explanation revision changed",
+            )]);
+        }
+        Ok(())
+    };
     let of = |linked: &ProjectProgram| {
+        current(linked.report_revision())?;
         explain_project(linked, request.entry, request.target, request.max_bytes)
     };
     let unjoined = || {
@@ -93,12 +111,20 @@ fn explain(args: &[String]) -> Result<(), u8> {
             "SPX-G172",
             "this Project does not run as one program, so its emitter is not explained",
         )
-        .with_help("a `profile`, law sources, test packages or interfaces select another route; `semaprax build` reports its first refusal")
+        .with_help("law sources, test packages or interfaces select another route; `semaprax build` reports its first refusal")
     };
     let checked = project::with_authenticated_project_reporting(
         path,
         |snapshot| {
             snapshot.check()?;
+            if snapshot.manifest().profile().is_some() {
+                current(snapshot.project_revision())?;
+                return snapshot.explain_profile_build(
+                    request.entry,
+                    request.target,
+                    request.max_bytes,
+                );
+            }
             let linked = ProjectProgram::join_checked(snapshot, unjoined)?;
             of(&linked)
         },

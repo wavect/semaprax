@@ -55,7 +55,7 @@ pub struct Explanation {
     pub decision: Decision,
     /// Blockers that the byte limit left out of `report`.
     pub omitted: usize,
-    /// One `semaprax.backend-blockers.v1` JSON object.
+    /// One `semaprax.backend-blockers.v1` or `semaprax.profile-admission.v1` object.
     pub report: String,
 }
 

@@ -86,6 +86,7 @@ pub use package_inspect::{inspect_packages, with_locked_package_inputs};
 mod prepared_interpreter;
 mod process;
 mod profile;
+mod profile_admission;
 mod program_root;
 mod project_lock;
 mod public_api;
@@ -1016,42 +1017,11 @@ impl ProjectSnapshot {
     /// Build the authenticated project entry closure as its profile-selected
     /// Web product.
     pub fn build_web(&mut self, output: &Path) -> Result<(), Vec<Diagnostic>> {
-        if self.manifest.project_profile().is_source_local_future() {
-            return Err(vec![Diagnostic::io(
-                "SPX-W120",
-                "source-local-future.v1 has no Web emitter",
-            )]);
-        }
-        if self.manifest.project_profile() == ProjectProfile::PublicGenericWasmProviderV1 {
-            return Err(vec![Diagnostic::io(
-                "SPX-W120",
-                "public-generic-wasm-provider.v1 has a compiler API for its Core Wasm provider, but no Web package yet",
-            )]);
-        }
-        if self.manifest.has_command_package() {
-            return self.build_command_package(output, WEB_PUBLICATION_SUBJECT);
-        }
-        // Project v2-v7 each have one public JavaScript product: their exact
-        // schema-selected npm/Web package. Keeping `web` and the default route as
-        // aliases avoids a scalar-v1 fallback while `npm` remains the explicit
-        // package-manager spelling. Frozen Project v1 bytes and publication
-        // behavior stay on the scalar route below.
+        // Every other profile has one JavaScript product, selected in
+        // `npm/snapshot.rs`. Frozen Project v1 bytes and publication behavior
+        // stay on the scalar route below.
         if self.manifest.project_profile() != ProjectProfile::ScalarV1 {
-            let prepared = npm::prepare(
-                &self.manifest,
-                &self.public_api_program,
-                &self.project_revision,
-                &self.workspace_revision,
-                self.semantic.graph_digest(),
-                MAX_PROJECT_NPM_BUILD_BYTES,
-            )
-            .map_err(|error| vec![error])?;
-            self.recheck()?;
-            prepared.publish_web(output).map_err(|error| vec![error])?;
-            self.published_subject = Some(WEB_PUBLICATION_SUBJECT);
-            return self
-                .recheck()
-                .map_err(|drift| self.publication_uncertainty(drift));
+            return self.build_profile_web(output);
         }
         let production = self.production_revision();
         let prepared = crate::wasm::prepare_project_web_with_scalar_exports(
@@ -1142,123 +1112,11 @@ impl ProjectSnapshot {
     /// Project v4 re-links pure main from the retained entry program.
     /// Native command adapters use the manifest-selected public closure.
     pub fn build_native(&mut self, output: &Path) -> Result<(), Vec<Diagnostic>> {
-        if self.manifest.project_profile().is_source_local_future() {
-            return Err(vec![Diagnostic::io(
-                "SPX-B116",
-                "source-local-future.v1 has no ordinary native emitter",
-            )]);
-        }
-        if self.manifest.project_profile() == ProjectProfile::PublicGenericWasmProviderV1 {
-            return Err(vec![Diagnostic::io(
-                "SPX-B104",
-                "public-generic-wasm-provider.v1 does not admit native executable publication",
-            )]);
-        }
-        if self.manifest.project_profile().is_filesystem()
-            && (cfg!(windows) || self.manifest.project_profile() != ProjectProfile::FilesystemIoV3)
-        {
-            return Err(vec![Diagnostic::io(
-                "SPX-I308",
-                "filesystem execution requires an explicitly injected provider",
-            )]);
-        }
+        self.admit_native_emission()?;
         let mut destination =
             native_publication::NativeOutput::prepare(output).map_err(|error| vec![error])?;
         let profile = self.manifest.project_profile();
-        let prepared = match profile {
-            ProjectProfile::SourceCommandSelectedFileV1 => {
-                crate::codegen::emit_hir_c_with_selected_file_command(&self.entry_program)
-            }
-            ProjectProfile::SourceCommandSelectedFileResourceV1 => {
-                crate::codegen::emit_hir_c_with_selected_file_resource_command(&self.entry_program)
-            }
-            ProjectProfile::SourceCommandV1 => {
-                crate::codegen::emit_hir_c_with_source_command(&self.entry_program)
-            }
-            ProjectProfile::SourceCommandResourceOutputV1 => {
-                crate::codegen::emit_hir_c_with_source_resource_command(&self.entry_program)
-            }
-            ProjectProfile::UsefulDataCommandV2 => crate::codegen::emit_hir_c_with_native_command(
-                &self.public_api_program,
-                self.manifest.command().unwrap_or(""),
-            ),
-            ProjectProfile::LanguageCommandIoV1 => {
-                crate::codegen::emit_hir_c_with_language_command_io(
-                    &self.public_api_program,
-                    self.manifest.command().unwrap_or(""),
-                )
-            }
-            ProjectProfile::StdinStreamCommandIoV1 => crate::codegen::emit_hir_c_with_stdin_stream(
-                &self.public_api_program,
-                self.manifest.command().unwrap_or(""),
-            ),
-            ProjectProfile::StdinStreamCommandIoV2 => {
-                crate::codegen::emit_hir_c_with_stdin_stream_exit_status(
-                    &self.public_api_program,
-                    self.manifest.command().unwrap_or(""),
-                )
-            }
-            ProjectProfile::StdinStreamTextCommandIoV1 => {
-                crate::codegen::emit_hir_c_with_stdin_stream_text(
-                    &self.public_api_program,
-                    self.manifest.command().unwrap_or(""),
-                )
-            }
-            ProjectProfile::StdinStreamDataCommandIoV1 => {
-                crate::codegen::emit_hir_c_with_stdin_stream_data(
-                    &self.public_api_program,
-                    self.manifest.command().unwrap_or(""),
-                )
-            }
-            ProjectProfile::StdinStreamDataCommandIoV2 => {
-                crate::codegen::emit_hir_c_with_stdin_stream_records(
-                    &self.public_api_program,
-                    self.manifest.command().unwrap_or(""),
-                )
-            }
-            ProjectProfile::StdinStreamOwnedDataCommandIoV1 => {
-                crate::codegen::emit_hir_c_with_stdin_stream_owned_data(
-                    &self.public_api_program,
-                    self.manifest.command().unwrap_or(""),
-                )
-            }
-            ProjectProfile::StdinStreamCollectionRecordCommandIoV1 => {
-                crate::codegen::emit_hir_c_with_stdin_stream_collection_records(
-                    &self.public_api_program,
-                    self.manifest.command().unwrap_or(""),
-                )
-            }
-            ProjectProfile::StdinStreamNestedOutcomeCommandIoV1 => {
-                crate::codegen::emit_hir_c_with_stdin_stream_nested_outcomes(
-                    &self.public_api_program,
-                    self.manifest.command().unwrap_or(""),
-                )
-            }
-            ProjectProfile::LineCommandIoV1 => crate::codegen::emit_hir_c_with_line_command_io(
-                &self.public_api_program,
-                self.manifest.command().unwrap_or(""),
-            ),
-            ProjectProfile::NetworkCommandIoV1 => crate::codegen::emit_hir_c_with_network_io(
-                &self.public_api_program,
-                self.manifest.command().unwrap_or(""),
-            ),
-            ProjectProfile::HttpsCommandIoV1 => crate::codegen::emit_hir_c_with_https_io(
-                &self.public_api_program,
-                self.manifest.command().unwrap_or(""),
-            ),
-            ProjectProfile::UsefulDataCommandV1 => {
-                crate::hir::LinkedCommandGenerics::native_main(&self.entry_program)
-                    .and_then(|main| crate::codegen::emit_hir_c(&main))
-            }
-            ProjectProfile::FilesystemIoV3 => {
-                crate::codegen::emit_hir_c_with_filesystem_process_v3(
-                    &self.public_api_program,
-                    self.manifest.command().unwrap_or(""),
-                )
-            }
-            _ => crate::codegen::emit_hir_c(&self.production_revision().entry_program),
-        }
-        .map_err(|error| vec![error])?;
+        let prepared = self.prepare_native_emission()?;
         self.recheck()?;
         if matches!(
             profile,

@@ -284,8 +284,9 @@ across revisions or toolchain classes.
 Profile-specific backend checks, platform restrictions, tool availability
 and publication rules remain in force during an actual build.
 Add `--explain` to a focused `native`, `web` or `wasm` query to run its emitter
-in memory and see every [backend blocker](BACKEND-BLOCKERS-V1.md) with its call
-paths, in another schema. The matrix
+in memory. The [backend explanation](BACKEND-BLOCKERS-V1.md) reports
+scalar call paths or the first refusal from a named profile. Pass
+`--revision REVISION` to reject a stale selection. The matrix
 does not specify a CPU instruction level. The [separate ELF metadata
 reader](ELF-ISA-V1.md) inspects a supplied x86-64 artifact after a build.
 

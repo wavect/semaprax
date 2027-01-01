@@ -198,7 +198,8 @@ impl ProjectProgram {
         Ok(linked)
     }
 
-    pub(crate) fn report_revision(&self) -> &str {
+    /// The revision emitted by a checked Project report, or the join revision when no snapshot exists.
+    pub fn report_revision(&self) -> &str {
         self.checked_revision.as_deref().unwrap_or(&self.revision)
     }
 

@@ -2,12 +2,12 @@
 
 Audience: agents that select a build target, compiler integrators and reviewers.
 
-Status: read-only command for Projects without a `profile`, and a library API.
+The read-only command supports both scalar and profiled Projects.
 The focused gates are `tests/projections/build_matrix.rs` for the command and
 `tests/wasm/backend_blockers.rs` for the library. Focused local checks passed for the command, the `Web` target,
 routes and `detach`.
 
-An ordinary build stops at its first refusal. This report runs the same emitter
+An ordinary build stops at its first refusal. The scalar report runs the same emitter
 past a refused declaration and shows each one, with the call paths from the
 selected entry. It drops all emitted bytes, writes nothing, grants no effect and
 starts no process.
@@ -31,6 +31,53 @@ a diagnostic, and 2 a usage error. `revision` is the one that
 `check <project> --json` prints. Without `--explain`, `check --targets` still
 answers from the manifest alone.
 
+Use `--revision REVISION` with the revision from a previous check to reject
+source drift before lowering. This option applies to both report schemas.
+A revision mismatch returns `SPX-G527`.
+
+## Profiled Projects
+
+```sh
+semaprax check examples/source-command-project --targets --target native --explain
+semaprax check examples/json-integer --targets --target web --explain --entry json.exact.read_document
+```
+
+For a checked Project with a named profile the command returns
+`semaprax.profile-admission.v1`. The library entry point is
+`ProjectSnapshot::explain_profile_build` on a checked snapshot. Use
+`Target::Web` for the Web package. The CLI alias `wasm` selects that same
+package. Bare Core Wasm is outside this API.
+
+- The report binds the held Project revision, target, profile, selected
+  `entry` and all build `entries`. A command selects its declared function.
+  Other native builds use the entry program. Web exports are evaluated
+  together. Select one explicitly when there are several. An empty internal
+  library export set has a null entry.
+- If the target matrix excludes the family, `manifest.code` is `SPX-J122`
+  and `source.status` is `unobserved`. Otherwise the build's in-memory
+  preparation determines `decision`. For example, a borrowed byte slice
+  export can be admitted by Useful Data while scalar exports refuse it.
+- `source` gives the first profile refusal, including the code, message
+  and location when supplied by the emitter. This schema does not enumerate
+  call paths. A missing emitter is a build refusal. For instance, a local
+  future profile cannot produce an ordinary native executable (`SPX-B116`).
+- `host.required` lists declared capabilities. Host availability, external
+  tools and output publication stay unobserved, including platform-specific
+  publication checks. No output reservation, C compiler or linker runs.
+  An oversized report returns `SPX-G004` without a partial decision.
+
+| Target | Profile dispatch shared with the build |
+| --- | --- |
+| Native | Source, data, language, stream, line, network, HTTPS and filesystem commands use their existing C emitters. Other admitted profiles use the production entry program. Platform and provider refusals precede emission. |
+| Web | Stream and Web-enabled source commands use the stream package. The remaining admitted profiles use their npm package preparation, including text, data and owned API profiles. |
+| Both | Local future profiles and the public generic Wasm provider have no ordinary native or Web package emitter. |
+
+[Focused comparisons](../scripts/test-profile-admission.py) use a native
+source command, a Useful Data Web package, a profile refusal, a target
+matrix change and a stale revision. Run with absolute `SPX` and `TMPDIR`.
+The [library test](../tests/wasm/backend_blockers.rs) contrasts the two
+exporters on the same checked byte-slice declaration.
+
 ## Library
 
 `semaprax::backend_blockers::explain` takes a parsed program, the expected
@@ -51,7 +98,7 @@ of what was left out.
 
 ## Report
 
-The report is one `semaprax.backend-blockers.v1` JSON object.
+The scalar report is one `semaprax.backend-blockers.v1` JSON object.
 
 - `decision` is `admitted`, `blocked` or `incomplete`. It is `incomplete` when
   the source is admitted but the manifest names a `profile`, because a profile
@@ -135,11 +182,10 @@ returns its ordinary diagnostics. Reports never exceed 1 MiB.
 - No authored program is known that checks and is then refused in its lifted
   body. The export profile refuses closures in the parent, before they are
   lifted.
-- Command, text, data and component profiles and the npm, OCI and Rust targets
-  have other emitters or further checks. `admitted` says nothing about them, nor
-  about a C compiler, linker or host. The command refuses these targets, and a
-  Project with a `profile`, law sources or test packages.
-- The command always explains the Project joined into one program. `build` first
+- The scalar library alone cannot observe a profile emitter. Use the checked
+  snapshot route for a named profile. The command does not offer npm, OCI
+  or Rust targets. Law sources or test packages can prevent a scalar join.
+- The scalar command explains the Project joined into one program. `build` first
   tries the scalar Project linker and joins only after some of its refusals, so a
   limit of that linker alone is not in the report. If ordinary checking
   rejects a scalar Web export with `SPX-W115`, the command returns that
@@ -149,7 +195,7 @@ returns its ordinary diagnostics. Reports never exceed 1 MiB.
   that is then unreached still refuses the module unless it is one of the forms
   that `build` leaves out; delete it otherwise. Ask again after each change.
 - In `explain`, the revision binds the program only. The caller must take the
-  manifest and program from the same authenticated Project. The command
+  manifest and program from the same authenticated Project. The scalar command
   joins the sources held in one authenticated snapshot or uses the revision
   of the join.
 - The command gate compares two `yields` blockers, a diamond, a cycle, an

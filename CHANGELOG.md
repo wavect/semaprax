@@ -1,3 +1,14 @@
+## Inspect release bundles and process supplied documents
+
+- Read and update a [bounded YAML subset](std/yaml/README.md), including
+  literal blocks, exact numeric spelling and duplicate-key refusals (#4045).
+- [Inspect TAR members](std/tar/README.md), frame and decode one GZIP
+  member and compare a release manifest without extraction (#4046).
+- [Scan XML chunks](std/xml/README.md) with a namespace-aware selector.
+  The cursor distinguishes a requested stop from complete validation (#4054).
+- [Compare document fingerprints](std/simhash/README.md) locally and review
+  likely repeats before sending text to an embedding service (#4055).
+
 ## Compare scalar proofs with the selected runtime status
 
 - A single-file native build without permits can request

@@ -13596,6 +13596,290 @@
     {
       "declarations": [
         {
+          "description": [
+            "64-bit SimHash, scheme 1. A close distance marks two documents for review; it",
+            "never establishes equality, identity or authority. Nothing allocates: sixteen",
+            "words hold 64 counters of 16 bits each.",
+            "`status` is 0 ready, 1 no tokens, 2 over 32,768 bytes, 3 over 4,096 tokens.",
+            "`bits` and `tokens` are zero unless the status is 0."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "record Fingerprint {",
+            "    scheme: i64,",
+            "    status: i64,",
+            "    tokens: i64,",
+            "    bits: i64,",
+            "}"
+          ],
+          "id": "std.simhash.fingerprint",
+          "kind": "record",
+          "name": "Fingerprint",
+          "requires": 0
+        },
+        {
+          "description": [
+            "The version of tokenization, hashing and voting together."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn scheme_version() -> i64"
+          ],
+          "id": "std.simhash.scheme_version",
+          "kind": "function",
+          "name": "scheme_version",
+          "requires": 0
+        },
+        {
+          "description": [
+            "The fingerprint of the viewed bytes, normally UTF-8 text. Each occurrence of a",
+            "token has weight one. Over-limit input is refused, never truncated."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn compute(data: borrow Slice<u8>) -> Fingerprint"
+          ],
+          "id": "std.simhash.compute",
+          "kind": "function",
+          "name": "compute",
+          "requires": 0
+        },
+        {
+          "description": [
+            "The number of differing bits, 0 to 64. The sign bit counts like any other."
+          ],
+          "effects": [],
+          "ensures": 1,
+          "head": [
+            "fn distance(left: i64, right: i64) -> i64",
+            "    ensures result >= 0 && result <= 64"
+          ],
+          "id": "std.simhash.distance",
+          "kind": "function",
+          "name": "distance",
+          "requires": 0
+        },
+        {
+          "description": [
+            "True when both fingerprints are ready and use the same scheme."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn comparable(left: Fingerprint, right: Fingerprint) -> bool"
+          ],
+          "id": "std.simhash.comparable",
+          "kind": "function",
+          "name": "comparable",
+          "requires": 0
+        },
+        {
+          "description": [
+            "True when a person should review the two documents together. Refused and empty",
+            "documents are never likely repeats, not even of themselves."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn likely_repeat(left: Fingerprint, right: Fingerprint, threshold: i64) -> bool",
+            "    requires threshold >= 0 && threshold <= 64"
+          ],
+          "id": "std.simhash.likely_repeat",
+          "kind": "function",
+          "name": "likely_repeat",
+          "requires": 1
+        }
+      ],
+      "dependency": "std.simhash = \"^0.1.0\"",
+      "module": "std.simhash",
+      "package": "std/simhash",
+      "required_profile": "owned-data-api.v1",
+      "status": "partial",
+      "targets": [
+        "interpreter",
+        "native-c11",
+        "core-wasm"
+      ],
+      "tier": "alloc"
+    },
+    {
+      "declarations": [
+        {
+          "description": [
+            "Bounded GZIP and TAR over bytes the caller supplies. Nothing here opens a",
+            "path or extracts an entry. Fault codes: 0 none, 1 malformed or truncated,",
+            "2 limit exceeded, 3 unsupported format, 4 ambiguous path, 5 refused path,",
+            "6 malformed compressed data, 7 CRC mismatch, 8 no such entry.",
+            "One member. Offsets are into the archive view. The path is the prefix, a",
+            "slash when the prefix is not empty, and the name. `fault` is zero exactly",
+            "when the other fields are meaningful."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "record Entry {",
+            "    prefix_start: usize,",
+            "    prefix_length: usize,",
+            "    name_start: usize,",
+            "    name_length: usize,",
+            "    directory: bool,",
+            "    content_start: usize,",
+            "    size: usize,",
+            "    fault: usize,",
+            "}"
+          ],
+          "id": "std.tar.entry",
+          "kind": "record",
+          "name": "Entry",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Complete bytes, or an empty owner and a nonzero fault."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "record Content {",
+            "    data: Bytes,",
+            "    fault: usize,",
+            "}"
+          ],
+          "id": "std.tar.content",
+          "kind": "record",
+          "name": "Content",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Decode a GZIP stream of exactly one member. At most 131,072 bytes in and out.",
+            "The trailer's size bounds the output before it is allocated. A second member",
+            "or trailing bytes, even zeros, are refused, as are a wrong size and CRC."
+          ],
+          "effects": [],
+          "ensures": 1,
+          "head": [
+            "fn decompress(source: borrow Slice<u8>) -> Content",
+            "    ensures result.fault <= 8usize"
+          ],
+          "id": "std.tar.decompress",
+          "kind": "function",
+          "name": "decompress",
+          "requires": 0
+        },
+        {
+          "description": [
+            "One deterministic GZIP member of stored blocks: no name, a zero timestamp and",
+            "an unknown system. It frames the data without making it smaller. Inputs above",
+            "131,044 bytes, whose member would pass 131,072, are refused."
+          ],
+          "effects": [],
+          "ensures": 1,
+          "head": [
+            "fn compress(source: borrow Slice<u8>) -> Content",
+            "    ensures result.fault == 0usize || result.fault == 2usize"
+          ],
+          "id": "std.tar.compress",
+          "kind": "function",
+          "name": "compress",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Validate every header, path pair and padding byte and the end of the archive",
+            "before any member is exposed. Zero means each entry below `entry_count` is",
+            "readable. At most 1,048,576 bytes, 256 members and 2,097,152 comparison units."
+          ],
+          "effects": [],
+          "ensures": 1,
+          "head": [
+            "fn inspect(archive: borrow Slice<u8>) -> usize",
+            "    ensures result <= 5usize"
+          ],
+          "id": "std.tar.inspect",
+          "kind": "function",
+          "name": "inspect",
+          "requires": 0
+        },
+        {
+          "description": [
+            "The number of members, or zero for an archive `inspect` refuses."
+          ],
+          "effects": [],
+          "ensures": 1,
+          "head": [
+            "fn entry_count(archive: borrow Slice<u8>) -> usize",
+            "    ensures result <= 256usize"
+          ],
+          "id": "std.tar.entry-count",
+          "kind": "function",
+          "name": "entry_count",
+          "requires": 0
+        },
+        {
+          "description": [
+            "The member at `index` in archive order, or its refusal."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn entry_at(archive: borrow Slice<u8>, index: usize) -> Entry"
+          ],
+          "id": "std.tar.entry-at",
+          "kind": "function",
+          "name": "entry_at",
+          "requires": 0
+        },
+        {
+          "description": [
+            "The member with exactly these path bytes, including the slash a directory was",
+            "stored with. Fault 8 means a valid archive has no such member."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn find(archive: borrow Slice<u8>, path: borrow Slice<u8>) -> Entry"
+          ],
+          "id": "std.tar.find",
+          "kind": "function",
+          "name": "find",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Copy one member into a fresh owner. A member above 131,072 bytes is refused",
+            "and stays readable in place through its `content_start` and `size`."
+          ],
+          "effects": [],
+          "ensures": 1,
+          "head": [
+            "fn read(archive: borrow Slice<u8>, index: usize) -> Content",
+            "    ensures result.fault <= 8usize"
+          ],
+          "id": "std.tar.read",
+          "kind": "function",
+          "name": "read",
+          "requires": 0
+        }
+      ],
+      "dependency": "std.tar = \"^0.1.0\"",
+      "module": "std.tar",
+      "package": "std/tar",
+      "required_profile": "owned-data-api.v1",
+      "status": "partial",
+      "targets": [
+        "interpreter",
+        "native-c11",
+        "core-wasm"
+      ],
+      "tier": "alloc"
+    },
+    {
+      "declarations": [
+        {
           "description": [],
           "effects": [],
           "ensures": 1,
@@ -15792,7 +16076,8 @@
             "is the node count or, from 16777216, a fault code. `data` holds 21-byte rows",
             "of seven little-endian fields. Row 0 holds the document length. Row `n + 1`",
             "holds for node `n` the kind, parent + 1, the first node after its subtree,",
-            "start, end, size and namespace + 1."
+            "start, end, size and namespace + 1. A scan uses the same record with its own",
+            "layout, described at `scan_default_limits`."
           ],
           "effects": [],
           "ensures": 0,
@@ -15822,6 +16107,24 @@
           "id": "std.xml.content",
           "kind": "record",
           "name": "Content",
+          "requires": 0
+        },
+        {
+          "description": [
+            "The limits of one scan. `retained` bounds the document bytes held at a time."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "record ScanLimits {",
+            "    bytes: i64,",
+            "    depth: i64,",
+            "    retained: i64,",
+            "}"
+          ],
+          "id": "std.xml.scan-limits",
+          "kind": "record",
+          "name": "ScanLimits",
           "requires": 0
         },
         {
@@ -16124,11 +16427,622 @@
           "kind": "function",
           "name": "attribute_namespace",
           "requires": 0
+        },
+        {
+          "description": [
+            "Incremental scanning. A scan is a `Tree` whose row 0 holds 1 at offset 3; a",
+            "parsed tree holds 0 there, so neither is accepted in place of the other. Its",
+            "rows are the open elements only, and `position` is their number. Bytes from",
+            "1428 are the window: the start tags of the open elements, then the selected",
+            "element if any, then the construct being read. Three spare bytes end it. The",
+            "namespace, attribute and nesting rules above read that window as a document.",
+            "Fields: 6 status, 9 fault, 12 bytes accepted, 15 window end, 18 start of the",
+            "current construct, 1365 chunk bytes taken, 1368 chunk length, 1371 state of",
+            "`next_state`, 1374 depth and 1377 start of the selected element, 1380 largest",
+            "window end, 1383 whether a root was seen, 1386 depth limit, 1389 byte limit,",
+            "1398 selected elements, 1401 whether a declaration may follow, 1404 window",
+            "limit and 1407 fault offset. Status 5 is internal and means running.",
+            "The result here is the largest scan limits this package admits."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn scan_default_limits() -> ScanLimits"
+          ],
+          "id": "std.xml.scan-default-limits",
+          "kind": "function",
+          "name": "scan_default_limits",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Begin a scan. All storage is allocated here. Limits outside zero to",
+            "`scan_default_limits` give a refused scan with fault 2."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn scan_open(limits: ScanLimits) -> Tree"
+          ],
+          "id": "std.xml.scan-open",
+          "kind": "function",
+          "name": "scan_open",
+          "requires": 0
+        },
+        {
+          "description": [
+            "0 needs the next chunk, 1 an element is selected, 2 the whole document was",
+            "validated, 3 stopped on request without judging the rest, 4 refused."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn scan_status(scan: borrow Tree) -> i64"
+          ],
+          "id": "std.xml.scan-status",
+          "kind": "function",
+          "name": "scan_status",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Zero unless the status is 4. Fault 8 is a call out of order."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn scan_fault(scan: borrow Tree) -> i64"
+          ],
+          "id": "std.xml.scan-fault",
+          "kind": "function",
+          "name": "scan_fault",
+          "requires": 0
+        },
+        {
+          "description": [
+            "The document bytes accepted so far."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn scan_visited(scan: borrow Tree) -> i64"
+          ],
+          "id": "std.xml.scan-visited",
+          "kind": "function",
+          "name": "scan_visited",
+          "requires": 0
+        },
+        {
+          "description": [
+            "The document offset of the fault, or the number of bytes accepted."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn scan_offset(scan: borrow Tree) -> i64"
+          ],
+          "id": "std.xml.scan-offset",
+          "kind": "function",
+          "name": "scan_offset",
+          "requires": 0
+        },
+        {
+          "description": [
+            "The number of elements selected so far."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn scan_matches(scan: borrow Tree) -> i64"
+          ],
+          "id": "std.xml.scan-matches",
+          "kind": "function",
+          "name": "scan_matches",
+          "requires": 0
+        },
+        {
+          "description": [
+            "The most document bytes held at one time."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn scan_retained(scan: borrow Tree) -> i64"
+          ],
+          "id": "std.xml.scan-retained",
+          "kind": "function",
+          "name": "scan_retained",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Read on until an element with this expanded name is complete or the chunk is",
+            "used up. After status 1 pass the same chunk again; after status 0 pass the",
+            "next one. An element inside a selected element is not selected itself. A",
+            "finished or refused scan is returned unchanged."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn scan_next(scan: own Tree, chunk: borrow Slice<u8>, space: borrow Slice<u8>, local: borrow Slice<u8>) -> Tree"
+          ],
+          "id": "std.xml.scan-next",
+          "kind": "function",
+          "name": "scan_next",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Declare the end of the input. Status 2 means the whole document is valid; an",
+            "incomplete document is fault 3 at its length."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn scan_finish(scan: own Tree) -> Tree"
+          ],
+          "id": "std.xml.scan-finish",
+          "kind": "function",
+          "name": "scan_finish",
+          "requires": 0
+        },
+        {
+          "description": [
+            "End the scan here. Status 3 says nothing about the bytes after",
+            "`scan_visited`. A selected element stays readable."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn scan_stop(scan: own Tree) -> Tree"
+          ],
+          "id": "std.xml.scan-stop",
+          "kind": "function",
+          "name": "scan_stop",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Whether the selected element has this attribute with this decoded value. It",
+            "does not allocate, so a loop over the matches can call it."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn scan_attribute_is(scan: borrow Tree, space: borrow Slice<u8>, local: borrow Slice<u8>, expected: borrow Slice<u8>) -> bool"
+          ],
+          "id": "std.xml.scan-attribute-is",
+          "kind": "function",
+          "name": "scan_attribute_is",
+          "requires": 0
+        },
+        {
+          "description": [
+            "The selected element as a document of its own: the start tags of its",
+            "ancestors, its source bytes, and end tags for the ancestors. -1 without one."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn scan_element_size(scan: borrow Tree) -> i64"
+          ],
+          "id": "std.xml.scan-element-size",
+          "kind": "function",
+          "name": "scan_element_size",
+          "requires": 0
+        },
+        {
+          "description": [
+            "One byte of that document, or -1 outside it."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn scan_element_byte(scan: borrow Tree, index: i64) -> i64"
+          ],
+          "id": "std.xml.scan-element-byte",
+          "kind": "function",
+          "name": "scan_element_byte",
+          "requires": 0
+        },
+        {
+          "description": [
+            "That document in a fresh owner, ready for `parse`. Fault 8 means that no",
+            "element is selected and fault 2 that it is larger than `parse` admits."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn scan_element(scan: borrow Tree) -> Content"
+          ],
+          "id": "std.xml.scan-element",
+          "kind": "function",
+          "name": "scan_element",
+          "requires": 0
         }
       ],
       "dependency": "std.xml = \"^0.1.0\"",
       "module": "std.xml",
       "package": "std/xml",
+      "required_profile": "owned-data-api.v1",
+      "status": "partial",
+      "targets": [
+        "interpreter",
+        "native-c11",
+        "core-wasm"
+      ],
+      "tier": "alloc"
+    },
+    {
+      "declarations": [
+        {
+          "description": [
+            "A bounded block-style subset of YAML 1.2 over bytes the caller supplies. No",
+            "path is opened and nothing is executed or expanded. Fault codes: 0 none,",
+            "1 malformed UTF-8 or forbidden character, 2 limit exceeded, 3 malformed",
+            "syntax, 4 YAML outside this subset, 5 tag, anchor, alias or merge key,",
+            "6 duplicate key, 8 no such node.",
+            "Internal functions return an offset or a size, or a negated fault code.",
+            "The limits of one parse. Each may be lowered from `default_limits`; a larger",
+            "value is refused with fault 2. The root container has depth 1."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "record Limits {",
+            "    bytes: i64,",
+            "    depth: i64,",
+            "    nodes: i64,",
+            "}"
+          ],
+          "id": "std.yaml.limits",
+          "kind": "record",
+          "name": "Limits",
+          "requires": 0
+        },
+        {
+          "description": [
+            "The node table of one document. Read it with the functions below: `position`",
+            "is the node count or, from 16777216, a fault code. `data` holds 30-byte rows",
+            "of ten little-endian fields. Row 0 holds the document length and the fault",
+            "offset. Row `n + 1` holds for node `n` the kind, parent + 1, the first node",
+            "after its subtree, start, end, key start, key end, column or literal",
+            "indentation, scalar style and key fingerprint. Styles are 0 plain, 1 single",
+            "quoted, 2 double quoted, 3 literal block and 4 absent."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "record Tree {",
+            "    data: Bytes,",
+            "    position: usize,",
+            "}"
+          ],
+          "id": "std.yaml.tree",
+          "kind": "record",
+          "name": "Tree",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Result bytes, or an empty owner and a nonzero fault."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "record Content {",
+            "    data: Bytes,",
+            "    fault: i64,",
+            "}"
+          ],
+          "id": "std.yaml.content",
+          "kind": "record",
+          "name": "Content",
+          "requires": 0
+        },
+        {
+          "description": [
+            "The number of nodes, or zero for a refused document."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn node_count(tree: borrow Tree) -> i64"
+          ],
+          "id": "std.yaml.node-count",
+          "kind": "function",
+          "name": "node_count",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Zero when the document was admitted."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn parse_fault(tree: borrow Tree) -> i64"
+          ],
+          "id": "std.yaml.parse-fault",
+          "kind": "function",
+          "name": "parse_fault",
+          "requires": 0
+        },
+        {
+          "description": [
+            "The byte offset of the fault, or -1 when the document was admitted."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn fault_offset(tree: borrow Tree) -> i64"
+          ],
+          "id": "std.yaml.fault-offset",
+          "kind": "function",
+          "name": "fault_offset",
+          "requires": 0
+        },
+        {
+          "description": [
+            "The line of an offset, counted from 1."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn line_at(document: borrow Slice<u8>, offset: i64) -> i64"
+          ],
+          "id": "std.yaml.line-at",
+          "kind": "function",
+          "name": "line_at",
+          "requires": 0
+        },
+        {
+          "description": [
+            "The byte column of an offset, counted from 1."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn column_at(document: borrow Slice<u8>, offset: i64) -> i64"
+          ],
+          "id": "std.yaml.column-at",
+          "kind": "function",
+          "name": "column_at",
+          "requires": 0
+        },
+        {
+          "description": [
+            "The largest limits this package admits."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn default_limits() -> Limits"
+          ],
+          "id": "std.yaml.default-limits",
+          "kind": "function",
+          "name": "default_limits",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Validate the whole document and index its nodes in document order. A refused",
+            "document gives an empty tree; `parse_fault` has the reason and `fault_offset`",
+            "the place. The tree holds offsets only, so later calls need the same document",
+            "bytes again."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn parse(document: borrow Slice<u8>, limits: Limits) -> Tree"
+          ],
+          "id": "std.yaml.parse",
+          "kind": "function",
+          "name": "parse",
+          "requires": 0
+        },
+        {
+          "description": [
+            "1 for a mapping, 2 for a sequence, 3 for a scalar, 0 for no such node."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn node_kind(tree: borrow Tree, node: i64) -> i64"
+          ],
+          "id": "std.yaml.node-kind",
+          "kind": "function",
+          "name": "node_kind",
+          "requires": 0
+        },
+        {
+          "description": [
+            "The byte offset where a node is written, or -1."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn node_offset(tree: borrow Tree, node: i64) -> i64"
+          ],
+          "id": "std.yaml.node-offset",
+          "kind": "function",
+          "name": "node_offset",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Each navigation function gives a node index or -1."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn node_parent(tree: borrow Tree, node: i64) -> i64"
+          ],
+          "id": "std.yaml.parent",
+          "kind": "function",
+          "name": "node_parent",
+          "requires": 0
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn first_child(tree: borrow Tree, node: i64) -> i64"
+          ],
+          "id": "std.yaml.first-child",
+          "kind": "function",
+          "name": "first_child",
+          "requires": 0
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn next_sibling(tree: borrow Tree, node: i64) -> i64"
+          ],
+          "id": "std.yaml.next-sibling",
+          "kind": "function",
+          "name": "next_sibling",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Whether `node` is a mapping value with this decoded key."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn key_is(document: borrow Slice<u8>, tree: borrow Tree, node: i64, name: borrow Slice<u8>) -> bool"
+          ],
+          "id": "std.yaml.key-is",
+          "kind": "function",
+          "name": "key_is",
+          "requires": 0
+        },
+        {
+          "description": [
+            "The value of this key in a mapping, or -1."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn find_key(document: borrow Slice<u8>, tree: borrow Tree, mapping: i64, name: borrow Slice<u8>) -> i64"
+          ],
+          "id": "std.yaml.find-key",
+          "kind": "function",
+          "name": "find_key",
+          "requires": 0
+        },
+        {
+          "description": [
+            "1 null, 2 boolean, 3 integer, 4 float and 5 string by the YAML 1.2 core",
+            "schema, or 0 for another node. `on`, `off`, `yes` and `no` are strings. The",
+            "text of a number is never converted."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn scalar_type(document: borrow Slice<u8>, tree: borrow Tree, node: i64) -> i64"
+          ],
+          "id": "std.yaml.scalar-type",
+          "kind": "function",
+          "name": "scalar_type",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Compare the decoded text of a scalar without allocating."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn scalar_is(document: borrow Slice<u8>, tree: borrow Tree, node: i64, expected: borrow Slice<u8>) -> bool"
+          ],
+          "id": "std.yaml.scalar-is",
+          "kind": "function",
+          "name": "scalar_is",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Write the whole document in one canonical form: block style, two spaces per",
+            "level, strings in double quotes and no comments. Equal trees give equal bytes,",
+            "and encoding the result again changes nothing."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn encode(document: borrow Slice<u8>, tree: borrow Tree) -> Content"
+          ],
+          "id": "std.yaml.encode",
+          "kind": "function",
+          "name": "encode",
+          "requires": 0
+        },
+        {
+          "description": [
+            "The decoded text of a scalar, whatever its type. An absent value is empty."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn read_scalar(document: borrow Slice<u8>, tree: borrow Tree, node: i64) -> Content"
+          ],
+          "id": "std.yaml.read-scalar",
+          "kind": "function",
+          "name": "read_scalar",
+          "requires": 0
+        },
+        {
+          "description": [
+            "The decoded key of a mapping value."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn read_key(document: borrow Slice<u8>, tree: borrow Tree, node: i64) -> Content"
+          ],
+          "id": "std.yaml.read-key",
+          "kind": "function",
+          "name": "read_key",
+          "requires": 0
+        },
+        {
+          "description": [
+            "A copy of the document in which one scalar is this string, in double quotes.",
+            "Every other byte, comments included, is unchanged."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn replace_text(document: borrow Slice<u8>, tree: borrow Tree, node: i64, value: borrow Slice<u8>) -> Content"
+          ],
+          "id": "std.yaml.replace-text",
+          "kind": "function",
+          "name": "replace_text",
+          "requires": 0
+        },
+        {
+          "description": [
+            "The same with a null, boolean or number written exactly as given. Other text",
+            "is fault 3."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn replace_plain(document: borrow Slice<u8>, tree: borrow Tree, node: i64, value: borrow Slice<u8>) -> Content"
+          ],
+          "id": "std.yaml.replace-plain",
+          "kind": "function",
+          "name": "replace_plain",
+          "requires": 0
+        }
+      ],
+      "dependency": "std.yaml = \"^0.1.0\"",
+      "module": "std.yaml",
+      "package": "std/yaml",
       "required_profile": "owned-data-api.v1",
       "status": "partial",
       "targets": [

@@ -1,0 +1,102 @@
+module std.simhash.tests;
+use type @id("std.simhash.fingerprint") from std.simhash as Fingerprint;
+use function @id("std.simhash.scheme_version") from std.simhash as scheme_version;
+use function @id("std.simhash.compute") from std.simhash as compute;
+use function @id("std.simhash.distance") from std.simhash as distance;
+use function @id("std.simhash.comparable") from std.simhash as comparable;
+use function @id("std.simhash.likely_repeat") from std.simhash as likely_repeat;
+
+@id("std.simhash.tests.distances")
+fn distances() -> i64
+{
+    let lowest = -9223372036854775808;
+    let highest = 9223372036854775807;
+    let mut failures = 0;
+    failures = failures + if distance(0, 0) == 0 { 0 } else { 1 };
+    failures = failures + if distance(5, 3) == 2 { 0 } else { 1 };
+    failures = failures + if distance(0, -1) == 64 { 0 } else { 1 };
+    failures = failures + if distance(lowest, 0) == 1 { 0 } else { 1 };
+    failures = failures + if distance(lowest, highest) == 64 { 0 } else { 1 };
+    failures = failures + if distance(highest, -1) == 1 { 0 } else { 1 };
+    failures = failures + if distance(4294967296, 2147483648) == 2 { 0 } else { 1 };
+    failures
+}
+
+@id("std.simhash.tests.empty")
+fn empty() -> i64
+{
+    let none_text = str"";
+    let none = compute(str_as_bytes(none_text));
+    let marks_text = str" .,;-_!? ";
+    let marks = compute(str_as_bytes(marks_text));
+    let mut failures = 0;
+    failures = failures + if none.status == 1 && none.tokens == 0 && none.bits == 0 { 0 } else { 1 };
+    failures = failures + if marks.status == 1 && marks.scheme == scheme_version() { 0 } else { 1 };
+    failures = failures + if !comparable(none, none) { 0 } else { 1 };
+    failures = failures + if !likely_repeat(none, marks, 64) { 0 } else { 1 };
+    failures
+}
+
+// Two tokens tie wherever they differ, and a tie leaves the bit clear. Three
+// distinct tokens give the bitwise majority.
+@id("std.simhash.tests.voting")
+fn voting() -> i64
+{
+    let a_text = str"alpha";
+    let b_text = str"beta";
+    let c_text = str"gamma";
+    let pair_text = str"alpha beta";
+    let triple_text = str"gamma alpha beta";
+    let heavy_text = str"alpha beta alpha";
+    let a = compute(str_as_bytes(a_text));
+    let b = compute(str_as_bytes(b_text));
+    let c = compute(str_as_bytes(c_text));
+    let pair = compute(str_as_bytes(pair_text));
+    let triple = compute(str_as_bytes(triple_text));
+    let heavy = compute(str_as_bytes(heavy_text));
+    let both = i64_bit_and(a.bits, b.bits);
+    let either = i64_bit_or(a.bits, b.bits);
+    let mut failures = 0;
+    failures = failures + if a.bits != b.bits && a.bits != c.bits { 0 } else { 1 };
+    failures = failures + if pair.bits == both && pair.tokens == 2 { 0 } else { 1 };
+    failures = failures + if triple.bits == i64_bit_or(both, i64_bit_and(either, c.bits)) { 0 } else { 1 };
+    failures = failures + if heavy.bits == a.bits && heavy.tokens == 3 { 0 } else { 1 };
+    failures
+}
+
+// Repetition, order, ASCII case and punctuation alone cannot separate these.
+@id("std.simhash.tests.normalization")
+fn normalization() -> i64
+{
+    let once_text = str"echo";
+    let many_text = str"Echo, ECHO; echo!";
+    let plain_text = str"naïve café 42";
+    let marked_text = str"42: CAFé / NAïVE";
+    let upper_text = str"É";
+    let lower_text = str"é";
+    let once = compute(str_as_bytes(once_text));
+    let many = compute(str_as_bytes(many_text));
+    let plain = compute(str_as_bytes(plain_text));
+    let marked = compute(str_as_bytes(marked_text));
+    let upper = compute(str_as_bytes(upper_text));
+    let lower = compute(str_as_bytes(lower_text));
+    let mut failures = 0;
+    failures = failures + if many.bits == once.bits && many.tokens == 3 { 0 } else { 1 };
+    failures = failures + if likely_repeat(plain, marked, 0) && plain.tokens == 3 { 0 } else { 1 };
+    failures = failures + if comparable(upper, lower) && upper.bits != lower.bits { 0 } else { 1 };
+    failures
+}
+
+@id("std.simhash.tests.schemes")
+fn schemes() -> i64
+{
+    let current = Fingerprint { scheme: scheme_version(), status: 0, tokens: 1, bits: 7 };
+    let other = Fingerprint { scheme: scheme_version() + 1, status: 0, tokens: 1, bits: 7 };
+    if likely_repeat(current, current, 0) && !comparable(current, other) && !likely_repeat(current, other, 64) { 0 } else { 1 }
+}
+
+@id("std.simhash.tests.main")
+fn main() -> i64
+{
+    distances() + empty() + voting() + normalization() + schemes()
+}

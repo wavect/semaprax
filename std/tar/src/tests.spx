@@ -1,0 +1,132 @@
+module std.tar.tests;
+use type @id("std.tar.content") from std.tar as Content;
+use type @id("std.tar.entry") from std.tar as Entry;
+use function @id("std.tar.compress") from std.tar as compress;
+use function @id("std.tar.decompress") from std.tar as decompress;
+use function @id("std.tar.entry-at") from std.tar as entry_at;
+use function @id("std.tar.entry-count") from std.tar as entry_count;
+use function @id("std.tar.find") from std.tar as find;
+use function @id("std.tar.inspect") from std.tar as inspect;
+use function @id("std.tar.read") from std.tar as read;
+
+@id("std.tar.tests.same")
+fn same(left: borrow Slice<u8>, right: borrow Slice<u8>) -> bool
+{
+    let length = byte_len(left);
+    let mut index = 0usize;
+    let mut equal = length == byte_len(right);
+    while index < length && equal {
+        let first = match byte_get(left, index) { Option::Some { value } => value, Option::None {} => 0u8, };
+        let second = match byte_get(right, index) { Option::Some { value } => value, Option::None {} => 1u8, };
+        equal = first == second;
+        index = index + 1usize;
+        0
+    }
+    equal
+}
+
+@id("std.tar.tests.holds")
+fn holds(content: borrow Content, expected: borrow Slice<u8>) -> bool
+{
+    match borrow content { Content { data, fault } => fault == 0usize && same(bytes_as_slice(data), expected), }
+}
+
+// No bytes and this code; code 0 is a successful empty result.
+@id("std.tar.tests.refuses")
+fn refuses(content: borrow Content, expected: usize) -> bool
+{
+    match borrow content { Content { data, fault } => fault == expected && byte_len(bytes_as_slice(data)) == 0usize, }
+}
+
+// RFC 1952 by hand: one final stored block of `123456789`, CRC 0xCBF43926.
+@id("std.tar.tests.exact_member")
+fn exact_member() -> i64
+{
+    let raw = [31u8, 139u8, 8u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 255u8, 1u8, 9u8, 0u8, 246u8, 255u8, 49u8, 50u8, 51u8, 52u8, 53u8, 54u8, 55u8, 56u8, 57u8, 38u8, 57u8, 244u8, 203u8, 9u8, 0u8, 0u8, 0u8];
+    let member = array_as_slice(raw);
+    let digits_text = str"123456789";
+    let digits = str_as_bytes(digits_text);
+    let packed = compress(digits);
+    let unpacked = decompress(member);
+    if holds(packed, member) && holds(unpacked, digits) { 0 } else { 1 }
+}
+
+// The same empty member, whole, truncated and with one trailing zero.
+@id("std.tar.tests.member_extent")
+fn member_extent() -> i64
+{
+    let raw = [31u8, 139u8, 8u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 255u8, 1u8, 0u8, 0u8, 255u8, 255u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8];
+    let padded = array_as_slice(raw);
+    let whole = decompress(byte_range(padded, 0usize, 23usize));
+    let short = decompress(byte_range(padded, 0usize, 17usize));
+    let trailing = decompress(padded);
+    if refuses(whole, 0usize) && refuses(short, 1usize) && refuses(trailing, 6usize) { 0 } else { 2 }
+}
+
+@id("std.tar.tests.place")
+fn place(output: own Bytes, at: usize, text: borrow str) -> Bytes
+{
+    let view = str_as_bytes(text);
+    let length = byte_len(view);
+    let mut next = output;
+    let mut index = 0usize;
+    while index < length {
+        let byte = match byte_get(view, index) { Option::Some { value } => value, Option::None {} => 0u8, };
+        next = bytes_set(next, at + index, byte);
+        index = index + 1usize;
+        0
+    }
+    next
+}
+
+@id("std.tar.tests.listing")
+fn listing(archive: borrow Slice<u8>) -> i64
+{
+    let item = entry_at(archive, 0usize);
+    let path = str"app/a.txt";
+    let other = str"app/a";
+    let named = find(archive, str_as_bytes(path));
+    let missing = find(archive, str_as_bytes(other));
+    let described = item.fault == 0usize && !item.directory && item.name_length == 9usize && item.prefix_length == 0usize && item.content_start == 512usize && item.size == 3usize;
+    if inspect(archive) == 0usize && entry_count(archive) == 1usize && described && named.fault == 0usize && named.size == 3usize && missing.fault == 8usize { 0 } else { 4 }
+}
+
+@id("std.tar.tests.reading")
+fn reading(archive: borrow Slice<u8>) -> i64
+{
+    let first = read(archive, 0usize);
+    let second = read(archive, 1usize);
+    let expected = str"abc";
+    if holds(first, str_as_bytes(expected)) && refuses(second, 8usize) { 0 } else { 8 }
+}
+
+@id("std.tar.tests.truncated")
+fn truncated(archive: borrow Slice<u8>) -> i64
+{
+    let short = byte_range(archive, 0usize, 1536usize);
+    if inspect(short) == 1usize && entry_count(short) == 0usize { 0 } else { 16 }
+}
+
+// A nonzero byte after the closing zero blocks, which `inspect` refuses.
+@id("std.tar.tests.trailing")
+fn trailing_data(archive: borrow Slice<u8>) -> i64
+{
+    let mut raw = bytes_copy(archive);
+    raw = bytes_set(raw, 2047usize, 1u8);
+    if inspect(bytes_as_slice(raw)) == 1usize { 0 } else { 32 }
+}
+
+@id("std.tar.tests.main")
+fn main() -> i64
+{
+    let mut raw = bytes_zeroed(2048usize);
+    raw = place(raw, 0usize, str"app/a.txt");
+    raw = place(raw, 124usize, str"00000000003");
+    raw = place(raw, 148usize, str"004461");
+    raw = place(raw, 156usize, str"0");
+    raw = place(raw, 257usize, str"ustar");
+    raw = place(raw, 263usize, str"00");
+    raw = place(raw, 512usize, str"abc");
+    let archive = bytes_as_slice(raw);
+    exact_member() + member_extent() + listing(archive) + reading(archive) + truncated(archive) + trailing_data(archive)
+}

@@ -1431,8 +1431,14 @@ mod owned_failure_composition;
 
 #[path = "standard_library/ndjson.rs"]
 mod ndjson;
+#[path = "standard_library/simhash.rs"]
+mod simhash;
+#[path = "standard_library/tar.rs"]
+mod tar;
 #[path = "standard_library/xml.rs"]
 mod xml;
+#[path = "standard_library/yaml.rs"]
+mod yaml;
 #[path = "standard_library/zip.rs"]
 mod zip;
 

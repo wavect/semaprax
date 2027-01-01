@@ -85,6 +85,8 @@ fn declared_owners() -> Vec<(&'static str, Owner)> {
         ("std.pattern", Test("pattern_executes_on_all_three_backends")),
         ("std.process", Test("process::process_package_executes_all_functions_with_registered_request_shape")),
         ("std.random", Test("core_num_backend_audit::core_num_random_time_test_execute_on_all_three_backends")),
+        ("std.simhash", Test("simhash::simhash_executes_on_all_three_backends")),
+        ("std.tar", Test("tar::tar_executes_on_all_three_backends")),
         ("std.test", Test("core_num_backend_audit::core_num_random_time_test_execute_on_all_three_backends")),
         ("std.test.bytes", Test("testing::test_bytes_package_and_bundled_consumer_execute_across_engines")),
         ("std.text", Test("collections_mem_text_backend_audit::collections_mem_text_execute_on_all_three_backends")),
@@ -94,6 +96,7 @@ fn declared_owners() -> Vec<(&'static str, Owner)> {
         ("std.url", Test("data_encoding_backend_audit::data_encoding_url_path_execute_on_all_three_backends")),
         ("std.webhook", Test("webhook_backend_audit::webhook_executes_on_all_three_backends")),
         ("std.xml", Test("xml::xml_executes_on_all_three_backends")),
+        ("std.yaml", Test("yaml::yaml_executes_on_all_three_backends")),
         ("std.zip", Test("zip::zip_executes_on_all_three_backends")),
     ]
 }

@@ -1,7 +1,7 @@
 # Standard Library v1
 
-- Status: versioned reference; 60 packages are listed in `std/packages.json`:
-  thirteen `core`, thirty `portable`, eleven `alloc`, three `hosted`, one
+- Status: versioned reference; 63 packages are listed in `std/packages.json`:
+  thirteen `core`, thirty `portable`, fourteen `alloc`, three `hosted`, one
   `agent`, and two `test`. Every package remains
   Partial until its complete required scope and promotion evidence exist; every
   other module in the required set is Missing.
@@ -311,6 +311,21 @@ boundaries and the RFC 4231 HMAC-SHA-256 cases.
 It is not an audited cryptographic module and no operation is claimed to run in
 constant time. The [package guide](../std/crypto/README.md) states the rest.
 
+### Near-duplicate fingerprints
+
+`std.simhash` is a Partial alloc package written in SEMAPRAX. Its focused
+checks passed locally on all three engines. `compute` gives a versioned 64-bit SimHash of a
+`borrow Slice<u8>` of at most 32,768 bytes and 4,096 tokens, `distance` counts
+differing bits, and `likely_repeat` compares two ready fingerprints under a
+caller-chosen threshold. Empty and over-limit inputs give a status and never
+match. It has no effects, model or network access.
+
+A match is a hint for review. It never establishes equality, identity or
+authority. Consume it through `[dependencies] std.simhash = "^0.1.0"` with the
+`owned-data-api.v1` profile. The [package guide](../std/simhash/README.md) owns
+the tokenization, Unicode, weighting and tie rules, the limits and the
+labeled-corpus measurement.
+
 ### ZIP entries from supplied bytes
 
 `std.zip` is a Partial alloc package written in SEMAPRAX. Its focused
@@ -323,17 +338,44 @@ no bytes. Consume it through `[dependencies] std.zip = "^0.1.0"` with the
 `owned-data-api.v1` profile. The [package guide](../std/zip/README.md) owns the
 limits and fault codes.
 
+### tar.gz bundles from supplied bytes
+
+`std.tar` is a Partial alloc package written in SEMAPRAX. Its focused checks
+passed locally on all three engines. `decompress` returns up to 131,072 bytes.
+`compress` accepts up to 131,044 bytes and emits one GZIP member. `inspect`, `entry_count`, `entry_at`, `find` and `read` list and
+read regular files and directories of a ustar or GNU-magic archive. Links, pax
+headers, ambiguous paths and trailing data give a stable fault code and no bytes.
+It has no effects and extracts nothing. Consume it through
+`[dependencies] std.tar = "^0.1.0"` with the `owned-data-api.v1` profile. The
+[package guide](../std/tar/README.md) owns the limits, fault codes and a release
+manifest example.
+
 ### XML documents from supplied bytes
 
 `std.xml` is a Partial alloc package written in SEMAPRAX. Its focused
 execution checks passed locally on all three engines. `parse` validates a UTF-8 document held in a
 `borrow Slice<u8>` under document, depth, node and decoded text limits and
 returns a node table. Further functions walk ordered elements, text and
-attributes, compare expanded names and decode one value at a time. Document type
+attributes, compare expanded names and decode one value at a time.
+`scan_next` consumes chunks until a selected element is complete. A prefix
+stop certifies only the bytes visited. Call `scan_finish` to validate the
+whole input after consuming the final chunk. Document type
 declarations, undeclared entities and undeclared prefixes give a stable fault
 code and no nodes; nothing external is ever opened. Consume it through
 `[dependencies] std.xml = "^0.1.0"` with the `owned-data-api.v1` profile. The
 [package guide](../std/xml/README.md) owns the limits and fault codes.
+
+### YAML configuration from supplied bytes
+
+`std.yaml` is a Partial alloc package written in SEMAPRAX. Its focused checks
+passed locally on all three engines. `parse` validates a block-style YAML 1.2 subset
+held in a `borrow Slice<u8>` under document, depth and node limits and returns a
+node table, or a fault code with its byte offset. `replace_text` and
+`replace_plain` rewrite one scalar, dropping any comment on a replaced literal
+header. `encode` writes one canonical form. Tags, anchors, aliases, merge keys and duplicate keys are
+refused. Consume it through `[dependencies] std.yaml = "^0.1.0"` with the
+`owned-data-api.v1` profile. The [package guide](../std/yaml/README.md) owns the
+dialect, limits and fault codes.
 
 ### Signed decimals at an explicit scale
 
@@ -457,7 +499,10 @@ lanes in [Architecture](ARCHITECTURE.md#compiler-and-execution-lanes).
 | `std.encoding.base64` | Padded standard Base64 encoding over a borrowed view | Partial: additive sibling package depending on `std.encoding`. `len` is the padded output length and `byte` is its byte at one index, computed from the input alone with no buffer, so a caller writes the digits into any capacity it owns. A short final group pads with `=`, and the encoding matches the standard alphabet byte for byte on the empty input and every residue class. It is a sibling package because `std.encoding` is on the default Project v1 route, which rejects a borrowed-view parameter. Its gates are hosted-green at 78ee5107. Strict padded decoding now validates the complete input with stable error kinds and exact offsets, rejects nonzero unused pad bits, reports exact decoded length, provides random-access decoded bytes, and copies into a caller-owned `std.io.Writer` only after full capacity preflight. Empty, full, one-pad, and two-pad inputs round-trip, including all 256 byte values; invalid input and short capacity write nothing. Streaming and URL-safe or unpadded alphabets are Missing. [Base64 v1](BASE64-V1.md) owns the additive contract |
 | `std.url` | URL parsing, normalization, and query handling | Partial: RFC-style ASCII scheme and unreserved-byte classification plus percent-triplet validation and decoding through `std.encoding`; structured URLs, parsing, normalization, resolution, query handling, and encoding are Missing |
 | `std.decimal` | Bounded signed decimal arithmetic | Partial: parsing, comparison, add, subtract, multiply and divide at an explicit scale and rounding policy for values of at most 64 digits, with stable fault codes. Local interpreter, native and Core Wasm checks passed. Exponents, locale formatting, remainders and a public Web export are Missing. [Package guide](../std/decimal/README.md) |
-| `std.xml` | Bounded XML parsing and namespace-aware lookup | Partial. The focused local checks cover validation, traversal and decoding of one supplied UTF-8 document with fixed ceilings and stable fault codes. DTDs are refused; other encodings, streaming, XPath, schemas and writing are Missing. [Package guide](../std/xml/README.md) |
+| `std.simhash` | Approximate document matching | Partial. [Scheme 1](../std/simhash/README.md) has local checks against an independent implementation on the interpreter, native and Core Wasm. |
+| `std.tar` | Bounded tar.gz inspection and GZIP round trips | Partial. Local interpreter, native and Wasm checks cover one GZIP member, and ustar or GNU-magic files and directories from supplied bytes. Pax, GNU long names, links, multi-member GZIP, streaming, size-reducing compression and TAR writing are Missing. [Package guide](../std/tar/README.md) |
+| `std.xml` | Bounded XML parsing and namespace-aware lookup | Partial. The focused local checks cover validation, traversal and decoding of one supplied UTF-8 document with fixed ceilings and stable fault codes. The chunk cursor distinguishes an intentional stop from a completed validation. DTDs are refused. Other encodings, stream handles, XPath, schemas and writing are Missing. [Package guide](../std/xml/README.md) |
+| `std.yaml` | Bounded YAML configuration reading and writing | Partial. Local interpreter, native and Wasm checks cover a block-style YAML 1.2 subset with source offsets for faults, core schema scalar types with exact number text, single-scalar replacement and one canonical encoding. Folded blocks, scalars over several lines, filled flow mappings, tags, aliases, merge keys, several documents and a document builder are Missing. [Package guide](../std/yaml/README.md) |
 | `std.zip` | Bounded archive listing and entry decoding | Partial. The focused local checks cover listing and stored/deflate decoding of one entry from supplied bytes, with fixed limits and stable fault codes. ZIP64, encryption, archive comments, streaming and writing are Missing. [Package guide](../std/zip/README.md) |
 | `std.regex` | Bounded regular-expression API or a first-party bundled package | Missing |
 | `std.sync` | Mutexes, read/write locks, atomics, and synchronization contracts | Missing |

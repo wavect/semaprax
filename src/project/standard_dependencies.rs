@@ -345,6 +345,19 @@ const PACKAGES: &[BundledPackage] = &[
         dependencies: &[],
     },
     BundledPackage {
+        name: "std.simhash",
+        path: "dependencies/std.simhash/0.1.0/simhash.spx",
+        source: include_str!("../../std/simhash/src/simhash.spx"),
+        dependencies: &[],
+    },
+    // The std.crypto row in its manifest serves only its examples.
+    BundledPackage {
+        name: "std.tar",
+        path: "dependencies/std.tar/0.1.0/tar.spx",
+        source: include_str!("../../std/tar/src/tar.spx"),
+        dependencies: &["std.zip"],
+    },
+    BundledPackage {
         name: "std.test",
         path: "dependencies/std.test/0.1.0/test.spx",
         source: include_str!("../../std/test/src/test.spx"),
@@ -396,6 +409,12 @@ const PACKAGES: &[BundledPackage] = &[
         name: "std.xml",
         path: "dependencies/std.xml/0.1.0/xml.spx",
         source: include_str!("../../std/xml/src/xml.spx"),
+        dependencies: &[],
+    },
+    BundledPackage {
+        name: "std.yaml",
+        path: "dependencies/std.yaml/0.1.0/yaml.spx",
+        source: include_str!("../../std/yaml/src/yaml.spx"),
         dependencies: &[],
     },
     BundledPackage {

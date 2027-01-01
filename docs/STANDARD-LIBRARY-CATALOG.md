@@ -7812,6 +7812,178 @@ fn sample_f64(seed: i64, low: f64, high: f64) -> f64
     ensures result >= low && result < high
 ```
 
+## `std.simhash`
+
+Package `std/simhash`, tier `alloc`, status partial. Required project profile: `owned-data-api.v1`. Dependency: `std.simhash = "^0.1.0"`. Targets: `interpreter`, `native-c11`, `core-wasm`.
+
+### `std.simhash.fingerprint`
+
+64-bit SimHash, scheme 1. A close distance marks two documents for review; it
+never establishes equality, identity or authority. Nothing allocates: sixteen
+words hold 64 counters of 16 bits each.
+`status` is 0 ready, 1 no tokens, 2 over 32,768 bytes, 3 over 4,096 tokens.
+`bits` and `tokens` are zero unless the status is 0.
+
+```semaprax
+record Fingerprint {
+    scheme: i64,
+    status: i64,
+    tokens: i64,
+    bits: i64,
+}
+```
+
+### `std.simhash.scheme_version`
+
+The version of tokenization, hashing and voting together.
+
+```semaprax
+fn scheme_version() -> i64
+```
+
+### `std.simhash.compute`
+
+The fingerprint of the viewed bytes, normally UTF-8 text. Each occurrence of a
+token has weight one. Over-limit input is refused, never truncated.
+
+```semaprax
+fn compute(data: borrow Slice<u8>) -> Fingerprint
+```
+
+### `std.simhash.distance`
+
+The number of differing bits, 0 to 64. The sign bit counts like any other.
+
+```semaprax
+fn distance(left: i64, right: i64) -> i64
+    ensures result >= 0 && result <= 64
+```
+
+### `std.simhash.comparable`
+
+True when both fingerprints are ready and use the same scheme.
+
+```semaprax
+fn comparable(left: Fingerprint, right: Fingerprint) -> bool
+```
+
+### `std.simhash.likely_repeat`
+
+True when a person should review the two documents together. Refused and empty
+documents are never likely repeats, not even of themselves.
+
+```semaprax
+fn likely_repeat(left: Fingerprint, right: Fingerprint, threshold: i64) -> bool
+    requires threshold >= 0 && threshold <= 64
+```
+
+## `std.tar`
+
+Package `std/tar`, tier `alloc`, status partial. Required project profile: `owned-data-api.v1`. Dependency: `std.tar = "^0.1.0"`. Targets: `interpreter`, `native-c11`, `core-wasm`.
+
+### `std.tar.entry`
+
+Bounded GZIP and TAR over bytes the caller supplies. Nothing here opens a
+path or extracts an entry. Fault codes: 0 none, 1 malformed or truncated,
+2 limit exceeded, 3 unsupported format, 4 ambiguous path, 5 refused path,
+6 malformed compressed data, 7 CRC mismatch, 8 no such entry.
+One member. Offsets are into the archive view. The path is the prefix, a
+slash when the prefix is not empty, and the name. `fault` is zero exactly
+when the other fields are meaningful.
+
+```semaprax
+record Entry {
+    prefix_start: usize,
+    prefix_length: usize,
+    name_start: usize,
+    name_length: usize,
+    directory: bool,
+    content_start: usize,
+    size: usize,
+    fault: usize,
+}
+```
+
+### `std.tar.content`
+
+Complete bytes, or an empty owner and a nonzero fault.
+
+```semaprax
+record Content {
+    data: Bytes,
+    fault: usize,
+}
+```
+
+### `std.tar.decompress`
+
+Decode a GZIP stream of exactly one member. At most 131,072 bytes in and out.
+The trailer's size bounds the output before it is allocated. A second member
+or trailing bytes, even zeros, are refused, as are a wrong size and CRC.
+
+```semaprax
+fn decompress(source: borrow Slice<u8>) -> Content
+    ensures result.fault <= 8usize
+```
+
+### `std.tar.compress`
+
+One deterministic GZIP member of stored blocks: no name, a zero timestamp and
+an unknown system. It frames the data without making it smaller. Inputs above
+131,044 bytes, whose member would pass 131,072, are refused.
+
+```semaprax
+fn compress(source: borrow Slice<u8>) -> Content
+    ensures result.fault == 0usize || result.fault == 2usize
+```
+
+### `std.tar.inspect`
+
+Validate every header, path pair and padding byte and the end of the archive
+before any member is exposed. Zero means each entry below `entry_count` is
+readable. At most 1,048,576 bytes, 256 members and 2,097,152 comparison units.
+
+```semaprax
+fn inspect(archive: borrow Slice<u8>) -> usize
+    ensures result <= 5usize
+```
+
+### `std.tar.entry-count`
+
+The number of members, or zero for an archive `inspect` refuses.
+
+```semaprax
+fn entry_count(archive: borrow Slice<u8>) -> usize
+    ensures result <= 256usize
+```
+
+### `std.tar.entry-at`
+
+The member at `index` in archive order, or its refusal.
+
+```semaprax
+fn entry_at(archive: borrow Slice<u8>, index: usize) -> Entry
+```
+
+### `std.tar.find`
+
+The member with exactly these path bytes, including the slash a directory was
+stored with. Fault 8 means a valid archive has no such member.
+
+```semaprax
+fn find(archive: borrow Slice<u8>, path: borrow Slice<u8>) -> Entry
+```
+
+### `std.tar.read`
+
+Copy one member into a fresh owner. A member above 131,072 bytes is refused
+and stays readable in place through its `content_start` and `size`.
+
+```semaprax
+fn read(archive: borrow Slice<u8>, index: usize) -> Content
+    ensures result.fault <= 8usize
+```
+
 ## `std.test`
 
 Package `std/test`, tier `test`, status partial. Required project profile: `scalar`. Dependency: `std.test = "^0.1.0"`. Targets: `interpreter`, `native-c11`, `core-wasm`.
@@ -9193,7 +9365,8 @@ The node table of one document. Read it with the functions below: `position`
 is the node count or, from 16777216, a fault code. `data` holds 21-byte rows
 of seven little-endian fields. Row 0 holds the document length. Row `n + 1`
 holds for node `n` the kind, parent + 1, the first node after its subtree,
-start, end, size and namespace + 1.
+start, end, size and namespace + 1. A scan uses the same record with its own
+layout, described at `scan_default_limits`.
 
 ```semaprax
 record Tree {
@@ -9210,6 +9383,18 @@ Decoded bytes, or an empty owner and a nonzero fault.
 record Content {
     data: Bytes,
     fault: i64,
+}
+```
+
+### `std.xml.scan-limits`
+
+The limits of one scan. `retained` bounds the document bytes held at a time.
+
+```semaprax
+record ScanLimits {
+    bytes: i64,
+    depth: i64,
+    retained: i64,
 }
 ```
 
@@ -9380,6 +9565,372 @@ fn element_namespace(document: borrow Slice<u8>, tree: borrow Tree, node: i64) -
 
 ```semaprax
 fn attribute_namespace(document: borrow Slice<u8>, tree: borrow Tree, node: i64, index: i64) -> Content
+```
+
+### `std.xml.scan-default-limits`
+
+Incremental scanning. A scan is a `Tree` whose row 0 holds 1 at offset 3; a
+parsed tree holds 0 there, so neither is accepted in place of the other. Its
+rows are the open elements only, and `position` is their number. Bytes from
+1428 are the window: the start tags of the open elements, then the selected
+element if any, then the construct being read. Three spare bytes end it. The
+namespace, attribute and nesting rules above read that window as a document.
+Fields: 6 status, 9 fault, 12 bytes accepted, 15 window end, 18 start of the
+current construct, 1365 chunk bytes taken, 1368 chunk length, 1371 state of
+`next_state`, 1374 depth and 1377 start of the selected element, 1380 largest
+window end, 1383 whether a root was seen, 1386 depth limit, 1389 byte limit,
+1398 selected elements, 1401 whether a declaration may follow, 1404 window
+limit and 1407 fault offset. Status 5 is internal and means running.
+The result here is the largest scan limits this package admits.
+
+```semaprax
+fn scan_default_limits() -> ScanLimits
+```
+
+### `std.xml.scan-open`
+
+Begin a scan. All storage is allocated here. Limits outside zero to
+`scan_default_limits` give a refused scan with fault 2.
+
+```semaprax
+fn scan_open(limits: ScanLimits) -> Tree
+```
+
+### `std.xml.scan-status`
+
+0 needs the next chunk, 1 an element is selected, 2 the whole document was
+validated, 3 stopped on request without judging the rest, 4 refused.
+
+```semaprax
+fn scan_status(scan: borrow Tree) -> i64
+```
+
+### `std.xml.scan-fault`
+
+Zero unless the status is 4. Fault 8 is a call out of order.
+
+```semaprax
+fn scan_fault(scan: borrow Tree) -> i64
+```
+
+### `std.xml.scan-visited`
+
+The document bytes accepted so far.
+
+```semaprax
+fn scan_visited(scan: borrow Tree) -> i64
+```
+
+### `std.xml.scan-offset`
+
+The document offset of the fault, or the number of bytes accepted.
+
+```semaprax
+fn scan_offset(scan: borrow Tree) -> i64
+```
+
+### `std.xml.scan-matches`
+
+The number of elements selected so far.
+
+```semaprax
+fn scan_matches(scan: borrow Tree) -> i64
+```
+
+### `std.xml.scan-retained`
+
+The most document bytes held at one time.
+
+```semaprax
+fn scan_retained(scan: borrow Tree) -> i64
+```
+
+### `std.xml.scan-next`
+
+Read on until an element with this expanded name is complete or the chunk is
+used up. After status 1 pass the same chunk again; after status 0 pass the
+next one. An element inside a selected element is not selected itself. A
+finished or refused scan is returned unchanged.
+
+```semaprax
+fn scan_next(scan: own Tree, chunk: borrow Slice<u8>, space: borrow Slice<u8>, local: borrow Slice<u8>) -> Tree
+```
+
+### `std.xml.scan-finish`
+
+Declare the end of the input. Status 2 means the whole document is valid; an
+incomplete document is fault 3 at its length.
+
+```semaprax
+fn scan_finish(scan: own Tree) -> Tree
+```
+
+### `std.xml.scan-stop`
+
+End the scan here. Status 3 says nothing about the bytes after
+`scan_visited`. A selected element stays readable.
+
+```semaprax
+fn scan_stop(scan: own Tree) -> Tree
+```
+
+### `std.xml.scan-attribute-is`
+
+Whether the selected element has this attribute with this decoded value. It
+does not allocate, so a loop over the matches can call it.
+
+```semaprax
+fn scan_attribute_is(scan: borrow Tree, space: borrow Slice<u8>, local: borrow Slice<u8>, expected: borrow Slice<u8>) -> bool
+```
+
+### `std.xml.scan-element-size`
+
+The selected element as a document of its own: the start tags of its
+ancestors, its source bytes, and end tags for the ancestors. -1 without one.
+
+```semaprax
+fn scan_element_size(scan: borrow Tree) -> i64
+```
+
+### `std.xml.scan-element-byte`
+
+One byte of that document, or -1 outside it.
+
+```semaprax
+fn scan_element_byte(scan: borrow Tree, index: i64) -> i64
+```
+
+### `std.xml.scan-element`
+
+That document in a fresh owner, ready for `parse`. Fault 8 means that no
+element is selected and fault 2 that it is larger than `parse` admits.
+
+```semaprax
+fn scan_element(scan: borrow Tree) -> Content
+```
+
+## `std.yaml`
+
+Package `std/yaml`, tier `alloc`, status partial. Required project profile: `owned-data-api.v1`. Dependency: `std.yaml = "^0.1.0"`. Targets: `interpreter`, `native-c11`, `core-wasm`.
+
+### `std.yaml.limits`
+
+A bounded block-style subset of YAML 1.2 over bytes the caller supplies. No
+path is opened and nothing is executed or expanded. Fault codes: 0 none,
+1 malformed UTF-8 or forbidden character, 2 limit exceeded, 3 malformed
+syntax, 4 YAML outside this subset, 5 tag, anchor, alias or merge key,
+6 duplicate key, 8 no such node.
+Internal functions return an offset or a size, or a negated fault code.
+The limits of one parse. Each may be lowered from `default_limits`; a larger
+value is refused with fault 2. The root container has depth 1.
+
+```semaprax
+record Limits {
+    bytes: i64,
+    depth: i64,
+    nodes: i64,
+}
+```
+
+### `std.yaml.tree`
+
+The node table of one document. Read it with the functions below: `position`
+is the node count or, from 16777216, a fault code. `data` holds 30-byte rows
+of ten little-endian fields. Row 0 holds the document length and the fault
+offset. Row `n + 1` holds for node `n` the kind, parent + 1, the first node
+after its subtree, start, end, key start, key end, column or literal
+indentation, scalar style and key fingerprint. Styles are 0 plain, 1 single
+quoted, 2 double quoted, 3 literal block and 4 absent.
+
+```semaprax
+record Tree {
+    data: Bytes,
+    position: usize,
+}
+```
+
+### `std.yaml.content`
+
+Result bytes, or an empty owner and a nonzero fault.
+
+```semaprax
+record Content {
+    data: Bytes,
+    fault: i64,
+}
+```
+
+### `std.yaml.node-count`
+
+The number of nodes, or zero for a refused document.
+
+```semaprax
+fn node_count(tree: borrow Tree) -> i64
+```
+
+### `std.yaml.parse-fault`
+
+Zero when the document was admitted.
+
+```semaprax
+fn parse_fault(tree: borrow Tree) -> i64
+```
+
+### `std.yaml.fault-offset`
+
+The byte offset of the fault, or -1 when the document was admitted.
+
+```semaprax
+fn fault_offset(tree: borrow Tree) -> i64
+```
+
+### `std.yaml.line-at`
+
+The line of an offset, counted from 1.
+
+```semaprax
+fn line_at(document: borrow Slice<u8>, offset: i64) -> i64
+```
+
+### `std.yaml.column-at`
+
+The byte column of an offset, counted from 1.
+
+```semaprax
+fn column_at(document: borrow Slice<u8>, offset: i64) -> i64
+```
+
+### `std.yaml.default-limits`
+
+The largest limits this package admits.
+
+```semaprax
+fn default_limits() -> Limits
+```
+
+### `std.yaml.parse`
+
+Validate the whole document and index its nodes in document order. A refused
+document gives an empty tree; `parse_fault` has the reason and `fault_offset`
+the place. The tree holds offsets only, so later calls need the same document
+bytes again.
+
+```semaprax
+fn parse(document: borrow Slice<u8>, limits: Limits) -> Tree
+```
+
+### `std.yaml.node-kind`
+
+1 for a mapping, 2 for a sequence, 3 for a scalar, 0 for no such node.
+
+```semaprax
+fn node_kind(tree: borrow Tree, node: i64) -> i64
+```
+
+### `std.yaml.node-offset`
+
+The byte offset where a node is written, or -1.
+
+```semaprax
+fn node_offset(tree: borrow Tree, node: i64) -> i64
+```
+
+### `std.yaml.parent`
+
+Each navigation function gives a node index or -1.
+
+```semaprax
+fn node_parent(tree: borrow Tree, node: i64) -> i64
+```
+
+### `std.yaml.first-child`
+
+```semaprax
+fn first_child(tree: borrow Tree, node: i64) -> i64
+```
+
+### `std.yaml.next-sibling`
+
+```semaprax
+fn next_sibling(tree: borrow Tree, node: i64) -> i64
+```
+
+### `std.yaml.key-is`
+
+Whether `node` is a mapping value with this decoded key.
+
+```semaprax
+fn key_is(document: borrow Slice<u8>, tree: borrow Tree, node: i64, name: borrow Slice<u8>) -> bool
+```
+
+### `std.yaml.find-key`
+
+The value of this key in a mapping, or -1.
+
+```semaprax
+fn find_key(document: borrow Slice<u8>, tree: borrow Tree, mapping: i64, name: borrow Slice<u8>) -> i64
+```
+
+### `std.yaml.scalar-type`
+
+1 null, 2 boolean, 3 integer, 4 float and 5 string by the YAML 1.2 core
+schema, or 0 for another node. `on`, `off`, `yes` and `no` are strings. The
+text of a number is never converted.
+
+```semaprax
+fn scalar_type(document: borrow Slice<u8>, tree: borrow Tree, node: i64) -> i64
+```
+
+### `std.yaml.scalar-is`
+
+Compare the decoded text of a scalar without allocating.
+
+```semaprax
+fn scalar_is(document: borrow Slice<u8>, tree: borrow Tree, node: i64, expected: borrow Slice<u8>) -> bool
+```
+
+### `std.yaml.encode`
+
+Write the whole document in one canonical form: block style, two spaces per
+level, strings in double quotes and no comments. Equal trees give equal bytes,
+and encoding the result again changes nothing.
+
+```semaprax
+fn encode(document: borrow Slice<u8>, tree: borrow Tree) -> Content
+```
+
+### `std.yaml.read-scalar`
+
+The decoded text of a scalar, whatever its type. An absent value is empty.
+
+```semaprax
+fn read_scalar(document: borrow Slice<u8>, tree: borrow Tree, node: i64) -> Content
+```
+
+### `std.yaml.read-key`
+
+The decoded key of a mapping value.
+
+```semaprax
+fn read_key(document: borrow Slice<u8>, tree: borrow Tree, node: i64) -> Content
+```
+
+### `std.yaml.replace-text`
+
+A copy of the document in which one scalar is this string, in double quotes.
+Every other byte, comments included, is unchanged.
+
+```semaprax
+fn replace_text(document: borrow Slice<u8>, tree: borrow Tree, node: i64, value: borrow Slice<u8>) -> Content
+```
+
+### `std.yaml.replace-plain`
+
+The same with a null, boolean or number written exactly as given. Other text
+is fault 3.
+
+```semaprax
+fn replace_plain(document: borrow Slice<u8>, tree: borrow Tree, node: i64, value: borrow Slice<u8>) -> Content
 ```
 
 ## `std.zip`

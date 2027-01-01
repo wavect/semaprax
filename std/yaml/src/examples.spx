@@ -1,0 +1,46 @@
+module std.yaml.examples;
+use type @id("std.yaml.content") from std.yaml as Content;
+use type @id("std.yaml.limits") from std.yaml as Limits;
+use type @id("std.yaml.tree") from std.yaml as Tree;
+use function @id("std.yaml.default-limits") from std.yaml as default_limits;
+use function @id("std.yaml.find-key") from std.yaml as find_key;
+use function @id("std.yaml.parse") from std.yaml as parse;
+use function @id("std.yaml.parse-fault") from std.yaml as parse_fault;
+use function @id("std.yaml.replace-text") from std.yaml as replace_text;
+use function @id("std.yaml.scalar-is") from std.yaml as scalar_is;
+
+// The image of a manifest that `parse` admits.
+@id("std.yaml.examples.image-is")
+fn image_is(manifest: borrow Slice<u8>, expected: borrow str) -> bool
+{
+    let tree = parse(manifest, default_limits());
+    let spec_text = str"spec";
+    let image_text = str"image";
+    let spec = find_key(manifest, tree, 0, str_as_bytes(spec_text));
+    let image = find_key(manifest, tree, spec, str_as_bytes(image_text));
+    parse_fault(tree) == 0 && scalar_is(manifest, tree, image, str_as_bytes(expected))
+}
+
+// The manifest with another image. Its comments and layout stay as they are.
+@id("std.yaml.examples.with-image")
+fn with_image(manifest: borrow Slice<u8>, image: borrow str) -> Content
+{
+    let tree = parse(manifest, default_limits());
+    let spec_text = str"spec";
+    let image_text = str"image";
+    let spec = find_key(manifest, tree, 0, str_as_bytes(spec_text));
+    let node = find_key(manifest, tree, spec, str_as_bytes(image_text));
+    replace_text(manifest, tree, node, str_as_bytes(image))
+}
+
+@id("std.yaml.examples.main")
+fn main() -> i64
+{
+    let manifest_text = str"kind: Deployment\nspec:\n  replicas: 2  # reviewed\n  image: app:1.4\n";
+    let manifest = str_as_bytes(manifest_text);
+    let before_text = str"app:1.4";
+    let after_text = str"app:1.5";
+    let updated = with_image(manifest, after_text);
+    let changed = match borrow updated { Content { data, fault } => fault == 0 && image_is(bytes_as_slice(data), after_text), };
+    if image_is(manifest, before_text) && changed { 0 } else { 1 }
+}

@@ -1,0 +1,1441 @@
+module std.yaml;
+
+// A bounded block-style subset of YAML 1.2 over bytes the caller supplies. No
+// path is opened and nothing is executed or expanded. Fault codes: 0 none,
+// 1 malformed UTF-8 or forbidden character, 2 limit exceeded, 3 malformed
+// syntax, 4 YAML outside this subset, 5 tag, anchor, alias or merge key,
+// 6 duplicate key, 8 no such node.
+// Internal functions return an offset or a size, or a negated fault code.
+// The limits of one parse. Each may be lowered from `default_limits`; a larger
+// value is refused with fault 2. The root container has depth 1.
+@id("std.yaml.limits")
+record Limits {
+    @id("std.yaml.limits.bytes")
+    bytes: i64,
+    @id("std.yaml.limits.depth")
+    depth: i64,
+    @id("std.yaml.limits.nodes")
+    nodes: i64,
+}
+
+// The node table of one document. Read it with the functions below: `position`
+// is the node count or, from 16777216, a fault code. `data` holds 30-byte rows
+// of ten little-endian fields. Row 0 holds the document length and the fault
+// offset. Row `n + 1` holds for node `n` the kind, parent + 1, the first node
+// after its subtree, start, end, key start, key end, column or literal
+// indentation, scalar style and key fingerprint. Styles are 0 plain, 1 single
+// quoted, 2 double quoted, 3 literal block and 4 absent.
+@id("std.yaml.tree")
+record Tree {
+    @id("std.yaml.tree.data")
+    data: Bytes,
+    @id("std.yaml.tree.position")
+    position: usize,
+}
+
+// Result bytes, or an empty owner and a nonzero fault.
+@id("std.yaml.content")
+record Content {
+    @id("std.yaml.content.data")
+    data: Bytes,
+    @id("std.yaml.content.fault")
+    fault: i64,
+}
+
+// A missing byte reads as zero, which no admitted document contains.
+@id("std.yaml.internal.word")
+fn word(view: borrow Slice<u8>, offset: i64, width: usize) -> i64
+{
+    if offset < 0 { 0 } else { match byte_read_le(view, usize_from_i64(offset), width) { Option::Some { value } => i64_from_usize(value), Option::None {} => 0, } }
+}
+
+@id("std.yaml.internal.length")
+fn length_of(view: borrow Slice<u8>) -> i64
+{
+    i64_from_usize(byte_len(view))
+}
+
+@id("std.yaml.internal.is-blank")
+fn is_blank(byte: i64) -> bool
+{
+    byte == 32 || byte == 9
+}
+
+// A line break or the end of the document.
+@id("std.yaml.internal.is-end")
+fn is_end(byte: i64) -> bool
+{
+    byte == 10 || byte == 13 || byte == 0
+}
+
+@id("std.yaml.internal.is-flow")
+fn is_flow(byte: i64) -> bool
+{
+    byte == 44 || byte == 91 || byte == 93 || byte == 123 || byte == 125
+}
+
+// At most `most` spaces from `start`.
+@id("std.yaml.internal.skip-upto")
+fn skip_upto(view: borrow Slice<u8>, start: i64, most: i64) -> i64
+{
+    let mut at = start;
+    let mut going = true;
+    while going {
+        going = at - start < most && word(view, at, 1usize) == 32;
+        at = if going { at + 1 } else { at };
+        0
+    }
+    at
+}
+
+@id("std.yaml.internal.skip-spaces")
+fn skip_spaces(view: borrow Slice<u8>, start: i64) -> i64
+{
+    skip_upto(view, start, 65536)
+}
+
+@id("std.yaml.internal.skip-blank")
+fn skip_blank(view: borrow Slice<u8>, start: i64) -> i64
+{
+    let mut at = start;
+    let mut going = true;
+    while going {
+        going = is_blank(word(view, at, 1usize));
+        at = if going { at + 1 } else { at };
+        0
+    }
+    at
+}
+
+// The start of the line after `start`, or the document length.
+@id("std.yaml.internal.next-line")
+fn next_line(view: borrow Slice<u8>, start: i64) -> i64
+{
+    let length = length_of(view);
+    let mut at = start;
+    let mut going = at < length;
+    while going {
+        going = word(view, at, 1usize) != 10;
+        at = at + 1;
+        going = going && at < length;
+        0
+    }
+    i64_min(at, length)
+}
+
+// Whether only blanks and a separated comment follow `start` on its line.
+@id("std.yaml.internal.rest-blank")
+fn rest_blank(view: borrow Slice<u8>, start: i64) -> bool
+{
+    let at = skip_blank(view, start);
+    let byte = word(view, at, 1usize);
+    is_end(byte) || byte == 35 && at > start
+}
+
+// The offset before the line break that ends at `end`.
+@id("std.yaml.internal.trim-break")
+fn trim_break(view: borrow Slice<u8>, end: i64) -> i64
+{
+    let broken = word(view, end - 1, 1usize) == 10;
+    let paired = broken && word(view, end - 2, 1usize) == 13;
+    if paired { end - 2 } else { if broken { end - 1 } else { end } }
+}
+
+@id("std.yaml.internal.trim")
+fn trim(view: borrow Slice<u8>, start: i64, end: i64) -> i64
+{
+    let mut at = end;
+    let mut going = true;
+    while going {
+        going = at > start && is_blank(word(view, at - 1, 1usize));
+        at = if going { at - 1 } else { at };
+        0
+    }
+    at
+}
+
+@id("std.yaml.internal.utf8-tail")
+fn utf8_tail(byte: i64) -> i64
+{
+    if byte >= 194 && byte <= 223 { 1 } else { if byte >= 224 && byte <= 239 { 2 } else { if byte >= 240 && byte <= 244 { 3 } else { 0 } } }
+}
+
+// A carriage return is admitted only before a line feed.
+@id("std.yaml.internal.ascii-admitted")
+fn ascii_admitted(byte: i64, following: i64) -> bool
+{
+    byte >= 32 && byte != 127 || byte == 9 || byte == 10 || byte == 13 && following == 10
+}
+
+// Refuses C1 controls, U+2028 and U+2029, which YAML versions read differently,
+// a byte order mark, U+FFFE and U+FFFF.
+@id("std.yaml.internal.wide-admitted")
+fn wide_admitted(lead: i64, tail: i64) -> bool
+{
+    if lead == 194 { tail % 256 >= 160 } else { if lead == 226 { tail != 43136 && tail != 43392 } else { lead != 239 || tail != 49083 && tail != 48831 && tail != 49087 } }
+}
+
+// The offset of the first refused character, or the view length.
+@id("std.yaml.internal.encoding-end")
+fn encoding_end(view: borrow Slice<u8>) -> i64
+{
+    let length = length_of(view);
+    let mut at = 0;
+    let mut begin = 0;
+    let mut pending = 0;
+    let mut low = 128;
+    let mut high = 191;
+    let mut valid = true;
+    while at < length && valid {
+        let byte = word(view, at, 1usize);
+        if pending > 0 { valid = byte >= low && byte <= high; pending = pending - 1; low = 128; high = 191; } else { let tail = word(view, at + 1, 1usize) + word(view, at + 2, 1usize) * 256; begin = at; pending = utf8_tail(byte); valid = if byte < 128 { ascii_admitted(byte, tail % 256) } else { pending > 0 && wide_admitted(byte, tail) }; low = if byte == 224 { 160 } else { if byte == 240 { 144 } else { 128 } }; high = if byte == 237 { 159 } else { if byte == 244 { 143 } else { 191 } }; }
+        at = at + 1;
+        0
+    }
+    if valid && pending == 0 { length } else { begin }
+}
+
+@id("std.yaml.internal.scalar-width")
+fn scalar_width(value: i64) -> i64
+{
+    if value < 128 { 1 } else { if value < 2048 { 2 } else { if value < 65536 { 3 } else { 4 } } }
+}
+
+// Byte `index` of the UTF-8 form of a scalar that takes `width` bytes.
+@id("std.yaml.internal.scalar-byte")
+fn scalar_byte(value: i64, width: i64, index: i64) -> i64
+{
+    let part = i64_ushr(value, (width - 1 - index) * 6);
+    let lead = if width == 2 { 192 } else { if width == 3 { 224 } else { 240 } };
+    if width == 1 { value } else { if index == 0 { lead + part } else { 128 + part % 64 } }
+}
+
+@id("std.yaml.internal.digit-value")
+fn digit_value(byte: i64) -> i64
+{
+    if byte >= 48 && byte <= 57 { byte - 48 } else { if byte >= 65 && byte <= 70 { byte - 55 } else { if byte >= 97 && byte <= 102 { byte - 87 } else { -1 } } }
+}
+
+// One past the digits of `base` in `start..end`.
+@id("std.yaml.internal.digits-end")
+fn digits_end(view: borrow Slice<u8>, start: i64, end: i64, base: i64) -> i64
+{
+    let mut at = start;
+    let mut going = true;
+    while going {
+        let digit = digit_value(word(view, at, 1usize));
+        going = at < end && digit >= 0 && digit < base;
+        at = if going { at + 1 } else { at };
+        0
+    }
+    at
+}
+
+// Escapes return the next offset times 2097152 plus the scalar value, or a
+// negated fault code. A surrogate is not a scalar value.
+@id("std.yaml.internal.hex-escape")
+fn hex_escape(view: borrow Slice<u8>, start: i64, count: i64) -> i64
+{
+    let mut index = 0;
+    let mut value = 0;
+    let mut valid = true;
+    while index < count && valid {
+        let digit = digit_value(word(view, start + index, 1usize));
+        valid = digit >= 0;
+        value = if valid { i64_min(value * 16 + digit, 1114112) } else { value };
+        index = index + 1;
+        0
+    }
+    if valid && value <= 1114111 && (value < 55296 || value > 57343) { (start + count) * 2097152 + value } else { -3 }
+}
+
+// The value of a one-letter escape, or a negated fault code. An escaped line
+// break and `\N`, `\_`, `\L` and `\P` are outside the subset.
+@id("std.yaml.internal.letter-escape")
+fn letter_escape(letter: i64) -> i64
+{
+    match letter { 48 => 0, 97 => 7, 98 => 8, 116 => 9, 9 => 9, 110 => 10, 118 => 11, 102 => 12, 114 => 13, 101 => 27, 32 => 32, 34 => 34, 47 => 47, 92 => 92, 10 | 13 | 78 | 95 | 76 | 80 => -4, _ => -3, }
+}
+
+@id("std.yaml.internal.escape")
+fn escape(view: borrow Slice<u8>, at: i64) -> i64
+{
+    let letter = word(view, at + 1, 1usize);
+    let count = if letter == 120 { 2 } else { if letter == 117 { 4 } else { if letter == 85 { 8 } else { 0 } } };
+    let value = if count == 0 { letter_escape(letter) } else { 0 };
+    if count > 0 { hex_escape(view, at + 2, count) } else { if value < 0 { value } else { (at + 2) * 2097152 + value } }
+}
+
+// One decoding step at `at`. Mode 0 is verbatim, 1 single quoted, 2 double
+// quoted and 4 + n a literal block indented by n spaces. The result is the next
+// offset times 4194304 plus one output byte, or plus 2097152 and a scalar value
+// for an escape; a negated fault code refuses. No step grows its source.
+@id("std.yaml.internal.piece")
+fn piece(view: borrow Slice<u8>, at: i64, mode: i64) -> i64
+{
+    let byte = word(view, at, 1usize);
+    let broken = mode >= 4 && (byte == 10 || byte == 13);
+    let doubled = mode == 1 && byte == 39;
+    let escaped = if mode == 2 && byte == 92 { escape(view, at) } else { 0 };
+    let next = if broken { skip_upto(view, next_line(view, at), mode - 4) } else { if doubled { at + 2 } else { at + 1 } };
+    let plain = if broken { 10 } else { byte };
+    if escaped < 0 { escaped } else { if escaped > 0 { escaped / 2097152 * 4194304 + 2097152 + escaped % 2097152 } else { next * 4194304 + plain } }
+}
+
+@id("std.yaml.internal.piece-width")
+fn piece_width(value: i64) -> i64
+{
+    if value < 2097152 { 1 } else { scalar_width(value - 2097152) }
+}
+
+@id("std.yaml.internal.decoded-size")
+fn decoded_size(view: borrow Slice<u8>, start: i64, end: i64, mode: i64) -> i64
+{
+    let mut at = start;
+    let mut size = 0;
+    while at < end && size >= 0 {
+        let step = piece(view, at, mode);
+        size = if step < 0 { step } else { size + piece_width(step % 4194304) };
+        at = step / 4194304;
+        0
+    }
+    size
+}
+
+// A cursor is an offset times four plus the byte index within one escape. The
+// result is the next cursor times 256 plus one decoded byte, or a negated fault
+// code.
+@id("std.yaml.internal.decode-step")
+fn decode_step(view: borrow Slice<u8>, cursor: i64, mode: i64) -> i64
+{
+    let index = cursor % 4;
+    let step = piece(view, cursor / 4, mode);
+    let value = i64_max(step, 0) % 4194304;
+    let width = piece_width(value);
+    let byte = if value < 2097152 { value } else { scalar_byte(value - 2097152, width, index) };
+    let next = if index + 1 < width { cursor + 1 } else { step / 4194304 * 4 };
+    if step < 0 { step } else { next * 256 + byte }
+}
+
+// Compare the decoded bytes of `start..end` with `expected`.
+@id("std.yaml.internal.range-is")
+fn range_is(view: borrow Slice<u8>, start: i64, end: i64, mode: i64, expected: borrow Slice<u8>) -> bool
+{
+    let length = length_of(expected);
+    let stop = end * 4;
+    let mut cursor = start * 4;
+    let mut index = 0;
+    let mut same = true;
+    while cursor < stop && same {
+        let step = decode_step(view, cursor, mode);
+        same = step >= 0 && index < length && step % 256 == word(expected, index, 1usize);
+        cursor = step / 256;
+        index = index + 1;
+        0
+    }
+    same && index == length
+}
+
+// 1 or 2 for a quote at `start`, otherwise 0.
+@id("std.yaml.internal.quote-mode")
+fn quote_mode(view: borrow Slice<u8>, start: i64) -> i64
+{
+    let byte = word(view, start, 1usize);
+    if byte == 39 { 1 } else { if byte == 34 { 2 } else { 0 } }
+}
+
+@id("std.yaml.internal.quote-margin")
+fn quote_margin(view: borrow Slice<u8>, start: i64) -> i64
+{
+    i64_min(quote_mode(view, start), 1)
+}
+
+// A 24-bit fingerprint of one decoded key. Equal keys have equal fingerprints.
+@id("std.yaml.internal.fingerprint")
+fn fingerprint(view: borrow Slice<u8>, start: i64, end: i64) -> i64
+{
+    let mode = quote_mode(view, start);
+    let margin = quote_margin(view, start);
+    let stop = (end - margin) * 4;
+    let mut cursor = (start + margin) * 4;
+    let mut value = 7;
+    while cursor < stop {
+        let step = i64_max(decode_step(view, cursor, mode), 0);
+        value = (value * 31 + step % 256) % 16777216;
+        cursor = if step == 0 { stop } else { step / 256 };
+        0
+    }
+    value
+}
+
+@id("std.yaml.internal.same-key")
+fn same_key(view: borrow Slice<u8>, left: i64, left_end: i64, right: i64, right_end: i64) -> bool
+{
+    let left_mode = quote_mode(view, left);
+    let right_mode = quote_mode(view, right);
+    let left_stop = (left_end - quote_margin(view, left)) * 4;
+    let right_stop = (right_end - quote_margin(view, right)) * 4;
+    let mut left_cursor = (left + quote_margin(view, left)) * 4;
+    let mut right_cursor = (right + quote_margin(view, right)) * 4;
+    let mut same = true;
+    while left_cursor < left_stop && right_cursor < right_stop && same {
+        let left_step = decode_step(view, left_cursor, left_mode);
+        let right_step = decode_step(view, right_cursor, right_mode);
+        same = left_step >= 0 && right_step >= 0 && left_step % 256 == right_step % 256;
+        left_cursor = left_step / 256;
+        right_cursor = right_step / 256;
+        0
+    }
+    same && left_cursor >= left_stop && right_cursor >= right_stop
+}
+
+// The offset of the closing quote. 10023 is two single quotes. A quoted scalar
+// must close on its own line.
+@id("std.yaml.internal.quote-end")
+fn quote_end(view: borrow Slice<u8>, start: i64) -> i64
+{
+    let quote = word(view, start, 1usize);
+    let mut at = start + 1;
+    let mut going = true;
+    while going {
+        let byte = word(view, at, 1usize);
+        let pair = quote == 34 && byte == 92 || quote == 39 && word(view, at, 2usize) == 10023;
+        going = !is_end(byte) && (pair || byte != quote);
+        at = if going { if pair { at + 2 } else { at + 1 } } else { at };
+        0
+    }
+    let last = word(view, at, 1usize);
+    if last == quote { at } else { if last == 0 { -3 } else { -4 } }
+}
+
+// Whether `-`, `?` or `:` before `at` is an indicator rather than text.
+@id("std.yaml.internal.separates")
+fn separates(view: borrow Slice<u8>, at: i64, flow: bool) -> bool
+{
+    let byte = word(view, at, 1usize);
+    is_blank(byte) || is_end(byte) || flow && is_flow(byte)
+}
+
+// One past a plain scalar with its trailing blanks.
+@id("std.yaml.internal.plain-end")
+fn plain_end(view: borrow Slice<u8>, start: i64, flow: bool) -> i64
+{
+    let mut at = start;
+    let mut going = true;
+    while going {
+        let byte = word(view, at, 1usize);
+        let comment = byte == 35 && at > start && is_blank(word(view, at - 1, 1usize));
+        let colon = byte == 58 && separates(view, at + 1, flow);
+        going = !is_end(byte) && !comment && !colon && !(flow && is_flow(byte));
+        at = if going { at + 1 } else { at };
+        0
+    }
+    at
+}
+
+// The colon of the implicit key at `start`, or -1 when none begins there.
+@id("std.yaml.internal.colon-at")
+fn colon_at(view: borrow Slice<u8>, start: i64) -> i64
+{
+    let quoted = quote_mode(view, start) > 0;
+    let end = if quoted { quote_end(view, start) } else { plain_end(view, start, false) };
+    let colon = if quoted && end >= 0 { skip_blank(view, end + 1) } else { end };
+    if colon >= 0 && word(view, colon, 1usize) == 58 && separates(view, colon + 1, false) { colon } else { -1 }
+}
+
+// 2960685 is `---` and 3026478 is `...`.
+@id("std.yaml.internal.is-marker")
+fn is_marker(view: borrow Slice<u8>, at: i64) -> bool
+{
+    let three = word(view, at, 3usize);
+    (three == 2960685 || three == 3026478) && separates(view, at + 3, false)
+}
+
+// 15420 is `<<`.
+@id("std.yaml.internal.text-token")
+fn text_token(view: borrow Slice<u8>, at: i64) -> i64
+{
+    let colon = colon_at(view, at);
+    let merge = word(view, at, 2usize) == 15420 && trim(view, at, colon) == at + 2;
+    if colon < 0 { 6 } else { if merge { -5 } else { 2 } }
+}
+
+// 0 blank or comment, 1 sequence entry, 2 mapping key, 3 flow sequence, 4 flow
+// mapping, 5 literal block, 6 plain or quoted scalar, or a negated fault code.
+@id("std.yaml.internal.token-at")
+fn token_at(view: borrow Slice<u8>, at: i64, first: bool) -> i64
+{
+    let byte = word(view, at, 1usize);
+    let apart = separates(view, at + 1, false);
+    let empty = is_end(byte) || byte == 35;
+    let tabbed = is_end(word(view, skip_blank(view, at), 1usize)) || word(view, skip_blank(view, at), 1usize) == 35;
+    let foreign = first && (byte == 37 || is_marker(view, at)) || byte == 63 && apart || byte == 62;
+    let property = byte == 38 || byte == 42 || byte == 33;
+    let reserved = byte == 64 || byte == 96 || byte == 37 || byte == 44 || byte == 93 || byte == 125 || byte == 58 && apart;
+    if empty { 0 } else { if byte == 9 { if tabbed { 0 } else { -3 } } else { if foreign { -4 } else { if property { -5 } else { if reserved { -3 } else { if byte == 45 && apart { 1 } else { match byte { 91 => 3, 123 => 4, 124 => 5, _ => text_token(view, at), } } } } } } }
+}
+
+// Inside a flow sequence. Mode 3 expects an item or the end and mode 4 a comma
+// or the end: 6 is a scalar, 7 a comma and 8 the end.
+@id("std.yaml.internal.flow-token")
+fn flow_token(view: borrow Slice<u8>, at: i64, mode: i64) -> i64
+{
+    let byte = word(view, at, 1usize);
+    let open = is_end(byte) || byte == 35;
+    let after = if byte == 44 { 7 } else { if open || byte == 58 { -4 } else { -3 } };
+    let property = byte == 38 || byte == 42 || byte == 33;
+    let indicator = (byte == 45 || byte == 63 || byte == 58) && separates(view, at + 1, true);
+    let reserved = byte == 44 || byte == 125 || byte == 64 || byte == 96 || byte == 37 || byte == 124 || byte == 62;
+    let item = if open || byte == 91 || byte == 123 { -4 } else { if property { -5 } else { if indicator || reserved { -3 } else { 6 } } };
+    if byte == 93 { 8 } else { if mode == 4 { after } else { item } }
+}
+
+@id("std.yaml.internal.leaf-end")
+fn leaf_end(view: borrow Slice<u8>, start: i64, flow: bool) -> i64
+{
+    let mode = quote_mode(view, start);
+    let end = if mode > 0 { quote_end(view, start) } else { trim(view, start, plain_end(view, start, flow)) };
+    let size = if end < 0 { end } else { decoded_size(view, start + quote_margin(view, start), end, mode) };
+    if size < 0 { size } else { end + quote_margin(view, start) }
+}
+
+// Only `{}` is admitted as a flow mapping.
+@id("std.yaml.internal.empty-map-end")
+fn empty_map_end(view: borrow Slice<u8>, start: i64) -> i64
+{
+    let end = skip_blank(view, start + 1);
+    if word(view, end, 1usize) == 125 { end + 1 } else { -4 }
+}
+
+// The indentation of the literal block whose header is at `header`. Leading
+// empty lines may not be wider than the first line with text.
+@id("std.yaml.internal.literal-indent")
+fn literal_indent(view: borrow Slice<u8>, header: i64, minimum: i64) -> i64
+{
+    let mut at = next_line(view, header);
+    let mut widest = 0;
+    let mut indent = 0;
+    let mut going = true;
+    while going {
+        let start = skip_spaces(view, at);
+        let empty = is_end(word(view, start, 1usize));
+        let next = next_line(view, at);
+        widest = if empty { i64_max(widest, start - at) } else { widest };
+        indent = if empty { 0 } else { start - at };
+        going = empty && next > at;
+        at = next;
+        0
+    }
+    if indent < minimum { i64_max(widest, minimum) } else { if widest > indent { -3 } else { indent } }
+}
+
+// One past the last line of a literal block. Trailing empty lines belong to it
+// only when the header keeps them.
+@id("std.yaml.internal.block-end")
+fn block_end(view: borrow Slice<u8>, first: i64, indent: i64, keep: bool) -> i64
+{
+    let mut at = first;
+    let mut last = first;
+    let mut going = true;
+    while going {
+        let start = skip_upto(view, at, indent);
+        let empty = is_end(word(view, start, 1usize));
+        let next = next_line(view, at);
+        going = next > at && (empty || start - at == indent);
+        last = if going && (!empty || keep) { next } else { last };
+        at = if going { next } else { at };
+        0
+    }
+    last
+}
+
+// An explicit indentation digit is outside the subset.
+@id("std.yaml.internal.literal-end")
+fn literal_end(view: borrow Slice<u8>, start: i64, minimum: i64) -> i64
+{
+    let chomp = word(view, start + 1, 1usize);
+    let after = if chomp == 43 || chomp == 45 { start + 2 } else { start + 1 };
+    let indent = literal_indent(view, start, minimum);
+    let digit = digit_value(word(view, after, 1usize));
+    if !rest_blank(view, after) { if digit >= 0 && digit < 10 { -4 } else { -3 } } else { if indent < 0 { indent } else { block_end(view, next_line(view, start), indent, chomp == 43) } }
+}
+
+// Where the content of a scalar begins and ends inside its source.
+@id("std.yaml.internal.scalar-begin")
+fn scalar_begin(view: borrow Slice<u8>, start: i64, style: i64, indent: i64) -> i64
+{
+    if style == 3 { skip_upto(view, next_line(view, start), indent) } else { if style == 1 || style == 2 { start + 1 } else { start } }
+}
+
+@id("std.yaml.internal.scalar-stop")
+fn scalar_stop(view: borrow Slice<u8>, start: i64, end: i64, style: i64) -> i64
+{
+    let strips = style == 3 && word(view, start + 1, 1usize) == 45 && end > next_line(view, start);
+    if strips { trim_break(view, end) } else { if style == 1 || style == 2 { end - 1 } else { end } }
+}
+
+@id("std.yaml.internal.position")
+fn position_of(tree: borrow Tree) -> usize
+{
+    tree.position
+}
+
+@id("std.yaml.internal.mark")
+fn mark(tree: own Tree, value: usize) -> Tree
+{
+    match own tree { Tree { data, position } => Tree { data: data, position: value }, }
+}
+
+@id("std.yaml.internal.load")
+fn load(tree: borrow Tree, offset: i64) -> i64
+{
+    match borrow tree { Tree { data, position } => word(bytes_as_slice(data), offset, 3usize), }
+}
+
+@id("std.yaml.internal.store")
+fn store(tree: own Tree, offset: i64, value: i64) -> Tree
+{
+    match own tree { Tree { data, position } => { let mut next = data; next = bytes_set(next, usize_from_i64(offset), u8_from_i64(value % 256)); next = bytes_set(next, usize_from_i64(offset + 1), u8_from_i64(value / 256 % 256)); next = bytes_set(next, usize_from_i64(offset + 2), u8_from_i64(value / 65536)); Tree { data: next, position: position } }, }
+}
+
+// The number of nodes, or zero for a refused document.
+@id("std.yaml.node-count")
+fn node_count(tree: borrow Tree) -> i64
+{
+    let position = position_of(tree);
+    if position >= 16777216usize { 0 } else { i64_from_usize(position) }
+}
+
+// Zero when the document was admitted.
+@id("std.yaml.parse-fault")
+fn parse_fault(tree: borrow Tree) -> i64
+{
+    let position = position_of(tree);
+    if position >= 16777216usize { i64_from_usize(position - 16777216usize) } else { 0 }
+}
+
+// The byte offset of the fault, or -1 when the document was admitted.
+@id("std.yaml.fault-offset")
+fn fault_offset(tree: borrow Tree) -> i64
+{
+    if parse_fault(tree) == 0 { -1 } else { load(tree, 3) }
+}
+
+// One stored field, or -1 for a node outside the tree.
+@id("std.yaml.internal.node-field")
+fn node_field(tree: borrow Tree, node: i64, slot: i64) -> i64
+{
+    if node >= 0 && node < node_count(tree) { load(tree, (node + 1) * 30 + slot) } else { -1 }
+}
+
+// The line of an offset, counted from 1.
+@id("std.yaml.line-at")
+fn line_at(document: borrow Slice<u8>, offset: i64) -> i64
+{
+    let stop = i64_min(offset, length_of(document));
+    let mut at = 0;
+    let mut line = 1;
+    while at < stop {
+        line = if word(document, at, 1usize) == 10 { line + 1 } else { line };
+        at = at + 1;
+        0
+    }
+    line
+}
+
+// The byte column of an offset, counted from 1.
+@id("std.yaml.column-at")
+fn column_at(document: borrow Slice<u8>, offset: i64) -> i64
+{
+    let stop = i64_max(i64_min(offset, length_of(document)), 0);
+    let mut at = stop;
+    let mut going = true;
+    while going {
+        going = at > 0 && word(document, at - 1, 1usize) != 10;
+        at = if going { at - 1 } else { at };
+        0
+    }
+    stop - at + 1
+}
+
+// Add one node and extend the subtree of every container around it.
+@id("std.yaml.internal.append")
+fn append(tree: own Tree, kind: i64, parent: i64, start: i64, end: i64) -> Tree
+{
+    let count = node_count(tree);
+    let row = (count + 1) * 30;
+    let first = store(tree, row, kind);
+    let second = store(first, row + 3, parent + 1);
+    let third = store(second, row + 6, count + 1);
+    let fourth = store(third, row + 9, start);
+    let fifth = store(fourth, row + 12, end);
+    let mut next = mark(fifth, usize_from_i64(count + 1));
+    let mut at = parent;
+    while at >= 0 {
+        next = store(next, (at + 1) * 30 + 6, count + 1);
+        at = node_field(next, at, 3) - 1;
+        0
+    }
+    next
+}
+
+// A key end of zero means the node has no key.
+@id("std.yaml.internal.label")
+fn label(tree: own Tree, view: borrow Slice<u8>, node: i64, indent: i64, style: i64, key_start: i64, key_end: i64) -> Tree
+{
+    let row = (node + 1) * 30;
+    let digest = if key_end > 0 { fingerprint(view, key_start, key_end) } else { 0 };
+    let first = store(tree, row + 15, key_start);
+    let second = store(first, row + 18, key_end);
+    let third = store(second, row + 21, indent);
+    let fourth = store(third, row + 24, style);
+    store(fourth, row + 27, digest)
+}
+
+@id("std.yaml.internal.refuse")
+fn refuse(tree: own Tree, fault: i64, place: i64) -> Tree
+{
+    let located = store(tree, 3, place);
+    mark(located, 16777216usize + usize_from_i64(fault))
+}
+
+// The number of containers from the root to `node`, both included.
+@id("std.yaml.internal.level")
+fn level(tree: borrow Tree, node: i64) -> i64
+{
+    let mut at = node;
+    let mut count = 0;
+    while at >= 0 {
+        count = count + 1;
+        at = node_field(tree, at, 3) - 1;
+        0
+    }
+    count
+}
+
+// The container that an entry at `column` continues. A key also leaves a
+// sequence written at the column of its own mapping.
+@id("std.yaml.internal.enclosing")
+fn enclosing(tree: borrow Tree, open: i64, column: i64, dash: bool) -> i64
+{
+    let mut at = open;
+    let mut going = true;
+    while going {
+        let held = node_field(tree, at, 21);
+        let parent = node_field(tree, at, 3) - 1;
+        let flush = !dash && held == column && node_field(tree, at, 0) == 2 && node_field(tree, parent, 0) == 1 && node_field(tree, parent, 21) == column;
+        going = at >= 0 && (held > column || flush);
+        at = if going { parent } else { at };
+        0
+    }
+    at
+}
+
+// Compare one key with every earlier key of its mapping, by decoded text. One
+// mapping admits 512 entries. At most eight keys may share a fingerprint,
+// so colliding inputs cannot force a full text comparison with every key.
+@id("std.yaml.internal.clash")
+fn clash(tree: borrow Tree, view: borrow Slice<u8>, owner: i64, start: i64, end: i64) -> i64
+{
+    let stop = node_field(tree, owner, 6);
+    let digest = fingerprint(view, start, end);
+    let mut at = owner + 1;
+    let mut count = 0;
+    let mut fault = 0;
+    let mut matches = 0;
+    while at < stop && fault == 0 {
+        let candidate = node_field(tree, at, 27) == digest;
+        matches = if candidate { matches + 1 } else { matches };
+        let alike = candidate && same_key(view, node_field(tree, at, 15), node_field(tree, at, 18), start, end);
+        count = count + 1;
+        fault = if alike { 6 } else { if count > 511 || matches >= 8 { 2 } else { 0 } };
+        at = node_field(tree, at, 6);
+        0
+    }
+    fault
+}
+
+// A decoded key holds at most 170 bytes, so its canonical form stays within the
+// 1,024 characters YAML allows an implicit key.
+@id("std.yaml.internal.key-fault")
+fn key_fault(tree: borrow Tree, view: borrow Slice<u8>, owner: i64, start: i64) -> i64
+{
+    let end = trim(view, start, colon_at(view, start));
+    let margin = quote_margin(view, start);
+    let size = decoded_size(view, start + margin, end - margin, quote_mode(view, start));
+    if size < 0 { 0 - size } else { if size > 170 { 2 } else { clash(tree, view, owner, start, end) } }
+}
+
+// The fault of a sequence entry or mapping key at `column` inside `owner`. Text
+// that continues a scalar on a deeper line is outside the subset.
+@id("std.yaml.internal.entry-fault")
+fn entry_fault(tree: borrow Tree, view: borrow Slice<u8>, owner: i64, start: i64, column: i64, token: i64) -> i64
+{
+    let held = node_field(tree, owner, 21);
+    let kind = if token == 1 { 2 } else { 1 };
+    let fits = token <= 2 && held == column && node_field(tree, owner, 0) == kind;
+    let loose = token > 2 && owner >= 0 && column > held;
+    let tabbed = token == 1 && !rest_blank(view, start + 1) && word(view, skip_spaces(view, start + 1), 1usize) == 9;
+    if !fits { if loose { 4 } else { 3 } } else { if tabbed { 3 } else { if token == 2 { key_fault(tree, view, owner, start) } else { 0 } } }
+}
+
+// The one action for a token: 0 skips a line, 3 to 6 add the value of that
+// token, 7 and 8 continue or close a flow sequence, 10 adds an absent value, 11
+// reads an entry, 12 opens a block container and a negated fault code refuses.
+@id("std.yaml.internal.choose")
+fn choose(token: i64, pending: bool, attached: bool, mode: i64) -> i64
+{
+    let value = if token > 2 { token } else { if mode == 2 { -3 } else { 12 } };
+    if token <= 0 || token > 6 || mode == 3 { token } else { if !pending { 11 } else { if attached { value } else { 10 } } }
+}
+
+@id("std.yaml.internal.node-extent")
+fn node_extent(view: borrow Slice<u8>, start: i64, action: i64, minimum: i64, flow: bool) -> i64
+{
+    match action { 3 => start + 1, 4 => empty_map_end(view, start), 5 => literal_end(view, start, minimum), 6 => leaf_end(view, start, flow), _ => start, }
+}
+
+@id("std.yaml.internal.action-kind")
+fn action_kind(action: i64, dash: bool) -> i64
+{
+    match action { 3 => 2, 4 => 1, 12 => if dash { 2 } else { 1 }, _ => 3, }
+}
+
+@id("std.yaml.internal.action-style")
+fn action_style(view: borrow Slice<u8>, start: i64, action: i64) -> i64
+{
+    match action { 5 => 3, 6 => quote_mode(view, start), 10 => 4, _ => 0, }
+}
+
+// Skip blank lines, comments and one `---` line.
+@id("std.yaml.internal.prolog")
+fn prolog(view: borrow Slice<u8>) -> i64
+{
+    let mut at = 0;
+    let mut going = true;
+    while going {
+        let next = next_line(view, at);
+        going = next > at && (rest_blank(view, at) || word(view, at, 1usize) == 35);
+        at = if going { next } else { at };
+        0
+    }
+    if word(view, at, 3usize) == 2960685 && rest_blank(view, at + 3) { next_line(view, at) } else { 0 }
+}
+
+// Each pass performs one action, so it adds at most one node. Mode 0 is at the
+// start of a line, 1 after `- `, 2 after `key: `, and 3 and 4 inside a flow
+// sequence. `pending` means the last entry, or the document, lacks its value.
+@id("std.yaml.internal.scan")
+fn scan(table: own Tree, view: borrow Slice<u8>, depths: i64, nodes: i64) -> Tree
+{
+    let length = length_of(view);
+    let mut next = store(table, 0, length);
+    let mut at = prolog(view);
+    let mut mode = 0;
+    let mut column = 0;
+    let mut open = -1;
+    let mut pending = true;
+    let mut key_start = 0;
+    let mut key_end = 0;
+    let mut slot = 0;
+    let mut place = 0;
+    let mut fault = 0;
+    while at < length && fault == 0 {
+        let start = if mode == 0 { skip_spaces(view, at) } else { at };
+        let width = if mode == 0 { start - at } else { column };
+        let token = if mode < 3 { token_at(view, start, mode == 0 && width == 0) } else { flow_token(view, start, mode) };
+        let dash = token == 1;
+        let held = node_field(next, open, 21);
+        let attached = mode > 0 || width > held || dash && width == held && node_field(next, open, 0) == 1;
+        let action = choose(token, pending, attached, mode);
+        let nests = action == 3 || action == 4 || action == 12;
+        let adds = nests || action == 5 || action == 6 || action == 10;
+        let begin = if action == 10 { slot } else { start };
+        let minimum = i64_max(held, 0) + 1;
+        let end = if adds { node_extent(view, begin, action, minimum, mode == 3) } else { begin };
+        let count = node_count(next);
+        let over = adds && count >= nodes || nests && level(next, open) >= depths;
+        let closing = action == 4 || action == 6 && mode != 3 || action == 8;
+        let stop = if action == 8 { start + 1 } else { end };
+        fault = if action < 0 { 0 - action } else { if end < 0 { 0 - end } else { if over { 2 } else { 0 } } };
+        place = start;
+        if fault == 0 && adds { let indent = if action == 12 { width } else { if action == 5 { literal_indent(view, start, minimum) } else { 0 } }; next = append(next, action_kind(action, dash), open, begin, end); next = label(next, view, count, indent, action_style(view, start, action), key_start, key_end); pending = false; key_start = 0; key_end = 0; }
+        if fault == 0 && action == 11 { open = if mode == 0 { enclosing(next, open, width, dash) } else { open }; fault = entry_fault(next, view, open, start, width, token); }
+        if fault == 0 && action == 11 { let colon = if dash { start } else { colon_at(view, start) }; key_start = if dash { 0 } else { start }; key_end = if dash { 0 } else { trim(view, start, colon) }; slot = colon + 1; pending = true; let vacant = rest_blank(view, slot); at = if vacant { next_line(view, slot) } else { skip_blank(view, slot) }; column = width + at - start; mode = if vacant { 0 } else { if dash { 1 } else { 2 } }; }
+        if fault == 0 && action == 8 { open = node_field(next, open, 3) - 1; }
+        if fault == 0 && closing { if rest_blank(view, stop) { at = next_line(view, stop); mode = 0; } else { fault = 3; place = stop; } }
+        if fault == 0 && action == 0 { at = next_line(view, start); mode = 0; }
+        if fault == 0 && action == 5 { at = end; mode = 0; }
+        if fault == 0 && action == 6 && !closing { at = skip_blank(view, end); mode = 4; }
+        if fault == 0 && (action == 3 || action == 7) { at = skip_blank(view, start + 1); mode = 3; }
+        if fault == 0 && (action == 3 || action == 12) { open = count; }
+        0
+    }
+    let total = node_count(next);
+    let missing = fault == 0 && mode < 3 && pending;
+    if fault == 0 && mode > 2 { fault = 3; place = length; }
+    if missing && total >= nodes { fault = 2; place = slot; }
+    if fault != 0 { refuse(next, fault, place) } else { if missing { let final_node = append(next, 3, open, slot, slot); label(final_node, view, total, 0, 4, key_start, key_end) } else { next } }
+}
+
+// The largest limits this package admits.
+@id("std.yaml.default-limits")
+fn default_limits() -> Limits
+{
+    Limits { bytes: 65536, depth: 32, nodes: 2048 }
+}
+
+// Zero, or a fault code times 16777216 plus its offset.
+@id("std.yaml.internal.admission")
+fn admission(document: borrow Slice<u8>, limits: Limits) -> i64
+{
+    let length = length_of(document);
+    let raised = limits.bytes > 65536 || limits.depth > 32 || limits.nodes > 2048;
+    let refused = raised || limits.bytes < 0 || limits.depth < 0 || limits.nodes < 0;
+    let valid = if refused || length > limits.bytes { 0 } else { encoding_end(document) };
+    if refused { 33554432 } else { if length > limits.bytes { 33554432 + limits.bytes } else { if valid < length { 16777216 + valid } else { 0 } } }
+}
+
+// Each `-`, `:`, `,` or `[` brings at most one container and one value, which
+// bounds the table.
+@id("std.yaml.internal.node-room")
+fn node_room(view: borrow Slice<u8>, nodes: i64) -> i64
+{
+    let length = length_of(view);
+    let mut at = 0;
+    let mut room = 1;
+    while at < length && room < nodes {
+        let byte = word(view, at, 1usize);
+        room = if byte == 45 || byte == 58 || byte == 44 || byte == 91 { room + 2 } else { room };
+        at = at + 1;
+        0
+    }
+    i64_min(room, nodes)
+}
+
+@id("std.yaml.internal.build")
+fn build(table: own Tree, document: borrow Slice<u8>, limits: Limits, refusal: i64) -> Tree
+{
+    if refusal == 0 { scan(table, document, limits.depth, limits.nodes) } else { refuse(table, refusal / 16777216, refusal % 16777216) }
+}
+
+// Validate the whole document and index its nodes in document order. A refused
+// document gives an empty tree; `parse_fault` has the reason and `fault_offset`
+// the place. The tree holds offsets only, so later calls need the same document
+// bytes again.
+@id("std.yaml.parse")
+fn parse(document: borrow Slice<u8>, limits: Limits) -> Tree
+{
+    let refusal = admission(document, limits);
+    let room = if refusal == 0 { node_room(document, limits.nodes) } else { 0 };
+    let storage = bytes_zeroed_bounded(usize_from_i64((room + 1) * 30), 61470usize);
+    build(Tree { data: storage, position: 0usize }, document, limits, refusal)
+}
+
+// 1 for a mapping, 2 for a sequence, 3 for a scalar, 0 for no such node.
+@id("std.yaml.node-kind")
+fn node_kind(tree: borrow Tree, node: i64) -> i64
+{
+    i64_max(node_field(tree, node, 0), 0)
+}
+
+// The byte offset where a node is written, or -1.
+@id("std.yaml.node-offset")
+fn node_offset(tree: borrow Tree, node: i64) -> i64
+{
+    node_field(tree, node, 9)
+}
+
+// Each navigation function gives a node index or -1.
+@id("std.yaml.parent")
+fn node_parent(tree: borrow Tree, node: i64) -> i64
+{
+    i64_max(node_field(tree, node, 3) - 1, -1)
+}
+
+@id("std.yaml.first-child")
+fn first_child(tree: borrow Tree, node: i64) -> i64
+{
+    if node >= 0 && node < node_count(tree) && node + 1 < node_field(tree, node, 6) { node + 1 } else { -1 }
+}
+
+@id("std.yaml.next-sibling")
+fn next_sibling(tree: borrow Tree, node: i64) -> i64
+{
+    let next = node_field(tree, node, 6);
+    if next >= 0 && next < node_field(tree, node_parent(tree, node), 6) { next } else { -1 }
+}
+
+// Whether `tree` can belong to `document`.
+@id("std.yaml.internal.matches")
+fn matches(document: borrow Slice<u8>, tree: borrow Tree) -> bool
+{
+    node_count(tree) > 0 && load(tree, 0) == length_of(document)
+}
+
+// Whether `node` is a mapping value with this decoded key.
+@id("std.yaml.key-is")
+fn key_is(document: borrow Slice<u8>, tree: borrow Tree, node: i64, name: borrow Slice<u8>) -> bool
+{
+    let start = node_field(tree, node, 15);
+    let end = node_field(tree, node, 18);
+    let margin = quote_margin(document, start);
+    matches(document, tree) && end > 0 && range_is(document, start + margin, end - margin, quote_mode(document, start), name)
+}
+
+// The value of this key in a mapping, or -1.
+@id("std.yaml.find-key")
+fn find_key(document: borrow Slice<u8>, tree: borrow Tree, mapping: i64, name: borrow Slice<u8>) -> i64
+{
+    let mut at = if node_kind(tree, mapping) == 1 { first_child(tree, mapping) } else { -1 };
+    let mut found = -1;
+    while at >= 0 && found < 0 {
+        found = if key_is(document, tree, at, name) { at } else { -1 };
+        at = next_sibling(tree, at);
+        0
+    }
+    found
+}
+
+// Whether `start..end` spells a word in one of the three core schema cases.
+@id("std.yaml.internal.spells")
+fn spells(view: borrow Slice<u8>, start: i64, end: i64, lower: borrow str) -> bool
+{
+    let expected = str_as_bytes(lower);
+    let length = length_of(expected);
+    let mut index = 0;
+    let mut small = end - start == length;
+    let mut title = small;
+    let mut large = small;
+    while index < length && (small || title || large) {
+        let byte = word(view, start + index, 1usize);
+        let letter = word(expected, index, 1usize);
+        let leading = if index == 0 { letter - 32 } else { letter };
+        small = small && byte == letter;
+        large = large && byte == letter - 32;
+        title = title && byte == leading;
+        index = index + 1;
+        0
+    }
+    small || title || large
+}
+
+// 28464 is `0o` and 30768 is `0x`.
+@id("std.yaml.internal.is-integer")
+fn is_integer(view: borrow Slice<u8>, start: i64, end: i64) -> bool
+{
+    let sign = word(view, start, 1usize);
+    let begin = if sign == 43 || sign == 45 { start + 1 } else { start };
+    let prefix = word(view, start, 2usize);
+    let decimal = end > begin && digits_end(view, begin, end, 10) == end;
+    let octal = prefix == 28464 && end > start + 2 && digits_end(view, start + 2, end, 8) == end;
+    let hexadecimal = prefix == 30768 && end > start + 2 && digits_end(view, start + 2, end, 16) == end;
+    decimal || octal || hexadecimal
+}
+
+// 7233870 is `Nan`, which the core schema does not admit, and 5136718 is `NaN`.
+@id("std.yaml.internal.is-special")
+fn is_special(view: borrow Slice<u8>, start: i64, end: i64) -> bool
+{
+    let infinity_text = str"inf";
+    let nan_text = str"nan";
+    let sign = word(view, start, 1usize);
+    let begin = if sign == 43 || sign == 45 { start + 1 } else { start };
+    let three = word(view, start + 1, 3usize);
+    let infinite = word(view, begin, 1usize) == 46 && spells(view, begin + 1, end, infinity_text);
+    let named = spells(view, start + 1, end, nan_text) && three != 7233870 || three == 5136718 && end == start + 4;
+    infinite || sign == 46 && named
+}
+
+@id("std.yaml.internal.is-float")
+fn is_float(view: borrow Slice<u8>, start: i64, end: i64) -> bool
+{
+    let sign = word(view, start, 1usize);
+    let begin = if sign == 43 || sign == 45 { start + 1 } else { start };
+    let whole = digits_end(view, begin, end, 10);
+    let dotted = whole < end && word(view, whole, 1usize) == 46;
+    let digits = if dotted { digits_end(view, whole + 1, end, 10) } else { whole };
+    let filled = whole > begin || digits > whole + 1;
+    let letter = word(view, digits, 1usize);
+    let scaled = digits < end && (letter == 69 || letter == 101);
+    let power = word(view, digits + 1, 1usize);
+    let exponent = if power == 43 || power == 45 { digits + 2 } else { digits + 1 };
+    filled && (digits == end || scaled && exponent < end && digits_end(view, exponent, end, 10) == end)
+}
+
+// The YAML 1.2 core schema type of plain text.
+@id("std.yaml.internal.plain-type")
+fn plain_type(view: borrow Slice<u8>, start: i64, end: i64) -> i64
+{
+    let null_text = str"null";
+    let true_text = str"true";
+    let false_text = str"false";
+    let empty = end == start || end == start + 1 && word(view, start, 1usize) == 126;
+    let boolean = spells(view, start, end, true_text) || spells(view, start, end, false_text);
+    if empty || spells(view, start, end, null_text) { 1 } else { if boolean { 2 } else { if is_integer(view, start, end) { 3 } else { if is_float(view, start, end) || is_special(view, start, end) { 4 } else { 5 } } } }
+}
+
+// 1 null, 2 boolean, 3 integer, 4 float and 5 string by the YAML 1.2 core
+// schema, or 0 for another node. `on`, `off`, `yes` and `no` are strings. The
+// text of a number is never converted.
+@id("std.yaml.scalar-type")
+fn scalar_type(document: borrow Slice<u8>, tree: borrow Tree, node: i64) -> i64
+{
+    let style = node_field(tree, node, 24);
+    let scalar = node_kind(tree, node) == 3 && matches(document, tree);
+    if !scalar { 0 } else { if style > 0 && style < 4 { 5 } else { plain_type(document, node_field(tree, node, 9), node_field(tree, node, 12)) } }
+}
+
+// The decoding mode, content start and content end of a scalar node. The start
+// is -1 for another node or document.
+@id("std.yaml.internal.content-mode")
+fn content_mode(tree: borrow Tree, node: i64) -> i64
+{
+    let style = node_field(tree, node, 24);
+    if style == 3 { 4 + node_field(tree, node, 21) } else { if style == 4 { 0 } else { style } }
+}
+
+@id("std.yaml.internal.content-start")
+fn content_start(document: borrow Slice<u8>, tree: borrow Tree, node: i64) -> i64
+{
+    if scalar_type(document, tree, node) > 0 { scalar_begin(document, node_field(tree, node, 9), node_field(tree, node, 24), node_field(tree, node, 21)) } else { -1 }
+}
+
+@id("std.yaml.internal.content-end")
+fn content_end(document: borrow Slice<u8>, tree: borrow Tree, node: i64) -> i64
+{
+    scalar_stop(document, node_field(tree, node, 9), node_field(tree, node, 12), node_field(tree, node, 24))
+}
+
+// Compare the decoded text of a scalar without allocating.
+@id("std.yaml.scalar-is")
+fn scalar_is(document: borrow Slice<u8>, tree: borrow Tree, node: i64, expected: borrow Slice<u8>) -> bool
+{
+    let start = content_start(document, tree, node);
+    start >= 0 && range_is(document, start, content_end(document, tree, node), content_mode(tree, node), expected)
+}
+
+@id("std.yaml.internal.capacity")
+fn capacity(output: borrow Tree) -> usize
+{
+    match borrow output { Tree { data, position } => byte_len(bytes_as_slice(data)), }
+}
+
+@id("std.yaml.internal.put")
+fn put(output: own Tree, at: usize, value: u8) -> Tree
+{
+    match own output { Tree { data, position } => { let mut next = data; next = bytes_set(next, at, value); Tree { data: next, position: position } }, }
+}
+
+// Append one byte. Past the capacity only the position advances, so the same
+// writer first measures into an empty owner and then fills one of that size.
+@id("std.yaml.internal.emit")
+fn emit(output: own Tree, value: i64) -> Tree
+{
+    let byte = u8_from_i64(value);
+    let at = position_of(output);
+    let fits = at < capacity(output);
+    let next = if fits { put(output, at, byte) } else { output };
+    mark(next, at + 1usize)
+}
+
+@id("std.yaml.internal.emit-range")
+fn emit_range(output: own Tree, view: borrow Slice<u8>, start: i64, end: i64) -> Tree
+{
+    let mut next = output;
+    let mut at = start;
+    while at < end {
+        let value = word(view, at, 1usize);
+        next = emit(next, value);
+        at = at + 1;
+        0
+    }
+    next
+}
+
+@id("std.yaml.internal.emit-spaces")
+fn emit_spaces(output: own Tree, count: i64) -> Tree
+{
+    let mut next = output;
+    let mut index = 0;
+    while index < count {
+        next = emit(next, 32);
+        index = index + 1;
+        0
+    }
+    next
+}
+
+@id("std.yaml.internal.emit-pair")
+fn emit_pair(output: own Tree, first: i64, second: i64) -> Tree
+{
+    let next = emit(output, first);
+    emit(next, second)
+}
+
+@id("std.yaml.internal.hex-digit")
+fn hex_digit(value: i64) -> i64
+{
+    if value < 10 { 48 + value } else { 55 + value }
+}
+
+// Four hexadecimal digits after `\u`.
+@id("std.yaml.internal.emit-escape")
+fn emit_escape(output: own Tree, value: i64) -> Tree
+{
+    let mut next = emit_pair(output, 92, 117);
+    let mut index = 0;
+    while index < 4 {
+        let digit = hex_digit(i64_ushr(value, (3 - index) * 4) % 16);
+        next = emit(next, digit);
+        index = index + 1;
+        0
+    }
+    next
+}
+
+@id("std.yaml.internal.emit-ascii")
+fn emit_ascii(output: own Tree, value: i64) -> Tree
+{
+    let letter = match value { 34 => 34, 92 => 92, 10 => 110, 9 => 116, 13 => 114, _ => 0, };
+    if letter > 0 { emit_pair(output, 92, letter) } else { if value < 32 || value == 127 { emit_escape(output, value) } else { emit(output, value) } }
+}
+
+@id("std.yaml.internal.emit-utf8")
+fn emit_utf8(output: own Tree, value: i64) -> Tree
+{
+    let width = scalar_width(value);
+    let mut next = output;
+    let mut index = 0;
+    while index < width {
+        let byte = scalar_byte(value, width, index);
+        next = emit(next, byte);
+        index = index + 1;
+        0
+    }
+    next
+}
+
+// The characters that `encoding_end` refuses are written as escapes.
+@id("std.yaml.internal.emit-scalar")
+fn emit_scalar(output: own Tree, value: i64) -> Tree
+{
+    let hidden = value >= 128 && value <= 159 || value == 8232 || value == 8233 || value == 65279 || value == 65534 || value == 65535;
+    if value < 128 { emit_ascii(output, value) } else { if hidden { emit_escape(output, value) } else { emit_utf8(output, value) } }
+}
+
+@id("std.yaml.internal.emit-piece")
+fn emit_piece(output: own Tree, value: i64) -> Tree
+{
+    if value >= 2097152 { emit_scalar(output, value - 2097152) } else { if value < 128 { emit_ascii(output, value) } else { emit(output, value) } }
+}
+
+// Write the decoded text of `start..end` between double quotes on one line.
+@id("std.yaml.internal.emit-quoted")
+fn emit_quoted(output: own Tree, view: borrow Slice<u8>, start: i64, end: i64, mode: i64) -> Tree
+{
+    let mut next = emit(output, 34);
+    let mut at = start;
+    while at < end {
+        let step = piece(view, at, mode);
+        next = emit_piece(next, step % 4194304);
+        at = step / 4194304;
+        0
+    }
+    emit(next, 34)
+}
+
+// Strings are quoted. Nulls, booleans and numbers keep their exact text.
+@id("std.yaml.internal.emit-key")
+fn emit_key(output: own Tree, document: borrow Slice<u8>, tree: borrow Tree, node: i64) -> Tree
+{
+    let start = node_field(tree, node, 15);
+    let end = node_field(tree, node, 18);
+    let mode = quote_mode(document, start);
+    let margin = quote_margin(document, start);
+    let typed = mode == 0 && plain_type(document, start, end) < 5;
+    let named = if typed { emit_range(output, document, start, end) } else { emit_quoted(output, document, start + margin, end - margin, mode) };
+    emit(named, 58)
+}
+
+@id("std.yaml.internal.emit-leaf")
+fn emit_leaf(output: own Tree, document: borrow Slice<u8>, tree: borrow Tree, node: i64) -> Tree
+{
+    let null_text = str"null";
+    let start = content_start(document, tree, node);
+    let end = content_end(document, tree, node);
+    let mode = content_mode(tree, node);
+    let typed = scalar_type(document, tree, node) < 5;
+    if node_field(tree, node, 24) == 4 { emit_range(output, str_as_bytes(null_text), 0, 4) } else { if typed { emit_range(output, document, start, end) } else { emit_quoted(output, document, start, end, mode) } }
+}
+
+// The value after `- ` or `key:`. A filled container writes only its children.
+@id("std.yaml.internal.emit-value")
+fn emit_value(output: own Tree, document: borrow Slice<u8>, tree: borrow Tree, node: i64) -> Tree
+{
+    let kind = node_kind(tree, node);
+    let filled = first_child(tree, node) >= 0;
+    if kind == 3 { emit_leaf(output, document, tree, node) } else { if filled { output } else { if kind == 1 { emit_pair(output, 123, 125) } else { emit_pair(output, 91, 93) } } }
+}
+
+@id("std.yaml.internal.emit-lead")
+fn emit_lead(output: own Tree, document: borrow Slice<u8>, tree: borrow Tree, node: i64) -> Tree
+{
+    let kind = node_kind(tree, node_parent(tree, node));
+    let spaced = first_child(tree, node) < 0;
+    if kind == 2 { emit_pair(output, 45, 32) } else { if kind == 1 { let keyed = emit_key(output, document, tree, node); if spaced { emit(keyed, 32) } else { keyed } } else { output } }
+}
+
+// The first child of the root or of a sequence item continues the line.
+@id("std.yaml.internal.emit-node")
+fn emit_node(output: own Tree, document: borrow Slice<u8>, tree: borrow Tree, node: i64) -> Tree
+{
+    let parent = node_parent(tree, node);
+    let outer = node_parent(tree, parent);
+    let joined = parent < 0 || node == parent + 1 && (outer < 0 || node_kind(tree, outer) == 2);
+    let indent = if joined { 0 } else { (level(tree, parent) - 1) * 2 };
+    let broken = if joined { output } else { emit(output, 10) };
+    let padded = emit_spaces(broken, indent);
+    let led = emit_lead(padded, document, tree, node);
+    emit_value(led, document, tree, node)
+}
+
+@id("std.yaml.internal.emit-tree")
+fn emit_tree(output: own Tree, document: borrow Slice<u8>, tree: borrow Tree, count: i64) -> Tree
+{
+    let mut next = output;
+    let mut node = 0;
+    while node < count {
+        next = emit_node(next, document, tree, node);
+        node = node + 1;
+        0
+    }
+    if count > 0 { emit(next, 10) } else { next }
+}
+
+@id("std.yaml.internal.finish")
+fn finish(output: own Tree, fault: i64) -> Content
+{
+    match own output { Tree { data, position } => Content { data: data, fault: fault }, }
+}
+
+@id("std.yaml.internal.tree-size")
+fn tree_size(document: borrow Slice<u8>, tree: borrow Tree, count: i64) -> i64
+{
+    let storage = bytes_zeroed_bounded(0usize, 1usize);
+    let probe = emit_tree(Tree { data: storage, position: 0usize }, document, tree, count);
+    i64_from_usize(position_of(probe))
+}
+
+// Write the whole document in one canonical form: block style, two spaces per
+// level, strings in double quotes and no comments. Equal trees give equal bytes,
+// and encoding the result again changes nothing.
+@id("std.yaml.encode")
+fn encode(document: borrow Slice<u8>, tree: borrow Tree) -> Content
+{
+    let known = matches(document, tree);
+    let size = if known { tree_size(document, tree, node_count(tree)) } else { 0 };
+    let fault = if !known { 8 } else { if size > 65536 { 2 } else { 0 } };
+    let count = if fault == 0 { node_count(tree) } else { 0 };
+    let storage = bytes_zeroed_bounded(usize_from_i64(if fault == 0 { size } else { 0 }), 65536usize);
+    let output = emit_tree(Tree { data: storage, position: 0usize }, document, tree, count);
+    finish(output, fault)
+}
+
+@id("std.yaml.internal.fill")
+fn fill(output: own Tree, view: borrow Slice<u8>, start: i64, end: i64, mode: i64) -> Tree
+{
+    let stop = end * 4;
+    let mut next = output;
+    let mut cursor = start * 4;
+    while cursor < stop {
+        let step = decode_step(view, cursor, mode);
+        next = emit(next, step % 256);
+        cursor = step / 256;
+        0
+    }
+    next
+}
+
+// Decode `start..end` into a fresh owner of exactly the decoded size. A negative
+// start is fault 8 and an empty owner.
+@id("std.yaml.internal.extract")
+fn extract(view: borrow Slice<u8>, start: i64, end: i64, mode: i64) -> Content
+{
+    let size = if start < 0 { -8 } else { decoded_size(view, start, end, mode) };
+    let stop = if size < 0 { start } else { end };
+    let storage = bytes_zeroed_bounded(usize_from_i64(i64_max(size, 0)), 65536usize);
+    let output = fill(Tree { data: storage, position: 0usize }, view, start, stop, mode);
+    finish(output, if size < 0 { 8 } else { 0 })
+}
+
+// The decoded text of a scalar, whatever its type. An absent value is empty.
+@id("std.yaml.read-scalar")
+fn read_scalar(document: borrow Slice<u8>, tree: borrow Tree, node: i64) -> Content
+{
+    extract(document, content_start(document, tree, node), content_end(document, tree, node), content_mode(tree, node))
+}
+
+// The decoded key of a mapping value.
+@id("std.yaml.read-key")
+fn read_key(document: borrow Slice<u8>, tree: borrow Tree, node: i64) -> Content
+{
+    let start = node_field(tree, node, 15);
+    let end = node_field(tree, node, 18);
+    let margin = quote_margin(document, start);
+    let known = matches(document, tree) && end > 0;
+    extract(document, if known { start + margin } else { -1 }, end - margin, quote_mode(document, start))
+}
+
+// A replaced literal block keeps its last line break and an absent value gains
+// the space after its indicator.
+@id("std.yaml.internal.emit-splice")
+fn emit_splice(output: own Tree, document: borrow Slice<u8>, tree: borrow Tree, node: i64, value: borrow Slice<u8>, quoted: bool) -> Tree
+{
+    let style = node_field(tree, node, 24);
+    let end = node_field(tree, node, 12);
+    let tail = if style == 3 { trim_break(document, end) } else { end };
+    let head = emit_range(output, document, 0, node_field(tree, node, 9));
+    let spaced = emit_spaces(head, if style == 4 { 1 } else { 0 });
+    let written = if quoted { emit_quoted(spaced, value, 0, length_of(value), 0) } else { emit_range(spaced, value, 0, length_of(value)) };
+    emit_range(written, document, tail, length_of(document))
+}
+
+@id("std.yaml.internal.splice-size")
+fn splice_size(document: borrow Slice<u8>, tree: borrow Tree, node: i64, value: borrow Slice<u8>, quoted: bool) -> i64
+{
+    let storage = bytes_zeroed_bounded(0usize, 1usize);
+    let probe = emit_splice(Tree { data: storage, position: 0usize }, document, tree, node, value, quoted);
+    i64_from_usize(position_of(probe))
+}
+
+@id("std.yaml.internal.splice")
+fn splice(document: borrow Slice<u8>, tree: borrow Tree, node: i64, value: borrow Slice<u8>, quoted: bool) -> Content
+{
+    let length = length_of(value);
+    let known = scalar_type(document, tree, node) > 0 && (node > 0 || node_field(tree, node, 24) != 4);
+    let typed = quoted || length > 0 && plain_type(value, 0, length) < 5;
+    let refusal = if !known { 8 } else { if encoding_end(value) < length { 1 } else { if typed { 0 } else { 3 } } };
+    let size = if refusal == 0 { splice_size(document, tree, node, value, quoted) } else { 0 };
+    let fault = if size > 65536 { 2 } else { refusal };
+    let storage = bytes_zeroed_bounded(usize_from_i64(if fault == 0 { size } else { 0 }), 65536usize);
+    let empty = Tree { data: storage, position: 0usize };
+    let output = if fault == 0 { emit_splice(empty, document, tree, node, value, quoted) } else { empty };
+    finish(output, fault)
+}
+
+// A copy of the document in which one scalar is this string, in double quotes.
+// Every other byte, comments included, is unchanged.
+@id("std.yaml.replace-text")
+fn replace_text(document: borrow Slice<u8>, tree: borrow Tree, node: i64, value: borrow Slice<u8>) -> Content
+{
+    splice(document, tree, node, value, true)
+}
+
+// The same with a null, boolean or number written exactly as given. Other text
+// is fault 3.
+@id("std.yaml.replace-plain")
+fn replace_plain(document: borrow Slice<u8>, tree: borrow Tree, node: i64, value: borrow Slice<u8>) -> Content
+{
+    splice(document, tree, node, value, false)
+}

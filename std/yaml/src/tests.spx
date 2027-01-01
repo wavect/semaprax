@@ -1,0 +1,144 @@
+module std.yaml.tests;
+use type @id("std.yaml.content") from std.yaml as Content;
+use type @id("std.yaml.limits") from std.yaml as Limits;
+use type @id("std.yaml.tree") from std.yaml as Tree;
+use function @id("std.yaml.column-at") from std.yaml as column_at;
+use function @id("std.yaml.default-limits") from std.yaml as default_limits;
+use function @id("std.yaml.encode") from std.yaml as encode;
+use function @id("std.yaml.fault-offset") from std.yaml as fault_offset;
+use function @id("std.yaml.find-key") from std.yaml as find_key;
+use function @id("std.yaml.first-child") from std.yaml as first_child;
+use function @id("std.yaml.key-is") from std.yaml as key_is;
+use function @id("std.yaml.line-at") from std.yaml as line_at;
+use function @id("std.yaml.next-sibling") from std.yaml as next_sibling;
+use function @id("std.yaml.node-count") from std.yaml as node_count;
+use function @id("std.yaml.node-kind") from std.yaml as node_kind;
+use function @id("std.yaml.node-offset") from std.yaml as node_offset;
+use function @id("std.yaml.parent") from std.yaml as node_parent;
+use function @id("std.yaml.parse") from std.yaml as parse;
+use function @id("std.yaml.parse-fault") from std.yaml as parse_fault;
+use function @id("std.yaml.read-key") from std.yaml as read_key;
+use function @id("std.yaml.read-scalar") from std.yaml as read_scalar;
+use function @id("std.yaml.replace-plain") from std.yaml as replace_plain;
+use function @id("std.yaml.replace-text") from std.yaml as replace_text;
+use function @id("std.yaml.scalar-is") from std.yaml as scalar_is;
+use function @id("std.yaml.scalar-type") from std.yaml as scalar_type;
+
+@id("std.yaml.tests.same")
+fn same(left: borrow Slice<u8>, right: borrow Slice<u8>) -> bool
+{
+    let length = byte_len(left);
+    let mut index = 0usize;
+    let mut equal = length == byte_len(right);
+    while index < length && equal {
+        let first = match byte_get(left, index) { Option::Some { value } => value, Option::None {} => 0u8, };
+        let second = match byte_get(right, index) { Option::Some { value } => value, Option::None {} => 1u8, };
+        equal = first == second;
+        index = index + 1usize;
+        0
+    }
+    equal
+}
+
+@id("std.yaml.tests.holds")
+fn holds(content: borrow Content, expected: borrow str) -> bool
+{
+    match borrow content { Content { data, fault } => fault == 0 && same(bytes_as_slice(data), str_as_bytes(expected)), }
+}
+
+@id("std.yaml.tests.refuses")
+fn refuses(content: borrow Content, expected: i64) -> bool
+{
+    match borrow content { Content { data, fault } => fault == expected && byte_len(bytes_as_slice(data)) == 0usize, }
+}
+
+@id("std.yaml.tests.structure")
+fn structure(tree: borrow Tree) -> i64
+{
+    let kinds = node_kind(tree, 0) == 1 && node_kind(tree, 1) == 3 && node_kind(tree, 4) == 2 && node_kind(tree, 9) == 0;
+    let links = first_child(tree, 0) == 1 && next_sibling(tree, 4) == 7 && next_sibling(tree, 7) == -1 && node_parent(tree, 6) == 4 && node_parent(tree, 0) == -1;
+    if node_count(tree) == 9 && kinds && links && node_offset(tree, 1) == 4 { 0 } else { 1 }
+}
+
+// `on` stays a string key and `1.50` keeps its digits.
+@id("std.yaml.tests.scalars")
+fn scalars(document: borrow Slice<u8>, tree: borrow Tree) -> i64
+{
+    let on_text = str"on";
+    let run_text = str"run";
+    let lines_text = str"a\nb";
+    let number_text = str"1.50";
+    let found = find_key(document, tree, 0, str_as_bytes(on_text)) == 1 && key_is(document, tree, 2, str_as_bytes(run_text)) && find_key(document, tree, 4, str_as_bytes(on_text)) == -1;
+    let values = scalar_is(document, tree, 2, str_as_bytes(lines_text)) && scalar_is(document, tree, 3, str_as_bytes(number_text));
+    let types = scalar_type(document, tree, 1) == 5 && scalar_type(document, tree, 3) == 4 && scalar_type(document, tree, 8) == 1 && scalar_type(document, tree, 0) == 0;
+    if found && values && types { 0 } else { 2 }
+}
+
+@id("std.yaml.tests.contents")
+fn contents(document: borrow Slice<u8>, tree: borrow Tree) -> i64
+{
+    let value = read_scalar(document, tree, 6);
+    let name = read_key(document, tree, 2);
+    let missing = read_scalar(document, tree, 0);
+    let value_text = str"y";
+    let name_text = str"run";
+    if holds(value, value_text) && holds(name, name_text) && refuses(missing, 8) { 0 } else { 4 }
+}
+
+@id("std.yaml.tests.encoding")
+fn encoding(document: borrow Slice<u8>, tree: borrow Tree) -> i64
+{
+    let written = encode(document, tree);
+    let expected = str"\"on\": \"push\"\n\"run\": \"a\\nb\"\n\"n\": 1.50\n\"l\":\n  - \"x\"\n  - \"y\"\n\"s\":\n  - ~\n";
+    if holds(written, expected) { 0 } else { 8 }
+}
+
+@id("std.yaml.tests.replacement")
+fn replacement() -> i64
+{
+    let document_text = str"a:  # kept\nb: 2\n";
+    let document = str_as_bytes(document_text);
+    let tree = parse(document, default_limits());
+    let text = str"no";
+    let number = str"0x1F";
+    let first = replace_text(document, tree, 1, str_as_bytes(text));
+    let second = replace_plain(document, tree, 2, str_as_bytes(number));
+    let third = replace_plain(document, tree, 2, str_as_bytes(text));
+    let first_text = str"a: \"no\"  # kept\nb: 2\n";
+    let second_text = str"a:  # kept\nb: 0x1F\n";
+    if holds(first, first_text) && holds(second, second_text) && refuses(third, 3) { 0 } else { 16 }
+}
+
+@id("std.yaml.tests.refused")
+fn refused(document: borrow Slice<u8>, limits: Limits, expected: i64, line: i64, column: i64) -> bool
+{
+    let tree = parse(document, limits);
+    let place = fault_offset(tree);
+    parse_fault(tree) == expected && node_count(tree) == 0 && line_at(document, place) == line && column_at(document, place) == column
+}
+
+@id("std.yaml.tests.faults")
+fn faults() -> i64
+{
+    let indent_text = str"a:\n  b: 1\n c: 2\n";
+    let indent = refused(str_as_bytes(indent_text), default_limits(), 3, 3, 2);
+    let folded_text = str"a: >\n  b\n";
+    let folded = refused(str_as_bytes(folded_text), default_limits(), 4, 1, 4);
+    let alias_text = str"a: *b\n";
+    let alias = refused(str_as_bytes(alias_text), default_limits(), 5, 1, 4);
+    let twice_text = str"a: 1\n\"a\": 2\n";
+    let twice = refused(str_as_bytes(twice_text), default_limits(), 6, 2, 1);
+    let shallow = Limits { bytes: 9, depth: 1, nodes: 3 };
+    let deep_text = str"a:\n  b: 1";
+    let deep = refused(str_as_bytes(deep_text), shallow, 2, 2, 3);
+    if indent && folded && alias && twice && deep { 0 } else { 32 }
+}
+
+@id("std.yaml.tests.main")
+fn main() -> i64
+{
+    let document_text = str"on: push\nrun: |-\n  a\n  b\nn: 1.50\nl: [x, 'y']\ns:\n- ~\n";
+    let document = str_as_bytes(document_text);
+    let tree = parse(document, default_limits());
+    if parse_fault(tree) == 0 { structure(tree) + scalars(document, tree) + contents(document, tree) + encoding(document, tree) + replacement() + faults() } else { 256 + parse_fault(tree) }
+}

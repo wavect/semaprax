@@ -1,8 +1,9 @@
 # Bounded XML documents
 
 Status: Partial alloc-tier package, source implementation for
-[#3925](https://github.com/wavect/semaprax/issues/3925). Its focused tests passed
-locally on the interpreter, native C11 and Core Wasm.
+[#3925](https://github.com/wavect/semaprax/issues/3925). The focused tests of `parse`
+passed before chunk scanning was added. The four scan regressions and package
+examples passed locally with the interpreter, native C11 and Core Wasm (#4054).
 
 `std.xml` validates one XML 1.0 document held in a `borrow Slice<u8>` and
 indexes its nodes for namespace-aware lookup. It is ordinary checked source with
@@ -37,6 +38,62 @@ function gives -1 when there is no such node.
 
 `Content { data, fault }` holds exactly the decoded bytes, or empty data and
 fault 8.
+
+## Scanning supplied chunks
+
+Status: source implementation; its tests have not been run yet.
+
+A scan reads a document in chunks and selects elements by expanded name. It can
+stop after the first matches without reading the rest. It applies the same
+checks as `parse` to every construct it accepts.
+
+1. `scan_open(limits)` returns the cursor and makes the only allocation.
+2. `scan = scan_next(scan, chunk, space, local)` reads on. It can run in a
+   `while` loop.
+3. Read `scan_status(scan)`, then end with `scan_finish` or `scan_stop`.
+
+| Status | Meaning | Next step |
+| --- | --- | --- |
+| 0 | The chunk is used up | `scan_next` with the next chunk, or `scan_finish` at the end of the input |
+| 1 | A complete element is selected | read it, then `scan_next` with the **same** chunk, or `scan_stop` |
+| 2 | `scan_finish` validated the whole document | |
+| 3 | `scan_stop` ended the scan; the bytes after `scan_visited` were not judged | |
+| 4 | Refused; see `scan_fault` and `scan_offset` | |
+
+| Function | Result |
+| --- | --- |
+| `scan_default_limits()` | `ScanLimits { bytes: 16777215, depth: 64, retained: 65536 }`, the ceilings |
+| `scan_fault(scan)` | fault code below, or 0 |
+| `scan_offset(scan)` | document offset of the fault, otherwise the bytes accepted |
+| `scan_visited(scan)`, `scan_matches(scan)` | bytes accepted, elements selected |
+| `scan_retained(scan)` | most document bytes held at one time |
+| `scan_attribute_is(scan, space, local, expected)` | `bool` for the selected element, without allocating |
+| `scan_element_size(scan)`, `scan_element_byte(scan, index)` | the selected element as a document, without allocating; -1 when absent |
+| `scan_element(scan)` | the same document as `Content`, for `parse` |
+
+The extracted document has the start tags of the ancestors, the source bytes of
+the element, and end tags for the ancestors, so `parse` sees the same namespaces.
+
+- The cursor holds the start tags of the open elements, the selected element and
+  the construct being read. `retained` bounds their sum, so one text run, comment
+  or tag must fit too. The allocation is `retained` plus 1,431 bytes.
+- An element inside a selected element is not selected separately.
+- A construct is judged when its end has arrived. An unclosed quote or comment
+  is therefore fault 2 at the limit, or fault 3 at the end of the input.
+- Faults come from left to right. `parse` checks encoding and size first, so
+  a document with several faults can give another code there.
+- An encoding fault has the offset of the refused byte, a reference that of its
+  `&`, an attribute that of its name, and other constructs that of their start.
+  A truncated document has its length.
+- To find the end of a text run the scan looks at the following `<`. That byte
+  is not counted until it is accepted.
+- The cursor has the record type `Tree`. `parse_fault` and the lookup functions
+  do not apply to it. The scan functions refuse a parsed tree with fault 8,
+  as they do a chunk of another length after status 1. The caller must keep
+  that chunk unchanged. The cursor checks its length only and never rereads
+  the unseen suffix to authenticate it.
+- `scan_element` allocates, so it cannot be called in a `while` loop. Compare
+  attributes or copy bytes there.
 
 ## Names
 
@@ -92,10 +149,16 @@ node, estimated from the number of `<`, and at most 86,037.
 - Attribute functions scan the start tag again on each call.
 - The interpreter's default budget of 1,000,000 steps suits documents of a few
   hundred bytes. Raise `--max-steps` for larger ones.
-- Writing XML, XPath, schemas, other encodings and streaming are outside this
-  package.
+- Writing XML, XPath, schemas, other encodings and reading from a stream handle
+  are outside this package. A scan takes chunks that the caller already has.
 
 ## Local measurement
+
+`xml_scan_bounds_visited_and_retained_bytes_on_a_large_document` checks exact
+byte counts on a 70,721-byte document with 700 rows. The full scan visited all
+70,721 bytes and retained a peak of 118 document bytes. A stop after three
+rows visited 320 bytes with the same peak. These counts exclude the fixed
+cursor metadata and caller-owned input. The separate timing test was not run.
 
 The ignored `standard_library::xml::office_document_traversal_measurement`
 test parses a UTF-8 document with 40 paragraphs, selects text elements by

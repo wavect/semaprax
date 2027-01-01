@@ -202,7 +202,9 @@ fn run_examples_and_conformance_on_compiler_stack(
                                         | "std.tracing"
                                         | "std.metrics"
                                         | "std.http"
+                                        | "std.tar"
                                         | "std.xml"
+                                        | "std.yaml"
                                         | "std.zip"
                                 )
                                 || (package.module == "std.format"
@@ -293,10 +295,18 @@ fn run_examples_and_conformance_on_compiler_stack(
                     } else if package.module == "std.xml" {
                         // One node table and the two decoded values under test.
                         3
+                    } else if package.module == "std.yaml" {
+                        // The outer and replaced node tables, two written
+                        // documents, and the third call's empty result.
+                        5
                     } else if package.module == "std.zip" {
                         // The corrupted archive, one settled empty result, and
                         // the second read's output and decoder tables.
                         4
+                    } else if package.module == "std.tar" {
+                        // The archive, two settled members, and the third
+                        // decode's output and decoder tables.
+                        5
                     } else if arena {
                         1
                     } else {

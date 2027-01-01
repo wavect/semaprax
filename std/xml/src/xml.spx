@@ -25,7 +25,8 @@ record Limits {
 // is the node count or, from 16777216, a fault code. `data` holds 21-byte rows
 // of seven little-endian fields. Row 0 holds the document length. Row `n + 1`
 // holds for node `n` the kind, parent + 1, the first node after its subtree,
-// start, end, size and namespace + 1.
+// start, end, size and namespace + 1. A scan uses the same record with its own
+// layout, described at `scan_default_limits`.
 @id("std.xml.tree")
 record Tree {
     @id("std.xml.tree.data")
@@ -41,6 +42,17 @@ record Content {
     data: Bytes,
     @id("std.xml.content.fault")
     fault: i64,
+}
+
+// The limits of one scan. `retained` bounds the document bytes held at a time.
+@id("std.xml.scan-limits")
+record ScanLimits {
+    @id("std.xml.scan-limits.bytes")
+    bytes: i64,
+    @id("std.xml.scan-limits.depth")
+    depth: i64,
+    @id("std.xml.scan-limits.retained")
+    retained: i64,
 }
 
 // A missing byte reads as zero, which no admitted document contains.
@@ -97,10 +109,11 @@ fn utf8_tail(byte: i64) -> i64
     if byte >= 194 && byte <= 223 { 1 } else { if byte >= 224 && byte <= 239 { 2 } else { if byte >= 240 && byte <= 244 { 3 } else { 0 } } }
 }
 
-// Strict UTF-8 restricted to the XML 1.0 character set. 48831 and 49087 are the
-// tails of U+FFFE and U+FFFF.
-@id("std.xml.internal.encoding-fault")
-fn encoding_fault(view: borrow Slice<u8>) -> i64
+// Strict UTF-8 restricted to the XML 1.0 character set. The result is -1, the
+// offset of the first refused byte, or the view length when the last scalar is
+// cut off. 48831 and 49087 are the tails of U+FFFE and U+FFFF.
+@id("std.xml.internal.encoding-stop")
+fn encoding_stop(view: borrow Slice<u8>) -> i64
 {
     let length = length_of(view);
     let mut at = 0;
@@ -114,7 +127,13 @@ fn encoding_fault(view: borrow Slice<u8>) -> i64
         at = at + 1;
         0
     }
-    if valid && pending == 0 { 0 } else { 1 }
+    if !valid { at - 1 } else { if pending > 0 { length } else { -1 } }
+}
+
+@id("std.xml.internal.encoding-fault")
+fn encoding_fault(view: borrow Slice<u8>) -> i64
+{
+    if encoding_stop(view) < 0 { 0 } else { 1 }
 }
 
 @id("std.xml.internal.scalar-width")
@@ -550,14 +569,19 @@ fn declaration_end(view: borrow Slice<u8>, after: i64) -> i64
     if !formed { -3 } else { if first && (encoding == 0 || unicode) { close + 2 } else { -7 } }
 }
 
-// Skip a byte order mark (12565487) and an XML declaration. 1836597052 is
-// `<?xm`.
+// 1836597052 is `<?xm`.
+@id("std.xml.internal.is-declaration")
+fn is_declaration(view: borrow Slice<u8>, start: i64) -> bool
+{
+    word(view, start, 4usize) == 1836597052 && word(view, start + 4, 1usize) == 108 && is_space(word(view, start + 5, 1usize))
+}
+
+// Skip a byte order mark (12565487) and an XML declaration.
 @id("std.xml.internal.prolog")
 fn prolog(view: borrow Slice<u8>) -> i64
 {
     let start = if word(view, 0, 3usize) == 12565487 { 3 } else { 0 };
-    let declared = word(view, start, 4usize) == 1836597052 && word(view, start + 4, 1usize) == 108 && is_space(word(view, start + 5, 1usize));
-    if declared { declaration_end(view, start + 5) } else { start }
+    if is_declaration(view, start) { declaration_end(view, start + 5) } else { start }
 }
 
 @id("std.xml.internal.position")
@@ -1121,4 +1145,649 @@ fn attribute_namespace(document: borrow Slice<u8>, tree: borrow Tree, node: i64,
 {
     let at = attribute_at(document, tree, node, index);
     read_space(document, if at < 0 { -1 } else { attribute_space(tree, document, node, at) })
+}
+
+// Incremental scanning. A scan is a `Tree` whose row 0 holds 1 at offset 3; a
+// parsed tree holds 0 there, so neither is accepted in place of the other. Its
+// rows are the open elements only, and `position` is their number. Bytes from
+// 1428 are the window: the start tags of the open elements, then the selected
+// element if any, then the construct being read. Three spare bytes end it. The
+// namespace, attribute and nesting rules above read that window as a document.
+// Fields: 6 status, 9 fault, 12 bytes accepted, 15 window end, 18 start of the
+// current construct, 1365 chunk bytes taken, 1368 chunk length, 1371 state of
+// `next_state`, 1374 depth and 1377 start of the selected element, 1380 largest
+// window end, 1383 whether a root was seen, 1386 depth limit, 1389 byte limit,
+// 1398 selected elements, 1401 whether a declaration may follow, 1404 window
+// limit and 1407 fault offset. Status 5 is internal and means running.
+// The result here is the largest scan limits this package admits.
+@id("std.xml.scan-default-limits")
+fn scan_default_limits() -> ScanLimits
+{
+    ScanLimits { bytes: 16777215, depth: 64, retained: 65536 }
+}
+
+@id("std.xml.internal.refuse")
+fn refuse(tree: own Tree, fault: i64, offset: i64) -> Tree
+{
+    let first = store(tree, 6, 4);
+    let second = store(first, 9, fault);
+    store(second, 1407, offset)
+}
+
+// Empty the window down to `end` and expect a new construct there.
+@id("std.xml.internal.rewind")
+fn rewind(tree: own Tree, end: i64) -> Tree
+{
+    let first = store(tree, 15, end);
+    let second = store(first, 18, end);
+    store(second, 1371, 0)
+}
+
+@id("std.xml.internal.scan-start")
+fn scan_start(tree: own Tree, limits: ScanLimits, room: i64) -> Tree
+{
+    let first = store(tree, 3, 1);
+    let second = rewind(first, 1428);
+    let third = store(second, 1380, 1428);
+    let fourth = store(third, 1386, limits.depth);
+    let fifth = store(fourth, 1389, limits.bytes);
+    let sixth = store(fifth, 1401, 1);
+    store(sixth, 1404, 1428 + room)
+}
+
+@id("std.xml.internal.scan-ready")
+fn scan_ready(tree: own Tree, limits: ScanLimits, room: i64, refused: bool) -> Tree
+{
+    if refused { refuse(store(tree, 3, 1), 2, 0) } else { scan_start(tree, limits, room) }
+}
+
+// Begin a scan. All storage is allocated here. Limits outside zero to
+// `scan_default_limits` give a refused scan with fault 2.
+@id("std.xml.scan-open")
+fn scan_open(limits: ScanLimits) -> Tree
+{
+    let high = limits.bytes > 16777215 || limits.depth > 64 || limits.retained > 65536;
+    let refused = high || limits.bytes < 0 || limits.depth < 0 || limits.retained < 0;
+    let room = if refused { 0 } else { limits.retained };
+    let storage = bytes_zeroed_bounded(usize_from_i64(room + 1431), 66967usize);
+    scan_ready(Tree { data: storage, position: 0usize }, limits, room, refused)
+}
+
+// 0 needs the next chunk, 1 an element is selected, 2 the whole document was
+// validated, 3 stopped on request without judging the rest, 4 refused.
+@id("std.xml.scan-status")
+fn scan_status(scan: borrow Tree) -> i64
+{
+    if load(scan, 3) == 1 { load(scan, 6) } else { 4 }
+}
+
+// Zero unless the status is 4. Fault 8 is a call out of order.
+@id("std.xml.scan-fault")
+fn scan_fault(scan: borrow Tree) -> i64
+{
+    if load(scan, 3) == 1 { load(scan, 9) } else { 8 }
+}
+
+// The document bytes accepted so far.
+@id("std.xml.scan-visited")
+fn scan_visited(scan: borrow Tree) -> i64
+{
+    if load(scan, 3) == 1 { load(scan, 12) } else { 0 }
+}
+
+// The document offset of the fault, or the number of bytes accepted.
+@id("std.xml.scan-offset")
+fn scan_offset(scan: borrow Tree) -> i64
+{
+    if scan_status(scan) == 4 { load(scan, 1407) } else { scan_visited(scan) }
+}
+
+// The number of elements selected so far.
+@id("std.xml.scan-matches")
+fn scan_matches(scan: borrow Tree) -> i64
+{
+    if load(scan, 3) == 1 { load(scan, 1398) } else { 0 }
+}
+
+// The most document bytes held at one time.
+@id("std.xml.scan-retained")
+fn scan_retained(scan: borrow Tree) -> i64
+{
+    if load(scan, 3) == 1 { i64_max(load(scan, 1380) - 1428, 0) } else { 0 }
+}
+
+// The state after `<`. 3 is a tag outside quotes, 6 an end tag, 7 a processing
+// instruction and 9 a declaration.
+@id("std.xml.internal.tag-state")
+fn tag_state(byte: i64) -> i64
+{
+    match byte { 34 => 4, 39 => 5, 62 => 99, _ => 3, }
+}
+
+@id("std.xml.internal.opened-state")
+fn opened_state(byte: i64) -> i64
+{
+    match byte { 47 => 6, 63 => 7, 33 => 9, _ => tag_state(byte), }
+}
+
+// States 21 to 26 expect `CDATA[` and 31 to 36 expect `OCTYPE`.
+@id("std.xml.internal.keyword-state")
+fn keyword_state(state: i64, byte: i64) -> i64
+{
+    let expected = match state { 21 => 67, 22 => 68, 23 => 65, 24 => 84, 25 => 65, 26 => 91, 31 => 79, 32 => 67, 33 => 84, 34 => 89, 35 => 80, _ => 69, };
+    let next = if state == 26 { 14 } else { if state == 36 { 99 } else { state + 1 } };
+    if byte == expected { next } else { 99 }
+}
+
+// Find where a construct ends without judging it. 0 is before a construct, 1
+// text, 4 and 5 quoted values, 11 a comment and 14 a CDATA section. 98 ends the
+// construct before this byte and 99 after it.
+@id("std.xml.internal.next-state")
+fn next_state(state: i64, byte: i64) -> i64
+{
+    let close = byte == 62;
+    match state { 0 => if byte == 60 { 2 } else { 1 }, 1 => if byte == 60 { 98 } else { 1 }, 2 => opened_state(byte), 3 => tag_state(byte), 4 => if byte == 34 { 3 } else { 4 }, 5 => if byte == 39 { 3 } else { 5 }, 6 => if close { 99 } else { 6 }, 7 => if byte == 63 { 8 } else { 7 }, 8 => if close { 99 } else { if byte == 63 { 8 } else { 7 } }, 9 => match byte { 45 => 10, 91 => 21, 68 => 31, _ => 99, }, 10 => if byte == 45 { 11 } else { 99 }, 11 => if byte == 45 { 12 } else { 11 }, 12 => if byte == 45 { 13 } else { 11 }, 13 => 99, 14 => if byte == 93 { 15 } else { 14 }, 15 => if byte == 93 { 16 } else { 14 }, 16 => if close { 99 } else { if byte == 93 { 16 } else { 14 } }, _ => keyword_state(state, byte), }
+}
+
+// Read on from `start` to the end of the construct or the chunk, and at most one
+// byte past `limit`. The result is the next chunk offset times 128 plus a state.
+@id("std.xml.internal.segment")
+fn segment(chunk: borrow Slice<u8>, start: i64, limit: i64, state: i64) -> i64
+{
+    let length = length_of(chunk);
+    let mut at = start;
+    let mut current = state;
+    while at < length && at <= limit && current < 98 {
+        let byte = word(chunk, at, 1usize);
+        current = next_state(current, byte);
+        at = if current == 98 { at } else { at + 1 };
+        0
+    }
+    at * 128 + current
+}
+
+@id("std.xml.internal.put")
+fn put(tree: own Tree, offset: i64, value: i64) -> Tree
+{
+    match own tree { Tree { data, position } => { let mut next = data; next = bytes_set(next, usize_from_i64(offset), u8_from_i64(value)); Tree { data: next, position: position } }, }
+}
+
+@id("std.xml.internal.take")
+fn take(tree: own Tree, chunk: borrow Slice<u8>, start: i64, end: i64, state: i64) -> Tree
+{
+    let filled = load(tree, 15);
+    let reached = filled + end - start;
+    let visited = load(tree, 12) + end - start;
+    let peak = i64_max(load(tree, 1380), reached);
+    let mut next = store(tree, 1365, end);
+    let mut at = start;
+    while at < end {
+        let byte = word(chunk, at, 1usize);
+        let target = filled + at - start;
+        next = put(next, target, byte);
+        at = at + 1;
+        0
+    }
+    let window = store(next, 15, reached);
+    let cursor = store(window, 12, visited);
+    let progress = store(cursor, 1371, state);
+    store(progress, 1380, peak)
+}
+
+// Move the next part of the chunk into the window, within both byte limits.
+@id("std.xml.internal.absorb")
+fn absorb(tree: own Tree, chunk: borrow Slice<u8>) -> Tree
+{
+    let start = load(tree, 1365);
+    let visited = load(tree, 12);
+    let room = i64_min(load(tree, 1404) - load(tree, 15), load(tree, 1389) - visited);
+    let reached = segment(chunk, start, start + room, load(tree, 1371));
+    let end = reached / 128;
+    if end - start > room { refuse(tree, 2, visited + room) } else { take(tree, chunk, start, end, reached % 128) }
+}
+
+@id("std.xml.internal.text-begin")
+fn text_begin(view: borrow Slice<u8>, at: i64, fresh: bool) -> i64
+{
+    if fresh && word(view, at, 3usize) == 12565487 { at + 3 } else { at }
+}
+
+// The size `measure` gives for the one construct in `at..`, or a negated fault.
+@id("std.xml.internal.inspect")
+fn inspect(view: borrow Slice<u8>, at: i64, inside: bool, fresh: bool) -> i64
+{
+    let begin = text_begin(view, at, fresh);
+    let shape = markup(view, at);
+    let declared = fresh && is_declaration(view, at);
+    let stop = if declared { declaration_end(view, at + 5) } else { extent(view, begin, shape, inside) };
+    let size = if declared { i64_min(stop, 0) } else { measure(view, begin, stop, shape, inside) };
+    if size < 0 { size } else { if stop == length_of(view) { size } else { -3 } }
+}
+
+@id("std.xml.internal.encoding-from")
+fn encoding_from(view: borrow Slice<u8>, at: i64) -> i64
+{
+    let construct = byte_range(view, usize_from_i64(at), byte_len(view));
+    encoding_stop(construct)
+}
+
+@id("std.xml.internal.examine")
+fn examine(tree: borrow Tree) -> i64
+{
+    let at = load(tree, 18);
+    let end = usize_from_i64(load(tree, 15));
+    let inside = node_count(tree) > 0;
+    let fresh = load(tree, 1401) == 1;
+    match borrow tree { Tree { data, position } => { let whole = bytes_as_slice(data); let view = byte_range(whole, 0usize, end); if encoding_from(view, at) < 0 { inspect(view, at, inside, fresh) } else { -1 } }, }
+}
+
+@id("std.xml.internal.pending-shape")
+fn pending_shape(tree: borrow Tree) -> i64
+{
+    let at = load(tree, 18);
+    let end = usize_from_i64(load(tree, 15));
+    match borrow tree { Tree { data, position } => { let whole = bytes_as_slice(data); let view = byte_range(whole, 0usize, end); markup(view, at) }, }
+}
+
+// The first piece in `start..end` that does not decode, or `end`.
+@id("std.xml.internal.piece-stop")
+fn piece_stop(view: borrow Slice<u8>, start: i64, end: i64, mode: i64) -> i64
+{
+    let mut at = start;
+    let mut going = at < end;
+    while going {
+        let step = piece(view, at, mode);
+        at = if step < 0 { at } else { step / 4194304 };
+        going = step >= 0 && at < end;
+        0
+    }
+    at
+}
+
+// The place `tag_end` refuses: a reference or character in a value, or the start
+// of an attribute that is malformed, unseparated or one too many.
+@id("std.xml.internal.tag-stop")
+fn tag_stop(view: borrow Slice<u8>, after: i64) -> i64
+{
+    let mut at = after;
+    let mut found = after;
+    let mut count = 0;
+    let mut going = true;
+    while going {
+        let start = skip_space(view, at);
+        let quote = attribute_quote(view, start);
+        let close = if quote == 0 { 0 } else { quote_end(view, quote) };
+        let stop = if close == 0 { 0 } else { piece_stop(view, quote + 1, close, 2) };
+        going = close > 0 && start > at && stop == close && count < 64;
+        found = if stop == close { start } else { stop };
+        at = close + 1;
+        count = count + 1;
+        0
+    }
+    found
+}
+
+@id("std.xml.internal.fault-place")
+fn fault_place(view: borrow Slice<u8>, at: i64, inside: bool, fresh: bool) -> i64
+{
+    let bad = encoding_from(view, at);
+    let shape = markup(view, at);
+    let begin = text_begin(view, at, fresh);
+    let text = if inside { piece_stop(view, begin, length_of(view), 0) } else { skip_space(view, begin) };
+    let tag = tag_stop(view, name_end(view, at + 1));
+    if bad >= 0 { at + bad } else { match shape { 0 => text, 1 => tag, _ => at, } }
+}
+
+// The document offset of a window offset in the current construct.
+@id("std.xml.internal.document-offset")
+fn document_offset(tree: borrow Tree, place: i64) -> i64
+{
+    load(tree, 12) - load(tree, 15) + place
+}
+
+@id("std.xml.internal.pending-place")
+fn pending_place(tree: borrow Tree) -> i64
+{
+    let at = load(tree, 18);
+    let end = usize_from_i64(load(tree, 15));
+    let inside = node_count(tree) > 0;
+    let fresh = load(tree, 1401) == 1;
+    match borrow tree { Tree { data, position } => { let whole = bytes_as_slice(data); let view = byte_range(whole, 0usize, end); fault_place(view, at, inside, fresh) }, }
+}
+
+@id("std.xml.internal.pending-closes")
+fn pending_closes(tree: borrow Tree) -> bool
+{
+    let at = load(tree, 18);
+    let end = usize_from_i64(load(tree, 15));
+    let node = node_count(tree) - 1;
+    match borrow tree { Tree { data, position } => { let whole = bytes_as_slice(data); let view = byte_range(whole, 0usize, end); closes(tree, view, node, at) }, }
+}
+
+@id("std.xml.internal.pending-space")
+fn pending_space(tree: borrow Tree, node: i64) -> i64
+{
+    let end = usize_from_i64(load(tree, 15));
+    match borrow tree { Tree { data, position } => { let whole = bytes_as_slice(data); let view = byte_range(whole, 0usize, end); element_space(tree, view, node) }, }
+}
+
+@id("std.xml.internal.pending-attributes")
+fn pending_attributes(tree: borrow Tree, node: i64) -> i64
+{
+    let end = usize_from_i64(load(tree, 15));
+    match borrow tree { Tree { data, position } => { let whole = bytes_as_slice(data); let view = byte_range(whole, 0usize, end); attributes_fault(tree, view, node) }, }
+}
+
+// The name that `attributes_fault` refuses: the element's own or an attribute's.
+@id("std.xml.internal.attributes-stop")
+fn attributes_stop(tree: borrow Tree, view: borrow Slice<u8>, node: i64) -> i64
+{
+    let start = node_field(tree, node, 9);
+    let mut at = if node_field(tree, node, 18) == 0 { -1 } else { attribute_from(view, start + node_field(tree, node, 15)) };
+    let mut found = start;
+    while at >= 0 {
+        let fault = attribute_fault(tree, view, node, at);
+        found = at;
+        at = if fault == 0 { attribute_after(view, at) } else { -1 };
+        0
+    }
+    found
+}
+
+@id("std.xml.internal.pending-attribute-place")
+fn pending_attribute_place(tree: borrow Tree, node: i64) -> i64
+{
+    let end = usize_from_i64(load(tree, 15));
+    match borrow tree { Tree { data, position } => { let whole = bytes_as_slice(data); let view = byte_range(whole, 0usize, end); attributes_stop(tree, view, node) }, }
+}
+
+@id("std.xml.internal.pending-matches")
+fn pending_matches(tree: borrow Tree, node: i64, space: borrow Slice<u8>, local: borrow Slice<u8>) -> bool
+{
+    let end = usize_from_i64(load(tree, 15));
+    let start = node_field(tree, node, 9);
+    let after = start + node_field(tree, node, 15);
+    let named = node_field(tree, node, 18) - 1;
+    match borrow tree { Tree { data, position } => { let whole = bytes_as_slice(data); let view = byte_range(whole, 0usize, end); range_is(view, local_start(view, start, after), after, 1, local) && space_is(view, named, space) }, }
+}
+
+// An element is complete. A selected one stays until the next call; any other
+// leaves the window unless a selected ancestor needs its bytes.
+@id("std.xml.internal.finish-element")
+fn finish_element(tree: own Tree) -> Tree
+{
+    let depth = node_count(tree);
+    let selected = load(tree, 1374) == depth;
+    let found = load(tree, 1398);
+    let keep = load(tree, 1377) > 0;
+    let end = if keep { load(tree, 15) } else { node_field(tree, depth - 1, 9) - 1 };
+    let left = if selected { depth } else { depth - 1 };
+    let first = mark(tree, usize_from_i64(left));
+    let second = rewind(first, end);
+    let third = store(second, 6, if selected { 1 } else { 5 });
+    store(third, 1398, if selected { found + 1 } else { found })
+}
+
+@id("std.xml.internal.enter-element")
+fn enter_element(tree: own Tree, node: i64, chosen: bool) -> Tree
+{
+    let at = load(tree, 18);
+    let end = load(tree, 15);
+    let empty = load(tree, end - 2) % 256 == 47;
+    let depth = if chosen { node + 1 } else { load(tree, 1374) };
+    let start = if chosen { at } else { load(tree, 1377) };
+    let first = store(tree, 1374, depth);
+    let second = store(first, 1377, start);
+    if empty { finish_element(second) } else { rewind(second, end) }
+}
+
+@id("std.xml.internal.open-element")
+fn open_element(tree: own Tree, size: i64, space: borrow Slice<u8>, local: borrow Slice<u8>) -> Tree
+{
+    let node = node_count(tree);
+    let at = load(tree, 18);
+    let end = load(tree, 15);
+    let slot = (node + 1) * 21 + 18;
+    let first = store(tree, 1383, 1);
+    let second = store(first, slot, 0);
+    let third = append(second, 1, node - 1, at + 1, end, size);
+    let named = pending_space(third, node);
+    let fourth = store(third, slot, named + 1);
+    let fault = pending_attributes(fourth, node);
+    let place = if fault == 0 { at } else { pending_attribute_place(fourth, node) };
+    let offset = document_offset(fourth, place);
+    let chosen = fault == 0 && load(fourth, 1377) == 0 && pending_matches(fourth, node, space, local);
+    if fault == 0 { enter_element(fourth, node, chosen) } else { refuse(fourth, fault, offset) }
+}
+
+// Text, CDATA, a comment or an instruction was read. Only a selection keeps it.
+@id("std.xml.internal.pass-over")
+fn pass_over(tree: own Tree) -> Tree
+{
+    let keep = load(tree, 1377) > 0;
+    let end = if keep { load(tree, 15) } else { load(tree, 18) };
+    rewind(tree, end)
+}
+
+@id("std.xml.internal.nesting-fault")
+fn nesting_fault(tree: borrow Tree, shape: i64) -> i64
+{
+    let depth = node_count(tree);
+    let second = shape == 1 && depth == 0 && load(tree, 1383) == 1;
+    let crossed = shape == 2 && !pending_closes(tree);
+    if second || crossed { 3 } else { if shape == 1 && depth >= load(tree, 1386) { 2 } else { 0 } }
+}
+
+@id("std.xml.internal.admit")
+fn admit(tree: own Tree, shape: i64, size: i64, space: borrow Slice<u8>, local: borrow Slice<u8>) -> Tree
+{
+    let at = load(tree, 18);
+    let only_mark = load(tree, 1401) == 1 && load(tree, at) == 12565487 && load(tree, 15) == at + 3;
+    let next = store(tree, 1401, if only_mark { 1 } else { 0 });
+    if shape == 1 { open_element(next, size, space, local) } else { if shape == 2 { finish_element(next) } else { pass_over(next) } }
+}
+
+// Judge the complete construct at the end of the window.
+@id("std.xml.internal.judge")
+fn judge(tree: own Tree, space: borrow Slice<u8>, local: borrow Slice<u8>) -> Tree
+{
+    let size = examine(tree);
+    let shape = pending_shape(tree);
+    let fault = if size < 0 { 0 - size } else { nesting_fault(tree, shape) };
+    let place = if size < 0 { pending_place(tree) } else { load(tree, 18) };
+    let offset = document_offset(tree, place);
+    if fault == 0 { admit(tree, shape, size, space, local) } else { refuse(tree, fault, offset) }
+}
+
+// Judge a construct that has ended, or ask for the next chunk.
+@id("std.xml.internal.settle")
+fn settle(tree: own Tree, space: borrow Slice<u8>, local: borrow Slice<u8>) -> Tree
+{
+    let running = load(tree, 6) == 5;
+    let ended = load(tree, 1371) >= 98;
+    if running && ended { judge(tree, space, local) } else { if running { store(tree, 6, 0) } else { tree } }
+}
+
+// Forget the selected element, which the caller has seen.
+@id("std.xml.internal.release")
+fn release(tree: own Tree) -> Tree
+{
+    let depth = node_count(tree);
+    let start = load(tree, 1377);
+    let first = mark(tree, usize_from_i64(depth - 1));
+    let second = store(first, 1374, 0);
+    let third = store(second, 1377, 0);
+    let fourth = rewind(third, start);
+    store(fourth, 6, 5)
+}
+
+@id("std.xml.internal.accept-chunk")
+fn accept_chunk(tree: own Tree, length: i64) -> Tree
+{
+    let first = store(tree, 1365, 0);
+    let second = store(first, 1368, length);
+    store(second, 6, 5)
+}
+
+@id("std.xml.internal.resume")
+fn resume(tree: own Tree, length: i64) -> Tree
+{
+    let status = scan_status(tree);
+    let visited = scan_visited(tree);
+    let same = load(tree, 1368) == length;
+    if status > 1 { tree } else { if status == 1 { if same { release(tree) } else { refuse(tree, 8, visited) } } else { if length > 16777215 { refuse(tree, 2, visited) } else { accept_chunk(tree, length) } } }
+}
+
+// Read on until an element with this expanded name is complete or the chunk is
+// used up. After status 1 pass the same chunk again; after status 0 pass the
+// next one. An element inside a selected element is not selected itself. A
+// finished or refused scan is returned unchanged.
+@id("std.xml.scan-next")
+fn scan_next(scan: own Tree, chunk: borrow Slice<u8>, space: borrow Slice<u8>, local: borrow Slice<u8>) -> Tree
+{
+    let length = length_of(chunk);
+    let mut next = resume(scan, length);
+    let mut going = scan_status(next) == 5;
+    while going {
+        next = absorb(next, chunk);
+        next = settle(next, space, local);
+        going = load(next, 6) == 5;
+        0
+    }
+    next
+}
+
+// Text has no closing mark, so the end of the input ends it.
+@id("std.xml.internal.last-text")
+fn last_text(tree: own Tree) -> Tree
+{
+    let none_text = str"";
+    let none = str_as_bytes(none_text);
+    let waiting = scan_status(tree) == 0 && load(tree, 1371) == 1;
+    if waiting { judge(store(tree, 6, 5), none, none) } else { tree }
+}
+
+// Declare the end of the input. Status 2 means the whole document is valid; an
+// incomplete document is fault 3 at its length.
+@id("std.xml.scan-finish")
+fn scan_finish(scan: own Tree) -> Tree
+{
+    let next = last_text(scan);
+    let status = scan_status(next);
+    let visited = scan_visited(next);
+    let whole = node_count(next) == 0 && load(next, 1371) == 0 && load(next, 1383) == 1;
+    if status == 1 { refuse(next, 8, visited) } else { if status == 0 || status == 5 { if whole { store(next, 6, 2) } else { refuse(next, 3, visited) } } else { next } }
+}
+
+// End the scan here. Status 3 says nothing about the bytes after
+// `scan_visited`. A selected element stays readable.
+@id("std.xml.scan-stop")
+fn scan_stop(scan: own Tree) -> Tree
+{
+    let status = scan_status(scan);
+    let depth = if status == 1 { load(scan, 1374) } else { 0 };
+    if status > 1 { scan } else { store(store(scan, 1374, depth), 6, 3) }
+}
+
+// Whether a complete selected element is in the window.
+@id("std.xml.internal.holds-element")
+fn holds_element(scan: borrow Tree) -> bool
+{
+    let status = scan_status(scan);
+    status == 1 || status == 3 && load(scan, 1374) > 0
+}
+
+@id("std.xml.internal.selected-attribute")
+fn selected_attribute(tree: borrow Tree, view: borrow Slice<u8>, node: i64, space: borrow Slice<u8>, local: borrow Slice<u8>, expected: borrow Slice<u8>) -> bool
+{
+    let mut at = attribute_from(view, node_field(tree, node, 9) + node_field(tree, node, 15));
+    let mut found = -1;
+    while at >= 0 && found < 0 {
+        found = if attribute_role(view, at) == 0 && attribute_is(view, tree, node, at, space, local) { at } else { -1 };
+        at = attribute_after(view, at);
+        0
+    }
+    found >= 0 && value_is(view, attribute_quote(view, found), expected)
+}
+
+// Whether the selected element has this attribute with this decoded value. It
+// does not allocate, so a loop over the matches can call it.
+@id("std.xml.scan-attribute-is")
+fn scan_attribute_is(scan: borrow Tree, space: borrow Slice<u8>, local: borrow Slice<u8>, expected: borrow Slice<u8>) -> bool
+{
+    let held = holds_element(scan);
+    let end = if held { usize_from_i64(load(scan, 15)) } else { 0usize };
+    let node = node_count(scan) - 1;
+    match borrow scan { Tree { data, position } => { let whole = bytes_as_slice(data); let view = byte_range(whole, 0usize, end); held && selected_attribute(scan, view, node, space, local, expected) }, }
+}
+
+// The selected element as a document of its own: the start tags of its
+// ancestors, its source bytes, and end tags for the ancestors. -1 without one.
+@id("std.xml.scan-element-size")
+fn scan_element_size(scan: borrow Tree) -> i64
+{
+    let held = holds_element(scan);
+    let mut node = if held { node_count(scan) - 2 } else { -1 };
+    let mut size = if held { load(scan, 15) - 1428 } else { -1 };
+    while node >= 0 {
+        size = size + node_field(scan, node, 15) + 3;
+        node = node - 1;
+        0
+    }
+    size
+}
+
+// Byte `index` of the end tags that follow the window.
+@id("std.xml.internal.closing-byte")
+fn closing_byte(scan: borrow Tree, index: i64) -> i64
+{
+    let mut node = node_count(scan) - 2;
+    let mut left = index;
+    let mut going = true;
+    while going {
+        let size = node_field(scan, node, 15) + 3;
+        going = node > 0 && left >= size;
+        left = if going { left - size } else { left };
+        node = if going { node - 1 } else { node };
+        0
+    }
+    let length = node_field(scan, node, 15);
+    let name = load(scan, node_field(scan, node, 9) + i64_max(left - 2, 0)) % 256;
+    if left == 0 { 60 } else { if left == 1 { 47 } else { if left == length + 2 { 62 } else { name } } }
+}
+
+// One byte of that document, or -1 outside it.
+@id("std.xml.scan-element-byte")
+fn scan_element_byte(scan: borrow Tree, index: i64) -> i64
+{
+    let inside = index >= 0 && index < scan_element_size(scan);
+    let held = load(scan, 15) - 1428;
+    if !inside { -1 } else { if index < held { load(scan, 1428 + index) % 256 } else { closing_byte(scan, index - held) } }
+}
+
+@id("std.xml.internal.copy-element")
+fn copy_element(output: own Tree, scan: borrow Tree, size: i64) -> Tree
+{
+    let mut next = output;
+    let mut index = 0;
+    while index < size {
+        let byte = scan_element_byte(scan, index);
+        next = emit(next, byte);
+        index = index + 1;
+        0
+    }
+    next
+}
+
+// That document in a fresh owner, ready for `parse`. Fault 8 means that no
+// element is selected and fault 2 that it is larger than `parse` admits.
+@id("std.xml.scan-element")
+fn scan_element(scan: borrow Tree) -> Content
+{
+    let size = scan_element_size(scan);
+    let fault = if size < 0 { 8 } else { if size > 65536 { 2 } else { 0 } };
+    let length = if fault == 0 { size } else { 0 };
+    let storage = bytes_zeroed_bounded(usize_from_i64(length), 65536usize);
+    let output = copy_element(Tree { data: storage, position: 0usize }, scan, length);
+    match own output { Tree { data, position } => Content { data: data, fault: fault }, }
 }

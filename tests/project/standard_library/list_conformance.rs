@@ -129,3 +129,58 @@ for (let i=0; i<2; ++i) {
         .unwrap();
     assert!(result.status.success(), "{}", stderr(&result));
 }
+
+/// Measure the work of 32 more queries on each table. Construction and the
+/// initial validation cost the same in both runs and cancel in the difference.
+#[test]
+fn calibrated_queries_reuse_the_table_validation() {
+    let list = include_str!("../../../std/list/src/list.spx");
+    let (_, samples) = list.split_once("@id(\"std.list.sample_bounded\")").unwrap();
+    let run = |body: &str| {
+        let source = format!(
+            "module app;\n@id(\"std.list.sample_bounded\"){samples}\n@id(\"app.main\") fn main() -> i64 {{ {body} }}\n"
+        );
+        let interpretation = super::super::interpret_main(&source, "calibration");
+        let report: serde_json::Value = serde_json::from_str(&interpretation.envelope).unwrap();
+        (interpretation.returned, report["payload"].clone())
+    };
+    let steps = |n: usize, queries: usize| {
+        let (returned, report) = run(&format!(
+            r#"
+            let mut xs = vec_with_capacity<f64>({n}usize);
+            let mut i = 0;
+            while i < {n} {{
+                xs = vec_push<f64>(xs, f64_from_i64(i));
+                i = i + 1;
+                i < {n}
+            }}
+            let mut qs = vec_with_capacity<f64>({queries}usize);
+            let mut j = 0;
+            while j < {queries} {{
+                qs = vec_push<f64>(qs, 3.5);
+                j = j + 1;
+                j < {queries}
+            }}
+            let results = sample_interpolate_many(xs, xs, qs);
+            if vec_len<f64>(results) == {queries}usize && vec_get<f64>(results, {last}usize) == 3.5 {{ 0 }} else {{ 1 }}
+        "#,
+            last = queries - 1
+        ));
+        assert!(returned, "{report}");
+        assert_eq!(report["outcome"]["value"], "0");
+        report["fuel"]["steps_used"].as_u64().unwrap()
+    };
+    let extra = |n| steps(n, 33) - steps(n, 1);
+    let small = extra(16);
+    let large = extra(512);
+    println!("32 extra queries on 16 and 512 knots cost {small} and {large} steps");
+    assert!(large < small * 3);
+    for body in [
+        "let xs = vec_of<f64>(0.0, 0.0); let v = sample_integrate(xs, xs); 0",
+        "let xs = vec_of<f64>(0.0, 1.0); let qs = vec_of<f64>(0.5, 1.5); let v = sample_interpolate_many(xs, xs, qs); 0",
+    ] {
+        let (returned, report) = run(body);
+        assert!(!returned, "{report}");
+        assert_eq!(report["outcome"]["status"]["domain_id"], "semaprax.contract.v1");
+    }
+}

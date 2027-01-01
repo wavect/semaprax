@@ -221,3 +221,121 @@ fn fold_effect(values: borrow Vec<i64>, initial: i64, step: fn(i64, i64) -> i64)
     }
     total
 }
+
+// This cap keeps differences, products and a million-term sum finite.
+@id("std.list.sample_bounded")
+fn sample_bounded(value: f64) -> bool
+{
+    value >= -1000000000000000000000000000000.0 && value <= 1000000000000000000000000000000.0
+}
+
+// Empty and repeated knots are refused. NaN and infinity fail sample_bounded().
+@id("std.list.sample_knots_valid")
+fn sample_knots_valid(xs: borrow Vec<f64>) -> bool
+{
+    let n = vec_len<f64>(xs);
+    if n == 0usize || n > 1048576usize { return false; }
+    let mut i = 0usize;
+    while i < n {
+        let x = vec_get<f64>(xs, i);
+        if !sample_bounded(x) { return false; }
+        if i > 0usize && !(vec_get<f64>(xs, i - 1usize) < x) { return false; }
+        i = i + 1usize;
+        i < n
+    }
+    true
+}
+
+@id("std.list.sample_table_valid")
+fn sample_table_valid(xs: borrow Vec<f64>, ys: borrow Vec<f64>) -> bool
+{
+    let n = vec_len<f64>(xs);
+    if n != vec_len<f64>(ys) || !sample_knots_valid(xs) { return false; }
+    let mut i = 0usize;
+    while i < n {
+        if !sample_bounded(vec_get<f64>(ys, i)) { return false; }
+        i = i + 1usize;
+        i < n
+    }
+    true
+}
+
+// Caller must first validate xs and keep it unchanged until all queries end.
+// This is an upper bound: the number of thresholds <= query.
+@id("std.list.sample_threshold")
+fn sample_threshold(xs: borrow Vec<f64>, query: f64) -> usize
+    requires vec_len<f64>(xs) > 0usize && vec_len<f64>(xs) <= 1048576usize && sample_bounded(query)
+{
+    let mut low = 0usize;
+    let mut high = vec_len<f64>(xs);
+    while low < high {
+        let mid = low + (high - low) / 2usize;
+        if vec_get<f64>(xs, mid) <= query { low = mid + 1usize; } else { high = mid; }
+        low < high
+    }
+    low
+}
+
+// Finite bins are [edge[i], edge[i+1]), except the last includes its edge.
+// Caller validates xs once and preserves it. A singleton has no finite sample_bin.
+@id("std.list.sample_bin")
+fn sample_bin(xs: borrow Vec<f64>, query: f64) -> usize
+    requires vec_len<f64>(xs) >= 2usize && vec_len<f64>(xs) <= 1048576usize && sample_bounded(query)
+    requires query >= vec_get<f64>(xs, 0usize) && query <= vec_get<f64>(xs, vec_len<f64>(xs) - 1usize)
+{
+    let n = vec_len<f64>(xs);
+    let upper = sample_threshold(xs, query);
+    if upper == n { n - 2usize } else { upper - 1usize }
+}
+
+// Caller validates both vectors once and preserves them. Outside values fail
+// the contract rather than being clamped. A singleton admits its exact knot.
+@id("std.list.sample_interpolate")
+fn sample_interpolate(xs: borrow Vec<f64>, ys: borrow Vec<f64>, query: f64) -> f64
+    requires vec_len<f64>(xs) > 0usize && vec_len<f64>(xs) <= 1048576usize && vec_len<f64>(ys) == vec_len<f64>(xs) && sample_bounded(query)
+    requires query >= vec_get<f64>(xs, 0usize) && query <= vec_get<f64>(xs, vec_len<f64>(xs) - 1usize)
+{
+    let n = vec_len<f64>(xs);
+    let upper = sample_threshold(xs, query);
+    let left = upper - 1usize;
+    let y = vec_get<f64>(ys, left);
+    if upper == n || query == vec_get<f64>(xs, left) { y } else { let x0 = vec_get<f64>(xs, left); let x1 = vec_get<f64>(xs, upper); let fraction = (query - x0) / (x1 - x0); y * (1.0 - fraction) + vec_get<f64>(ys, upper) * fraction }
+}
+
+// Signed area: sum (x[i+1]-x[i]) * (y[i]/2+y[i+1]/2).
+// A single sample has zero area. Validate and preserve the table first.
+@id("std.list.sample_integrate")
+fn sample_integrate(xs: borrow Vec<f64>, ys: borrow Vec<f64>) -> f64
+    requires sample_table_valid(xs, ys)
+{
+    let n = vec_len<f64>(xs);
+    let mut i = 1usize;
+    let mut total = 0.0;
+    while i < n {
+        let width = vec_get<f64>(xs, i) - vec_get<f64>(xs, i - 1usize);
+        let height = vec_get<f64>(ys, i - 1usize) / 2.0 + vec_get<f64>(ys, i) / 2.0;
+        total = total + width * height;
+        i = i + 1usize;
+        i < n
+    }
+    total
+}
+
+// Validate the table once, then use binary search for each query. The two
+// borrowed columns cannot change before the final query has finished.
+@id("std.list.sample_interpolate_many")
+fn sample_interpolate_many(xs: borrow Vec<f64>, ys: borrow Vec<f64>, queries: borrow Vec<f64>) -> Vec<f64>
+    requires sample_table_valid(xs, ys)
+    requires vec_len<f64>(queries) <= 1048576usize
+{
+    let n = vec_len<f64>(queries);
+    let mut output = vec_with_capacity<f64>(n);
+    let mut i = 0usize;
+    while i < n {
+        let value = sample_interpolate(xs, ys, vec_get<f64>(queries, i));
+        output = vec_push<f64>(output, value);
+        i = i + 1usize;
+        i < n
+    }
+    output
+}

@@ -74,6 +74,8 @@ feature's specification.
   [checked filesystem outcomes](PROJECT-MANIFEST-V19.md).
 - [Wasm Scalar Exports v1](WASM-SCALAR-EXPORTS-V1.md) defines the selected
   JavaScript/TypeScript scalar boundary.
+- [Frame Input v1](FRAME-INPUT-V1.md) defines host-supplied frame timing for
+  animation and simulation updates.
 - The [owned-byte](PUBLIC-OWNED-DATA-API-V1.md),
   [flat-record](PUBLIC-FLAT-OWNED-RECORD-API-V1.md), and
   [owned-string](PUBLIC-OWNED-UTF8-API-V1.md) APIs have hosted release

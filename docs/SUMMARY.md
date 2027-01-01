@@ -2185,5 +2185,6 @@ Audience: all documentation readers.
 
 - [V13 digest text](evidence/finite-source-overlay-v2-20261018/digest-text-v13.md)
 
+- [Frame Input v1](FRAME-INPUT-V1.md)
 - [Terminal Events v1](TERMINAL-EVENTS-V1.md)
 - [Terminal Sessions v1](TERMINAL-SESSIONS-V1.md)

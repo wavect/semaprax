@@ -212,7 +212,8 @@ The `next` instance is pure. The `show` instance requires
 still apply. A symbolic parameter grants no authority. A plain function
 parameter without the marker still accepts only pure values.
 
-Use one callback parameter on an ordinary monomorphic helper, with at most
+Use one callback parameter, or [two](#two-callbacks), on an ordinary
+monomorphic helper, with at most
 eight parameters total. The helper may also take scalar values and
 borrow vectors of those scalars. The callback receives only scalar values.
 Both functions return scalars, and both require
@@ -337,7 +338,7 @@ Limits that remain:
   toward the 64 instances and 1 MiB of the program.
 - Forwarding cannot be recursive, neither to the same helper nor through
   others (`SPX-E160`).
-- A wrapper forwards only its own parameter, by name. It cannot alias it, choose
+- A wrapper forwards only its own parameters, by name. It cannot alias one, choose
   between it and another function, or give a helper a different named callback.
   Choices belong in the ordinary caller.
 - A loop admits only calls whose effects may repeat. `random.read` and
@@ -345,3 +346,84 @@ Limits that remain:
 - A package cannot export a helper with a callback effect. In a retained
   workspace, a helper with effects of its own cannot take a function value from
   another module.
+
+### Two callbacks
+
+A helper may take two callbacks. Each has its own name, signature and
+`callback.` entry in `uses`.
+
+```semaprax
+module demo.pipeline;
+permit { process.stderr.write, process.stdout.write }
+
+@id("demo.step")
+fn step(load: fn(i64) -> i64, report: fn(i64) -> i64, value: i64) -> i64
+    uses { callback.load, callback.report }
+{
+    let got = load(value);
+    report(got)
+}
+
+@id("demo.twice")
+fn twice(first: fn(i64) -> i64, second: fn(i64) -> i64, value: i64) -> i64
+    uses { callback.first, callback.second, process.stdout.write }
+{
+    println("pass");
+    let once = step(first, second, value);
+    step(second, first, once)
+}
+
+@id("demo.next")
+fn next(value: i64) -> i64 { value + 1 }
+
+@id("demo.show")
+fn show(value: i64) -> i64 uses { process.stdout.write } {
+    println("show");
+    value * 2
+}
+
+@id("demo.warn")
+fn warn(value: i64) -> i64 uses { process.stderr.write } {
+    eprintln("warn");
+    value + 10
+}
+
+@id("demo.loud")
+fn loud(flag: bool) -> bool uses { process.stdout.write } {
+    println("choose");
+    flag
+}
+
+@id("demo.main")
+fn main() -> i64 uses { process.stderr.write, process.stdout.write } {
+    let quiet = step(next, next, 1);
+    let mixed = step(next, show, 1);
+    let both = twice(show, warn, 1);
+    let source = if loud(true) { show } else { next };
+    let sink = if loud(false) { warn } else { next };
+    let picked = step(source, sink, 3);
+    let same = step(source, source, 1);
+    if quiet == 3 && mixed == 4 && both == 44 && picked == 7 && same == 4 { 0 } else { 1 }
+}
+```
+
+- Each ordered pair of targets has its own instance. Its effects are the union
+  of both targets, the helper's own effects and those of the instances it
+  forwards to. For example, `step(next, next)` stays pure.
+- A wrapper may forward its callbacks in either order, one of them alone, or
+  one to both slots. Every signature must match exactly.
+- Each choice is evaluated once, at its binding, in source order. Two choices
+  give four exclusive copies of the call. The caller needs the effects of all
+  four, even when a target is never selected. One binding in both slots always
+  selects the same target.
+- A missing caller effect is `SPX-E102`. It shows the call, such as
+  `twice(show, warn)`, and the help names the callback that has the effect. A
+  refused argument is `SPX-E160` and names the helper and its parameter.
+- The graph row has `callbacks`, with the `parameter`, `callback_id` and
+  `effects` of each slot, instead of `callback_id` and `callback_effects`. Each
+  of its `choices` also lists the `parameters` that the binding selects.
+
+A third callback, and a plain function parameter beside a callback with an
+effect, are `SPX-E160`. Both callbacks must be invoked or forwarded. Every pair
+counts toward the 64 instances, and a call with two choices counts three copies
+toward the limit on copied expressions. The limits of forwarding apply too.

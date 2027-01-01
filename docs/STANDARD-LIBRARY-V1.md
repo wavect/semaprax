@@ -155,6 +155,46 @@ The range and consuming operations work as follows.
   The explicit type lists are `map_to<i64, bool>` and `fold_into<bool, i64>`.
   Both type positions use the [Copy scalar profile](GENERIC-ITERATOR-OPERATIONS-V1.md#checked-signatures).
 
+## Sampled measurements
+
+Use `std.list.sample_interpolate_many(xs, ys, queries)` to calibrate a
+batch of readings. It validates two borrowed `Vec<f64>` columns once, then
+uses binary search for each query in input order. An invalid table or
+out-of-range query fails the contract without publishing partial output.
+The columns remain available. See the [calibration consumer](../std/list/src/tests.spx)
+and [scaling regression](../tests/project/standard_library/list_conformance.rs).
+
+A table has 1 to 1,048,576 strictly increasing knots and the same number
+of readings. The query vector can be empty and has the same upper limit.
+Each number must be finite with magnitude at most 10³⁰. Repeated knots
+are invalid. A one-knot table accepts only its exact coordinate.
+
+| Operation | Meaning |
+| --- | --- |
+| `sample_knots_valid(xs)` | Checks the knot count, bounds and strict ordering |
+| `sample_table_valid(xs, ys)` | Also checks reading count and bounds |
+| `sample_threshold(xs, x)` | Number of knots at or below x, from zero to the length |
+| `sample_bin(xs, x)` | Zero-based interval for x on a grid with at least two knots. Intervals include the left edge. The final interval includes both ends |
+| `sample_interpolate(xs, ys, x)` | Exact reading at a knot, otherwise a weighted mean of the two neighboring readings |
+| `sample_integrate(xs, ys)` | Validates both columns and adds the signed trapezoid areas in order. One sample gives zero |
+
+Before calling `sample_threshold` or `sample_bin` directly, check
+`sample_knots_valid`. For a single `sample_interpolate`, check
+`sample_table_valid`. Keep the validated vectors unchanged through the
+last call. These low-level lookups check sizes and query bounds but rely
+on the caller for ordering and finite column values. The batch operation
+holds both borrows throughout validation and all queries. The batch takes
+O(n + q log(n + 1)) work and allocates one q-element result for n samples
+and q queries. In the local interpreter check, adding 32 queries to a
+one-query batch cost 8,896 more steps on 16 knots and 12,896 more on
+512 knots. Each difference excludes the common setup and validation work.
+
+Arithmetic uses binary64. The magnitude limit bounds intermediate products
+and the sum, but cancellation and underflow can lose significant digits.
+The fixture uses exact dyadic results and the nearest binary64 value to
+one third. It checks zero absolute error against those rounded targets.
+No uniform relative error is promised near zero.
+
 ## Library architecture
 
 The standard library is composed of ordinary SEMAPRAX packages. A package is a

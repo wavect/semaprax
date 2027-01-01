@@ -353,6 +353,8 @@ mod function_values_runtime;
 
 #[path = "language/effect_forwarding.rs"]
 mod effect_forwarding;
+#[path = "language/effect_pairs.rs"]
+mod effect_pairs;
 #[path = "language/function_values_generic.rs"]
 mod function_values_generic;
 

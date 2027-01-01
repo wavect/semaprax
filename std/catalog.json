@@ -9717,6 +9717,129 @@
           "kind": "function",
           "name": "fold_effect",
           "requires": 0
+        },
+        {
+          "description": [
+            "This cap keeps differences, products and a million-term sum finite."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn sample_bounded(value: f64) -> bool"
+          ],
+          "id": "std.list.sample_bounded",
+          "kind": "function",
+          "name": "sample_bounded",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Empty and repeated knots are refused. NaN and infinity fail sample_bounded()."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn sample_knots_valid(xs: borrow Vec<f64>) -> bool"
+          ],
+          "id": "std.list.sample_knots_valid",
+          "kind": "function",
+          "name": "sample_knots_valid",
+          "requires": 0
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn sample_table_valid(xs: borrow Vec<f64>, ys: borrow Vec<f64>) -> bool"
+          ],
+          "id": "std.list.sample_table_valid",
+          "kind": "function",
+          "name": "sample_table_valid",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Caller must first validate xs and keep it unchanged until all queries end.",
+            "This is an upper bound: the number of thresholds <= query."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn sample_threshold(xs: borrow Vec<f64>, query: f64) -> usize",
+            "    requires vec_len<f64>(xs) > 0usize && vec_len<f64>(xs) <= 1048576usize && sample_bounded(query)"
+          ],
+          "id": "std.list.sample_threshold",
+          "kind": "function",
+          "name": "sample_threshold",
+          "requires": 1
+        },
+        {
+          "description": [
+            "Finite bins are [edge[i], edge[i+1]), except the last includes its edge.",
+            "Caller validates xs once and preserves it. A singleton has no finite sample_bin."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn sample_bin(xs: borrow Vec<f64>, query: f64) -> usize",
+            "    requires vec_len<f64>(xs) >= 2usize && vec_len<f64>(xs) <= 1048576usize && sample_bounded(query)",
+            "    requires query >= vec_get<f64>(xs, 0usize) && query <= vec_get<f64>(xs, vec_len<f64>(xs) - 1usize)"
+          ],
+          "id": "std.list.sample_bin",
+          "kind": "function",
+          "name": "sample_bin",
+          "requires": 2
+        },
+        {
+          "description": [
+            "Caller validates both vectors once and preserves them. Outside values fail",
+            "the contract rather than being clamped. A singleton admits its exact knot."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn sample_interpolate(xs: borrow Vec<f64>, ys: borrow Vec<f64>, query: f64) -> f64",
+            "    requires vec_len<f64>(xs) > 0usize && vec_len<f64>(xs) <= 1048576usize && vec_len<f64>(ys) == vec_len<f64>(xs) && sample_bounded(query)",
+            "    requires query >= vec_get<f64>(xs, 0usize) && query <= vec_get<f64>(xs, vec_len<f64>(xs) - 1usize)"
+          ],
+          "id": "std.list.sample_interpolate",
+          "kind": "function",
+          "name": "sample_interpolate",
+          "requires": 2
+        },
+        {
+          "description": [
+            "Signed area: sum (x[i+1]-x[i]) * (y[i]/2+y[i+1]/2).",
+            "A single sample has zero area. Validate and preserve the table first."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn sample_integrate(xs: borrow Vec<f64>, ys: borrow Vec<f64>) -> f64",
+            "    requires sample_table_valid(xs, ys)"
+          ],
+          "id": "std.list.sample_integrate",
+          "kind": "function",
+          "name": "sample_integrate",
+          "requires": 1
+        },
+        {
+          "description": [
+            "Validate the table once, then use binary search for each query. The two",
+            "borrowed columns cannot change before the final query has finished."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn sample_interpolate_many(xs: borrow Vec<f64>, ys: borrow Vec<f64>, queries: borrow Vec<f64>) -> Vec<f64>",
+            "    requires sample_table_valid(xs, ys)",
+            "    requires vec_len<f64>(queries) <= 1048576usize"
+          ],
+          "id": "std.list.sample_interpolate_many",
+          "kind": "function",
+          "name": "sample_interpolate_many",
+          "requires": 2
         }
       ],
       "dependency": "std.list = \"^0.1.0\"",

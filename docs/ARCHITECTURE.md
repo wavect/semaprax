@@ -1459,8 +1459,9 @@ separate admission boundary.
 ## Representations
 
 `src/parser/effect_rows.rs` validates [callback forwarding](FUNCTION-VALUES-V1.md#forwarding-a-callback)
-and emits checked direct-call instances in bounded acyclic chains.
-The graph records the authored helper, target and forwarding links.
+and emits checked direct-call instances in bounded acyclic chains, one for
+each target or ordered [pair of targets](FUNCTION-VALUES-V1.md#two-callbacks).
+The graph records the authored helper, targets and forwarding links.
 
 For [live terminal sessions](TERMINAL-EVENTS-V1.md#run-an-application-between-events),
 `src/hosted_interpreter/terminal_events/session.rs` owns the event provider,

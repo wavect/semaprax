@@ -29,6 +29,9 @@ ticket 2 and then finish ticket 1. The old reply must leave ticket 2 waiting.
   `examples/request-web/requests.spx`. For a calculation that lives in a
   Rust file, [write it inside `semaprax!`](../crates/semaprax-inline/README.md#write-functions-directly-in-rust).
   For the reverse direction, [grant a trusted Rust callback](../crates/semaprax-inline/README.md#start-with-rust-callbacks).
+- **Animation and simulation.** [Drive one checked update](frame-input/README.md)
+  from browser frames or a Rust host, and replay the recorded frames.
+  The source is `examples/frame-input/frame.spx`.
 - **Android and iOS.** Use the same `requests.spx` with
   [Swift and Kotlin bindings](mobile-bindings/README.md#generate-once-for-both-platforms).
   The [demo apps](mobile-bindings/README.md#build-the-demo-apps) in

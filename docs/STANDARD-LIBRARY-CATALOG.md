@@ -5552,6 +5552,81 @@ fn fold_effect(values: borrow Vec<i64>, initial: i64, step: fn(i64, i64) -> i64)
     uses { callback.step }
 ```
 
+### `std.list.sample_bounded`
+
+This cap keeps differences, products and a million-term sum finite.
+
+```semaprax
+fn sample_bounded(value: f64) -> bool
+```
+
+### `std.list.sample_knots_valid`
+
+Empty and repeated knots are refused. NaN and infinity fail sample_bounded().
+
+```semaprax
+fn sample_knots_valid(xs: borrow Vec<f64>) -> bool
+```
+
+### `std.list.sample_table_valid`
+
+```semaprax
+fn sample_table_valid(xs: borrow Vec<f64>, ys: borrow Vec<f64>) -> bool
+```
+
+### `std.list.sample_threshold`
+
+Caller must first validate xs and keep it unchanged until all queries end.
+This is an upper bound: the number of thresholds <= query.
+
+```semaprax
+fn sample_threshold(xs: borrow Vec<f64>, query: f64) -> usize
+    requires vec_len<f64>(xs) > 0usize && vec_len<f64>(xs) <= 1048576usize && sample_bounded(query)
+```
+
+### `std.list.sample_bin`
+
+Finite bins are [edge[i], edge[i+1]), except the last includes its edge.
+Caller validates xs once and preserves it. A singleton has no finite sample_bin.
+
+```semaprax
+fn sample_bin(xs: borrow Vec<f64>, query: f64) -> usize
+    requires vec_len<f64>(xs) >= 2usize && vec_len<f64>(xs) <= 1048576usize && sample_bounded(query)
+    requires query >= vec_get<f64>(xs, 0usize) && query <= vec_get<f64>(xs, vec_len<f64>(xs) - 1usize)
+```
+
+### `std.list.sample_interpolate`
+
+Caller validates both vectors once and preserves them. Outside values fail
+the contract rather than being clamped. A singleton admits its exact knot.
+
+```semaprax
+fn sample_interpolate(xs: borrow Vec<f64>, ys: borrow Vec<f64>, query: f64) -> f64
+    requires vec_len<f64>(xs) > 0usize && vec_len<f64>(xs) <= 1048576usize && vec_len<f64>(ys) == vec_len<f64>(xs) && sample_bounded(query)
+    requires query >= vec_get<f64>(xs, 0usize) && query <= vec_get<f64>(xs, vec_len<f64>(xs) - 1usize)
+```
+
+### `std.list.sample_integrate`
+
+Signed area: sum (x[i+1]-x[i]) * (y[i]/2+y[i+1]/2).
+A single sample has zero area. Validate and preserve the table first.
+
+```semaprax
+fn sample_integrate(xs: borrow Vec<f64>, ys: borrow Vec<f64>) -> f64
+    requires sample_table_valid(xs, ys)
+```
+
+### `std.list.sample_interpolate_many`
+
+Validate the table once, then use binary search for each query. The two
+borrowed columns cannot change before the final query has finished.
+
+```semaprax
+fn sample_interpolate_many(xs: borrow Vec<f64>, ys: borrow Vec<f64>, queries: borrow Vec<f64>) -> Vec<f64>
+    requires sample_table_valid(xs, ys)
+    requires vec_len<f64>(queries) <= 1048576usize
+```
+
 ## `std.log`
 
 Package `std/log`, tier `portable`, status partial. Required project profile: `useful-data.v2`. Dependency: `std.log = "^0.1.0"`. Targets: `interpreter`, `native-c11`, `core-wasm`.

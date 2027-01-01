@@ -1250,21 +1250,18 @@ pub(super) fn missing_effect_ref(
     } else {
         format!("{uses}, and {}", permit_line(program, effect))
     };
-    let authored = callee
-        .starts_with("_spx_bound_")
-        .then(|| {
-            let functions = program.functions();
-            let instance = functions.iter().find(|f| f.name == callee)?;
-            let (template, target) = instance
-                .stable_id
-                .strip_suffix(']')?
-                .split_once("#callback[")?;
-            let helper = functions.iter().find(|f| f.stable_id == template)?;
-            let callback = functions.iter().find(|f| f.stable_id == target)?;
-            Some(format!("{}({})", helper.name, callback.name))
-        })
-        .flatten();
-    let callee = authored.as_deref().unwrap_or(callee);
+    let authored = effect_caller::instance_call(program, callee, effect);
+    let (callee, help) = match &authored {
+        Some((call, sources)) if !sources.is_empty() => (
+            call.as_str(),
+            format!(
+                "{help}; it comes from callback `{}`",
+                sources.join("` and `")
+            ),
+        ),
+        Some((call, _)) => (call.as_str(), help),
+        None => (callee, help),
+    };
     error(
         program,
         "SPX-E102",

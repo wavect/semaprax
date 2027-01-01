@@ -1,3 +1,14 @@
+## Combine callbacks and replay checked application updates
+
+- A [helper with two callbacks](docs/FUNCTION-VALUES-V1.md#two-callbacks)
+  now tracks both targets and their required effects through forwarding
+  and runtime choices (#4069).
+- Drive a [checked update](examples/frame-input/README.md) from a Rust host
+  or a browser, record the inputs and replay them offline (#4062).
+- [Calibrate sampled readings](docs/STANDARD-LIBRARY-V1.md#sampled-measurements)
+  with bounded table validation, binary searches, linear interpolation and
+  signed trapezoid integration (#4070).
+
 ## Explain a blocked build or contract trace
 
 - Use [`check --targets --explain`](docs/BACKEND-BLOCKERS-V1.md) to trace

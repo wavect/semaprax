@@ -14,10 +14,23 @@ mod choices;
 /// The most helpers that one callback passes through, with the one that calls it.
 const MAX_CHAIN: usize = 16;
 
-/// Each helper with a symbolic effect, by name, with its callback slot.
-type Templates<'p> = BTreeMap<&'p str, (&'p Function, usize)>;
-/// The helpers to which each helper forwards its callback.
-type Forwards<'p> = BTreeMap<&'p str, BTreeSet<&'p str>>;
+/// The most callbacks that one helper takes.
+const MAX_SLOTS: usize = 2;
+
+/// Each helper with a symbolic effect, by name, with the parameter positions
+/// of its callbacks in ascending order.
+type Templates<'p> = BTreeMap<&'p str, (&'p Function, Vec<usize>)>;
+/// A helper that receives callbacks. For each of its slots, in order, the
+/// index of the callback among those of the helper that forwards it.
+type Forward<'p> = (&'p str, Vec<usize>);
+/// The helpers to which each helper forwards its callbacks.
+type Forwards<'p> = BTreeMap<&'p str, BTreeSet<Forward<'p>>>;
+/// A helper and the name of the target in each of its slots.
+type Key<'p> = (&'p str, Vec<&'p str>);
+
+fn key<'p>(name: &'p str, targets: &[&'p Function]) -> Key<'p> {
+    (name, targets.iter().map(|f| f.name.as_str()).collect())
+}
 
 // These two pre-existing RI-08 effects belong to declared Rust imports.
 // They remain ordinary effects, subject to the usual authority checks.
@@ -81,54 +94,84 @@ fn ordinary(f: &Function) -> bool {
         && scalar(&f.return_type)
 }
 
-fn template_slot(program: &Program, f: &Function, name: &str) -> Result<usize, Diagnostic> {
-    let bad = || {
-        error(program, f.name_span, format!(
-        "uses {{ callback.{name} }} requires one named scalar function parameter on an ordinary @id helper and no second callback effect"))
-    };
-    let slot = f
-        .params
+fn template_slots(program: &Program, f: &Function) -> Result<Vec<usize>, Diagnostic> {
+    let names: Vec<&str> = f
+        .effects
         .iter()
-        .position(|p| p.name == name)
-        .ok_or_else(bad)?;
-    if !ordinary(f)
-        || own_effects(program, f).count() + 1 != f.effects.len()
-        || f.params.len() > 8
-        || f.params[slot].mode != ParamMode::Value
-        || !matches!(&f.params[slot].ty, Type::Function { parameters, result } if parameters.len() <= 8 && parameters.iter().all(scalar) && scalar(result))
-        || f.params.iter().enumerate().any(|(i, p)| {
-            i != slot
-                && !match p.mode {
-                    ParamMode::Value => scalar(&p.ty),
-                    ParamMode::Borrow => matches!(&p.ty, Type::Named { name, arguments }
-                    if name == "Vec" && matches!(arguments.as_slice(), [item] if scalar(item))),
-                    _ => false,
-                }
-        })
-    {
-        return Err(bad());
+        .filter_map(|effect| symbolic(program, f, effect))
+        .collect();
+    let bad = |name: &str| {
+        error(program, f.name_span, format!(
+        "uses {{ callback.{name} }} requires a named scalar function parameter on an ordinary @id helper with at most {MAX_SLOTS} callback effects, each for its own parameter"))
+    };
+    let mut slots = Vec::with_capacity(names.len());
+    for name in &names {
+        let slot = f
+            .params
+            .iter()
+            .position(|p| p.name == *name)
+            .filter(|slot| !slots.contains(slot))
+            .ok_or_else(|| bad(name))?;
+        if slots.len() == MAX_SLOTS
+            || f.params[slot].mode != ParamMode::Value
+            || !matches!(&f.params[slot].ty, Type::Function { parameters, result } if parameters.len() <= 8 && parameters.iter().all(scalar) && scalar(result))
+        {
+            return Err(bad(name));
+        }
+        slots.push(slot);
     }
-    Ok(slot)
+    if !ordinary(f) || f.params.len() > 8 {
+        return Err(bad(names[0]));
+    }
+    for (i, p) in f.params.iter().enumerate() {
+        if slots.contains(&i) {
+            continue;
+        }
+        if matches!(p.ty, Type::Function { .. }) {
+            return Err(error(
+                program,
+                f.name_span,
+                format!(
+                    "`{}` must declare `callback.{1}` in its `uses` for its function parameter `{1}`",
+                    f.name, p.name
+                ),
+            ));
+        }
+        let admitted = match p.mode {
+            ParamMode::Value => scalar(&p.ty),
+            ParamMode::Borrow => matches!(&p.ty, Type::Named { name, arguments }
+                if name == "Vec" && matches!(arguments.as_slice(), [item] if scalar(item))),
+            _ => false,
+        };
+        if !admitted {
+            return Err(bad(names[0]));
+        }
+    }
+    slots.sort_unstable();
+    Ok(slots)
 }
 
-/// Check every use of the callback, and give the helpers that receive it.
+/// Check every use of the callbacks, and give the helpers that receive them.
 fn validate_body<'p>(
     program: &Program,
     f: &mut Function,
-    slot: usize,
+    slots: &[usize],
     templates: &Templates<'p>,
-) -> Result<BTreeSet<&'p str>, Diagnostic> {
-    let name = f.params[slot].name.clone();
-    let signature = f.params[slot].ty.clone();
+) -> Result<BTreeSet<Forward<'p>>, Diagnostic> {
+    let callbacks: Vec<(String, Type)> = slots
+        .iter()
+        .map(|&slot| (f.params[slot].name.clone(), f.params[slot].ty.clone()))
+        .collect();
+    let own = |v: &str| callbacks.iter().position(|(name, _)| name == v);
     let helper = f.name.clone();
     let locals = Locals::collect(f)?;
-    let mut invoked = false;
+    let mut used = vec![false; callbacks.len()];
     let mut forwards = BTreeSet::new();
     // The walk reaches an argument before its call. What no call claims escapes.
     let mut escapes = Vec::<Span>::new();
     for contract in f.requires.iter_mut().chain(&mut f.ensures) {
         walk(contract, &mut |e| {
-            if matches!(&e.kind,ExprKind::Var(v)|ExprKind::Call{name:v,..} if v==&name) {
+            if matches!(&e.kind,ExprKind::Var(v)|ExprKind::Call{name:v,..} if own(v).is_some()) {
                 return Err(error(
                     program,
                     e.span,
@@ -139,46 +182,68 @@ fn validate_body<'p>(
         })?;
     }
     walk(&mut f.body, &mut |e| {
-        if shadows(e, &mut |v| v == name) {
+        let mut hidden = None;
+        shadows(e, &mut |v| {
+            hidden = own(v);
+            hidden.is_some()
+        });
+        if let Some(at) = hidden {
             return Err(error(
                 program,
                 e.span,
-                format!("a binding hides the callback effect parameter `{name}`"),
+                format!(
+                    "a binding hides the callback effect parameter `{}`",
+                    callbacks[at].0
+                ),
             ));
         }
         match &e.kind {
-            ExprKind::Var(v) if *v == name => escapes.push(e.span),
-            // The parameter hides a function of the file with its name.
-            ExprKind::Call { name: v, .. } if *v == name => invoked = true,
+            ExprKind::Var(v) if own(v).is_some() => escapes.push(e.span),
             ExprKind::Call {
                 name: v,
                 type_arguments,
                 args,
             } => {
-                let Some(&(callee, at)) = templates.get(v.as_str()) else {
+                // The parameter hides a function of the file with its name.
+                if let Some(at) = own(v) {
+                    used[at] = true;
+                    return Ok(());
+                }
+                let Some(&(callee, ref slots)) = templates.get(v.as_str()) else {
                     return Ok(());
                 };
-                let forwarded = args.get(at).filter(|arg| {
-                    matches!(&arg.kind, ExprKind::Var(a) if *a == name)
-                        && type_arguments.is_empty()
-                        && args.len() == callee.params.len()
-                        && callee.params[at].ty == signature
-                        && !locals.names.contains_key(v)
-                });
-                let Some(arg) = forwarded else {
-                    return Err(error(
-                        program,
-                        e.span,
-                        format!(
-                            "`{helper}` may call `{v}` only with its own callback `{name}` and the exact signature of `{}`",
-                            callee.params[at].name
-                        ),
-                    ));
-                };
-                if let Some(place) = escapes.iter().rposition(|span| *span == arg.span) {
-                    escapes.remove(place);
+                let callable = type_arguments.is_empty()
+                    && args.len() == callee.params.len()
+                    && !locals.names.contains_key(v);
+                let mut binding = Vec::with_capacity(slots.len());
+                for &at in slots {
+                    let forwarded = args.get(at).filter(|_| callable).and_then(|arg| {
+                        let ExprKind::Var(a) = &arg.kind else {
+                            return None;
+                        };
+                        let from = own(a)?;
+                        (callee.params[at].ty == callbacks[from].1).then_some((arg, from))
+                    });
+                    let Some((arg, from)) = forwarded else {
+                        let names: Vec<&str> =
+                            callbacks.iter().map(|(name, _)| name.as_str()).collect();
+                        return Err(error(
+                            program,
+                            e.span,
+                            format!(
+                                "`{helper}` may call `{v}` only with its own callback `{}` and the exact signature of `{}`",
+                                names.join("` or `"),
+                                callee.params[at].name
+                            ),
+                        ));
+                    };
+                    if let Some(place) = escapes.iter().rposition(|span| *span == arg.span) {
+                        escapes.remove(place);
+                    }
+                    used[from] = true;
+                    binding.push(from);
                 }
-                forwards.insert(callee.name.as_str());
+                forwards.insert((callee.name.as_str(), binding));
             }
             _ => {}
         }
@@ -191,11 +256,14 @@ fn validate_body<'p>(
             "a callback effect parameter may only be invoked directly or forwarded to a helper that declares its callback effect",
         ));
     }
-    if !invoked && forwards.is_empty() {
+    if let Some(at) = used.iter().position(|used| !used) {
         return Err(error(
             program,
             f.name_span,
-            "the declared callback effect must be invoked or forwarded",
+            format!(
+                "the declared callback effect must be invoked or forwarded: `callback.{}` in `{helper}`",
+                callbacks[at].0
+            ),
         ));
     }
     Ok(forwards)
@@ -232,7 +300,7 @@ fn chain<'p>(
     }
     path.push(name);
     let mut length = 1;
-    for next in &forwards[name] {
+    for (next, _) in &forwards[name] {
         length = length.max(1 + chain(program, templates, forwards, *next, path, known)?);
     }
     path.pop();
@@ -243,34 +311,40 @@ fn chain<'p>(
     Ok(length)
 }
 
-/// The concrete helpers, each made once for one callback.
+/// The concrete helpers, each made once for one ordered list of callbacks.
 struct Instances<'p, 'r> {
     program: &'p Program,
     templates: &'r Templates<'p>,
     forwards: &'r Forwards<'p>,
-    made: BTreeMap<(&'p str, &'p str), Function>,
+    made: BTreeMap<Key<'p>, Function>,
     bytes: usize,
 }
 
+/// A helper that an instance forwards to: its callback slots and, for each
+/// binding of them, the private name of the instance to call.
+type Links<'a> = BTreeMap<&'a str, (&'a [usize], Vec<(&'a [usize], &'a str)>)>;
+
 impl<'p> Instances<'p, '_> {
-    /// Make the instance of `name` for `target`, after those it forwards to.
+    /// Make the instance of `name` for `targets`, after those it forwards to.
     fn require(
         &mut self,
         name: &'p str,
-        target: &'p Function,
+        targets: &[&'p Function],
         span: Span,
         private: &mut dyn Iterator<Item = String>,
         rows: &mut Vec<serde_json::Value>,
     ) -> Result<(), Diagnostic> {
-        let callback = target.name.as_str();
-        if self.made.contains_key(&(name, callback)) {
+        if self.made.contains_key(&key(name, targets)) {
             return Ok(());
         }
         let (templates, forwards) = (self.templates, self.forwards);
-        for next in &forwards[name] {
-            self.require(*next, target, span, private, rows)?;
+        let passed = |binding: &[usize]| -> Vec<&'p Function> {
+            binding.iter().map(|&from| targets[from]).collect()
+        };
+        for (next, binding) in &forwards[name] {
+            self.require(*next, &passed(binding), span, private, rows)?;
         }
-        let (template, slot) = templates[name];
+        let &(template, ref slots) = &templates[name];
         self.bytes = self
             .bytes
             .saturating_add(template.span.end.saturating_sub(template.span.start).max(1));
@@ -282,39 +356,67 @@ impl<'p> Instances<'p, '_> {
             ));
         }
         let mut effects: BTreeSet<String> = own_effects(self.program, template)
-            .chain(&target.effects)
+            .chain(targets.iter().flat_map(|target| target.effects.iter()))
             .cloned()
             .collect();
-        let mut callees = BTreeMap::new();
+        let mut callees = Links::new();
         let mut links = Vec::new();
-        for next in &forwards[name] {
-            let instance = &self.made[&(*next, callback)];
+        for (next, binding) in &forwards[name] {
+            let instance = &self.made[&key(*next, &passed(binding))];
+            let (callee, at) = &templates[*next];
             effects.extend(instance.effects.iter().cloned());
-            callees.insert(*next, (instance.name.as_str(), templates[*next].1));
-            links.push(serde_json::json!({
-                "template_id": templates[*next].0.stable_id, "instance_id": instance.stable_id,
-            }));
+            callees
+                .entry(*next)
+                .or_insert_with(|| (at.as_slice(), Vec::new()))
+                .1
+                .push((binding.as_slice(), instance.name.as_str()));
+            let link = serde_json::json!({
+                "template_id": callee.stable_id, "instance_id": instance.stable_id,
+            });
+            // Two bindings of one helper agree when their targets do.
+            if !links.contains(&link) {
+                links.push(link);
+            }
         }
         let mut instance = specialize(
             self.program,
             template,
-            slot,
-            target,
+            slots,
+            targets,
             &callees,
             private.next().expect("bounded callback instances"),
         )?;
         instance.effects = effects.into_iter().collect();
-        let mut row = serde_json::json!({
-            "template_id": template.stable_id, "callback_id": target.stable_id,
-            "instance_id": instance.stable_id, "effects": instance.effects,
-            "helper_effects": own_effects(self.program, template).collect::<BTreeSet<_>>(),
-            "callback_effects": target.effects.iter().collect::<BTreeSet<_>>(),
-        });
+        let helper_effects = own_effects(self.program, template).collect::<BTreeSet<_>>();
+        let mut row = if let [target] = targets {
+            serde_json::json!({
+                "template_id": template.stable_id, "callback_id": target.stable_id,
+                "instance_id": instance.stable_id, "effects": instance.effects,
+                "helper_effects": helper_effects,
+                "callback_effects": target.effects.iter().collect::<BTreeSet<_>>(),
+            })
+        } else {
+            let callbacks = slots
+                .iter()
+                .zip(targets)
+                .map(|(&slot, target)| {
+                    serde_json::json!({
+                        "parameter": template.params[slot].name, "callback_id": target.stable_id,
+                        "effects": target.effects.iter().collect::<BTreeSet<_>>(),
+                    })
+                })
+                .collect::<Vec<_>>();
+            serde_json::json!({
+                "template_id": template.stable_id, "callbacks": callbacks,
+                "instance_id": instance.stable_id, "effects": instance.effects,
+                "helper_effects": helper_effects,
+            })
+        };
         if !links.is_empty() {
             row["forwards"] = links.into();
         }
         rows.push(row);
-        self.made.insert((name, callback), instance);
+        self.made.insert(key(name, targets), instance);
         Ok(())
     }
 }
@@ -322,35 +424,62 @@ impl<'p> Instances<'p, '_> {
 fn specialize(
     program: &Program,
     template: &Function,
-    slot: usize,
-    target: &Function,
-    // Helper name -> its instance for the same target, and its callback slot.
-    callees: &BTreeMap<&str, (&str, usize)>,
+    slots: &[usize],
+    targets: &[&Function],
+    callees: &Links<'_>,
     name: String,
 ) -> Result<Function, Diagnostic> {
     let mut instance = template.clone();
-    let parameter = instance.params.remove(slot);
-    instance.name = name;
-    instance.stable_id = format!("{}#callback[{}]", template.stable_id, target.stable_id);
-    let collision = |span| {
-        error(
-            program,
-            span,
-            format!("a helper binding hides callback target `{}`", target.name),
-        )
-    };
-    if instance.params.iter().any(|p| p.name == target.name) {
-        return Err(collision(template.name_span));
+    for &slot in slots.iter().rev() {
+        instance.params.remove(slot);
     }
+    instance.name = name;
+    // A binding identity has no bracket, so the list has one reading.
+    let identities: Vec<&str> = targets.iter().map(|f| f.stable_id.as_str()).collect();
+    instance.stable_id = format!("{}#callback[{}]", template.stable_id, identities.join("]["));
+    let parameter = |v: &str| {
+        slots
+            .iter()
+            .position(|&slot| template.params[slot].name == v)
+    };
+    let target = |v: &str| targets.iter().position(|f| f.name == v);
+    let collision = |span, at: usize| {
+        let name = &targets[at].name;
+        let reason = format!("a helper binding hides callback target `{name}`");
+        error(program, span, reason)
+    };
+    if let Some(at) = instance.params.iter().find_map(|p| target(&p.name)) {
+        return Err(collision(template.name_span, at));
+    }
+    // Each call is rewritten once. A target that has the name of the other
+    // parameter therefore stays the target.
     walk(&mut instance.body, &mut |e| {
-        if shadows(e, &mut |v| v == target.name) {
-            return Err(collision(e.span));
+        let mut hidden = None;
+        shadows(e, &mut |v| {
+            hidden = target(v);
+            hidden.is_some()
+        });
+        if let Some(at) = hidden {
+            return Err(collision(e.span, at));
         }
         if let ExprKind::Call { name, args, .. } = &mut e.kind {
-            if *name == parameter.name {
-                name.clone_from(&target.name);
-            } else if let Some(&(callee, at)) = callees.get(name.as_str()) {
-                args.remove(at);
+            if let Some(at) = parameter(name) {
+                name.clone_from(&targets[at].name);
+            } else if let Some((at, links)) = callees.get(name.as_str()) {
+                let binding: Vec<usize> = at
+                    .iter()
+                    .filter_map(|&at| match &args[at].kind {
+                        ExprKind::Var(v) => parameter(v),
+                        _ => None,
+                    })
+                    .collect();
+                let &(_, callee) = links
+                    .iter()
+                    .find(|(known, _)| *known == binding.as_slice())
+                    .expect("validated callback forwarding");
+                for &at in at.iter().rev() {
+                    args.remove(at);
+                }
                 callee.clone_into(name);
             }
         }
@@ -497,10 +626,11 @@ fn lower_with_calls(
     if program.permits.iter().any(|effect| {
         effect.strip_prefix("callback.").is_some_and(|name| {
             !native_callback_effect(program, effect)
-                || program
-                    .functions
-                    .iter()
-                    .any(|f| marker(program, f) == Some(name))
+                || program.functions.iter().any(|f| {
+                    f.effects
+                        .iter()
+                        .any(|effect| symbolic(program, f, effect) == Some(name))
+                })
         })
     }) {
         return Err(error(
@@ -519,16 +649,16 @@ fn lower_with_calls(
                 "ambiguous function name in callback program",
             ));
         }
-        if let Some(name) = marker(program, f) {
-            templates.insert(f.name.as_str(), (f, template_slot(program, f, name)?));
+        if marker(program, f).is_some() {
+            templates.insert(f.name.as_str(), (f, template_slots(program, f)?));
         }
     }
     let mut private = fresh_names(program);
     let mut lowered = program.clone();
     let mut forwards = Forwards::new();
     for f in &mut lowered.functions {
-        if let Some(&(template, slot)) = templates.get(f.name.as_str()) {
-            let callees = validate_body(program, f, slot, &templates)?;
+        if let Some(&(template, ref slots)) = templates.get(f.name.as_str()) {
+            let callees = validate_body(program, f, slots, &templates)?;
             forwards.insert(template.name.as_str(), callees);
             // This witness must type-check even if the helper is never called.
             // It keeps its own effects, so a call of the next helper in a
@@ -585,6 +715,7 @@ fn lower_with_calls(
             )?;
         }
         walk(&mut f.body, &mut |e| {
+            let span = e.span;
             let ExprKind::Call {
                 name,
                 type_arguments,
@@ -593,13 +724,13 @@ fn lower_with_calls(
             else {
                 return Ok(());
             };
-            let Some(&(template, slot)) = templates.get(name.as_str()) else {
+            let Some(&(template, ref slots)) = templates.get(name.as_str()) else {
                 return Ok(());
             };
-            let reject = || {
+            let reject = |slot: usize| {
                 error(
                     program,
-                    e.span,
+                    span,
                     format!(
                     "{} requires a statically named @id callback with the exact signature of `{}`",
                     template.name, template.params[slot].name
@@ -610,37 +741,47 @@ fn lower_with_calls(
                 || !type_arguments.is_empty()
                 || args.len() != template.params.len()
             {
-                return Err(reject());
+                return Err(reject(slots[0]));
             }
-            let arg = &args[slot];
-            let ExprKind::Var(v) = &arg.kind else {
-                return Err(reject());
-            };
-            let parameter = f.params.iter().find(|p| p.name == *v);
-            if parameter.is_some_and(|p| matches!(p.ty, Type::Function { .. })) {
-                return Err(error(
-                    program,
-                    arg.span,
-                    format!(
-                        "`{}` must declare `callback.{v}` in its `uses` to forward `{v}` to `{}`",
-                        f.name, template.name
-                    ),
-                ));
+            let mut targets = Vec::with_capacity(slots.len());
+            for &slot in slots {
+                let arg = &args[slot];
+                let ExprKind::Var(v) = &arg.kind else {
+                    return Err(reject(slot));
+                };
+                let parameter = f.params.iter().find(|p| p.name == *v);
+                if parameter.is_some_and(|p| matches!(p.ty, Type::Function { .. })) {
+                    return Err(error(
+                        program,
+                        arg.span,
+                        format!(
+                            "`{}` must declare `callback.{v}` in its `uses` to forward `{v}` to `{}`",
+                            f.name, template.name
+                        ),
+                    ));
+                }
+                let selected = locals
+                    .select(v, arg.span, &functions)
+                    .ok_or_else(|| reject(slot))?;
+                let target = *functions.get(selected).ok_or_else(|| reject(slot))?;
+                if !ordinary(target)
+                    || target.params.iter().any(|p| p.mode != ParamMode::Value)
+                    || marker(program, target).is_some()
+                    || !matches!(&template.params[slot].ty, Type::Function{parameters,result} if **result==target.return_type && target.params.iter().map(|p|&p.ty).eq(parameters))
+                {
+                    return Err(reject(slot));
+                }
+                targets.push(target);
             }
-            let selected = locals.select(v, arg.span, &functions).ok_or_else(reject)?;
-            let target = *functions.get(selected).ok_or_else(reject)?;
-            if !ordinary(target)
-                || target.params.iter().any(|p| p.mode != ParamMode::Value)
-                || marker(program, target).is_some()
-                || !matches!(&template.params[slot].ty, Type::Function{parameters,result} if **result==target.return_type && target.params.iter().map(|p|&p.ty).eq(parameters))
-            {
-                return Err(reject());
+            for target in &targets {
+                notify(&f.name, &target.name);
             }
-            notify(&f.name, &target.name);
-            let key = (template.name.as_str(), target.name.as_str());
-            instances.require(key.0, target, e.span, &mut private, rows)?;
-            name.clone_from(&instances.made[&key].name);
-            args.remove(slot);
+            let helper = template.name.as_str();
+            instances.require(helper, &targets, span, &mut private, rows)?;
+            name.clone_from(&instances.made[&key(helper, &targets)].name);
+            for &slot in slots.iter().rev() {
+                args.remove(slot);
+            }
             Ok(())
         })?;
         locals.finish(program, f)?;

@@ -639,7 +639,10 @@ No resolved declarations cross frame boundaries.
 `src/cli_driver/eval_session.rs` owns the [expression session](EVAL-SESSION-V1.md).
 It keeps source text and a version, and composes a new module for each request.
 `src/interpreter/source_entry/expression.rs` evaluates that checked module
-without a file or an effect provider.
+without a file or an effect provider. With `--project`,
+`src/cli_driver/eval_session/project.rs` composes the module from one source of
+a Project. `src/project/program_link/session.rs` holds and digests the Project
+inputs for each request, joins them and extracts what the expression reaches.
 One edit frame can [replace disjoint ranges](DIAGNOSTIC-WRITER-V1.md#several-replacements-in-one-frame)
 against a single base and request a full batch reply. The
 [local client](../scripts/check_edits/README.md) owns the explicit file

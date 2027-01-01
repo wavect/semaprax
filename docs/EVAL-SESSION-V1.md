@@ -10,7 +10,8 @@ regressions on macOS with the development compiler.
 
 `semaprax interpret --session-json` reads one JSON request per LF-terminated
 line and flushes one JSON reply before it reads the next. It reads no file,
-changes no source and grants no effect.
+changes no source and grants no effect. Only the explicit operands of a
+[Project session](#project-sessions) let it read a Project.
 
 The session keeps source text, not values. Each request composes an ordinary
 standalone module from the base module, the named values in order and the
@@ -100,11 +101,82 @@ The session exits 0 at the end of input, whatever its replies were. An empty
 session, a malformed line or an exhausted session limit ends it with exit 2;
 earlier replies stay valid.
 
-There is no import from other modules, Project, package or file. Qualified
-constructors such as `Shape::Box { … }` work for types of the base module.
-Nothing persists after the process ends.
+A standalone session has no import from other modules, Project, package or
+file. Qualified constructors such as `Shape::Box { … }` work for types of the
+base module. Nothing persists after the process ends.
+
+## Project sessions
+
+```sh
+semaprax interpret --session-json --project <semaprax.toml> --source <listed-path>
+```
+
+Expressions use the selected source’s declarations and the aliases of its
+`use` lines. Both operands are required
+exactly once. `--source` is a path that the manifest lists under `sources`. The
+process may read that Project and its declared dependencies. No request can name
+a file, and nothing is written.
+
+`open` takes the place of `reset`. The other requests are the same.
+
+| Request | Effect |
+| --- | --- |
+| `{"op":"open","at":0}` | Check the Project, bind its revision and drop every named value |
+| `{"op":"open","at":0,"project":"sha256:…"}` | The same, only if the Project has that revision |
+
+Each reply also has `project`, the bound revision, or null before the first
+`open`. The revision hashes the canonical manifest and each source path
+and text, including dependencies, using length-prefixed SHA-256 inputs. Each request loads the Project again. If its revision is
+not the bound one, the request is refused with `stale_project` and
+`current_project` before anything is evaluated or kept. The files are held and
+rechecked after the evaluation, so a change in the meantime gives a `rejected`
+reply with the diagnostic of the loader. After either, send `open`.
+
+- The Project must join as one program ([Project Program v1](PROJECT-PROGRAM-V1.md)).
+  One with a `profile`, test packages, native law sources, interfaces or agents
+  is refused.
+- A declaration that the selected source does not import is unknown, also when
+  another source declares it. Two sources may use one name for different things.
+- The selected source may import functions that require a permit. The session
+  grants none. The new function declares no effects and the resulting standalone
+  module must have no permits. Direct and transitive effectful calls are rejected.
+- If the Project declares protocols or session protocols, the whole Project is
+  evaluated as one module, and an effect anywhere in it is refused.
+- `module` returns one explicit module without imports: what the expression
+  reaches, with names changed where two sources use the same one. `eval` runs
+  exactly this module, and `module` and `steps` in its reply refer to it.
+- `type` has the name from the declaring source, not the local alias.
+- Diagnostics of the checker name the source and its own lines. In the selected
+  source, lines after its end belong to the session entry. Warnings cover the
+  whole Project. An `outcome` refers to the explicit module.
+
+The two additional codes are `stale_project` and `unknown_source`. The latter
+means the manifest does not list the path. All limits above apply. The composed source and the
+explicit module each have the 256 KiB bound, and the Project keeps its own.
+Every request checks the whole Project, so its time grows with the Project.
+
+[The example](../tests/projections/eval_session/shop) imports a variant as
+`Figure` and a helper, and has two functions named `scale`. Run the following
+command from the repository root.
+
+```sh
+semaprax interpret --session-json \
+  --project tests/projections/eval_session/shop/semaprax.toml \
+  --source src/quote.spx < tests/projections/eval_session/shop/requests.jsonl
+```
+
+The third and fourth replies have the values `421` and `13`.
 
 ## Evidence
+
+`tests/projections/eval_session/project.rs` compares a Project session with a
+module composed by hand and with a fresh process, and covers unimported names,
+transitive effects, stale Projects and the selection. It prints the calls and
+bytes of the example next to those of the module composed by hand. Locally,
+the same five calls used 286 request bytes and 2,749 response bytes in the
+Project session, versus 1,096 request bytes and 2,283 response bytes for
+the hand-composed module. This comparison includes the module export and
+excludes process arguments and local reads. It measures transport cost only.
 
 `tests/projections/eval_session.rs` compares values, types and failures with a
 fresh `interpret` process, and covers stale versions, effects, reset and

@@ -5,9 +5,12 @@ Status: Partial alloc-tier package written in SEMAPRAX.
 `std.regex` compiles a pattern supplied at run time and finds, extracts, replaces
 and splits UTF-8 text. It is ordinary checked source with no effects. For a
 fixed pattern, one search is linear in the bytes it scans. Finding successive
-matches can scan the same suffix repeatedly. For example, `a.*z|a` on a string
-of `a` characters can take quadratic work across all matches. One work budget
-covers the entire call.
+matches can scan the same suffix repeatedly. Repeated searches with a choice and
+a loop first record ASCII bytes present in the text, then prune states that cannot
+reach acceptance without an absent literal. Thus `a.*z|a` on repeated `a` bytes
+avoids rescanning each suffix. Other patterns can still take quadratic work across
+all matches, including when a required literal occurs somewhere in the text but
+not in each remaining suffix. One work budget covers the entire call.
 
 Use it from an `owned-data-api.v1` project with `std.regex = "^0.1.0"` in
 `[dependencies]`. [examples.spx](src/examples.spx) is a complete caller.
@@ -104,14 +107,15 @@ bytes.
 | `work` | 8,000,000 units for one call |
 
 One unit is one visited instruction, one copied capture offset, one tested range or
-one template step. The meter is read between steps, so a call may finish the step
+one template step, one byte in the presence scan, or one instruction inspected
+by the reachability analysis. The meter is read between steps, so a call may finish the step
 in which it reaches the limit before it is refused.
 
 - The caller keeps the text and the spans together. Spans used with another text
   give wrong answers or a checked failure, never a read outside the bytes.
 - `compile`, `find_all` and `replace_all` allocate, so they cannot be called in a
   `while` loop (`SPX-T267`). One path admits 2,097,152 bytes; a search is charged
-  180,976, a replacement 246,512 and a compilation 6,576.
+  182,896, a replacement 248,432 and a compilation 6,576.
 - Interpreter steps are a separate limit. The default 1,000,000 steps suit short
   texts only; raise `--max-steps` for longer ones.
 
@@ -133,3 +137,9 @@ processes, and 356 ms for one Node process running the Wasm entry four times.
 The interpreter timer covers entry execution. The other timers include
 process launch and exclude compilation. These are smoke measurements with
 different timing boundaries. They do not establish comparative throughput.
+
+The [repeated-match benchmark](../../benchmarks/cross-language-v1/ailang/regex/README.md#repeated-matches-in-ailang-1100-and-semaprax)
+checks every byte span against known record boundaries. For `a.*z|a` on
+128 copies of `a`, pruning reduced work from 111,439 to 3,360 units.
+The three-engine regression also checks captures, work growth on doubling
+the text and refusal one unit below the required budget.

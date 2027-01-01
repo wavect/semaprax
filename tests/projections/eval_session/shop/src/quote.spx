@@ -1,0 +1,18 @@
+module shop.quote;
+use type @id("shop.shape") from shop.core as Figure;
+use function @id("shop.price") from shop.core as price;
+use function @id("shop.host.wrapped") from shop.host as wrapped;
+
+permit { process.args.read }
+
+@id("shop.quote.scale")
+fn scale(n: i64) -> i64
+{
+    n + 1
+}
+
+@id("shop.quote.total")
+fn total(shape: Figure) -> i64
+{
+    scale(price(shape))
+}

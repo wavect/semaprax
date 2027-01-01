@@ -59,7 +59,8 @@ semaprax interpret <file> --function name|stable-id [--arg literal]... [--max-by
   never truncated.
 
 To evaluate several expressions and named values against one module, use the
-opt-in [expression session](EVAL-SESSION-V1.md).
+opt-in [expression session](EVAL-SESSION-V1.md). It can also use the
+[imports of one Project source](EVAL-SESSION-V1.md#project-sessions).
 
 ## Explain a refused entry
 

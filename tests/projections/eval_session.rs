@@ -5,6 +5,9 @@ use std::io::{BufRead as _, BufReader, Write as _};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 use std::time::{Duration, Instant};
 
+#[path = "eval_session/project.rs"]
+mod project;
+
 const MODULE: &str = r#"module shapes;
 
 @id("shapes.point")
@@ -50,8 +53,13 @@ struct Session {
 
 impl Session {
     fn start() -> Self {
+        Self::start_with(&[])
+    }
+
+    fn start_with(operands: &[&str]) -> Self {
         let mut child = Command::new(env!("CARGO_BIN_EXE_semaprax"))
             .args(["interpret", "--session-json"])
+            .args(operands)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())

@@ -10,7 +10,7 @@ use serde_json::Value;
 use std::{path::Path, process::Command, time::Instant};
 
 const COMPILER_STACK_BYTES: usize = 16 * 1024 * 1024;
-/// One path admits 2,097,152 owned bytes; a replacement is charged 253,088.
+/// One path admits 2,097,152 owned bytes; a replacement is charged 255,008.
 const CASES_PER_PROGRAM: usize = 6;
 /// Pattern, rows, machine and output of each settled case.
 const LIVE_BYTES: usize = 8;
@@ -365,6 +365,40 @@ fn refused_patterns_have_stable_codes_and_offsets() {
         })
         .collect();
     run_everywhere("regex-refusals", cases, false);
+}
+
+#[test]
+fn repeated_suffix_search_scales_and_refuses_exhaustion_on_every_engine() {
+    // The preferred branch requires a literal missing from both texts.
+    let body = r#"
+    let source = str"(a.*z)|(a)";
+    let small_text = str"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let large_text = str"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+    let pattern = compile(str_as_bytes(source));
+    let small = find_all(pattern, str_as_bytes(small_text), 129, 100000);
+    let large = find_all(pattern, str_as_bytes(large_text), 129, 100000);
+    let mut index = 0;
+    let mut spans = true;
+    while index < 128 {
+        spans = spans && capture_start(large, index, 0) == index && capture_end(large, index, 0) == index + 1 && capture_start(large, index, 1) == -1 && capture_start(large, index, 2) == index && capture_end(large, index, 2) == index + 1;
+        index = index + 1;
+        0
+    }
+    let short = find_all(pattern, str_as_bytes(large_text), 129, work_used(large) - 1);
+    let low = find_all(pattern, str_as_bytes(large_text), 129, 1);
+    let exhausted = match_fault(short) == 6 && match_count(short) == 0 && match_fault(low) == 6 && match_count(low) == 0;
+    let scaled = work_used(large) < work_used(small) * 3;
+    let shape = match_fault(small) == 0 && match_count(small) == 64 && match_fault(large) == 0 && match_count(large) == 128;
+    if spans && exhausted && scaled && shape { 0 } else { 1 }
+"#;
+    run_everywhere(
+        "regex-suffix",
+        vec![Case {
+            label: "absent literal, captures and work limits".into(),
+            body: body.into(),
+        }],
+        false,
+    );
 }
 
 #[test]

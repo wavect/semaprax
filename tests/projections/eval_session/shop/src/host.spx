@@ -1,0 +1,17 @@
+module shop.host;
+
+permit { process.args.read }
+
+@id("shop.host.arguments")
+fn arguments() -> i64
+    uses { process.args.read }
+{
+    i64_from_usize(args_len())
+}
+
+@id("shop.host.wrapped")
+fn wrapped() -> i64
+    uses { process.args.read }
+{
+    arguments() + 1
+}

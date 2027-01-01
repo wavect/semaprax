@@ -5,7 +5,7 @@ use sha2::{Digest, Sha256};
 use std::io::{self, Write};
 
 const MAX_EDIT: usize = 4096;
-fn digest(text: &str) -> String {
+pub(super) fn digest(text: &str) -> String {
     format!(
         "sha256:{:x}",
         semaprax::digest_hex::LowerHex(Sha256::digest(text.as_bytes()))

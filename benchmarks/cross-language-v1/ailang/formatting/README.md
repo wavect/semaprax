@@ -50,3 +50,36 @@ The measurement isolates HOME and TMPDIR under scratch and limits Go scheduling
 to one thread. Review the receipt and copy it to `local.json` only for a
 recorded measured revision. The versioned `semaprax.ailang-formatting.v2` receipt describes this expanded
 fixture set; earlier observations belong to their original script and fixtures.
+
+## Human review of SEMAPRAX source
+
+The [width capture](widths.json) compares ordinary `fmt` with
+[`fmt --readable`](../../../../docs/CANONICAL-COMMENTS-V1.md#readable-layout)
+in the same local build. The first two inputs include every source in the
+project, including tests. Support desk uses its application file alone.
+Each pair goes from canonical to readable. Widths count Unicode scalar
+values and p95 is the nearest-rank 95th percentile.
+
+| Input | Max width | p95 width | Source bytes | cl100k tokens | o200k tokens | Edit bytes |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Indexed updates | 683 → 100 | 100 → 73 | 7,775 → 8,569 | 2,406 → 2,542 | 2,439 → 2,575 | 826 → 106 |
+| std.list | 421 → 100 | 103 → 77 | 26,192 → 27,720 | 7,850 → 8,164 | 7,859 → 8,171 | 714 → 54 |
+| Support desk | 404 → 114 | 115 → 66 | 13,159 → 14,405 | 3,564 → 3,789 | 3,562 → 3,787 | 680 → 154 |
+
+Each single edit replaced one line in both layouts. The last column counts
+the UTF-8 bytes of the removed and added lines, excluding diff markers and
+line endings. The edits change a comparison constant, an error status and
+an application label respectively. Human review sees a smaller changed
+region, while an agent reading the whole application pays for more tokens.
+The width target is soft. The formatter leaves indivisible items intact.
+Use `--print` for review without changing the project's canonical files.
+
+The [driver](widths.py) formats temporary copies twice, checks idempotence
+and requires byte-for-byte recovery of canonical source before and after the
+edit. It counts tokens per file using tiktoken 0.12.0 with cached
+`cl100k_base` and `o200k_base` tables. Run it at the repository root.
+
+```sh
+python3 benchmarks/cross-language-v1/ailang/formatting/widths.py \
+  --semaprax "$SPX" --scratch "$SCRATCH"
+```

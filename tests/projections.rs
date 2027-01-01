@@ -35,6 +35,8 @@ mod editor_buffer;
 mod eval_session;
 #[path = "projections/fmt_comments.rs"]
 mod fmt_comments;
+#[path = "projections/fmt_readable.rs"]
+mod fmt_readable;
 #[path = "projections/freestanding_object.rs"]
 mod freestanding_object;
 #[path = "projections/graph_batch.rs"]

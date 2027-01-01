@@ -3,6 +3,10 @@
 //! The session keeps source text only. Every request composes one ordinary
 //! standalone module and uses the ordinary parser, checker and interpreter, so
 //! no value, type or resolved declaration survives from an earlier request.
+//! `project` composes that module from a source of a Project instead.
+
+#[path = "eval_session/project.rs"]
+mod project;
 
 use semaprax::ast::Program;
 use semaprax::diagnostic::Diagnostic;
@@ -88,6 +92,16 @@ struct Session {
     bindings: Vec<Binding>,
 }
 
+/// The requests of one kind of session, and the state they change.
+trait Protocol: Clone {
+    type Request: serde::de::DeserializeOwned;
+
+    fn handle(&mut self, request: Self::Request) -> Result<Value, Value>;
+
+    /// Add the state after the request to its reply.
+    fn describe(&self, reply: &mut Value);
+}
+
 /// One checked module whose entry computes the requested value.
 struct Prepared {
     source: String,
@@ -102,12 +116,16 @@ pub(super) fn selected(args: &[String]) -> bool {
 }
 
 pub(super) fn run(args: &[String]) -> Result<(), u8> {
-    if args.len() != 2 {
-        return Err(protocol("--session-json takes no other operand"));
+    if args.len() == 2 {
+        serve(Session::default())
+    } else {
+        serve(project::select(&args[2..])?)
     }
+}
+
+fn serve<S: Protocol>(mut session: S) -> Result<(), u8> {
     let mut input = io::stdin().lock();
     let mut output = io::stdout().lock();
-    let mut session = Session::default();
     let mut input_left = SESSION_INPUT;
     let mut output_left = SESSION_OUTPUT;
     let mut frames = 0;
@@ -130,9 +148,9 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
         if frame.pop() != Some(b'\n') || frame.contains(&b'\r') || frame.len() > REQUEST {
             return Err(protocol("expects LF-terminated JSON lines of bounded size"));
         }
-        let request = serde_json::from_slice::<Request>(&frame)
+        let request = serde_json::from_slice::<S::Request>(&frame)
             .map_err(|_| protocol("received an invalid request"))?;
-        let reply = session.reply(request, &frame);
+        let reply = reply(&mut session, request, &frame);
         if reply.len() > output_left {
             return Err(protocol("response limit exceeded"));
         }
@@ -172,40 +190,49 @@ fn rejected(diagnostics: &[Diagnostic]) -> Value {
     json!({"status":"rejected", "diagnostics":rows(diagnostics)})
 }
 
-impl Session {
-    fn reply(&mut self, request: Request, frame: &[u8]) -> String {
-        let before = self.clone();
-        let body = self.handle(request).unwrap_or_else(|refusal| refusal);
-        let text = self.envelope(body, frame);
-        if text.len() <= RESPONSE {
-            return text;
-        }
-        // An answer that cannot be delivered must not have changed the state.
-        *self = before;
-        self.envelope(
-            refused("response_limit", "the reply exceeds 4194304 bytes"),
-            frame,
-        )
+fn reply<S: Protocol>(session: &mut S, request: S::Request, frame: &[u8]) -> String {
+    let before = session.clone();
+    let body = session.handle(request).unwrap_or_else(|refusal| refusal);
+    let text = envelope(session, body, frame);
+    if text.len() <= RESPONSE {
+        return text;
     }
+    // An answer that cannot be delivered must not have changed the state.
+    *session = before;
+    envelope(
+        session,
+        refused("response_limit", "the reply exceeds 4194304 bytes"),
+        frame,
+    )
+}
 
-    fn envelope(&self, mut body: Value, frame: &[u8]) -> String {
-        body["schema"] = json!(SCHEMA);
-        body["request"] = json!(digest(frame));
-        body["version"] = json!(self.version);
-        format!("{body}\n")
+fn envelope<S: Protocol>(session: &S, mut body: Value, frame: &[u8]) -> String {
+    body["schema"] = json!(SCHEMA);
+    body["request"] = json!(digest(frame));
+    session.describe(&mut body);
+    format!("{body}\n")
+}
+
+/// Every request names the version it was written for.
+fn current(at: u64, version: u64) -> Result<(), Value> {
+    if at == version {
+        return Ok(());
+    }
+    Err(refused(
+        "stale_version",
+        format!("the request names version {at} and the session is at {version}"),
+    ))
+}
+
+impl Protocol for Session {
+    type Request = Request;
+
+    fn describe(&self, reply: &mut Value) {
+        reply["version"] = json!(self.version);
     }
 
     fn handle(&mut self, request: Request) -> Result<Value, Value> {
-        if request.at() != self.version {
-            return Err(refused(
-                "stale_version",
-                format!(
-                    "the request names version {} and the session is at {}",
-                    request.at(),
-                    self.version
-                ),
-            ));
-        }
+        current(request.at(), self.version)?;
         match request {
             Request::Reset { source, .. } => self.reset(source),
             Request::Let { name, ty, expr, .. } => self.define(Binding { name, ty, expr }),
@@ -215,15 +242,40 @@ impl Session {
             }
             Request::Module { ty, expr, .. } => {
                 let prepared = self.prepare(&anonymous(ty, expr))?;
-                Ok(json!({
-                    "status":"ok", "type":prepared.ty, "entry":ENTRY_ID,
-                    "module":digest(prepared.source.as_bytes()), "source":prepared.source,
-                    "diagnostics":rows(&prepared.warnings)
-                }))
+                Ok(exported(&prepared))
             }
         }
     }
+}
 
+fn exported(prepared: &Prepared) -> Value {
+    json!({
+        "status":"ok", "type":prepared.ty, "entry":ENTRY_ID,
+        "module":digest(prepared.source.as_bytes()), "source":prepared.source,
+        "diagnostics":rows(&prepared.warnings)
+    })
+}
+
+/// Whether a session with `bindings` may also keep the name of `binding`.
+fn admit_name(bindings: &[Binding], binding: &Binding) -> Result<(), Value> {
+    if bindings.len() == BINDINGS {
+        return Err(refused(
+            "binding_limit",
+            format!("a session holds at most {BINDINGS} named values"),
+        ));
+    }
+    let one_name = lex(&binding.name, LABEL).is_ok_and(|tokens| {
+        matches!(tokens.as_slice(), [name, end]
+            if matches!(&name.kind, TokenKind::Ident(text) if *text == binding.name)
+                && end.kind == TokenKind::Eof)
+    });
+    if !one_name || ["_", ENTRY_NAME, VALUE_NAME].contains(&binding.name.as_str()) {
+        return Err(refused("invalid_name", "expected one unreserved name"));
+    }
+    Ok(())
+}
+
+impl Session {
     fn reset(&mut self, source: String) -> Result<Value, Value> {
         // The module must stand alone, and must also admit the session entry.
         let (_, _, warnings) = check(&source)?;
@@ -239,20 +291,7 @@ impl Session {
     }
 
     fn define(&mut self, binding: Binding) -> Result<Value, Value> {
-        if self.bindings.len() == BINDINGS {
-            return Err(refused(
-                "binding_limit",
-                format!("a session holds at most {BINDINGS} named values"),
-            ));
-        }
-        let one_name = lex(&binding.name, LABEL).is_ok_and(|tokens| {
-            matches!(tokens.as_slice(), [name, end]
-                if matches!(&name.kind, TokenKind::Ident(text) if *text == binding.name)
-                    && end.kind == TokenKind::Eof)
-        });
-        if !one_name || ["_", ENTRY_NAME, VALUE_NAME].contains(&binding.name.as_str()) {
-            return Err(refused("invalid_name", "expected one unreserved name"));
-        }
+        admit_name(&self.bindings, &binding)?;
         let prepared = self.prepare(&binding)?;
         let answer = evaluate(&prepared)?;
         if answer["status"] == "ok" {
@@ -266,13 +305,10 @@ impl Session {
         let Some(base) = &self.base else {
             return Err(refused("no_module", "send `reset` with a module first"));
         };
-        fragment(&last.expr, false)?;
-        if let Some(ty) = &last.ty {
-            fragment(ty, true)?;
-        }
+        fragments(last)?;
         // The checker names the type of the value. Only then can the entry
         // declare it as its result.
-        let source = self.compose(base, last, "i64", "0");
+        let source = compose(base, &self.bindings, last, "i64", "0");
         let (program, resolved, warnings) = check(&source)?;
         let ty = expression::binding_type(&resolved, ENTRY_ID, &last.name)
             .ok_or_else(|| refused("type_unavailable", "the value has no checked binding"))?;
@@ -285,7 +321,7 @@ impl Session {
                 warnings,
             });
         }
-        let source = self.compose(base, last, &ty, &last.name);
+        let source = compose(base, &self.bindings, last, &ty, &last.name);
         let (program, _, warnings) = check(&source)?;
         Ok(Prepared {
             source,
@@ -295,28 +331,27 @@ impl Session {
             warnings,
         })
     }
+}
 
-    fn compose(&self, base: &str, last: &Binding, result: &str, tail: &str) -> String {
-        let mut text =
-            format!("{base}\n\n@id(\"{ENTRY_ID}\")\nfn {ENTRY_NAME}() -> {result}\n{{\n");
-        for binding in self.bindings.iter().chain([last]) {
-            text.push_str("    let ");
-            text.push_str(&binding.name);
-            if let Some(ty) = &binding.ty {
-                text.push_str(": ");
-                text.push_str(ty);
-                // A new line ends a comment inside the fragment.
-                text.push('\n');
-            }
-            text.push_str(" = ");
-            text.push_str(&binding.expr);
-            text.push_str("\n;\n");
+fn compose(base: &str, bindings: &[Binding], last: &Binding, result: &str, tail: &str) -> String {
+    let mut text = format!("{base}\n\n@id(\"{ENTRY_ID}\")\nfn {ENTRY_NAME}() -> {result}\n{{\n");
+    for binding in bindings.iter().chain([last]) {
+        text.push_str("    let ");
+        text.push_str(&binding.name);
+        if let Some(ty) = &binding.ty {
+            text.push_str(": ");
+            text.push_str(ty);
+            // A new line ends a comment inside the fragment.
+            text.push('\n');
         }
-        text.push_str("    ");
-        text.push_str(tail);
-        text.push_str("\n}\n");
-        text
+        text.push_str(" = ");
+        text.push_str(&binding.expr);
+        text.push_str("\n;\n");
     }
+    text.push_str("    ");
+    text.push_str(tail);
+    text.push_str("\n}\n");
+    text
 }
 
 fn anonymous(ty: Option<String>, expr: String) -> Binding {
@@ -324,6 +359,14 @@ fn anonymous(ty: Option<String>, expr: String) -> Binding {
         name: VALUE_NAME.to_owned(),
         ty,
         expr,
+    }
+}
+
+fn fragments(binding: &Binding) -> Result<(), Value> {
+    fragment(&binding.expr, false)?;
+    match &binding.ty {
+        Some(ty) => fragment(ty, true),
+        None => Ok(()),
     }
 }
 
@@ -366,14 +409,20 @@ fn fragment(text: &str, is_type: bool) -> Result<(), Value> {
 
 type Checked = (Program, semaprax::hir::ResolvedProgram, Vec<Diagnostic>);
 
-fn check(source: &str) -> Result<Checked, Value> {
+fn source_budget(source: &str) -> Result<(), Value> {
     if source.len() > SOURCE {
         return Err(refused(
             "source_limit",
             format!("the module exceeds {SOURCE} bytes"),
         ));
     }
-    let program = semaprax::parse(source, LABEL).map_err(|error| rejected(&[error]))?;
+    Ok(())
+}
+
+/// Parse a module of bounded size that permits no effect.
+fn effect_free(source: &str, label: &str) -> Result<Program, Value> {
+    source_budget(source)?;
+    let program = semaprax::parse(source, label).map_err(|error| rejected(&[error]))?;
     // The parser may derive a permit for a short form such as `println`.
     if !program.permits.is_empty() {
         return Err(refused(
@@ -384,6 +433,11 @@ fn check(source: &str) -> Result<Checked, Value> {
             ),
         ));
     }
+    Ok(program)
+}
+
+fn check(source: &str) -> Result<Checked, Value> {
+    let program = effect_free(source, LABEL)?;
     let analysis = semaprax::verify::analyze(&program);
     match analysis.resolved {
         Some(resolved)

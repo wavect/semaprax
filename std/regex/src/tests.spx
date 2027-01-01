@@ -87,8 +87,33 @@ fn refusals() -> i64
     if pattern_fault(pattern) == 4 && pattern_fault_offset(pattern) == 2 && match_fault(matches) == 9 { 0 } else { 4 }
 }
 
+@id("std.regex.tests.pruned-alternatives")
+fn pruned_alternatives() -> i64
+{
+    let source = str"(a.*z)|(a)";
+    let text = str"aaazaa";
+    let pattern = compile(str_as_bytes(source));
+    let matches = find_all(pattern, str_as_bytes(text), 10, 100000);
+    let first = capture_start(matches, 0, 0) == 0 && capture_end(matches, 0, 0) == 4 && capture_start(matches, 0, 1) == 0 && capture_end(matches, 0, 1) == 4;
+    let later = capture_start(matches, 1, 2) == 4 && capture_start(matches, 2, 2) == 5;
+    let template = str"<$2>";
+    let replaced = replace_all(pattern, str_as_bytes(text), str_as_bytes(template), 100000);
+    if match_fault(matches) == 0 && match_count(matches) == 3 && first && later && contains(replaced, str"<><a><a>") { 0 } else { 16 }
+}
+
+@id("std.regex.tests.empty-alternative")
+fn empty_alternative() -> i64
+{
+    let text = str"aaazaa";
+    let empty_source = str"(a.*z)|";
+    let empty_pattern = compile(str_as_bytes(empty_source));
+    let empty = find_all(empty_pattern, str_as_bytes(text), 10, 100000);
+    let empty_ok = match_fault(empty) == 0 && match_count(empty) == 3 && capture_start(empty, 1, 0) == 5 && capture_start(empty, 2, 0) == 6;
+    if empty_ok { 0 } else { 32 }
+}
+
 @id("std.regex.tests.main")
 fn main() -> i64
 {
-    reuse() + fields() + refusals()
+    reuse() + fields() + refusals() + pruned_alternatives() + empty_alternative()
 }

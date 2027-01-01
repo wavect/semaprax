@@ -166,3 +166,7 @@ or manifest-only operation. The final JSON flag requires check mode.
 [Canonical Comments v1](CANONICAL-COMMENTS-V1.md#read-only-edit-preview)
 defines the response, byte offsets and outcomes. The short overview still
 shows the common human form.
+
+`fmt --readable` adds the [readable layout](CANONICAL-COMMENTS-V1.md#readable-layout)
+for a source or a project. Its `--print` form never writes, and
+`--print --json` prints one document for all selected sources.

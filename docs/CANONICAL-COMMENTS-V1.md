@@ -479,6 +479,65 @@ A library module needs no `main`. The usual `--check` reports inspect the
 expanded text without writing. Omit `--check` to apply it. Ordinary
 [`fmt` shortening](TEXT-TOOLKIT-V1.md) and `--compact` are unchanged.
 
+### Readable layout
+
+`semaprax fmt --readable <file>|<dir>|semaprax.toml` breaks the long lines of
+the canonical text for people who review or edit it. The default formatter,
+the canonical bytes and `--compact` are unchanged.
+
+```sh
+semaprax fmt --readable examples/indexed-updates --print
+```
+
+| Form | Effect |
+| --- | --- |
+| no option | Writes the readable layout to the selected files. |
+| `--check`, then `--json`, `--edits` or `--batch` | Compares the files with the readable layout and never writes. |
+| `--print` | Prints the text and never writes. Each Project source follows a `// ==== <path> ====` line. |
+| `--print --json` | Prints one `semaprax.fmt-readable.v1` document and never writes. |
+
+A Project admits its canonical text only, so `check` refuses a readable
+source with `SPX-G170`. Run `semaprax fmt <input>` after editing to return to
+the canonical text. Commit that text.
+
+The target width is 100 Unicode scalar values. A line that fits keeps its
+canonical bytes. A longer line is broken by these rules.
+
+1. Operators of the loosest level outside every delimiter each start a line,
+   one step deeper. A tighter level breaks only where its operand is still
+   too long, one step deeper again. Loop clauses break before `invariant` and
+   `decreases`.
+2. The bodies of a long `if`, `else`, `while`, `for`, `match` and `unsafe` take
+   lines of their own. The `{` starts a line when its header was broken at an
+   operator.
+3. In a broken block each statement takes a line. In a broken list each
+   argument, parameter, field or match arm takes a line. A list of numbers is
+   filled to the width instead.
+
+Some lines stay longer than the target. A single token, such as a string
+literal, is never divided. Neither are a comment, type arguments, a qualified
+name, an import, or one token alone in parentheses such as `@id("…")`.
+Delimiters nested more than 48 levels deep stay on one line.
+
+Only blanks between two tokens of one line change. The command compares every
+token and comment with the canonical text, then formats the result again and
+requires the canonical bytes. Precedence, evaluation order, literals,
+identities and the semantic graph therefore stay the same. For a file outside a
+Project, whose short spelling can follow its source, the complete texts must
+be equal and the readable layout must be reproduced. A failed comparison is
+`SPX-P106` and writes nothing. A parse failure in one Project source also
+stops the command before any output or write.
+
+The JSON document has `schema`, `target_width`, `checked` and `sources` in
+manifest order. Each source has `path` (relative to the Project, or as given
+for one file), `source_sha256`, `canonical_sha256`, `readable_sha256`,
+`max_width`, `over_target` (the number of lines over the target) and `text`.
+In the `--check` reports the fields named `canonical` and `canonical_sha256`
+describe the readable target, as they describe the compact one below.
+
+Cases in `src/cli/fmt/readable.rs` and `tests/projections/fmt_readable.rs` pin
+the layout, the return to canonical bytes and the unchanged graph.
+
 ### Compact formatter profile
 
 `semaprax fmt --compact <file.spx> [--check [--json|--edits]]` opts a

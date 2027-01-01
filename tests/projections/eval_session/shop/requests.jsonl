@@ -1,0 +1,5 @@
+{"op":"open","at":0}
+{"op":"let","at":1,"name":"s","expr":"Figure::Box { width: 6, height: 7 }"}
+{"op":"eval","at":2,"expr":"total(s)"}
+{"op":"eval","at":2,"expr":"match s { Figure::Dot {} => 0, Figure::Box { width: w, height: h } => w + h, }"}
+{"op":"module","at":2,"expr":"total(s)"}

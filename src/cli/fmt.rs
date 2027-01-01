@@ -4,6 +4,8 @@
 //! `semaprax fmt --explicit <file.spx> [--check]` keeps the full Project spelling.
 //! `semaprax fmt --manifest <semaprax.toml> [--check]` canonicalizes a valid
 //! table manifest's layout without changing its meaning.
+//! `semaprax fmt --readable <input>` breaks the long lines of the canonical
+//! text for people (`readable`); `semaprax fmt <input>` joins them again.
 
 use std::io::Read as _;
 use std::path::{Path, PathBuf};
@@ -16,24 +18,33 @@ use super::manifest_hint::MISSING_MANIFEST_HELP;
 use super::project::{is_project_manifest, resolve_positional};
 
 mod preview;
+mod readable;
 pub(crate) mod staged_write;
 use semaprax::diagnostic::terminal_field;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Output {
     Human,
     Json,
     Edits,
     Batch,
+    /// The readable text on stdout, and the same as one JSON document.
+    Print,
+    PrintJson,
 }
 
 impl Output {
     pub(crate) fn json(self) -> bool {
-        self != Self::Human
+        !matches!(self, Self::Human | Self::Print)
     }
 }
 
 pub(crate) fn invocation(args: &[String]) -> Result<(FmtOptions, Output), u8> {
+    if let [flag, rest @ ..] = args {
+        if flag == "--readable" {
+            return readable::invocation(rest);
+        }
+    }
     let output = match args.last().map(String::as_str) {
         Some("--json") => Output::Json,
         Some("--edits") => Output::Edits,
@@ -64,6 +75,8 @@ pub(crate) enum FmtInput {
     Explicit(PathBuf),
     Project(PathBuf),
     Manifest(PathBuf),
+    /// A source or a Project, in the layout for people.
+    Readable(Box<FmtInput>),
 }
 
 #[derive(Debug, Eq, PartialEq)]
@@ -210,9 +223,18 @@ pub(crate) fn run(
     report: impl Fn(&[Diagnostic]) -> u8,
 ) -> Result<(), u8> {
     let FmtOptions { input, check } = options;
+    let (input, for_people) = match input {
+        FmtInput::Readable(input) => (*input, true),
+        input => (input, false),
+    };
     let compact = matches!(input, FmtInput::Compact(_));
     let explicit = matches!(input, FmtInput::Explicit(_));
+    let root = match &input {
+        FmtInput::Project(manifest) => manifest.parent().map(Path::to_path_buf),
+        _ => None,
+    };
     let (paths, manifest) = match input {
+        FmtInput::Readable(_) => return Err(2),
         FmtInput::Source(path) | FmtInput::Compact(path) | FmtInput::Explicit(path) => {
             (vec![path], None)
         }
@@ -226,6 +248,8 @@ pub(crate) fn run(
     };
     let among = manifest.as_ref().map(|_| records(&paths));
     let mut formatted = Vec::with_capacity(paths.len());
+    // The canonical texts that the readable ones were made from.
+    let mut originals = Vec::new();
     for path in paths {
         reject_symlink_components(&path).map_err(|diagnostic| report(&[diagnostic]))?;
         let read = if compact {
@@ -254,11 +278,16 @@ pub(crate) fn run(
             return Err(report(&[missing]));
         }
         // A Project admits the explicit text only.
-        let mut canonical = match &among {
-            Some(records) => semaprax::formatted_among(&source, &path, records),
-            None => format_file(&source, &path, explicit),
+        let print = |text: &str| match &among {
+            Some(records) => semaprax::formatted_among(text, &path, records),
+            None => format_file(text, &path, explicit),
+        };
+        let mut canonical = print(&source).map_err(|error| report(&[error]))?;
+        if for_people {
+            let text = readable::project(&canonical, &path, among.is_some(), print)
+                .map_err(|error| report(&[error]))?;
+            originals.push(std::mem::replace(&mut canonical, text));
         }
-        .map_err(|error| report(&[error]))?;
         if compact {
             semaprax::check(&source, &path).map_err(|errors| report(&errors))?;
             canonical = super::editor_buffer::compact_source::canonical(&canonical)?;
@@ -268,6 +297,9 @@ pub(crate) fn run(
             source,
             canonical,
         });
+    }
+    if matches!(output, Output::Print | Output::PrintJson) {
+        return readable::print(&formatted, &originals, root.as_deref(), output);
     }
     if output == Output::Batch {
         return preview::batch(&formatted, manifest.as_deref().ok_or(2u8)?);
@@ -280,9 +312,14 @@ pub(crate) fn run(
         for file in &formatted {
             if file.source != file.canonical {
                 eprintln!(
-                    "{}:{} is not canonically formatted",
+                    "{}:{} is not {}",
                     human_path(&file.path),
-                    first_differing_line(&file.source, &file.canonical)
+                    first_differing_line(&file.source, &file.canonical),
+                    if for_people {
+                        "in the readable layout"
+                    } else {
+                        "canonically formatted"
+                    }
                 );
                 drifted = true;
             }

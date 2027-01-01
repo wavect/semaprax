@@ -932,6 +932,7 @@ function validate(t, input, old, c, files) {
   input = checked.input;
   const { row, errors, bad } = rt.decodeRow(t.ent, enums, input);
   errors.push(...checked.refused);
+  const unavailable = [];
   for (const f of t.ent.fields) {
     // The shared decoder deliberately accepts decimal strings for browser
     // form controls. At the HTTP boundary, number fields require JSON number
@@ -940,11 +941,20 @@ function validate(t, input, old, c, files) {
       errors.push({ field: f.name, message: f.type === "float" ? "must be a finite JSON number" : "must be a numeric signed 64-bit integer" });
       delete row[f.name]; bad.add(f.name);
     }
-    if (f.type === "ref" && !bad.has(f.name) && !(tables.get(f.ref) && tables.get(f.ref).rows.has(row[f.name])))
-      errors.push({ field: f.name, message: `${f.name} must reference an existing ${f.ref} row (id ${row[f.name]} not found)` });
+    if (f.type === "ref" && !bad.has(f.name)) {
+      const target = tables.get(f.ref), linked = target?.rows.get(row[f.name]);
+      if (!linked || !canR(c, target, linked))
+        unavailable.push({ field: f.name, message: "reference unavailable" });
+    }
   }
   errors.push(...rt.evalRules(t.ent, row, bad));
   if (old) row.id = old.id;
+  // No key collision or cross-row rule may distinguish a hidden reference
+  // from a missing one. A well-formed forbidden proposal still receives 403.
+  if (unavailable.length) {
+    const forbidden = !errors.length && !canW(c, t, row);
+    return { row, errors: errors.concat(unavailable), forbidden };
+  }
   errors.push(...rt.keyErrors(rt.keysOf(t.ent, ACCOUNT), row, t.rows, bad));
   errors.push(...rt.stepErrors(t.ent, enums, row, old, bad));
   let pw = null;
@@ -955,11 +965,15 @@ function validate(t, input, old, c, files) {
   }
   return { row, errors, pw };
 }
-function referrer(t, id) {
+function referrer(c, t, id) {
   for (const o of tables.values())
     for (const f of o.ent.fields)
       if (f.type === "ref" && f.ref === t.ent.path)
-        for (const r of o.rows.values()) if (r[f.name] === id && !(o === t && r.id === id)) return `cannot delete ${t.ent.name} ${id}: referenced by ${o.ent.name} ${r.id} (field ${f.name})`;
+        for (const r of o.rows.values()) {
+          if (r[f.name] !== id || (o === t && r.id === id)) continue;
+          if (!canR(c, o, r)) return "cannot delete: row is referenced";
+          return `cannot delete ${t.ent.name} ${id}: referenced by ${o.ent.name} ${r.id} (field ${f.name})`;
+        }
   return null;
 }
 function persistState() {
@@ -1449,7 +1463,7 @@ async function api(req, res, parts, c) {
       if (rowChanged(req, res, t, cur)) return;
       const constraints = liveConstraintErrors(tables, { path: t.ent.path, id, row: null });
       if (constraints.length) return verrs(res, constraints);
-      const why = referrer(t, id);
+      const why = referrer(c, t, id);
       if (why) return fail(res, 409, why);
       const key = String(id), pw = t === accT ? auth.pw.get(key) : undefined;
       const restore = t === accT ? revokeSessions(key) : null;
@@ -1506,7 +1520,8 @@ async function api(req, res, parts, c) {
         input = rt.parseJSON(proposed);
       } catch { return fail(res, 400, "action unavailable"); }
     }
-    const { row, errors, pw } = validate(t, input, cur, c, files);
+    const { row, errors, pw, forbidden } = validate(t, input, cur, c, files);
+    if (forbidden) return fail(res, 403, `not allowed to ${hasId ? "update" : "create"} this ${t.ent.name}`);
     if (errors.length) return verrs(res, errors);
     if (files?.size && storedUploadBytes(cur) + declared.reduce((sum, f) => sum + row[f.name].size, 0) > STORED_LIMIT)
       return fail(res, 507, "stored uploads exceed 16 MiB");

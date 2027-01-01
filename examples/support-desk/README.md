@@ -11,6 +11,10 @@ Chromium processes. This was an opt-in local run
 with synthetic people. It has had no external deployment and no operator has
 used it. The adoption issue stays open for the items under [Not covered](#not-covered).
 
+A separate run against the same generated schemas with the updated server
+template passed 388 requests in 4.351 seconds. It compared missing and hidden
+references and checked deletion errors for both visible and hidden rows.
+
 Deletion attempts against a requester and their contact returned HTTP 409
 during assignment, after release and after resolution (#4010). The requester
 could read the released ticket after reactivation.
@@ -155,8 +159,10 @@ schema change. Otherwise they run again and reset those fields.
 - Anyone who can edit a ticket, reply, note or file can also delete it. The
   entry remains in stored audit data, but its history page is gone.
 - If staff readdress an open ticket or a reply, its new requester can read its history.
-- Error messages reveal whether a row number or sign-in email exists in
-  another workspace. They never include its contents.
+- Missing and hidden reference targets give the same validation response.
+  A blocked deletion still reveals that a dependency exists. Sign-in emails
+  must be globally unique, so collisions can reveal a registered address.
+  Numeric fields without a declared reference have no reference check.
 - Accounts need a separate sign-in per workspace. There is no email delivery,
   password reset or retention policy.
 - The generated self-test refuses applications with uploads. Use `check.mjs`.

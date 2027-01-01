@@ -110,6 +110,12 @@ runtime files implement:
   a delete checks the old row. After reading a mutation body and again after
   any password derivation, the server resolves the current principal and row.
   Final validation and commit run without an intervening await.
+  Creates, updates and actions require read access to every referenced
+  target, including unchanged references. Missing and unreadable targets
+  receive the same response before uniqueness and cross-row checks.
+  A well-formed proposal denied by the write policy still receives 403.
+  A deletion blocked by a reference returns 409. It identifies the blocking
+  row only when the caller can read it. The conflict itself remains visible.
   The UI hides actions the account cannot take. Row-aware
   write policies gain a compiler-derived `create(u)` preview with `true`,
   `false`, or `null` for unknown prospective row values. Only definitely false

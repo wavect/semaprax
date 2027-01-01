@@ -43,10 +43,19 @@ try {
   await open(v1, at("v1"), GUARDS);
   const ops = await desk.signIn(OPS);
   const leadId = await hired(ops, member(LEAD, 1, "Lead"));
-  await hired(ops, member(RIVAL, 2, "Lead"));
+  const earliestLead = await desk.signIn(LEAD);
+  // Probe exactly the same ID before and after the other workspace owns it.
+  const nextId = leadId + 1;
+  const blindContact = () => expect(400, desk.create(earliestLead, "contact",
+    { tenant: 1, member_id: nextId, name: "Other workspace" }));
+  const absent = await blindContact();
+  assert.equal(await hired(ops, member(RIVAL, 2, "Lead")), nextId);
+  await expect(404, desk.get(earliestLead, `/api/member/${nextId}`));
+  assert.equal((await blindContact()).text, absent.text);
+  assert.deepEqual((await expect(200, desk.get(earliestLead, "/api/contact"))).value, []);
   // The operator provisions leads and nothing else. It cannot see tickets.
   await expect(403, desk.create(ops, "member", { ...member("x@one.test", 1, "Agent"), password: password("x") }));
-  const firstLead = await desk.signIn(LEAD);
+  const firstLead = earliestLead;
   const agentId = await hired(firstLead, member(AGENT, 1, "Agent"));
   const secondId = await hired(firstLead, member(SECOND, 1, "Agent"));
   const userId = await hired(firstLead, member(USER, 1, "Requester"));
@@ -54,6 +63,14 @@ try {
   await introduce(firstLead, 1, leadId, "Lead One");
   await introduce(firstLead, 1, userId, "User One");
   await introduce(firstLead, 1, peerId, "Peer One");
+  // An operator may remove a lead but cannot inspect that lead's contact.
+  const blockedLead = `/api/member/${leadId}`;
+  const leadTag = await desk.tag(ops, blockedLead);
+  await expect(404, desk.get(ops, `/api/contact/${contacts.get(leadId)}`));
+  const blocked = await expect(409, desk.send("DELETE", blockedLead,
+    { ...(await desk.prepare(ops)), "x-semaprax-if-row": leadTag }));
+  assert.deepEqual(blocked.value, { error: "cannot delete: row is referenced" });
+  assert.equal(await desk.tag(ops, blockedLead), leadTag);
   const firstUser = await desk.signIn(USER);
   const { priority: _, requester: _none, ...intake } = ticket(1, userId, "Printer offline");
   const migrated = await created(firstUser, "ticket", { ...intake, assignee: 0 });
@@ -139,9 +156,12 @@ try {
   await expect(403, desk.act(user, id, "assign", { input_assignee: agentId }));
   const refused = { missing: 999999, disabled: goneId, requester: userId, foreign: rival.id, zero: 0 };
   const denied = async (tag) => {
+    let absentBody;
     for (const [why, input_assignee] of Object.entries(refused)) {
       const reply = await desk.act(lead, id, "assign", { input_assignee });
       assert.equal(reply.status, 400, `${why}: ${reply.text}`);
+      if (why === "missing") absentBody = reply.text;
+      if (why === "foreign") assert.equal(reply.text, absentBody);
       assert.equal(await desk.tag(lead, route), tag, `${why}: the ticket changed`);
     }
   };
@@ -160,7 +180,9 @@ try {
   // An ordinary edit cannot name a missing holder or replace the requester.
   const { id: _id, ...fields } = held;
   const plain = Object.fromEntries(Object.keys(row).map((name) => [name, fields[name]]));
-  await expect(400, desk.put(lead, route, { ...plain, member_id: 999999 }));
+  const missingHolder = await expect(400, desk.put(lead, route, { ...plain, member_id: 999999 }));
+  const hiddenHolder = await expect(400, desk.put(lead, route, { ...plain, member_id: rival.id }));
+  assert.equal(hiddenHolder.text, missingHolder.text);
   await expect(400, desk.put(lead, route, { ...plain, requester: peerId }));
   assert.deepEqual((await expect(200, desk.get(user, route))).value.requester, userId);
   await expect(404, desk.get(peer, route));
@@ -168,7 +190,8 @@ try {
   // An assignee stays active and present until the ticket moves on.
   const holder = `/api/member/${agentId}`;
   await expect(400, desk.put(lead, holder, member(AGENT, 1, "Agent", false)));
-  await expect(409, desk.send("DELETE", holder, { ...(await desk.prepare(lead)), "x-semaprax-if-row": await desk.tag(lead, holder) }));
+  const visible = await expect(409, desk.send("DELETE", holder, { ...(await desk.prepare(lead)), "x-semaprax-if-row": await desk.tag(lead, holder) }));
+  assert.match(visible.value.error, new RegExp(`referenced by Ticket ${id} `));
   await expect(403, desk.put(user, route, { ...row, details: "Changed after assignment" }));
   await screen.until(({ entity, row: seen }) => entity === "ticket" && seen?.member_id === agentId);
 

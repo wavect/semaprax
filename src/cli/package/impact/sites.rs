@@ -99,7 +99,7 @@ pub(super) fn collect(
                         "enclosing":function.explicit_id.then_some(&function.stable_id),
                         "type_arguments":args});
                     used.insert(import.alias.as_str());
-                    exceeded=!push(&mut result,&mut remaining,row);
+                    exceeded = !push(&mut result, &mut remaining, row);
                 });
                 if exceeded {
                     return Err("impact inventory exceeds bounds".into());

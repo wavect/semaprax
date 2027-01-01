@@ -1,5 +1,5 @@
 //! Select one explicit root while preserving other locked roots and policy.
-use super::source_catalog::digest;
+use super::{source_catalog::digest, update::Subjects};
 use semaprax::project::ProjectManifest;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -20,11 +20,11 @@ fn render(parts: &[String]) -> String {
 
 pub(super) fn select(
     current: &ProjectManifest,
-    existing: BTreeMap<(String, String), String>,
-    offered: BTreeMap<(String, String), String>,
+    existing: Subjects,
+    offered: Subjects,
     name: &str,
     version: &str,
-) -> Result<(ProjectManifest, BTreeMap<(String, String), String>), String> {
+) -> Result<(ProjectManifest, Subjects), String> {
     let mut old = BTreeMap::new();
     let mut pool = BTreeMap::new();
     for (is_old, rows) in [(true, existing), (false, offered)] {

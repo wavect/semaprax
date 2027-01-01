@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Opt-in comparison of profiled Project target explanations with real builds.
 
-Needs absolute SPX and TMPDIR. CLANG defaults to /usr/bin/clang. Published
-outputs are inspected and never run.
+Needs absolute SPX and TMPDIR. CLANG defaults to /usr/bin/clang. The owned stream
+regression runs its own native and Node.js 22+ fixtures with empty stdin.
 """
 
 import json
@@ -269,7 +269,7 @@ use function @id("demo.right") from demo.lib as right;
         self.assertEqual(report["source"]["first_scope"], "profile")
         self.assertIsNone(report["source"]["routes"])
 
-    def test_native_paths(self):
+    def native_source(self):
         profile = "language-command-io.owned-data.v1"
         command = """
 [command]
@@ -301,6 +301,56 @@ required = ["process.args.read", "process.stderr.write", "process.stdin.read", "
 @id("demo.main") fn main() -> i64 { 0 }
 """
         )
+        return profile, command, scratch, first, app
+
+    def test_native_lexical_exit(self):
+        profile, command, scratch, first, app = self.native_source()
+        # A local helper transfers its item, while an imported helper
+        # consumes it and exhausts its iterator. left() has two callers.
+        imported = first.replace("first", "second")
+        app = app.replace(imported, "").replace(scratch, "if true")
+        # Only the scalar size crosses the module boundary.
+        app = 'use function @id("demo.size") from demo.lib as size;\n' + app.replace(
+            "let b = second(); left() + i64_from_usize(byte_len(bytes_as_slice(b)))",
+            "left() + size()",
+        )
+        library = (
+            imported.replace(scratch, "if false")
+            + """
+@id("demo.size") fn size() -> i64 { let b = second(); i64_from_usize(byte_len(bytes_as_slice(b))) }
+"""
+        )
+        src = self.fixture(profile, ["demo.command"], app, library, command)
+        self.format_sources()
+        report = self.explain("native", profile, status=0)
+        self.admitted(report, "demo.command")
+        graph = self.spx("graph", "project/semaprax.toml", status=0)
+        for marker in (b"demo.first", b"demo.second", b"demo.command"):
+            self.assertIn(marker, graph)
+        _, output = self.build("native", 0)
+        # One byte from each left() call, zero from the exhausted helper.
+        result = subprocess.run([output], input=b"", capture_output=True, timeout=10)
+        self.assertEqual(
+            (result.returncode, result.stdout, result.stderr), (2, b"", b"")
+        )
+        output.unlink()
+        self.admitted(self.explain("web", profile, status=0), "demo.command")
+        _, package = self.build("web", 0)
+        web = subprocess.run(
+            ["node", package / "semaprax.command.js"],
+            input=b"",
+            capture_output=True,
+            timeout=10,
+        )
+        self.assertEqual((web.returncode, web.stdout, web.stderr), (2, b"", b""))
+        bad = app.replace("return item;", "let moved = item; return item;")
+        (src / "app.spx").write_text("module demo.app;\n" + bad)
+        self.format_sources()
+        failure = json.loads(self.spx("check", "project", "--json", status=1))
+        self.assertEqual(failure["code"], "SPX-O101")
+
+    def test_native_paths(self):
+        profile, command, scratch, first, app = self.native_source()
         # main is retained by the linker but is outside the command's calls.
         detached = app.replace("fn main() -> i64 { 0 }", "fn main() -> i64 { right() }")
         detached = detached.replace(

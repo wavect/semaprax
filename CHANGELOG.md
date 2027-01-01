@@ -1,3 +1,9 @@
+## Owned iterator exits
+
+- [Stream commands](docs/STREAM-OWNED-DATA-COMMAND-V1.md) can retain an
+  early return from a consuming iterator beside a permitted stdin read.
+  Graph replay checks effect permissions in the declaring module (#4129).
+
 ## Web application routes
 
 - [Declare public and signed-in paths](docs/WEBAPP-ROUTES-V1.md) for

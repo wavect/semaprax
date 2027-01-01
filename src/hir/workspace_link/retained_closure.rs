@@ -12,9 +12,13 @@ use super::*;
 const ENTRY: &str =
     "module closure.entry;\n\n@id(\"closure.entry.main\")\nfn main() -> i64\n{\n    0\n}\n";
 
+/// `permits` holds the effects that the members declare, each one already
+/// checked against the permits of the module that retains the member. The
+/// effects of an interface import add nothing to it: a caller declares them.
 pub(crate) fn link_retained_closure(
     functions: Vec<LinkedScalarFunction>,
     mut parts: LinkedScalarProjectParts,
+    permits: BTreeSet<String>,
 ) -> Result<ResolvedProgram, Diagnostic> {
     let first = |mut errors: Vec<Diagnostic>| errors.swap_remove(0);
     let entry = crate::parse(ENTRY, std::path::Path::new("closure-entry.spx"))?;
@@ -33,12 +37,6 @@ pub(crate) fn link_retained_closure(
         .chain(entry.functions)
         .collect::<Vec<_>>();
     functions.sort_by(|left, right| left.id.cmp(&right.id));
-    let import_effects = parts
-        .interfaces
-        .iter()
-        .flat_map(|interface| &interface.imports)
-        .flat_map(|import| import.effects.iter().cloned())
-        .collect();
     let (mut declarations, types) = workspace_compiler_prelude_for_every_declaration()?;
     declarations.link_class_parents(&parts.class_parents, &parts.types)?;
     declarations.extend_linked_scalar_data(
@@ -51,7 +49,7 @@ pub(crate) fn link_retained_closure(
     assemble(
         entry.module,
         entry.entrypoint,
-        import_effects,
+        permits,
         (declarations, types),
         functions,
         Some(parts),

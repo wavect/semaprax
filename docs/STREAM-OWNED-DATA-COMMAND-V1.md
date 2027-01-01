@@ -44,6 +44,19 @@ and test evaluation use the same authenticated private signature set and supply
 no stdin or command provider. Prepared admission, retained revision interfaces,
 lock facts and authority-free execution report replay bind the exact v30 schema.
 
+A private consuming loop can return a moved item early alongside a
+command that reads stdin. The graph replays the loop's lexical exits
+against the linked typed program. Each function, template and instance in
+that closure must have its effects permitted in its own module. A permit
+on another module cannot satisfy this check. These are replay facts.
+Running a command still needs the ordinary host adapter and grants.
+
+The [focused regression](../scripts/test-profile-admission.py) checks a
+shared helper returning a single owned byte buffer and an imported scalar
+helper that exhausts its iterator. Only the size crosses the import. The
+test also rejects a second use of the transferred item. The separate
+finite-scratch check remains in force.
+
 The manifest may list exact local package subjects in `[dependency-sources]`,
 with the replay, lock and capability rules of
 [Project Dependencies v1](PROJECT-DEPENDENCIES-V1.md#owned-data-stream-commands).

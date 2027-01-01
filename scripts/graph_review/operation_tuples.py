@@ -1,10 +1,11 @@
 """Check tuple field operators against the interpreter and selected backends."""
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hashlib
 from pathlib import Path
 import sys
+import subprocess
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import z3  # noqa: E402
@@ -258,6 +259,109 @@ def predict(row, nodes):
     return dict(kind="returned", value=int(tuple(fields) == row.expected))
 
 
+def execute_case(checker, row, target, predictor=predict):
+    """Execute a trusted fixture on one lane, retaining independent checks."""
+    result = data.probe(checker, row, target, predictor)
+    if result["target"] != target:
+        return None
+    if result["status"] == "agreed" and result["actual"] == backends.returned("0"):
+        result.update(
+            status="disagreement",
+            detail="both projections missed the independent expected fields",
+        )
+    return result
+
+
+def minimize(checker, row, report, predictor=predict):
+    """Search smaller checked-in fixtures, retaining both exact outcomes."""
+    candidates = sorted(
+        (
+            r
+            for r in CASES
+            if r.key == row.key
+            and r.failure == row.failure
+            and len(r.body) < len(row.body)
+        ),
+        key=lambda r: (len(r.body), r.name),
+    )[:16]
+    for candidate in candidates:
+        probe = replace(candidate, name=row.name)
+        result = execute_case(checker, probe, report["target"], predictor)
+        if (
+            result is not None
+            and result["status"] == "disagreement"
+            and result.get("expected") == report.get("expected")
+            and result.get("actual") == report.get("actual")
+            and result.get("detail") == report.get("detail")
+        ):
+            return probe, candidate.name
+    return row, row.name
+
+
+def replay(checker, report, predictor=predict):
+    regression.require(
+        type(report) is dict
+        and report.get("schema") == "semaprax.operation-tuples.v1"
+        and type(report.get("rows")) is list,
+        "expected a tuple operation report",
+    )
+    items = [r for r in report["rows"] if r["status"] == "disagreement"]
+    regression.require(
+        items and len(items) <= len(CASES) * (1 + len(backends.LANES)),
+        "invalid disagreement rows",
+    )
+    by_name = {r.name: r for r in CASES}
+    verified = []
+    for item in items:
+        original = by_name.get(item["name"])
+        candidate = by_name.get(item.get("reduced_case", item["name"]))
+        regression.require(
+            original is not None
+            and candidate is not None
+            and candidate.key == original.key
+            and candidate.failure == original.failure,
+            "recorded fixture drift",
+        )
+        row = replace(candidate, name=original.name)
+        regression.require(
+            item.get("key") == row.key
+            and item.get("function") == row.case
+            and item.get("source") == data.module([row]).decode(),
+            "recorded source drift",
+        )
+        target = item["target"]
+        regression.require(
+            target == "interpreter" or target in checker.hosts,
+            f"replay needs the {target} host",
+        )
+        verified.append((row, target))
+    output = []
+    for row, target in verified:
+        result = execute_case(checker, row, target, predictor)
+        # A backend is reached only after interpreter agreement.
+        output.append(
+            result
+            if result is not None
+            else dict(
+                name=row.name,
+                key=row.key,
+                target=target,
+                status="incomplete",
+                detail="interpreter did not agree",
+            )
+        )
+    states = {r["status"] for r in output}
+    return dict(
+        schema="semaprax.operation-tuples-replay.v1",
+        status="disagreement"
+        if "disagreement" in states
+        else "agreed"
+        if states == {"agreed"}
+        else "incomplete",
+        rows=output,
+    )
+
+
 def run(checker, selected=(), predictor=predict):
     rows = [r for r in CASES if not selected or r.name in selected]
     regression.require(
@@ -285,6 +389,9 @@ def run(checker, selected=(), predictor=predict):
         totals[report["status"]] += 1
         if report["status"] != "agreed":
             r = by_name[report["name"]]
+            if report["status"] == "disagreement":
+                r, reduced = minimize(checker, r, report, predictor)
+                report["reduced_case"] = reduced
             report.update(function=r.case, source=data.module([r]).decode())
     complete = not table["problems"] and totals["agreed"] == len(reports)
     status = "selection_agreed" if selected else "agreed"
@@ -309,12 +416,13 @@ def main():
     parser.add_argument("--wasm", type=Path)
     parser.add_argument("--only", action="append", default=[])
     parser.add_argument("--inventory", action="store_true")
+    parser.add_argument("--replay", type=Path)
     args = parser.parse_args()
     hosts = {
         name: getattr(args, name) for name in backends.LANES if getattr(args, name)
     }
     if args.inventory:
-        if args.compiler or args.only or hosts:
+        if args.compiler or args.only or args.replay or hosts:
             parser.error("--inventory runs alone")
         table = check()
         sys.stdout.buffer.write(review.encode(table))
@@ -323,7 +431,24 @@ def main():
         p.is_absolute() and p.is_file() for p in (args.compiler, *hosts.values())
     ):
         parser.error("supply absolute paths to the compiler and any hosts")
-    report = run(ops.Checker(args.compiler, hosts=hosts), args.only)
+    if args.replay and args.only:
+        parser.error("--replay selects its own cases")
+    try:
+        checker = ops.Checker(args.compiler, hosts=hosts)
+        report = (
+            replay(checker, review.decode(review.read(args.replay, review.MAX_GRAPH)))
+            if args.replay
+            else run(checker, args.only)
+        )
+    except (
+        ValueError,
+        KeyError,
+        TypeError,
+        OSError,
+        subprocess.SubprocessError,
+    ) as error:
+        print(f"tuple operations: {error}", file=sys.stderr)
+        return 2
     sys.stdout.buffer.write(review.encode(report))
     return {"disagreement": 1, "incomplete": 3}.get(report["status"], 0)
 

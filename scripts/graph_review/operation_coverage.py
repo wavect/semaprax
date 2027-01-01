@@ -565,6 +565,7 @@ def all_inventories(*, runner_directory=ops.HERE):
     import operation_floats as floats
     import operation_folds as folds
     import operation_joins as joins
+    import operation_lists as lists
     import operation_map_scalars as map_scalars
     import operation_tuples as tuples
     import operation_variants as variants
@@ -584,6 +585,7 @@ def all_inventories(*, runner_directory=ops.HERE):
         "floats": (floats, encoder_inventory.check),
         "folds": (folds, folds.check),
         "joins": (joins, joins.check),
+        "lists": (lists, lists.check),
         "map_scalars": (map_scalars, map_scalars.check),
         "tuples": (tuples, tuples.check),
         "variants": (variants, variants.check),

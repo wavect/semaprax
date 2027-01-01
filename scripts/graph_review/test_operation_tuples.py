@@ -36,6 +36,45 @@ class Inventory(unittest.TestCase):
                 tuples.check()["problems"], ["review changed encoder tuple_float.py"]
             )
 
+    def test_reduction_uses_trusted_fixture_and_replay_rejects_source(self):
+        from types import SimpleNamespace
+
+        original = next(r for r in tuples.CASES if r.name == "i64-lt-reverse")
+        smaller = next(r for r in tuples.CASES if r.name == "i64-lt")
+        # Use a controlled table to make the size ordering explicit.
+        original = tuples.replace(original, body=original.body + " " * 20)
+        outcome = dict(
+            name=original.name,
+            key=original.key,
+            target="interpreter",
+            status="disagreement",
+            expected={"kind": "returned", "value": 0},
+            actual={"kind": "returned", "value": 1},
+        )
+
+        def execute(checker, row, target, predictor):
+            return dict(outcome)
+
+        with (
+            patch.object(tuples, "CASES", (original, smaller)),
+            patch.object(tuples, "execute_case", side_effect=execute),
+        ):
+            reduced, name = tuples.minimize(None, original, outcome)
+            self.assertEqual(name, smaller.name)
+            self.assertLess(len(reduced.body), len(original.body))
+            item = dict(
+                outcome,
+                reduced_case=name,
+                function=reduced.case,
+                source=tuples.data.module([reduced]).decode(),
+            )
+            report = dict(schema="semaprax.operation-tuples.v1", rows=[item])
+            checker = SimpleNamespace(hosts={})
+            self.assertEqual(tuples.replay(checker, report)["status"], "disagreement")
+            item["source"] += "injected"
+            with self.assertRaises(ValueError):
+                tuples.replay(checker, report)
+
 
 @unittest.skipUnless(
     HAS_SOLVER and SPX.is_absolute(), "local compiler and z3-solver required"
@@ -45,6 +84,8 @@ class Live(unittest.TestCase):
         checker = tuples.ops.Checker(SPX)
         with patch.dict(tuples.records.OPS, {"-": (operator.add, 2)}):
             report = tuples.run(checker, ["i64-sub"])
+            self.assertEqual(tuples.replay(checker, report)["status"], "disagreement")
+        self.assertEqual(tuples.replay(checker, report)["status"], "agreed")
         self.assertEqual(report["status"], "disagreement", report["rows"])
         (row,) = report["rows"]
         self.assertEqual(row["actual"]["value"], 1)
@@ -53,6 +94,21 @@ class Live(unittest.TestCase):
         self.assertEqual(
             tuples.run(checker, [row["name"]])["status"], "selection_agreed"
         )
+
+    def test_smaller_comparison_replays_on_checked_source(self):
+        checker = tuples.ops.Checker(SPX)
+
+        def wrong(row, nodes):
+            actual = tuples.predict(row, nodes)
+            return dict(actual, value=1 - actual["value"])
+
+        report = tuples.run(checker, ["i64-lt"], predictor=wrong)
+        (item,) = report["rows"]
+        self.assertEqual(item["reduced_case"], "i64-lt-reverse")
+        self.assertEqual(
+            tuples.replay(checker, report, wrong)["status"], "disagreement"
+        )
+        self.assertEqual(tuples.replay(checker, report)["status"], "agreed")
 
     def test_typed_tuple_operators(self):
         hosts = {

@@ -1,7 +1,7 @@
 """Exercise symbolic aggregate choices on both concrete paths of checked source."""
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hashlib
 from pathlib import Path
 import sys
@@ -208,6 +208,115 @@ def predict(row, nodes):
     return dict(kind="returned", value=value.as_long())
 
 
+def compact(row):
+    """One trusted smaller payload per branch, keeping the symbolic selector."""
+    key = row.key
+    if key == "tuple-fault":
+        body = row.body.replace("(7, 9)", "(1, 0)")
+        yes, no = 1, None
+    elif key.startswith("tuple-"):
+        body = row.body.replace(", 31)", ", 1)").replace(", 17)", ", 2)")
+        yes, no = 1, -2
+    elif key == "option-payload":
+        body = row.body.replace("Some(12)", "Some(0)").replace("Some(23)", "Some(1)")
+        yes, no = 0, 1
+    elif key == "option-fault":
+        body = row.body.replace("Some(2)", "Some(0)")
+        yes, no = 0, None
+    elif key.startswith("option-"):
+        body = row.body.replace("None => 37", "None => 0")
+        yes, no = {"option-bool": 2, "option-string": 2, "option-i64": -1}[key], 0
+        if key == "option-i64":
+            body = body.replace("Some(-91)", "Some(-1)")
+    elif key == "text-bytes":
+        body = row.body.replace('"zz"', '""')
+        yes, no = 1, 2
+    else:
+        regression.require(key in ("record-bind", "record-project"), "unknown join")
+        body = row.body.replace("x: 7, y: 3", "x: 1, y: 0")
+        yes, no = 1, -1
+    regression.require(body != row.body, "compact join fixture drift")
+    return replace(row, body=body, expected=yes if row.choose else no)
+
+
+def settle(row, record):
+    expected = (
+        backends.returned(str(row.expected))
+        if not row.failure
+        else backends.failed("semaprax.arithmetic.v1", 1)
+    )
+    if record["status"] == "agreed" and record["actual"] != expected:
+        record.update(
+            status="disagreement", detail="independent fixture expectation failed"
+        )
+    return record
+
+
+def probe(checker, row, target, predictor):
+    found = data.probe(checker, row, target, predictor)
+    if found["target"] != target:
+        return dict(found, status="unsupported", detail="target was not reached")
+    return settle(row, found)
+
+
+def reduce_case(checker, row, original, predictor):
+    candidate = compact(row)
+    trial = probe(checker, candidate, original["target"], predictor)
+    accepted = (
+        trial["status"] == "disagreement"
+        and data.category(trial) == data.category(original)
+        and trial.get("detail") == original.get("detail")
+    )
+    chosen = candidate if accepted else row
+    return dict(
+        compact=accepted,
+        probe_status=trial["status"],
+        source=data.module([chosen]).decode(),
+    )
+
+
+def replay(checker, report, predictor=predict):
+    regression.require(
+        type(report) is dict
+        and report.get("schema") == "semaprax.operation-joins.v1"
+        and type(report.get("rows")) is list,
+        "expected a join report",
+    )
+    trusted = {row.name: row for row in CASES}
+    verified = {}
+    for item in report["rows"]:
+        if item["status"] != "disagreement":
+            continue
+        row, target = trusted[item["name"]], item["target"]
+        regression.require(
+            target == "interpreter" or target in checker.hosts, "missing replay host"
+        )
+        reduction = item["reduction"]
+        regression.require(type(reduction["compact"]) is bool, "invalid reduction")
+        chosen = compact(row) if reduction["compact"] else row
+        regression.require(
+            (row.name, target) not in verified
+            and data.module([chosen]).decode() == reduction["source"]
+            and data.module([row]).decode() == item["source"],
+            "duplicate or altered fixture",
+        )
+        verified[(row.name, target)] = chosen
+    regression.require(verified, "no disagreement to replay")
+    rows = [
+        probe(checker, row, target, predictor) for (_, target), row in verified.items()
+    ]
+    states = {r["status"] for r in rows}
+    return dict(
+        schema="semaprax.operation-joins-replay.v1",
+        rows=rows,
+        status="disagreement"
+        if "disagreement" in states
+        else "agreed"
+        if states == {"agreed"}
+        else "incomplete",
+    )
+
+
 def run(checker, selected=(), predictor=predict):
     rows = [r for r in CASES if not selected or r.name in selected]
     by_name = {r.name: r for r in rows}
@@ -222,15 +331,9 @@ def run(checker, selected=(), predictor=predict):
     totals = dict.fromkeys(ops.STATUSES, 0)
     for report in reports:
         row = by_name[report["name"]]
-        expected = (
-            backends.returned(str(row.expected))
-            if not row.failure
-            else backends.failed("semaprax.arithmetic.v1", 1)
-        )
-        if report["status"] == "agreed" and report["actual"] != expected:
-            report.update(
-                status="disagreement", detail="independent fixture expectation failed"
-            )
+        settle(row, report)
+        if report["status"] == "disagreement":
+            report["reduction"] = reduce_case(checker, row, report, predictor)
         totals[report["status"]] += 1
         if report["status"] != "agreed":
             report.update(function=row.case, source=data.module([row]).decode())
@@ -256,12 +359,13 @@ def main():
     parser.add_argument("--wasm", type=Path)
     parser.add_argument("--only", action="append", default=[])
     parser.add_argument("--inventory", action="store_true")
+    parser.add_argument("--replay", type=Path, metavar="REPORT")
     args = parser.parse_args()
     hosts = {
         name: getattr(args, name) for name in backends.LANES if getattr(args, name)
     }
     if args.inventory:
-        if args.compiler or args.only or hosts:
+        if args.compiler or args.only or hosts or args.replay:
             parser.error("--inventory runs alone")
         table = check()
         sys.stdout.buffer.write(review.encode(table))
@@ -270,7 +374,17 @@ def main():
         p.is_absolute() and p.is_file() for p in (args.compiler, *hosts.values())
     ):
         parser.error("supply absolute paths to the compiler and any hosts")
-    report = run(ops.Checker(args.compiler, hosts=hosts), args.only)
+    checker = ops.Checker(args.compiler, hosts=hosts)
+    try:
+        if args.replay:
+            regression.require(not args.only, "--replay selects its own cases")
+            wire = review.read(args.replay, review.MAX_GRAPH)
+            report = replay(checker, review.decode(wire))
+        else:
+            report = run(checker, args.only)
+    except (ValueError, KeyError, TypeError, OSError) as exc:
+        print(f"join operations: {exc}", file=sys.stderr)
+        return 2
     sys.stdout.buffer.write(review.encode(report))
     return {"disagreement": 1, "incomplete": 3}.get(report["status"], 0)
 

@@ -13,7 +13,7 @@ Use a Python with `z3-solver`. The inventory needs no compiler:
 "$PYTHON" -B scripts/graph_review/operation_coverage.py --inventory
 ```
 
-The `semaprax.operation-inventory.v1` report checks eight row sets without
+The `semaprax.operation-inventory.v1` report checks nine row sets without
 executing a program. Each entry under `families` gives the number of cases
 and the underlying inventory. The top-level `problems` list names the family
 of each finding. A missing row, a stale backend representative or an
@@ -25,13 +25,14 @@ does not import unregistered runners.
 | scalar | 929 | A scalar expression or call with concrete arguments |
 | data | 52 | A text, vector or map operation |
 | map_scalars | 119 | A scalar operation in the map encoder |
+| lists | 129 | A text or integer list operation, including sorting |
 | floats | 77 | A floating-point expression or conversion |
 | tuples | 181 | A typed tuple field operator |
 | joins | 34 | One side of a branch or a record observation |
 | variants | 73 | A local Copy variant operation |
 | folds | 83 | A counted loop or a comparison of its result |
 
-These 1,548 rows count available inputs. The families overlap in the
+These 1,677 rows count available inputs. The families overlap in the
 operations they use. A complete inventory says nothing about whether those
 inputs have run on a particular toolchain. Each section below gives the
 separate execution command and exclusions.
@@ -193,6 +194,30 @@ Integer and Boolean disagreements get up to 24 interpreter or six backend
 reduction attempts. String inputs stay fixed. Replay checks the typed inputs
 and rendered source against the trusted form before executing the case.
 
+## Text and integer list operations
+
+```sh
+"$PYTHON" -B scripts/graph_review/operation_lists.py --inventory
+"$PYTHON" -B scripts/graph_review/operation_lists.py --compiler "$SPX" --native "$CLANG" --wasm "$NODE"
+"$PYTHON" -B scripts/graph_review/operation_lists.py --compiler "$SPX" --only sort-mixed-0
+```
+
+[The list checker](operation_lists.py) probes the two list encoders and
+compares 40 operation keys with checked execution and independent answers.
+The cases include empty vectors, text predicates, bounds errors, unsigned
+underflow and sorting up to eight signed integers. For each observed sort
+position the solver must exclude a second answer. The sort profile checks
+the isolated declarations. The execution driver must preserve the sort body
+and the entire copy helper, allowing the additional empty loan plan emitted
+for the driver. Five cases also run on each requested backend.
+
+On a solver disagreement the checker tries up to 24 smaller inputs on the
+interpreter or six on the affected backend. It preserves the failure category.
+An independent expected answer applies only to its original input.
+`--replay REPORT` reconstructs trusted cases from reduction steps and rejects
+altered source before execution. [Controls](test_operation_lists.py) remove
+rows, substitute containment for a prefix test and disable sorting.
+
 ## Floating-point operations
 
 ```sh
@@ -230,6 +255,11 @@ for NaN. Integer conversions return the integer or propagate the fault.
 The host paths are optional. A report without one of them supplies no
 evidence for that host. Use `--only` with a case name to replay one example.
 
+For a disagreement the checker tries simpler literals, with a limit of 32
+interpreter probes or six backend probes. It distinguishes signed zeros and
+subnormal results. Use `--replay REPORT` to recheck the reduced input against
+the trusted fixture on its original target.
+
 ## Tuple field operations
 
 ```sh
@@ -260,7 +290,9 @@ unsigned underflow, Unicode scalars, both Boolean inputs, negative zero and
 NaN by class. [Controls](test_operation_tuples.py) detect a missing normal
 or overflow row, a new operator, a changed encoder and subtraction replaced
 by addition. Each divergent row carries a standalone example and the name
-to pass to `--only`. On macOS use the SDK-selecting `/usr/bin/clang` as
+to pass to `--only`. The reducer tries shorter checked fixtures for the same
+operation and keeps matching outcomes. Use `--replay REPORT` to rerun the
+chosen fixture. On macOS use the SDK-selecting `/usr/bin/clang` as
 the native host in the restricted environment.
 
 ## Branches and record patterns
@@ -283,7 +315,10 @@ length with different bytes. A flat record is read by projection and by
 pattern binding. In the two overflow probes the unselected path must leave
 the result intact. Each observation has an independent expected integer
 or arithmetic status. A negative control swaps the payloads under the same
-tag and requires a standalone disagreement. Eight examples run on each
+tag and requires a standalone disagreement. The checker also tries a smaller
+fixture with the same branch choice. `--replay REPORT` checks both source
+forms against the fixed fixtures before running the selected one.
+Eight examples run on each
 requested backend. These are bounded observations of the returned fields,
 without a claim about all record layouts or arbitrary symbolic inputs.
 
@@ -347,7 +382,8 @@ are greedy and preserve the fixture shape.
 
 - The scalar, floating-point, tuple and data inventories cover different parts of the
   encoders. Data rows cover builtin IDs for the listed types and handpicked
-  boundary values. They do not enumerate every expression. Other record operations, quantified lists, calls with
+  boundary values. They do not enumerate every expression. Ground list cases
+  do not test general quantified laws. Other record operations, calls with
   variant arguments, owned variants and induction need separate coverage.
 - Encoders are found by naming and import convention. One that follows neither
   is not detected.
@@ -367,6 +403,7 @@ are greedy and preserve the fixture shape.
 "$PYTHON" -B scripts/graph_review/test_operation_coverage.py
 "$PYTHON" -B scripts/graph_review/test_operation_data.py
 "$PYTHON" -B scripts/graph_review/test_operation_map_scalars.py
+"$PYTHON" -B scripts/graph_review/test_operation_lists.py
 "$PYTHON" -B scripts/graph_review/test_operation_floats.py
 "$PYTHON" -B scripts/graph_review/test_operation_tuples.py
 "$PYTHON" -B scripts/graph_review/test_operation_joins.py

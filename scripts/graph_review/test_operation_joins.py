@@ -47,6 +47,14 @@ class Live(unittest.TestCase):
         checker = joins.ops.Checker(SPX)
         with patch.object(joins.results, "join", flipped):
             report = joins.run(checker, ["option-payload-no"])
+            self.assertEqual(joins.replay(checker, report)["status"], "disagreement")
+        self.assertEqual(joins.replay(checker, report)["status"], "agreed")
+        small = report["rows"][0]["reduction"]
+        self.assertTrue(small["compact"])
+        self.assertIn("Some(1)", small["source"])
+        small["source"] += " "
+        with self.assertRaisesRegex(ValueError, "altered fixture"):
+            joins.replay(checker, report)
         self.assertEqual(report["status"], "disagreement", report["rows"])
         (row,) = report["rows"]
         self.assertEqual(row["actual"]["value"], 23)
@@ -55,6 +63,13 @@ class Live(unittest.TestCase):
         self.assertEqual(
             joins.run(checker, [row["name"]])["status"], "selection_agreed"
         )
+
+    def test_compact_examples_preserve_each_branch(self):
+        rows = tuple(joins.compact(row) for row in joins.CASES)
+        with patch.object(joins, "CASES", rows):
+            report = joins.run(joins.ops.Checker(SPX))
+        errors = [r for r in report["rows"] if r["status"] != "agreed"]
+        self.assertEqual(errors, [])
 
     def test_join_observations(self):
         hosts = {

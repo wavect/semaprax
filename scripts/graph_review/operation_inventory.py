@@ -71,7 +71,6 @@ EXCLUDED = {
     **dict.fromkeys(
         (
             "action_records",
-            "list_contracts",
             "first_match_law",
             "list_law_induction",
             "list_laws",
@@ -81,7 +80,6 @@ EXCLUDED = {
             "record_induction",
             "record_results",
             "record_unique",
-            "text_list_contracts",
             "text_list_elements",
             "vector_reverse_law",
         ),
@@ -125,6 +123,9 @@ EXCLUDED = {
     "fold_contracts": "affine loop summaries tested separately by operation_folds",
     "operation_folds": "differential checks for fixed and runtime affine folds",
     "operation_data": "differential checks for text, vector and map terms",
+    "operation_lists": "differential checks for text lists and integer sorting",
+    "list_contracts": "ground integer list terms and sort in operation_lists",
+    "text_list_contracts": "ground text list terms in operation_lists",
     "operation_map_scalars": "operator comparison for map terms",
     "map_terms": "map builtins in operation_data and operators in operation_map_scalars",
     "record_contracts": "text rows in operation_data and pattern rows in operation_joins",

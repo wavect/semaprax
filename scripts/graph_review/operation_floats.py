@@ -1,7 +1,7 @@
 """Differential checks of the IEEE lowerer on checked, closed expressions."""
 
 import argparse
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import inspect
 import math
 from pathlib import Path
@@ -340,7 +340,138 @@ def wrapper(row, wanted):
     ), backends.returned("1")
 
 
-def execute(checker, rows, predictor):
+LITERAL = re.compile(r"(?<![\w.])\d+(?:\.\d+(?:e-\d+)?)?(?:f32)?(?![\w.])")
+CONVERSION = re.compile(r"\bi64_from_f64\(")
+BUDGETS = {"interpreter": 32, "native": 6, "wasm": 6}
+
+
+def literals(row):
+    """List numeric magnitudes. Signs belong to the fixed expression shape."""
+    return tuple(LITERAL.findall(row.expr))
+
+
+def substitute(row, inputs):
+    values = iter(inputs)
+    return replace(row, expr=LITERAL.sub(lambda _: next(values), row.expr))
+
+
+def magnitude(token):
+    text = token.removesuffix("f32")
+    return float(text) if "." in text else int(text)
+
+
+def ending(token):
+    return ".0f32" if token.endswith("f32") else ".0" if "." in token else ""
+
+
+def simpler(token):
+    """Propose whole magnitudes, simplest first, each exact in its type."""
+    value = magnitude(token)
+    whole = int(value)
+    proposed = {0, 1, 2}
+    if value == whole:
+        proposed |= {whole >> 16, whole >> 1}
+        if 0 < whole <= 1024:
+            # Stepping down from a large rounding boundary would only replace it
+            # with an arbitrary neighbour that rounds to the same value.
+            proposed.add(whole - 1)
+        proposed = {n for n in proposed if n < whole}
+    return [f"{n}{ending(token)}" for n in sorted(proposed)]
+
+
+def admitted(token, original):
+    """Accept only a fixture literal or a canonical, simpler whole magnitude."""
+    if token == original:
+        return True
+    if type(token) is not str or not re.fullmatch(
+        r"(0|[1-9][0-9]{0,18})" + re.escape(ending(original)), token
+    ):
+        return False
+    value, limit = int(magnitude(token)), magnitude(original)
+    return value < limit if limit == int(limit) else value <= 2
+
+
+def category(row, outcome):
+    """Classify an outcome by what a reduction must not change."""
+    if outcome["kind"] == "failed":
+        column = outcome.get("column")
+        # Columns move with literal lengths, so compare the lexical call index.
+        site = column and sum(
+            m.start() + 1 < column for m in CONVERSION.finditer(row.render())
+        )
+        return "failed", outcome["domain"], outcome["code"], site
+    ty, value = outcome.get("type"), outcome["value"]
+    if ty == "bool":
+        return "returned", value
+    if ty not in ("f32", "f64"):
+        return ("returned",)
+    if value == "nan":
+        return "returned", "nan"
+    number = struct.unpack(">f" if ty == "f32" else ">d", bytes.fromhex(value))[0]
+    smallest = 2.0 ** (-126 if ty == "f32" else -1022)
+    size = (
+        "zero"
+        if number == 0
+        else "infinity"
+        if math.isinf(number)
+        else "subnormal"
+        if abs(number) < smallest
+        else "normal"
+    )
+    return "returned", size, math.copysign(1.0, number)
+
+
+def evidence(row, reports, target):
+    """Return a disagreement on one target with the categories it exhibits."""
+    found = {r["target"]: r for r in reports if r["name"] == row.name}
+    record = found.get(target)
+    if record is None or record["status"] != "disagreement":
+        return None, None
+    # A backend observes a predicate, so its class comes from the interpreter.
+    return record, [
+        category(row, r[side])
+        for r in (found["interpreter"], record)
+        for side in ("expected", "actual")
+    ]
+
+
+def minimize(checker, row, reports, target, predictor):
+    """Shrink literals greedily while the same kind of disagreement remains."""
+    record, wanted = evidence(row, reports, target)
+    hosts = {} if target == "interpreter" else {target: checker.hosts[target]}
+    best = literals(row)
+    seen, used, changed = {best}, 0, True
+    while changed and used < BUDGETS[target]:
+        changed = False
+        trials = [
+            (*best[:i], token, *best[i + 1 :])
+            for i, current in enumerate(best)
+            for token in simpler(current)
+        ]
+        for trial in trials:
+            if trial in seen:
+                continue
+            if used == BUDGETS[target]:
+                break
+            seen.add(trial)
+            used += 1
+            candidate = substitute(row, trial)
+            result, kept = evidence(
+                candidate, execute(checker, [candidate], predictor, hosts), target
+            )
+            if result is not None and kept == wanted:
+                best, record, changed = trial, result, True
+                break
+    return substitute(row, best), dict(
+        record,
+        original_inputs=list(literals(row)),
+        inputs=list(best),
+        probes=used,
+    )
+
+
+def execute(checker, rows, predictor, hosts=None):
+    hosts = checker.hosts if hosts is None else hosts
     source = module(rows)
 
     def unavailable(row, status, detail):
@@ -407,13 +538,87 @@ def execute(checker, rows, predictor):
             reports.append(record)
             if record["status"] == "agreed" and row.name in REPRESENTATIVES:
                 probe, expected = wrapper(row, wanted)
-                for lane, host in checker.hosts.items():
+                for lane, host in hosts.items():
                     result = backends.execute(lane, checker.compiler, host, probe)
                     checked = operation_data.compare(row, expected, result, lane)
                     if checked["status"] != "agreed":
                         checked["source"] = probe.decode()
                     reports.append(checked)
     return reports
+
+
+def describe(row, record):
+    """Attach the standalone source and entry point of one finding."""
+    record.setdefault("source", module([row]).decode())
+    record["function"] = row.case if record["target"] == "interpreter" else "app.main"
+
+
+def replay(checker, report, predictor=predict):
+    """Rerun disagreements from fixed case names and validated magnitudes."""
+    regression.require(
+        type(report) is dict
+        and report.get("schema") == SCHEMA
+        and type(report.get("rows")) is list,
+        "expected a float operation report",
+    )
+    items = [r for r in report["rows"] if r["status"] == "disagreement"]
+    regression.require(items, "report has no disagreement to replay")
+    regression.require(
+        len(items) <= len(CASES) + len(REPRESENTATIVES) * len(backends.LANES),
+        "too many replay rows",
+    )
+    by_name = {r.name: r for r in CASES}
+    planned = []
+    for item in items:
+        row, inputs, target = by_name.get(item["name"]), item["inputs"], item["target"]
+        regression.require(
+            row is not None and row.key == item["key"],
+            "recorded case no longer exists",
+        )
+        original = literals(row)
+        regression.require(
+            type(inputs) is list
+            and len(inputs) == len(original)
+            and all(map(admitted, inputs, original)),
+            "invalid recorded values",
+        )
+        row = substitute(row, inputs)
+        # Report source is only compared, never executed. A backend entry
+        # depends on the prediction, so only its checked function is compared.
+        source = item["source"]
+        regression.require(
+            type(source) is str
+            and (
+                source == module([row]).decode()
+                if target == "interpreter"
+                else source.startswith("module ops;\n" + row.render())
+            ),
+            "recorded source drift",
+        )
+        regression.require(
+            target == "interpreter"
+            or target in checker.hosts
+            and row.name in REPRESENTATIVES,
+            f"replay needs the {target} host and a representative case",
+        )
+        planned.append((row, inputs, target))
+    results = []
+    for row, inputs, target in planned:
+        hosts = {} if target == "interpreter" else {target: checker.hosts[target]}
+        for record in execute(checker, [row], predictor, hosts):
+            record["inputs"] = list(inputs)
+            describe(row, record)
+            results.append(record)
+    states = {r["status"] for r in results}
+    return dict(
+        schema="semaprax.operation-floats-replay.v1",
+        status="disagreement"
+        if "disagreement" in states
+        else "agreed"
+        if states == {"agreed"}
+        else "incomplete",
+        rows=results,
+    )
 
 
 def run(checker, selected=(), predictor=predict):
@@ -428,12 +633,13 @@ def run(checker, selected=(), predictor=predict):
     for record in reports:
         totals[record["status"]] += 1
         if record["status"] != "agreed":
-            # Use only a fixed case name on replay. Never execute report content.
             row = by_name[record["name"]]
-            record.setdefault("source", module([row]).decode())
-            record["function"] = (
-                row.case if record["target"] == "interpreter" else "app.main"
-            )
+            if record["status"] == "disagreement":
+                row, reduced = minimize(
+                    checker, row, reports, record["target"], predictor
+                )
+                record.update(reduced)
+            describe(row, record)
     complete = table["status"] == "complete" and totals["agreed"] == len(reports)
     return dict(
         schema=SCHEMA,
@@ -460,12 +666,13 @@ def main():
     parser.add_argument("--wasm", type=Path)
     parser.add_argument("--only", action="append", default=[])
     parser.add_argument("--inventory", action="store_true")
+    parser.add_argument("--replay", type=Path, metavar="REPORT")
     args = parser.parse_args()
     hosts = {
         name: getattr(args, name) for name in backends.LANES if getattr(args, name)
     }
     if args.inventory:
-        if args.compiler or args.only or hosts:
+        if args.compiler or args.only or args.replay or hosts:
             parser.error("--inventory runs alone")
         table = encoder_inventory.check(CASES)
         sys.stdout.buffer.write(review.encode(table))
@@ -474,8 +681,15 @@ def main():
         p.is_absolute() and p.is_file() for p in (args.compiler, *hosts.values())
     ):
         parser.error("supply absolute paths to the compiler and any hosts")
+    if args.replay and args.only:
+        parser.error("--replay selects its own cases")
     try:
-        report = run(ops.Checker(args.compiler, hosts=hosts), args.only)
+        checker = ops.Checker(args.compiler, hosts=hosts)
+        if args.replay:
+            wire = review.read(args.replay, review.MAX_GRAPH)
+            report = replay(checker, review.decode(wire))
+        else:
+            report = run(checker, args.only)
     except (
         ValueError,
         KeyError,

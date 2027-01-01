@@ -86,6 +86,7 @@ class Inventory(unittest.TestCase):
                 "floats",
                 "folds",
                 "joins",
+                "lists",
                 "map_scalars",
                 "tuples",
                 "variants",
@@ -96,6 +97,7 @@ class Inventory(unittest.TestCase):
     def test_missing_cases_propagate_to_combined_inventory(self):
         import operation_data as data
         import operation_joins as joins
+        import operation_lists as lists
         import operation_map_scalars as map_scalars
         import operation_floats as floats
         import operation_variants as variants
@@ -108,6 +110,7 @@ class Inventory(unittest.TestCase):
         with (
             without(data, "core.string.slice"),
             without(joins, "tuple-fault"),
+            without(lists, lists.SORT),
             without(map_scalars, "binary:+:i64"),
             without(floats, floats.CASES[0].key),
             mock.patch.object(variants, "REPRESENTATIVES", {"missing"}),
@@ -122,6 +125,7 @@ class Inventory(unittest.TestCase):
             {
                 ("data", "missing_row"),
                 ("joins", "inventory"),
+                ("lists", "inventory"),
                 ("map_scalars", "inventory"),
                 ("floats", "missing_row"),
                 ("variants", "missing_representative"),

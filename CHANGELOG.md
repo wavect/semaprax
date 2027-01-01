@@ -1,3 +1,12 @@
+## Compare scalar proofs with the selected runtime status
+
+- A single-file native build without permits can request
+  [`native-status-v1`](docs/CLI-GUIDE.md) to distinguish signed division
+  and remainder overflow from zero divisors on stderr (#4051).
+- The [operation inventory](scripts/graph_review/OPERATION_COVERAGE.md)
+  checks ground scalar encodings against execution and reports unsupported
+  encoders separately. Structured and collection coverage remains open (#4049).
+
 ## Forward callbacks and redraw interactive terminal programs
 
 - [Forward a callback](docs/FUNCTION-VALUES-V1.md#forwarding-a-callback)

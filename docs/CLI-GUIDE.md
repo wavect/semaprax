@@ -260,6 +260,18 @@ destination. `build --json` reports `status`, `target`, `product`, and
 Explicit single-file build outputs must be new. An existing path fails with
 `SPX-I307`. Builds do not merge into an existing directory or overwrite source.
 
+For a local tool running a verified single-file program without permits, use
+`semaprax build <file> --target native --profile native-status-v1 -o <fresh-path>`.
+The generated executable writes one `semaprax.status.v1 <domain> <code>` line
+to stderr before the ordinary failure diagnostic. The code is unsigned decimal
+and comes from the resolved status at the public failure boundary. For example,
+`semaprax.arithmetic.v1` uses 4 and 5 for division by zero and signed overflow,
+and 6 and 7 for the corresponding remainder failures. Successful executions
+keep stdout unchanged and emit no status. Check the process exit as well
+(70 contract, 71 arithmetic, 73 operation). A crash, exit 72, missing line or
+contradictory report is inconclusive. This profile requires the scalar runtime
+reporter and excludes projects, exports, development builds and certificates.
+
 For a short edit cycle, `build <file> --target native --dev` compiles the
 generated C with `clang -O0` instead of `-O2`. It works only for one source
 file without `--profile`. The checks and the output rules stay the same. The

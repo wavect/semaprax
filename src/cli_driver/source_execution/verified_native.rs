@@ -22,9 +22,19 @@ pub(super) fn checked(path: &Path, json: bool) -> Result<(verify::VerifiedSource
 /// of a small command: at `-O0`, finding what to leave out costs more.
 pub(super) fn native_source(
     source: &verify::VerifiedSource,
-    dev: bool,
+    options: &cli::build::BuildOptions,
 ) -> Result<String, Diagnostic> {
     let program = source.program();
+    if options.profile.as_deref() == Some(cli::build::NATIVE_STATUS) {
+        if !program.permits.is_empty() {
+            return Err(Diagnostic::io(
+                "SPX-I301",
+                "native-status-v1 requires a program without permits",
+            ));
+        }
+        return status_source(codegen::emit_verified_c(source)?);
+    }
+    let dev = options.dev;
     let emitted = if semaprax::source_grants::selects(&program.permits) {
         codegen::emit_c_with_source_grants(program)
     } else if semaprax::source_command::runs_as_command(&program.permits) {
@@ -60,4 +70,29 @@ pub(super) fn product_name(dev: bool) -> &'static str {
     } else {
         "native executable"
     }
+}
+
+/// Instrument only the compiler-owned public reporter. The full and reduced
+/// scalar runtimes share this exact prefix. Never guess a site in a new runtime.
+fn status_source(mut c: String) -> Result<String, Diagnostic> {
+    const REPORTER: &str = include_str!("../../codegen/native_scalar_runtime/public_failure.c");
+    const START: &str = "static __attribute__((unused)) int spx_public_failure(";
+    const DETAIL: &str = "    const struct spx_status_detail *detail =";
+    let unavailable = || {
+        Diagnostic::io(
+            "SPX-I301",
+            "native-status-v1 requires the scalar public failure reporter",
+        )
+    };
+    let start = REPORTER.find(START).ok_or_else(unavailable)?;
+    let end = start + REPORTER[start..].find(DETAIL).ok_or_else(unavailable)?;
+    let prefix = &REPORTER[start..end];
+    let mut sites = c.match_indices(prefix);
+    let (offset, _) = sites.next().ok_or_else(unavailable)?;
+    if sites.next().is_some() {
+        return Err(unavailable());
+    }
+    c.insert_str(offset + prefix.len(), r#"    fprintf(stderr, "semaprax.status.v1 %s %u\n", status->domain_id, (unsigned int)status->code);
+"#);
+    Ok(c)
 }

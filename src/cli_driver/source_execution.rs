@@ -273,9 +273,9 @@ pub(super) fn build_source(options: &cli::build::BuildOptions, input: &Path) -> 
             native_profile::lap(native_profile::Phase::Reservation);
             #[cfg(feature = "unstable-workflow-profiling")]
             let c_source =
-                native_profile::emission(|| verified_native::native_source(&source, options.dev));
+                native_profile::emission(|| verified_native::native_source(&source, options));
             #[cfg(not(feature = "unstable-workflow-profiling"))]
-            let c_source = verified_native::native_source(&source, options.dev);
+            let c_source = verified_native::native_source(&source, options);
             let c_source = c_source.map_err(refused)?;
             publish_native_source(&c_source, destination, options.json, options.dev)?;
             let product = verified_native::product_name(options.dev);

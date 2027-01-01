@@ -361,6 +361,10 @@ traps and tool errors separately. Neither target runs as part of this option.
 See the [focused controls](test_contract_exercise.py) for exact replay,
 narrow and empty domains, coverage limits and an injected discrepancy.
 
+An exercise samples the functions of one module. To find scalar operations
+whose encoding has no concrete test, use the
+[operation coverage check](OPERATION_COVERAGE.md).
+
 ### Verify a locked dependency
 
 To check a consumer and its actual provider bodies, run these commands

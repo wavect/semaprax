@@ -10,6 +10,8 @@ use super::project::{
     is_project_manifest, normalize_project_path, resolve_positional, DEFAULT_MANIFEST,
 };
 
+pub(crate) const NATIVE_STATUS: &str = "native-status-v1";
+
 pub(crate) struct BuildOptions {
     pub(crate) input: BuildInput,
     pub(crate) output: Option<PathBuf>,
@@ -674,7 +676,17 @@ pub(crate) fn parse_with_capabilities(
         }
         None
     };
-    if let Some(profile) = &profile {
+    if profile.as_deref() == Some(NATIVE_STATUS) {
+        if !matches!(&input, BuildInput::Source(_))
+            || target != "native"
+            || function.is_some()
+            || !exports.is_empty()
+            || certify
+        {
+            eprintln!("native-status-v1 requires one source file and --target native without exports, function selection or certification");
+            return Err(2);
+        }
+    } else if let Some(profile) = &profile {
         if fused_account.is_none()
             && profile != semaprax::interpreter::partition_source::PROFILE
             && (!matches!(profile.as_str(), "internal-strings-v1" | "text-toolkit-v1")

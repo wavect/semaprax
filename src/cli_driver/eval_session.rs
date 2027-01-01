@@ -5,8 +5,15 @@
 //! no value, type or resolved declaration survives from an earlier request.
 //! `project` composes that module from a source of a Project instead.
 
+#[path = "eval_session/control.rs"]
+mod control;
+#[path = "eval_session/inspection.rs"]
+mod inspection;
+#[path = "eval_session/interactive.rs"]
+mod interactive;
 #[path = "eval_session/project.rs"]
 mod project;
+use inspection::{describe_type, export_value, replace_once};
 
 use semaprax::ast::Program;
 use semaprax::diagnostic::Diagnostic;
@@ -59,6 +66,26 @@ enum Request {
         ty: Option<String>,
         expr: String,
     },
+    Edit {
+        at: u64,
+        old: String,
+        new: String,
+    },
+    Undo {
+        at: u64,
+    },
+    Type {
+        at: u64,
+        #[serde(rename = "type", default)]
+        ty: Option<String>,
+        expr: String,
+    },
+    Export {
+        at: u64,
+        #[serde(rename = "type", default)]
+        ty: Option<String>,
+        expr: String,
+    },
     Module {
         at: u64,
         #[serde(rename = "type", default)]
@@ -73,6 +100,10 @@ impl Request {
             Self::Reset { at, .. }
             | Self::Let { at, .. }
             | Self::Eval { at, .. }
+            | Self::Edit { at, .. }
+            | Self::Undo { at }
+            | Self::Type { at, .. }
+            | Self::Export { at, .. }
             | Self::Module { at, .. } => *at,
         }
     }
@@ -90,6 +121,7 @@ struct Session {
     version: u64,
     base: Option<String>,
     bindings: Vec<Binding>,
+    history: std::collections::VecDeque<(String, Vec<Binding>)>,
 }
 
 /// The requests of one kind of session, and the state they change.
@@ -112,14 +144,24 @@ struct Prepared {
 }
 
 pub(super) fn selected(args: &[String]) -> bool {
-    args.get(1).is_some_and(|arg| arg == "--session-json")
+    matches!(
+        args.get(1).map(String::as_str),
+        Some("--session-json" | "--session-controlled" | "--session")
+    )
 }
 
 pub(super) fn run(args: &[String]) -> Result<(), u8> {
+    fn start<S: Protocol>(session: S, args: &[String]) -> Result<(), u8> {
+        match args[1].as_str() {
+            "--session" => interactive::serve(session, args.len() > 2),
+            "--session-controlled" => control::serve(session),
+            _ => serve(session),
+        }
+    }
     if args.len() == 2 {
-        serve(Session::default())
+        start(Session::default(), args)
     } else {
-        serve(project::select(&args[2..])?)
+        start(project::select(&args[2..])?, args)
     }
 }
 
@@ -240,6 +282,19 @@ impl Protocol for Session {
                 let prepared = self.prepare(&anonymous(ty, expr))?;
                 evaluate(&prepared)
             }
+            Request::Edit { old, new, .. } => self.edit(&old, &new),
+            Request::Undo { .. } => {
+                let (base, bindings) = self
+                    .history
+                    .pop_back()
+                    .ok_or_else(|| refused("nothing_to_undo", "nothing to undo"))?;
+                self.base = Some(base);
+                self.bindings = bindings;
+                self.version += 1;
+                Ok(json!({"status":"ok"}))
+            }
+            Request::Type { ty, expr, .. } => describe_type(&self.prepare(&anonymous(ty, expr))?),
+            Request::Export { ty, expr, .. } => export_value(&self.prepare(&anonymous(ty, expr))?),
             Request::Module { ty, expr, .. } => {
                 let prepared = self.prepare(&anonymous(ty, expr))?;
                 Ok(exported(&prepared))
@@ -283,9 +338,44 @@ impl Session {
             version: self.version,
             base: Some(source),
             bindings: Vec::new(),
+            history: Default::default(),
         };
         candidate.prepare(&anonymous(None, "0".to_owned()))?;
         *self = candidate;
+        self.version += 1;
+        Ok(json!({"status":"ok", "diagnostics":rows(&warnings)}))
+    }
+
+    fn checkpoint(&mut self) {
+        if let Some(base) = &self.base {
+            if self.history.len() == 8 {
+                self.history.pop_front();
+            }
+            self.history
+                .push_back((base.clone(), self.bindings.clone()));
+        }
+    }
+
+    fn edit(&mut self, old: &str, new: &str) -> Result<Value, Value> {
+        let base = self
+            .base
+            .as_deref()
+            .ok_or_else(|| refused("no_module", "send `reset` with a module first"))?;
+        let source = replace_once(base, old, new)?;
+        let (_, _, warnings) = check(&source)?;
+        let candidate = Self {
+            base: Some(source),
+            bindings: self.bindings.clone(),
+            ..Self::default()
+        };
+        // Include all replayed definitions even if the last one was moved.
+        let prepared = candidate.prepare(&anonymous(None, "0".into()))?;
+        let run = evaluate(&prepared)?;
+        if run["status"] != "ok" {
+            return Ok(run);
+        }
+        self.checkpoint();
+        self.base = candidate.base;
         self.version += 1;
         Ok(json!({"status":"ok", "diagnostics":rows(&warnings)}))
     }
@@ -295,6 +385,7 @@ impl Session {
         let prepared = self.prepare(&binding)?;
         let answer = evaluate(&prepared)?;
         if answer["status"] == "ok" {
+            self.checkpoint();
             self.bindings.push(binding);
             self.version += 1;
         }

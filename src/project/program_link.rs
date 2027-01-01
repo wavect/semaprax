@@ -57,6 +57,17 @@ use names::Names;
 pub use overlay::overlay_sources;
 pub use readable::{with_readable_project, ReadablePlaces};
 pub use session::{with_session_inputs, ProjectSessionEntry, ProjectSessionInputs};
+
+/// Conservative function dependencies of a checked expression entry, in source order.
+/// The linker keeps the complete module when protocol dispatch requires it.
+pub fn session_dependencies(program: &crate::ast::Program, entry: &str) -> Vec<String> {
+    exports::selected(program, &[entry.to_owned()], false)
+        .functions
+        .iter()
+        .filter(|f| f.stable_id != entry)
+        .map(|f| f.stable_id.clone())
+        .collect()
+}
 pub use unreached::{reached_yield, without_unreached, without_untested};
 
 /// The refusals of the scalar profile. Another code is an error in the Project

@@ -227,6 +227,7 @@ pub(super) fn on_evaluation_thread<T: Send>(
     }
     let observed = super::observation::current();
     let refusal = super::evaluation_stack::current();
+    let deadline = super::private_deadline::current();
     std::thread::scope(|scope| {
         std::thread::Builder::new()
             .name("semaprax-source-entry".to_owned())
@@ -234,6 +235,7 @@ pub(super) fn on_evaluation_thread<T: Send>(
             .spawn_scoped(scope, move || {
                 super::observation::adopt(observed);
                 super::evaluation_stack::adopt(refusal);
+                super::private_deadline::adopt(deadline);
                 evaluate()
             })
             .map_err(|error| {
@@ -324,6 +326,26 @@ mod tests {
     use super::*;
 
     const SOURCE: &str = "module app.main;\n\n@id(\"main\")\nfn main() -> i64\n{\n    1 + 2\n}\n";
+
+    #[test]
+    fn the_evaluation_thread_observes_the_deadline_of_its_caller() {
+        use crate::interpreter::private_deadline::{CaseBudget, CaseRun};
+        use std::time::Duration;
+        let returned = || {
+            let options = InterpreterOptions::default();
+            interpret_text(SOURCE, Path::new("app.spx"), "main", &options, 0)
+                .unwrap()
+                .returned
+        };
+        let mut stopped = None;
+        let passed = CaseBudget::with_clock(Duration::ZERO, || Duration::ZERO);
+        let run = passed.run(|| stopped = Some(returned()));
+        assert_eq!(run, CaseRun::TimedOut);
+        assert_eq!(stopped, Some(false));
+        let ample = CaseBudget::with_clock(Duration::MAX, || Duration::ZERO);
+        assert_eq!(ample.run(returned), CaseRun::Finished(true));
+        assert!(returned());
+    }
 
     #[test]
     fn a_checked_file_runs_as_it_does_from_its_path() {

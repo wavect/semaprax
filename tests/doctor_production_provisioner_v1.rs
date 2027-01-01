@@ -152,6 +152,9 @@ impl Sources {
                     read(repository, "src/cli_driver/effect_comparison.rs"),
                     read(repository, "src/cli_driver/eval_session.rs"),
                     read(repository, "src/cli_driver/eval_session/project.rs"),
+                    read(repository, "src/cli_driver/eval_session/control.rs"),
+                    read(repository, "src/cli_driver/eval_session/interactive.rs"),
+                    read(repository, "src/cli_driver/eval_session/inspection.rs"),
                     read(repository, "src/cli_driver/graph_batch.rs"),
                     read(repository, "src/cli_driver/help_dispatch.rs"),
                 ]

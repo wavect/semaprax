@@ -19,6 +19,30 @@ requested expression, then parses, checks and interprets that module from the
 start. A reply therefore cannot depend on an earlier evaluation, and the same
 request at the same version gives the same bytes.
 
+## Try a session
+
+Run `semaprax interpret --session` for a scratch module, or use the same
+`--project` and `--source` selection as the JSON command. Enter one expression
+per line. For example, start in the [shop](../tests/projections/eval_session/shop)
+with `--project tests/projections/eval_session/shop/semaprax.toml --source src/quote.spx`.
+
+```text
+let s = Figure::Box { width: 6, height: 7 }
+total(s)
+:type total(s)
+:edit src/core.spx n * 10 => n * 100
+total(s)
+:undo
+:export total(s)
+:quit
+```
+
+The two evaluations give 421 and 4201. Undo restores 421. Use `:reset`
+to start over or reload a Project. In a standalone session use
+`:reset module scratch; fn main() -> i64 { 0 }` to supply a module, and
+omit the path from `:edit`. Use JSON for multiline edits, paths with spaces,
+or exact source bytes. Terminal output escapes control characters.
+
 ## Requests
 
 Every request names the version it was written for in `at`. A new session has
@@ -30,11 +54,16 @@ version 0. Unknown fields are refused.
 | `{"op":"let","at":1,"name":"p","expr":"Point { x: 6, y: 7 }"}` | Evaluate, then keep the name |
 | `{"op":"eval","at":2,"expr":"p.x + p.y"}` | Evaluate without changing the session |
 | `{"op":"module","at":2,"expr":"p.x + p.y"}` | Return the module that `eval` would run |
+| `{"op":"type","at":2,"expr":"p.x"}` | Check and describe the expression without running it |
+| `{"op":"export","at":2,"expr":"p.x"}` | Check, run and return the canonical module with its outcome |
+| `{"op":"edit","at":2,"old":"x + 1","new":"x + 2"}` | Replace one unique substring in the base module |
+| `{"op":"undo","at":3}` | Restore the previous definitions and source |
 
-`let`, `eval` and `module` take an optional `type`, written as in a `let`
+`let`, `eval`, `type`, `export` and `module` take an optional `type`, written as in a `let`
 annotation. Use it where the language needs a declared type, as for `Some(1)`.
 
-A successful `reset` or `let` adds one to the version. Nothing else does. A
+Each successful `reset`, `open`, `let`, `edit` or `undo` advances the version
+by one. Rejected changes preserve it. A
 request with another version is refused with `stale_version` and the reply
 gives the current one.
 
@@ -67,6 +96,43 @@ Session codes are `stale_version`, `no_module`, `invalid_name`,
 
 To replay a reply, save `source` from `module` and run
 `semaprax interpret <file> --function session.eval`.
+
+### Editing and inspecting
+
+An edit requires one nonempty match, including overlapping matches.
+A missing or ambiguous match gives `edit_mismatch`. The session rechecks
+the new source and replays every retained definition before accepting it.
+Only the eight most recent successful edits and bindings can be undone.
+Undo never reuses a version. An empty history gives `nothing_to_undo`.
+Reset and open clear that history.
+
+Both `type` and `export` identify the expression in the canonical
+`session.spx` by one-based line and column. The conservative
+`dependencies` list names reachable functions by stable ID in declaration
+order. It can include the entire linked module for protocol dispatch.
+`binding: "definition"` means that no runtime object is retained. An export
+can include a failed contract outcome. Run its source with
+`semaprax interpret <file> --function session.eval`.
+
+### Controlling long requests
+
+Use `semaprax interpret --session-controlled` for asynchronous cancellation.
+It takes the same optional Project operands. Add an unsigned `timeout_ms` to
+a request to set a cooperative deadline. Zero skips the operation.
+To cancel, send `{"op":"cancel","request":"sha256:…"}` using the exact
+request-line digest, excluding LF. The reader matches only the oldest
+unsettled request. A late or unmatched cancellation gives `not_running`.
+A successful one replies with `cancelled` set to the digest. Replies stay
+in input order, including the refused original request with code
+`cancelled` or `timed_out`. Resume at the unchanged version.
+
+The reader queues up to eight frames and may wait for space before
+reading the next cancellation. The timer starts at execution. The
+interpreter checks between steps. Parsing, checking and Project loading
+can finish before a cancellation takes effect. The evaluator discards
+an interrupted candidate. This is a cooperative time budget, with no
+hard limit on wall time or compiler memory. The ordinary JSON mode
+still reads one request at a time.
 
 ## Semantics to know
 
@@ -114,8 +180,11 @@ semaprax interpret --session-json --project <semaprax.toml> --source <listed-pat
 Expressions use the selected source’s declarations and the aliases of its
 `use` lines. Both operands are required
 exactly once. `--source` is a path that the manifest lists under `sources`. The
-process may read that Project and its declared dependencies. No request can name
-a file, and nothing is written.
+process may read that Project and its declared dependencies. A Project edit must name an exact listed source with `path`, for example
+`{"op":"edit","at":1,"path":"src/core.spx","old":"n * 10","new":"n * 100"}`.
+Edits are private. Their combined source limit is 256 KiB per snapshot.
+A successful edit or undo lists the changed paths in `edited`. Nothing
+is written. The bound Project digest still describes the original files.
 
 `open` takes the place of `reset`. The other requests are the same.
 
@@ -168,6 +237,12 @@ semaprax interpret --session-json \
 The third and fourth replies have the values `421` and `13`.
 
 ## Evidence
+
+The [interactive edit comparison](../benchmarks/cross-language-v1/ailang/eval-session/README.md)
+covers the terminal, controlled and Project interfaces. These sessions
+run on the local host interpreter. They do not load browser projects,
+run native binaries or execute providers.
+
 
 `tests/projections/eval_session/project.rs` compares a Project session with a
 module composed by hand and with a fresh process, and covers unimported names,

@@ -643,6 +643,13 @@ without a file or an effect provider. With `--project`,
 `src/cli_driver/eval_session/project.rs` composes the module from one source of
 a Project. `src/project/program_link/session.rs` holds and digests the Project
 inputs for each request, joins them and extracts what the expression reaches.
+The session stores eight source snapshots for undo. Project edits affect
+only listed sources after the held revision check. The inspection module
+rechecks canonical exports and uses the linker's reachability rules for
+dependency IDs. The controlled session reader can cancel the oldest
+outstanding request. Only the evaluator can publish a candidate session,
+after the deadline and cancellation checks. Interpreter evaluation threads
+inherit the calling thread's deadline.
 One edit frame can [replace disjoint ranges](DIAGNOSTIC-WRITER-V1.md#several-replacements-in-one-frame)
 against a single base and request a full batch reply. The
 [local client](../scripts/check_edits/README.md) owns the explicit file

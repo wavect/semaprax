@@ -99,9 +99,9 @@ pub use program_link::evidence::{
 };
 pub(crate) use program_link::producer_projection;
 pub use program_link::{
-    overlay_sources, reached_yield, with_readable_project, with_session_inputs, without_unreached,
-    without_untested, JoinedSource, ProjectProgram, ProjectSessionEntry, ProjectSessionInputs,
-    ReadablePlaces,
+    overlay_sources, reached_yield, session_dependencies, with_readable_project,
+    with_session_inputs, without_unreached, without_untested, JoinedSource, ProjectProgram,
+    ProjectSessionEntry, ProjectSessionInputs, ReadablePlaces,
 };
 mod public_utf8_api;
 #[cfg(test)]

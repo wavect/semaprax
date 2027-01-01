@@ -1,19 +1,28 @@
 //! An expression session in the import environment of one Project source.
 //!
-//! The command line names the Project and the source; no request can. Each
+//! Only the command line selects the Project and expression source. Each
 //! request loads the Project again, compares it with the revision that `open`
 //! bound, and holds its files until the evaluation is done. The joined
 //! program is then written out as one explicit module, which takes the
 //! ordinary route of a session.
+//!
+//! An edit replaces text of a listed source in memory and never in its file.
+//! An edit or undo is kept only after the edited Project checks, every named
+//! value is computed again and the files are found unchanged.
 
 use super::{
-    admit_name, anonymous, check, compose, current, evaluate, exported, expression, fragments,
-    protocol, refused, rejected, rows, source_budget, Binding, Prepared, Protocol, ENTRY_ID,
-    PRINTABLE,
+    admit_name, anonymous, check, compose, current, describe_type, evaluate, export_value,
+    exported, expression, fragments, protocol, refused, rejected, replace_once, rows,
+    source_budget, Binding, Prepared, Protocol, ENTRY_ID, PRINTABLE, SOURCE,
 };
 use semaprax::project::{with_session_inputs, ProjectSessionEntry, ProjectSessionInputs};
 use serde_json::{json, Value};
+use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
+use std::sync::Arc;
+
+/// How many accepted `let` and `edit` requests `undo` can take back.
+const UNDO: usize = 8;
 
 const USAGE: &str =
     "--session-json with a Project requires exactly --project <semaprax.toml> --source <listed-path>";
@@ -46,6 +55,36 @@ pub(super) enum Request {
         ty: Option<String>,
         expr: String,
     },
+    Type {
+        at: u64,
+        #[serde(rename = "type", default)]
+        ty: Option<String>,
+        expr: String,
+    },
+    Export {
+        at: u64,
+        #[serde(rename = "type", default)]
+        ty: Option<String>,
+        expr: String,
+    },
+    Edit {
+        at: u64,
+        /// A path that the manifest lists under `sources`.
+        path: String,
+        old: String,
+        new: String,
+    },
+    Undo {
+        at: u64,
+    },
+}
+
+/// What `let` and `edit` change and `undo` restores.
+#[derive(Clone, Default)]
+struct State {
+    /// The whole text of each edited source, by its listed path.
+    edits: BTreeMap<String, Arc<str>>,
+    bindings: Vec<Binding>,
 }
 
 #[derive(Clone)]
@@ -53,9 +92,12 @@ pub(super) struct Session {
     manifest: PathBuf,
     source: String,
     version: u64,
-    /// The Project revision that the named values belong to.
+    /// The Project revision that the edits and named values belong to. It is
+    /// that of the files, without the edits.
     project: Option<String>,
-    bindings: Vec<Binding>,
+    state: Arc<State>,
+    /// Earlier states, the most recent last.
+    history: VecDeque<Arc<State>>,
 }
 
 /// The session that the operands after `--session-json` select.
@@ -91,7 +133,8 @@ pub(super) fn select(operands: &[String]) -> Result<Session, u8> {
         source,
         version: 0,
         project: None,
-        bindings: Vec::new(),
+        state: Arc::default(),
+        history: VecDeque::new(),
     })
 }
 
@@ -107,57 +150,162 @@ impl Protocol for Session {
         let (Request::Open { at, .. }
         | Request::Let { at, .. }
         | Request::Eval { at, .. }
-        | Request::Module { at, .. }) = &request;
+        | Request::Module { at, .. }
+        | Request::Type { at, .. }
+        | Request::Export { at, .. }
+        | Request::Edit { at, .. }
+        | Request::Undo { at }) = &request;
         current(*at, self.version)?;
         match request {
             Request::Open { project, .. } => self.open(project),
-            Request::Let { name, ty, expr, .. } => {
-                let binding = Binding { name, ty, expr };
-                admit_name(&self.bindings, &binding)?;
-                let answer = self.bound(|inputs| evaluate(&self.prepare(inputs, &binding)?))?;
-                if answer["status"] == "ok" {
-                    self.bindings.push(binding);
-                    self.version += 1;
-                }
-                Ok(answer)
-            }
-            Request::Eval { ty, expr, .. } => {
-                let last = anonymous(ty, expr);
-                self.bound(|inputs| evaluate(&self.prepare(inputs, &last)?))
-            }
+            Request::Let { name, ty, expr, .. } => self.define(Binding { name, ty, expr }),
+            Request::Eval { ty, expr, .. } => self.answer(ty, expr, evaluate),
             Request::Module { ty, expr, .. } => {
-                let last = anonymous(ty, expr);
-                self.bound(|inputs| Ok(exported(&self.prepare(inputs, &last)?)))
+                self.answer(ty, expr, |prepared| Ok(exported(prepared)))
             }
+            Request::Type { ty, expr, .. } => self.answer(ty, expr, describe_type),
+            Request::Export { ty, expr, .. } => self.answer(ty, expr, export_value),
+            Request::Edit { path, old, new, .. } => self.edit(path, &old, &new),
+            Request::Undo { .. } => self.undo(),
         }
     }
 }
 
 impl Session {
-    /// Bind the session to the present Project and drop every named value.
+    /// Bind the session to the present Project. Every edit, named value and
+    /// earlier state is dropped.
     fn open(&mut self, expected: Option<String>) -> Result<Value, Value> {
-        let mut candidate = self.clone();
-        candidate.bindings.clear();
-        let (revision, warnings) = candidate.held(|inputs| {
+        let state = State::default();
+        let (revision, warnings) = self.held(|inputs| {
             if let Some(expected) = &expected {
                 unchanged(expected, inputs)?;
             }
-            source_budget(candidate.base(inputs)?)?;
-            inputs.check().map_err(|errors| rejected(&errors))?;
-            let prepared = candidate.prepare(inputs, &anonymous(None, "0".to_owned()))?;
+            let prepared = self.admit(inputs, &state)?;
             Ok((inputs.revision().to_owned(), rows(&prepared.warnings)))
         })?;
-        candidate.project = Some(revision);
-        candidate.version += 1;
-        *self = candidate;
+        self.project = Some(revision);
+        self.state = Arc::new(state);
+        self.history.clear();
+        self.version += 1;
         Ok(json!({"status":"ok", "source_path":self.source, "diagnostics":warnings}))
     }
 
-    /// Run `operation` on the Project that `open` bound, and on no other.
-    fn bound(
+    /// Answer a request that changes nothing.
+    fn answer(
         &self,
-        operation: impl FnOnce(&ProjectSessionInputs<'_>) -> Result<Value, Value>,
+        ty: Option<String>,
+        expr: String,
+        reply: impl FnOnce(&Prepared) -> Result<Value, Value>,
     ) -> Result<Value, Value> {
+        let last = anonymous(ty, expr);
+        self.bound(|inputs| {
+            let inputs = edited(inputs, &self.state)?;
+            reply(&self.prepare(&inputs, &self.state.bindings, &last)?)
+        })
+    }
+
+    fn define(&mut self, binding: Binding) -> Result<Value, Value> {
+        let answer = self.bound(|inputs| {
+            admit_name(&self.state.bindings, &binding)?;
+            let inputs = edited(inputs, &self.state)?;
+            evaluate(&self.prepare(&inputs, &self.state.bindings, &binding)?)
+        })?;
+        if answer["status"] == "ok" {
+            let mut next = State::clone(&self.state);
+            next.bindings.push(binding);
+            self.accept(next);
+        }
+        Ok(answer)
+    }
+
+    fn edit(&mut self, path: String, old: &str, new: &str) -> Result<Value, Value> {
+        let (next, mut answer) = self.bound(|inputs| {
+            if old.len() > SOURCE || new.len() > SOURCE {
+                return Err(refused(
+                    "source_limit",
+                    format!("`old` and `new` have at most {SOURCE} bytes each"),
+                ));
+            }
+            let before = edited(inputs, &self.state)?;
+            let text = replace_once(listed(&before, &path)?, old, new)?;
+            let mut next = State::clone(&self.state);
+            if text == listed(inputs, &path)? {
+                // The source is again as its file has it.
+                next.edits.remove(&path);
+            } else {
+                next.edits.insert(path.clone(), text.into());
+            }
+            if next.edits.values().map(|text| text.len()).sum::<usize>() > SOURCE {
+                return Err(refused(
+                    "source_limit",
+                    format!("the edited sources exceed {SOURCE} bytes together"),
+                ));
+            }
+            let answer = self.replay(inputs, &next)?;
+            Ok((next, answer))
+        })?;
+        answer["source_path"] = json!(path);
+        if answer["status"] == "ok" {
+            self.accept(next);
+        }
+        Ok(answer)
+    }
+
+    /// Go back to the state before the last accepted `let` or `edit`. The
+    /// version still increases, so no request for a former one becomes valid.
+    fn undo(&mut self) -> Result<Value, Value> {
+        let (previous, answer) = self.bound(|inputs| {
+            let Some(previous) = self.history.back() else {
+                return Err(refused(
+                    "nothing_to_undo",
+                    "the session keeps no earlier state",
+                ));
+            };
+            let answer = self.replay(inputs, previous)?;
+            Ok((Arc::clone(previous), answer))
+        })?;
+        if answer["status"] == "ok" {
+            self.history.pop_back();
+            self.state = previous;
+            self.version += 1;
+        }
+        Ok(answer)
+    }
+
+    fn accept(&mut self, next: State) {
+        if self.history.len() == UNDO {
+            self.history.pop_front();
+        }
+        self.history
+            .push_back(std::mem::replace(&mut self.state, Arc::new(next)));
+        self.version += 1;
+    }
+
+    /// Check `state` and compute all its named values. The entry's own value
+    /// says nothing about them, so the reply leaves it out.
+    fn replay(&self, inputs: &ProjectSessionInputs<'_>, state: &State) -> Result<Value, Value> {
+        let mut answer = evaluate(&self.admit(&edited(inputs, state)?, state)?)?;
+        if let Some(fields) = answer.as_object_mut() {
+            fields.remove("type");
+            fields.remove("value");
+        }
+        answer["edited"] = json!(state.edits.keys().collect::<Vec<_>>());
+        Ok(answer)
+    }
+
+    /// Check the Project by itself, and then with an entry that binds every
+    /// named value of `state`. `inputs` already have its edits.
+    fn admit(&self, inputs: &ProjectSessionInputs<'_>, state: &State) -> Result<Prepared, Value> {
+        source_budget(listed(inputs, &self.source)?)?;
+        inputs.check().map_err(|errors| rejected(&errors))?;
+        self.prepare(inputs, &state.bindings, &anonymous(None, "0".to_owned()))
+    }
+
+    /// Run `operation` on the Project that `open` bound, and on no other.
+    fn bound<T>(
+        &self,
+        operation: impl FnOnce(&ProjectSessionInputs<'_>) -> Result<T, Value>,
+    ) -> Result<T, Value> {
         let Some(revision) = &self.project else {
             return Err(refused("no_module", "send `open` first"));
         };
@@ -177,24 +325,16 @@ impl Session {
             .map_err(|errors| rejected(&errors))?
     }
 
-    fn base<'a>(&self, inputs: &'a ProjectSessionInputs<'_>) -> Result<&'a str, Value> {
-        inputs.source(&self.source).ok_or_else(|| {
-            refused(
-                "unknown_source",
-                format!("semaprax.toml lists no source `{}`", self.source),
-            )
-        })
-    }
-
     fn prepare(
         &self,
         inputs: &ProjectSessionInputs<'_>,
+        bindings: &[Binding],
         last: &Binding,
     ) -> Result<Prepared, Value> {
         fragments(last)?;
-        let base = self.base(inputs)?;
+        let base = listed(inputs, &self.source)?;
         // As in a standalone session, the checker names the type first.
-        let source = compose(base, &self.bindings, last, "i64", "0");
+        let source = compose(base, bindings, last, "i64", "0");
         let entry = self.link(inputs, &source)?;
         let (program, resolved, _) = check(&entry.source)?;
         let ty = entry
@@ -211,7 +351,7 @@ impl Session {
                 program,
             });
         }
-        let source = compose(base, &self.bindings, last, &ty, &last.name);
+        let source = compose(base, bindings, last, &ty, &last.name);
         let entry = self.link(inputs, &source)?;
         let (program, _, _) = check(&entry.source)?;
         Ok(Prepared {
@@ -233,10 +373,36 @@ impl Session {
         // function declares no effects. After linking, check() also rejects
         // any permit in the standalone program before it can be evaluated.
         source_budget(text)?;
-        inputs
+        let mut entry = inputs
             .link(&self.source, text, ENTRY_ID)
-            .map_err(|errors| rejected(&errors))
+            .map_err(|errors| rejected(&errors))?;
+        entry.source = super::inspection::file_text(&entry.source)?;
+        Ok(entry)
     }
+}
+
+fn listed<'a>(inputs: &'a ProjectSessionInputs<'_>, path: &str) -> Result<&'a str, Value> {
+    inputs.source(path).ok_or_else(|| {
+        refused(
+            "unknown_source",
+            format!("semaprax.toml lists no source `{path}`"),
+        )
+    })
+}
+
+/// `inputs` with the edits of `state` in place of the files.
+fn edited<'a>(
+    inputs: &ProjectSessionInputs<'a>,
+    state: &State,
+) -> Result<ProjectSessionInputs<'a>, Value> {
+    // Not expected: `edit` keeps listed paths only, and the bound revision
+    // covers the manifest that lists them.
+    inputs.with_edits(&state.edits).ok_or_else(|| {
+        refused(
+            "unknown_source",
+            "semaprax.toml lists no such edited source",
+        )
+    })
 }
 
 fn unchanged(expected: &str, inputs: &ProjectSessionInputs<'_>) -> Result<(), Value> {

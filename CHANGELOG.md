@@ -1,3 +1,9 @@
+## Interactive expressions
+
+- [Edit, inspect, undo and export](docs/EVAL-SESSION-V1.md#try-a-session)
+  checked expressions against a module or Project. The controlled JSON
+  interface supports cancellation and deadlines (#4130).
+
 ## Nested library publication
 
 - [Publish a library over other libraries](docs/PACKAGE-PUBLISH-V1.md#publish-a-library-over-other-libraries)

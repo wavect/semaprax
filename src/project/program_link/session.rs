@@ -4,8 +4,10 @@
 //! A session adds one function to a copy of a selected source. The join then
 //! gives that function the imports of its module and nothing else, and the
 //! part of the program that it reaches is written out as one explicit module.
-//! No file is changed.
+//! A session may also hold edited texts of listed sources. They stand in for
+//! the held ones in memory only. No file is changed.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -26,6 +28,8 @@ pub struct ProjectSessionInputs<'a> {
     inputs: &'a Inputs,
     root: &'a Path,
     revision: String,
+    /// Texts that stand in for listed sources, by path.
+    edits: BTreeMap<String, Arc<str>>,
 }
 
 /// A function of a selected source with what it reaches, as one module.
@@ -60,6 +64,7 @@ pub fn with_session_inputs<T>(
             inputs,
             root: &held.root,
             revision: revision(inputs),
+            edits: BTreeMap::new(),
         })
     })
 }
@@ -84,23 +89,54 @@ fn unjoined() -> Refusal {
     )]
 }
 
-impl ProjectSessionInputs<'_> {
-    /// The digest of the manifest and every source, dependencies included.
+impl<'a> ProjectSessionInputs<'a> {
+    /// The digest of the manifest and every held source, dependencies
+    /// included. Edited texts are not part of it.
     pub fn revision(&self) -> &str {
         &self.revision
     }
 
-    /// The text of the source that the manifest lists as `path`.
-    pub fn source(&self, path: &str) -> Option<&str> {
-        let listed = self.inputs.manifest.sources().iter().any(|own| own == path);
-        let mut sources = self.inputs.sources.iter().filter(|_| listed);
-        sources
-            .find(|source| source.path == path)
-            .map(|source| source.source.as_str())
+    /// The same held inputs with exactly `edits` in place of listed sources.
+    /// `None` where the manifest does not list one of the paths.
+    pub fn with_edits(
+        &self,
+        edits: &BTreeMap<String, Arc<str>>,
+    ) -> Option<ProjectSessionInputs<'a>> {
+        if !edits.keys().all(|path| self.listed(path)) {
+            return None;
+        }
+        Some(ProjectSessionInputs {
+            inputs: self.inputs,
+            root: self.root,
+            revision: self.revision.clone(),
+            edits: edits.clone(),
+        })
     }
 
-    /// The ordinary check of the unchanged Project. The refusals of the scalar
-    /// profile are none here, because the sources are joined.
+    fn listed(&self, path: &str) -> bool {
+        self.inputs.manifest.sources().iter().any(|own| own == path)
+    }
+
+    /// The text of the source that the manifest lists as `path`.
+    pub fn source(&self, path: &str) -> Option<&str> {
+        if !self.listed(path) {
+            return None;
+        }
+        let mut sources = self.inputs.sources.iter();
+        sources
+            .find(|source| source.path == path)
+            .map(|source| self.text(source))
+    }
+
+    /// The edited text of `source`, or the held one.
+    fn text<'s>(&'s self, source: &'s SemanticWorkspaceSource) -> &'s str {
+        self.edits
+            .get(&source.path)
+            .map_or(source.source.as_str(), |text| &**text)
+    }
+
+    /// The ordinary check of the Project without a session entry. The refusals
+    /// of the scalar profile are none here, because the sources are joined.
     pub fn check(&self) -> Result<(), Vec<Diagnostic>> {
         match build::build_owned(&self.inputs.manifest, self.sources(None)) {
             Err(errors) if !ProjectProgram::may_follow(&errors) => Err(errors),
@@ -146,7 +182,7 @@ impl ProjectSessionInputs<'_> {
             .map(|source| {
                 let text = match changed {
                     Some((path, text)) if path == source.path => text,
-                    _ => source.source.as_str(),
+                    _ => self.text(source),
                 };
                 SemanticWorkspaceSource::new(source.path.clone(), text.to_owned())
             })

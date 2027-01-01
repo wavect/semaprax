@@ -11,6 +11,10 @@ use crate::ast::Program;
 /// `exports` do not need. A program has a `main`; one that no export needs is
 /// empty here, and the package does not offer it.
 pub(super) fn reached(program: &Program, exports: &[String]) -> Program {
+    selected(program, exports, true)
+}
+
+pub(super) fn selected(program: &Program, exports: &[String], keep_main: bool) -> Program {
     let mut kept = program.clone();
     // These name functions by other means than their spelling.
     if !program.protocols.is_empty()
@@ -46,8 +50,9 @@ pub(super) fn reached(program: &Program, exports: &[String]) -> Program {
     }
     kept.types
         .retain(|declaration| names.contains(&declaration.name));
-    kept.functions
-        .retain(|function| function.name == "main" || names.contains(&function.name));
+    kept.functions.retain(|function| {
+        (keep_main && function.name == "main") || names.contains(&function.name)
+    });
     if !names.contains("main") {
         for main in kept.functions.iter_mut().filter(|item| item.name == "main") {
             let stable_id = main.stable_id.clone();

@@ -133,6 +133,30 @@ contract.
 Serialized plans and graphs are proof data. They grant no execution, source,
 filesystem, process, publication, or ABI authority.
 
+## Graph v87 and a separate byte reader
+
+Graph v87 covers a single-file program that moves a nested byte payload into
+a helper and reads it there (#4011). The [example](../scripts/verification_audit/ownership/flat_helper.spx)
+uses `byte_get(bytes_as_slice(value), 0usize)`. The helper owns `value`.
+Its read does not borrow from the caller after the transfer. No view escapes.
+
+The selector in [direct_byte_read.rs](../src/graph/nested_owned/direct_byte_read.rs)
+requires nested owned storage and at least one separate reader. Every
+loan-bearing function must have one owned `Bytes` parameter, optional
+scalar parameters, a scalar result and no nested storage or contracts.
+The borrowed call at argument zero and the slice view must have the same
+unprojected root and no parent. The view must be the actual operand of
+the byte read. A named view, unrelated loan or additional projected loan
+falls outside this profile.
+
+Only the complete ordered functions of the retained program may select
+this profile. Full HIR, loan, byte-capacity and cleanup checks apply. The
+graph contains the existing loan and cleanup plans, including guards and
+exit order. Detached parts, foreign function lists, generic instances,
+imports and effectful functions cannot use this selector. Frozen evidence
+and legacy projection routes refuse v87. Ordinary projected nested reads
+retain v27. The new selector grants no workspace or host ABI authority.
+
 ## Runtime lowering
 
 The reference interpreter, native C11 backend, and Core Wasm backend consume

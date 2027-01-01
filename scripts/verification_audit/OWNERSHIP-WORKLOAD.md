@@ -1,7 +1,7 @@
 # Check nested moves and early return across targets
 
 The seven [focused checks](ownership-macos.json) passed on macOS arm64 with
-development compiler digest `c8b56e201844` and Node 24.15.0. All three
+development compiler digest `2a5b368b7df5` and Node 24.15.0. All three
 targets returned 82. The admitted ownership rules are unchanged (#3986).
 
 ```sh
@@ -35,12 +35,28 @@ check is named on stderr and exits one.
 - Node must refuse the program with two live `Bytes` entries and complete four
   calls in one instance with three. Owned entries therefore cannot accumulate.
 
+## Read after transfer
+
+Add `--flat-helper` to run [the other placement](ownership/flat_helper.spx).
+Before #4011 the interpreter returned 82 but graph export refused this program
+with `SPX-G410`. The [six checks](ownership-helper-macos.json) passed with
+the same development compiler as the original workload. Both programs return
+82 on all three targets. [Graph v87](../../docs/NESTED-OWNED-BYTE-RECORDS-V1.md#graph-v87-and-a-separate-byte-reader)
+reports the helper's two related loans on its owned parameter. The original
+program still selects v27. Use `context` with `--direction forward` for the
+bounded v2 context. The older context refuses the combination.
+
+Two [integration tests](../../tests/cleanup_backends/shared_loan_source.rs)
+passed when compiled directly against that build. They exercise changed
+graph bytes, forged HIR, reversed cleanup order, unsupported sibling loans,
+the frozen evidence refusal and retained v27 output. The private Rust test
+for detached, incomplete and native function sets has not been run.
+
 ## Limits
 
 - The graph gives planned cleanup order. The check observes no individual
-  drop at run time. Reads occur on the projected fields before transfer.
-  Moving the read into `consume` introduces a different loan on its parameter
-  that the nested graph projection rejects with `SPX-G410`.
+  drop at run time. The caller reads the projected fields before transfer
+  in the original workload. The helper variant reads after transfer.
 - The interpreter and native runs compare values only. Native allocation
   settlement for nested records is covered by
   `tests/owned_data/nested_owned_record_runtime.rs`.

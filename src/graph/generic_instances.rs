@@ -114,6 +114,12 @@ pub(super) fn legacy_graph_json(
             "lexical Copy discard requires Graph v84",
         ));
     }
+    if nested_owned::requires_direct_byte_read(program) {
+        return Err(Diagnostic::io(
+            "SPX-G410",
+            "nested owned records with direct helper byte reads require Graph v87",
+        ));
+    }
     ordinary_inner_graph_json(
         program,
         source_revision,

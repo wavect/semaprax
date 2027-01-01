@@ -11,6 +11,10 @@ use crate::hir::{PlaceProjection, ResolvedFunction, ResolvedProgram};
 
 pub(super) use super::retained_authority::RetainedAuthority;
 
+#[path = "nested_owned/direct_byte_read.rs"]
+mod direct_byte_read;
+pub(super) use direct_byte_read::requires as requires_direct_byte_read;
+
 pub(super) fn nested_cleanup_graph_schema<'a>(
     program: Option<&ResolvedProgram>,
     functions: impl IntoIterator<Item = &'a ResolvedFunction>,
@@ -115,6 +119,12 @@ pub(super) fn nested_cleanup_graph_schema<'a>(
                     })?;
                     crate::hir::validate(program)?;
                     return Ok(Some("semaprax.graph.v34"));
+                }
+                // Only the complete current program can replace this refusal.
+                if let Some(program) = program {
+                    if direct_byte_read::authenticate(program, &functions)? {
+                        return Ok(Some(direct_byte_read::SCHEMA));
+                    }
                 }
                 return Err(composition_error(
                     "nested owned-record Graph composition contains a loan that is not an exactly authenticated nested projected Bytes loan",
@@ -723,6 +733,7 @@ pub(super) fn graph_schema_includes_modern_composite_facts(schema: &str) -> bool
             | "semaprax.graph.v84"
             | "semaprax.graph.v85"
             | super::byte_partition::SCHEMA
+            | direct_byte_read::SCHEMA
             | "semaprax.graph.v77"
             | "semaprax.graph.v75"
     )
@@ -773,6 +784,7 @@ pub(super) fn graph_schema_includes_loans(schema: &str) -> bool {
             | "semaprax.graph.v84"
             | "semaprax.graph.v85"
             | super::byte_partition::SCHEMA
+            | direct_byte_read::SCHEMA
             | "semaprax.graph.v77"
             | "semaprax.graph.v75"
     )
@@ -821,6 +833,7 @@ pub(super) fn graph_schema_includes_projected_provenance(schema: &str) -> bool {
             | "semaprax.graph.v84"
             | "semaprax.graph.v85"
             | super::byte_partition::SCHEMA
+            | direct_byte_read::SCHEMA
             | "semaprax.graph.v77"
             | "semaprax.graph.v75"
     )
@@ -829,6 +842,7 @@ pub(super) fn graph_schema_includes_projected_provenance(schema: &str) -> bool {
 pub(super) fn rejected_evidence_schema(schema: &str) -> Option<Diagnostic> {
     let message = match schema {
         super::byte_partition::SCHEMA => "byte partition graph is outside this evidence flow's admission",
+        direct_byte_read::SCHEMA => "nested owned records composed with direct helper byte reads select `semaprax.graph.v87`, which is outside this evidence flow's admission",
         "semaprax.graph.v85" => { "scoped Vec field source forms select `semaprax.graph.v85`, which is outside this evidence flow's admission" }
         "semaprax.graph.v75" => {
             "scoped Vec field reads select `semaprax.graph.v75`, which is outside this evidence flow's admission"

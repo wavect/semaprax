@@ -521,3 +521,84 @@ fn forward(slice: borrow Slice<u8>, text: borrow str) -> i64 {
     let report = diagnostics(source);
     assert!(report.is_empty(), "{report:?}");
 }
+
+#[test]
+fn flat_helper_graph_replays_the_actual_owner_and_rejects_relabeling() {
+    use semaprax::{graph, hir};
+    let checked = semaprax::check(
+        include_str!("../../scripts/verification_audit/ownership/flat_helper.spx"),
+        "flat_helper.spx",
+    )
+    .unwrap();
+    let json = graph::to_json(&checked).unwrap();
+    assert!(json.starts_with(r#"{"schema":"semaprax.graph.v87""#));
+    graph::verify_json(&checked, &json).unwrap();
+    assert_eq!(
+        graph::reject_evidence_schema("semaprax.graph.v87")
+            .unwrap_err()
+            .code,
+        "SPX-G410"
+    );
+    assert_eq!(
+        graph::to_legacy_json(&checked).unwrap_err()[0].code,
+        "SPX-G410"
+    );
+    let mut bad_cleanup = hir::resolve(&checked).unwrap();
+    let discard = bad_cleanup
+        .functions
+        .iter_mut()
+        .find(|f| f.id.as_str() == "audit.discard")
+        .unwrap();
+    discard.cleanup_plan.exits[0].finalize_in_order.reverse();
+    assert!(hir::validate(&bad_cleanup).is_err());
+    let mut resolved = hir::resolve(&checked).unwrap();
+    let helper = resolved
+        .functions
+        .iter_mut()
+        .find(|f| f.id.as_str() == "audit.consume")
+        .unwrap();
+    let loan = &mut helper.loan_plan.loans[0];
+    assert!(loan.origin.projections.is_empty());
+    let root = format!(r#""root":"{}""#, loan.origin.root.as_str());
+    for forged in [
+        json.replacen("semaprax.graph.v87", "semaprax.graph.v27", 1),
+        json.replacen(&root, r#""root":"foreign""#, 1),
+        json.replacen("core.bytes.drop", "forged.drop", 1),
+    ] {
+        assert_ne!(json, forged);
+        assert_eq!(
+            graph::verify_json(&checked, &forged).unwrap_err()[0].code,
+            "SPX-G411"
+        );
+    }
+    loan.origin.root = helper.result_id.clone();
+    assert!(hir::validate(&resolved).is_err());
+    let projected = semaprax::check(
+        include_str!("../../scripts/verification_audit/ownership/valid.spx"),
+        "projected.spx",
+    )
+    .unwrap();
+    assert!(graph::to_json(&projected)
+        .unwrap()
+        .starts_with(r#"{"schema":"semaprax.graph.v27""#));
+}
+
+#[test]
+fn flat_helper_graph_refuses_unrelated_or_projected_loan_shapes() {
+    let source = include_str!("../../scripts/verification_audit/ownership/flat_helper.spx");
+    for extra in [
+        r#"@id("other.measure") fn measure(value: own Bytes) -> usize {
+            byte_len(bytes_as_slice(value))
+        }"#,
+        r#"@id("other.projected") fn projected(packet: own Envelope) -> usize {
+            byte_len(bytes_as_slice(packet.left.payload))
+        }"#,
+    ] {
+        let input = format!("{source}\n{extra}\n");
+        let ast = semaprax::check(&input, "outside-profile.spx").unwrap();
+        assert_eq!(
+            semaprax::graph::to_json(&ast).unwrap_err()[0].code,
+            "SPX-G410"
+        );
+    }
+}

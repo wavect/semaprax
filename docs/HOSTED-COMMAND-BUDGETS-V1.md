@@ -606,9 +606,14 @@ write and a stalled Wasm host with a child.
 
 ### Windows job containment
 
-Status: implemented, not yet run on a Windows host (#3959). The deadline,
-grants, budgets, pipe limits, receipts and exit codes are those above. These
-points differ:
+The [focused Windows run](https://github.com/wavect/semaprax/actions/runs/53096130527/job/164418435300)
+at `21893ad951` passed eight platform tests, both frontend builds and four
+applicable command regressions on Windows Server 2025 (#3959, #4009).
+Two Unix-only cases were skipped. The unpublished full toolchain exercised
+job containment. The public CLI refused deadlines before reading inputs.
+
+Deadlines, grants, budgets, pipe limits, receipts and exit codes follow the
+rules above. Windows uses the following process controls.
 
 - The worker is created inside a job object, so no process runs before
   containment. Compilers, programs and Node join the same job and cannot

@@ -1,7 +1,8 @@
 # Bounded expansion and ordered aggregation
 
 Local measurements on Apple silicon with the changes for #4075 and #4082
-over `f984b012e6`. These compare two SEMAPRAX implementations of each
+at `dd362adf75`. For the optimized version see [capacity checks](#capacity-checks).
+These compare two SEMAPRAX implementations of each
 workload. No AILANG executable was timed.
 
 [AILANG takeFlatMap](https://github.com/sunholo-data/ailang/blob/3758df99eab3f65d2007e5517a52a3962e86d8c4/std/list.ail#L289-L298)
@@ -71,3 +72,34 @@ handled these inputs. The Wasm key comparison count is unknown.
 
 Compare byte counts within each column only. These are instrumented
 workloads, with no inference about general speed or process memory.
+
+## Capacity checks
+
+Run `python3 -IB "$study/preflight.py"` with the same environment and
+the Git object for `dd362adf75` available. The probe reads the original
+module from that commit and checks both versions with the same tools.
+Every row builds 64 input keys. Validation rows omit value construction
+and aggregation. They include input setup, which takes the same work in
+both versions. The final three rows include value construction, aggregation
+and verification of every output. The loop assumes valid inputs.
+
+| Workload | Version | Interpreter steps | Interpreter peak B | Native peak B | Native key comparisons | Wasm arena B |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 64 keys, 64 slots | Before | 3,185 | 74,632 | 2,144 | 441 | 9,248 |
+| 64 keys, 64 slots | After | 1,132 | 55,936 | 512 | 0 | 1,024 |
+| 8 repeating keys, 8 slots | Before | 2,513 | 74,632 | 736 | 252 | 1,952 |
+| 8 repeating keys, 8 slots | After | 2,516 | 55,936 | 736 | 252 | 1,952 |
+| 64 keys, 8 slots | Before | 2,961 | 74,632 | 736 | 252 | 1,952 |
+| 64 keys, 8 slots | After | 1,414 | 55,936 | 736 | 32 | 1,952 |
+| Full build, 64 keys | Before | 8,109 | 74,728 | 2,656 | 882 | 10,272 |
+| Full build, 64 keys | After | 6,056 | 56,032 | 2,656 | 441 | 10,272 |
+| Full build, 64 keys | Loop | 6,000 | 66,200 | 2,656 | 441 | 10,272 |
+
+Capacity at least equal to the row count proves all keys fit, even if every
+key is distinct. The complete 64-key build used 25% fewer interpreter steps
+and half as many native key comparisons. The native peak for that build
+stayed the same because the output map still has to exist. When only eight
+keys fit, the ninth distinct key proves failure. Further keys cannot alter
+that status. The valid duplicate-heavy case still needs a complete scan
+and paid three additional interpreter steps. Interpreter peak includes
+execution bookkeeping and can vary independently of the collection data.

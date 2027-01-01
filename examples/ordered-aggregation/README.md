@@ -7,7 +7,9 @@ present. The combiner runs only on later occurrences, in input order.
 
 `build(keys, values, capacity, combine)` borrows parallel integer vectors.
 It accepts up to 4,096 rows and a distinct-key capacity of 0 through 4,096.
-The first pass checks distinct keys in a temporary map. That map leaves
+After checking the lengths and limits, `build` skips distinct-key checks when
+capacity covers the row count. Otherwise it checks keys in a temporary map
+and stops on the first new key beyond capacity. The temporary map leaves
 scope before the result map is built. No callback runs before validation
 succeeds, and each update transfers the existing map to `map_set`.
 
@@ -33,4 +35,4 @@ division by zero from overflow to detect a traversal starting at the first
 inserted key instead of the lowest key. It repeats failures on one instance.
 
 [Comparison with ordinary loops](../../benchmarks/cross-language-v1/ailang/collections/README.md)
-quantifies the extra work of rejecting invalid input before the first callback.
+quantifies the cost of checking capacity and the savings when every row fits.

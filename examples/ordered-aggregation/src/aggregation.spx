@@ -13,7 +13,18 @@ record Outcome {
 fn validate(keys: borrow Vec<i64>, value_len: usize, capacity: usize) -> i64
 {
     let n = vec_len<i64>(keys);
-    if n > 4096usize || n != value_len || capacity > 4096usize { 1 } else { let mut seen: Map<i64, i64> = map_new<i64, i64>(capacity); let mut i = 0usize; let mut valid = true; while i < n { let key = vec_get<i64>(keys, i); if !map_has<i64, i64>(seen, key) { if map_len<i64, i64>(seen) == capacity { valid = false; } else { seen = map_set<i64, i64>(seen, key, 0); } } i = i + 1usize; 0 } if valid { 0 } else { 2 } }
+    if n > 4096usize || n != value_len || capacity > 4096usize { return 1; }
+    // Even an all-distinct input fits. Check shape before taking this route.
+    if n <= capacity { return 0; }
+    let mut seen: Map<i64, i64> = map_new<i64, i64>(capacity);
+    let mut i = 0usize;
+    while i < n {
+        let key = vec_get<i64>(keys, i);
+        if !map_has<i64, i64>(seen, key) { if map_len<i64, i64>(seen) == capacity { return 2; } seen = map_set<i64, i64>(seen, key, 0); }
+        i = i + 1usize;
+        0
+    }
+    0
 }
 
 @id("ordered.aggregation.build")

@@ -4,6 +4,8 @@
   up to a requested prefix without allocating a group (#4075).
 - [Aggregate repeated keys](examples/ordered-aggregation/README.md)
   in input order and check capacity before the first callback (#4082).
+  Skip the temporary map when all rows fit and stop checking at the first
+  excess key (#4089).
 - Format floating fields from imported functions and nested Copy records
   in one expression (#4078, #4084).
 - Opt into [SPX-LINT024](docs/LINT-V1.md#missing-data-that-becomes-an-empty-success)

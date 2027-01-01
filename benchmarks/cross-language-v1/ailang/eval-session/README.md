@@ -57,3 +57,52 @@ do not establish a speed advantage across workloads. The JSON report
 includes per-run timings and SHA-256 digests of the executable, script and
 input files. The [protocol](../../../../docs/EVAL-SESSION-V1.md) documents
 limits, edit history and cooperative cancellation.
+
+## Edit and evaluate in one request
+
+Use [`edit_eval`](../../../../docs/EVAL-SESSION-V1.md#project-sessions)
+to keep a change only when its result succeeds. Replay, evaluation and
+the final loader recheck share one held Project revision. The compiler
+links the replay entry directly because its final value is always the
+compiler's own zero. For the expression it tries a printable annotation
+or `i64` first. The checked binding must have that exact type. A miss
+falls back to normal type discovery and can add a link.
+
+```sh
+python3 -IB benchmarks/cross-language-v1/ailang/eval-session/combined.py \
+  --compiler "$SPX" --scratch "$WORK" --repeats 12
+```
+
+The [local measurements](combined-macos-arm64.json) include fixture and
+script digests, all samples and per-edit percentiles. The optimized compiler
+on macOS arm64 used release opt-level 2, 64 codegen units and LTO off.
+Its executable digest was
+`sha256:f21ec2d45277e60c574d3ffbd69b1a5c800ab6aa1b04df36c2be57dd355c4fb0`.
+
+All four timed expressions return `i64`. The contract edit now uses a
+valid call. Refused calls and fallback types are checked separately.
+The 16-module fixture extends the five-module shop with a linked chain
+of 264 functions. Each of the six orders of the three methods ran twice,
+with reversed workload order on the second pass. The table pools 48
+edits per row. Time is in milliseconds. Bytes cover four edits, and RSS
+is the largest observed peak of any individual child in KiB.
+
+| Modules | Method | Edit p50 | Edit p95 | Open p50 | Two bindings p50 | Bytes | Max RSS |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 5 | combined | 12.28 | 14.06 | 15.41 | 14.35 | 2,649 | 35,664 |
+| 5 | separate | 17.81 | 20.36 | 15.58 | 14.27 | 4,085 | 35,776 |
+| 5 | cold | 33.53 | 36.18 | — | — | 11,509 | 33,552 |
+| 16 | combined | 93.88 | 96.57 | 76.94 | 90.98 | 2,649 | 44,448 |
+| 16 | separate | 126.57 | 129.77 | 76.85 | 91.19 | 4,085 | 44,704 |
+| 16 | cold | 107.91 | 113.01 | — | — | 12,255 | 39,936 |
+
+The cold method includes three process launches and uses precomputed
+exports, as in the earlier comparison. Separate requests and combined
+requests use this same executable. Each checks the edited Project once.
+For these results the combined method needs one load and two entry links,
+versus two loads and three links for separate requests. These are counts
+from the code paths. File authentication, rechecking and reads are included
+in the timings. As a separate reference, reading the warm files once from
+Python took 0.078 and 0.232 ms at the median. No time was
+subtracted. This local result does not predict speed on a different
+machine or when type discovery needs the fallback.

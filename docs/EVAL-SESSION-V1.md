@@ -62,7 +62,7 @@ version 0. Unknown fields are refused.
 `let`, `eval`, `type`, `export` and `module` take an optional `type`, written as in a `let`
 annotation. Use it where the language needs a declared type, as for `Some(1)`.
 
-Each successful `reset`, `open`, `let`, `edit` or `undo` advances the version
+Each successful `reset`, `open`, `let`, `edit`, `edit_eval` or `undo` advances the version
 by one. Rejected changes preserve it. A
 request with another version is refused with `stale_version` and the reply
 gives the current one.
@@ -186,7 +186,23 @@ Edits are private. Their combined source limit is 256 KiB per snapshot.
 A successful edit or undo lists the changed paths in `edited`. Nothing
 is written. The bound Project digest still describes the original files.
 
-`open` takes the place of `reset`. The other requests are the same.
+`open` takes the place of `reset`. Project JSON sessions also accept
+`edit_eval`. Use it to keep a change only when the expression succeeds.
+For example, after opening the shop fixture with `--source src/quote.spx`,
+send this line to change a dependency and compute a new quote.
+
+```json
+{"op":"edit_eval","at":1,"path":"src/core.spx","old":"n * 10","new":"n * 100","expr":"total(Figure::Box { width: 6, height: 7 })"}
+```
+
+The reply includes the `eval` result (`4201`), `source_path` and `edited`.
+An optional `type` works as in `eval`. The session holds one Project revision,
+checks the edited Project, replays the retained definitions, then evaluates
+the expression. A successful recheck of the held files is still required.
+Success takes one history entry and advances the version once. Failure at
+any stage, including a failed precondition, cancellation or a timeout, leaves
+the edit, version and undo history unchanged. Separate `edit` and `eval`
+requests let you keep an accepted edit even if the expression fails.
 
 | Request | Effect |
 | --- | --- |

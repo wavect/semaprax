@@ -229,7 +229,7 @@ class Session:
             reply["schema"] == SCHEMA and reply["request"] == sha(frame),
             f"reply identity: {reply}",
         )
-        changed = reply["status"] == "ok" and op in ("open", "let", "edit", "undo")
+        changed = reply["status"] == "ok" and op in ("open", "let", "edit", "edit_eval", "undo")
         require(
             reply["version"] == self.version + changed,
             f"version after {request}: {reply}",

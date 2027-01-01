@@ -3,6 +3,7 @@ import argparse
 import hashlib
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import tempfile
 
@@ -31,6 +32,40 @@ def frame(**fields):
 def require(condition, detail):
     if not condition:
         raise RuntimeError(detail)
+
+
+def cancel_edit(args, root):
+    fixture = Path(__file__).resolve().parents[4] / "tests/projections/eval_session/shop"
+    project = shutil.copytree(fixture, Path(root) / "shop")
+    args = [*args, "--project", project / "semaprax.toml", "--source", "src/quote.spx"]
+    edit = dict(op="edit_eval", at=1, path="src/core.spx", old="n * 10", new="n * 100")
+    expr = "total(Figure::Box { width: 6, height: 7 })"
+    request = frame(**edit, expr=expr)
+    key = "sha256:" + hashlib.sha256(request[:-1]).hexdigest()
+    with subprocess.Popen(args, cwd=root, stdin=subprocess.PIPE, stdout=subprocess.PIPE) as child:
+        def exchange(data):
+            child.stdin.write(data)
+            child.stdin.flush()
+            return json.loads(child.stdout.readline())
+
+        try:
+            opened = exchange(frame(op="open", at=0))
+            require(opened["version"] == 1, opened)
+            result = exchange(request + frame(op="cancel", request=key))
+            require(result.get("code") == "cancelled" and result["version"] == 1, result)
+            receipt = json.loads(child.stdout.readline())
+            require(receipt.get("cancelled") == key and receipt["version"] == 1, receipt)
+            history = exchange(frame(op="undo", at=1))
+            require(history.get("code") == "nothing_to_undo", history)
+            old = exchange(frame(op="eval", at=1, expr=expr))
+            require(old.get("value") == "421" and old["version"] == 1, old)
+            retry = exchange(request)
+            require(retry.get("value") == "4201" and retry["version"] == 2, retry)
+            child.stdin.close()
+            require(child.wait(timeout=10) == 0, "controlled edit session failed")
+        finally:
+            if child.poll() is None:
+                child.kill()
 
 
 def check(compiler, scratch):
@@ -79,7 +114,9 @@ def check(compiler, scratch):
         for marker in (b"version 1", b"i64 at ", b"i64 = 42", b"version 3", b"session_eval"):
             require(marker in terminal.stdout, terminal)
         require(not list(Path(root).iterdir()), "unexpected files")
-    print("deadline, cancellation, rollback, late refusal and terminal replay passed")
+    with tempfile.TemporaryDirectory(dir=scratch) as root:
+        cancel_edit(args, root)
+    print("deadline, cancellation, edit_eval rollback, late refusal and terminal replay passed")
 
 
 if __name__ == "__main__":

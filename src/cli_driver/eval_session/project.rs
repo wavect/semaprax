@@ -8,7 +8,8 @@
 //!
 //! An edit replaces text of a listed source in memory and never in its file.
 //! An edit or undo is kept only after the edited Project checks, every named
-//! value is computed again and the files are found unchanged.
+//! value is computed again and the files are found unchanged. `edit_eval`
+//! also needs its expression to return, and keeps nothing otherwise.
 
 use super::{
     admit_name, anonymous, check, compose, current, describe_type, evaluate, export_value,
@@ -21,7 +22,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-/// How many accepted `let` and `edit` requests `undo` can take back.
+/// How many accepted bindings and edits `undo` can take back.
 const UNDO: usize = 8;
 
 const USAGE: &str =
@@ -74,12 +75,24 @@ pub(super) enum Request {
         old: String,
         new: String,
     },
+    /// `edit` and then `eval`, as one change. Neither is kept unless both
+    /// succeed.
+    #[serde(rename = "edit_eval")]
+    EditEval {
+        at: u64,
+        path: String,
+        old: String,
+        new: String,
+        #[serde(rename = "type", default)]
+        ty: Option<String>,
+        expr: String,
+    },
     Undo {
         at: u64,
     },
 }
 
-/// What `let` and `edit` change and `undo` restores.
+/// What bindings and edits change and `undo` restores.
 #[derive(Clone, Default)]
 struct State {
     /// The whole text of each edited source, by its listed path.
@@ -154,6 +167,7 @@ impl Protocol for Session {
         | Request::Type { at, .. }
         | Request::Export { at, .. }
         | Request::Edit { at, .. }
+        | Request::EditEval { at, .. }
         | Request::Undo { at }) = &request;
         current(*at, self.version)?;
         match request {
@@ -165,7 +179,15 @@ impl Protocol for Session {
             }
             Request::Type { ty, expr, .. } => self.answer(ty, expr, describe_type),
             Request::Export { ty, expr, .. } => self.answer(ty, expr, export_value),
-            Request::Edit { path, old, new, .. } => self.edit(path, &old, &new),
+            Request::Edit { path, old, new, .. } => self.edit(path, &old, &new, None),
+            Request::EditEval {
+                path,
+                old,
+                new,
+                ty,
+                expr,
+                ..
+            } => self.edit(path, &old, &new, Some(anonymous(ty, expr))),
             Request::Undo { .. } => self.undo(),
         }
     }
@@ -218,30 +240,27 @@ impl Session {
         Ok(answer)
     }
 
-    fn edit(&mut self, path: String, old: &str, new: &str) -> Result<Value, Value> {
+    /// One held revision and one publication point. A requested evaluation
+    /// runs only after the retained definitions have passed ordinary replay.
+    fn edit(
+        &mut self,
+        path: String,
+        old: &str,
+        new: &str,
+        eval: Option<Binding>,
+    ) -> Result<Value, Value> {
         let (next, mut answer) = self.bound(|inputs| {
-            if old.len() > SOURCE || new.len() > SOURCE {
-                return Err(refused(
-                    "source_limit",
-                    format!("`old` and `new` have at most {SOURCE} bytes each"),
-                ));
+            let next = self.candidate(inputs, &path, old, new)?;
+            let mut answer = self.replay(inputs, &next)?;
+            if answer["status"] == "ok" {
+                if let Some(last) = eval {
+                    let sources = edited(inputs, &next)?;
+                    answer = evaluate(&self.prepare_edit(&sources, &next.bindings, &last)?)?;
+                    if answer["status"] == "ok" {
+                        answer["edited"] = json!(next.edits.keys().collect::<Vec<_>>());
+                    }
+                }
             }
-            let before = edited(inputs, &self.state)?;
-            let text = replace_once(listed(&before, &path)?, old, new)?;
-            let mut next = State::clone(&self.state);
-            if text == listed(inputs, &path)? {
-                // The source is again as its file has it.
-                next.edits.remove(&path);
-            } else {
-                next.edits.insert(path.clone(), text.into());
-            }
-            if next.edits.values().map(|text| text.len()).sum::<usize>() > SOURCE {
-                return Err(refused(
-                    "source_limit",
-                    format!("the edited sources exceed {SOURCE} bytes together"),
-                ));
-            }
-            let answer = self.replay(inputs, &next)?;
             Ok((next, answer))
         })?;
         answer["source_path"] = json!(path);
@@ -251,7 +270,40 @@ impl Session {
         Ok(answer)
     }
 
-    /// Go back to the state before the last accepted `let` or `edit`. The
+    /// The present state with one replacement in the source `path`. Nothing
+    /// of it is checked yet.
+    fn candidate(
+        &self,
+        inputs: &ProjectSessionInputs<'_>,
+        path: &str,
+        old: &str,
+        new: &str,
+    ) -> Result<State, Value> {
+        if old.len() > SOURCE || new.len() > SOURCE {
+            return Err(refused(
+                "source_limit",
+                format!("`old` and `new` have at most {SOURCE} bytes each"),
+            ));
+        }
+        let before = edited(inputs, &self.state)?;
+        let text = replace_once(listed(&before, path)?, old, new)?;
+        let mut next = State::clone(&self.state);
+        if text == listed(inputs, path)? {
+            // The source is again as its file has it.
+            next.edits.remove(path);
+        } else {
+            next.edits.insert(path.to_owned(), text.into());
+        }
+        if next.edits.values().map(|text| text.len()).sum::<usize>() > SOURCE {
+            return Err(refused(
+                "source_limit",
+                format!("the edited sources exceed {SOURCE} bytes together"),
+            ));
+        }
+        Ok(next)
+    }
+
+    /// Go back to the state before the last accepted binding or edit. The
     /// version still increases, so no request for a former one becomes valid.
     fn undo(&mut self) -> Result<Value, Value> {
         let (previous, answer) = self.bound(|inputs| {
@@ -298,7 +350,55 @@ impl Session {
     fn admit(&self, inputs: &ProjectSessionInputs<'_>, state: &State) -> Result<Prepared, Value> {
         source_budget(listed(inputs, &self.source)?)?;
         inputs.check().map_err(|errors| rejected(&errors))?;
-        self.prepare(inputs, &state.bindings, &anonymous(None, "0".to_owned()))
+        let last = anonymous(None, "0".to_owned());
+        self.scalar_entry(inputs, &state.bindings, &last, "i64")
+    }
+
+    /// Try the actual result entry first for a combined edit. A let is
+    /// checked before its use in the tail. The tail cannot supply a type
+    /// annotation to the binding. Keep the guess only when both the linked
+    /// Project and the extracted program check, including the binding type.
+    /// On any miss use ordinary type discovery and its diagnostics.
+    fn prepare_edit(
+        &self,
+        inputs: &ProjectSessionInputs<'_>,
+        bindings: &[Binding],
+        last: &Binding,
+    ) -> Result<Prepared, Value> {
+        fragments(last)?;
+        let guess = last.ty.as_deref().unwrap_or("i64");
+        if PRINTABLE.contains(&guess) {
+            if let Ok(entry) = self.scalar_entry(inputs, bindings, last, guess) {
+                return Ok(entry);
+            }
+        }
+        self.prepare(inputs, bindings, last)
+    }
+
+    fn scalar_entry(
+        &self,
+        inputs: &ProjectSessionInputs<'_>,
+        bindings: &[Binding],
+        last: &Binding,
+        result: &str,
+    ) -> Result<Prepared, Value> {
+        let base = listed(inputs, &self.source)?;
+        let source = compose(base, bindings, last, result, &last.name);
+        let entry = self.link(inputs, &source)?;
+        let (program, resolved, _) = check(&entry.source)?;
+        let ty = entry
+            .binding
+            .as_deref()
+            .and_then(|name| expression::binding_type(&resolved, ENTRY_ID, name))
+            .filter(|ty| ty == result)
+            .ok_or_else(|| refused("type_unavailable", "the value has no checked binding"))?;
+        Ok(Prepared {
+            ty,
+            printable: true,
+            warnings: entry.warnings().to_vec(),
+            source: entry.source,
+            program,
+        })
     }
 
     /// Run `operation` on the Project that `open` bound, and on no other.

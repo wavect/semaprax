@@ -8,6 +8,10 @@
 
 ## Interactive expressions
 
+- Use [`edit_eval`](docs/EVAL-SESSION-V1.md#project-sessions) to edit a
+  dependency and test an expression in one Project request. A failed
+  evaluation rolls back the edit (#4136).
+
 - [Edit, inspect, undo and export](docs/EVAL-SESSION-V1.md#try-a-session)
   checked expressions against a module or Project. The controlled JSON
   interface supports cancellation and deadlines (#4130).

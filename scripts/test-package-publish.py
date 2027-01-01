@@ -175,6 +175,78 @@ class PackagePublish(unittest.TestCase):
         )  # fmt: skip
         self.assertEqual((self.consumer / out).exists(), success)
 
+    def test_locked_assets(self):
+        # The older coordinate is a zero-byte table and startup control.
+        tables = {"1.0.0": b"", "1.1.0": b"\x00" * 7 + b"\x80" + bytes(range(256)) + b"\xff"}
+        root = self.producer / "assets"
+        root.mkdir()
+        data = root / "table $(ignored).bin"
+        for version, payload in tables.items():
+            checksum = "sha256:" + hashlib.sha256(payload).hexdigest()
+            (self.producer / "assets.json").write_text(json.dumps({
+                "schema": "semaprax.package-assets.v1",
+                "assets": [{"name": "weights", "file": data.name,
+                            "bytes": len(payload), "sha256": checksum}],
+            }))
+            flags = ("--compiler", SPX, "--token-file", self.token,
+                     "--package", "vendor.math", "--version", version,
+                     "--project", self.producer)
+            if payload:
+                before = inventory(self.store)
+                data.write_bytes(b"!" + payload[1:])
+                self.tool("publish-assets", *flags, refuse="digest")
+                self.assertEqual(inventory(self.store), before)
+            data.write_bytes(payload)
+            receipt = self.tool("publish-assets", *flags)
+            self.assertEqual(receipt["status"], "published")
+            subject = self.store / "objects" / (receipt["subject"][7:] + ".json")
+            self.assertIn(checksum.replace(":", "_").encode(), subject.read_bytes())
+            self.assertNotIn(data.name.encode(), subject.read_bytes())
+
+        pin = self.snapshot("catalog")["pin"]
+        shutil.copytree(self.producer / "catalog", self.consumer / "catalog")
+        shutil.rmtree(self.producer)
+        self.project("""module consumer.app;
+use function @id("vendor.math.asset_weights_len") from vendor.math as size;
+use function @id("vendor.math.asset_weights_byte") from vendor.math as lookup;
+@id("consumer.main")
+fn main() -> i64 {
+    let count = size();
+    let mut total = 0;
+    let mut i = 0;
+    while i < count {
+        total = total + (i + 1) * lookup(i);
+        i = i + 1;
+        0
+    }
+    if lookup(-1) == -1 && lookup(count) == -1 { total } else { -1 }
+}
+""")
+        for version in tables:
+            self.install(version, version, "catalog", pin)
+        shutil.rmtree(self.consumer / "catalog")
+        for version, payload in tables.items():
+            expected = sum(i * byte for i, byte in enumerate(payload, 1))
+            self.spx("lock", version, "--verify")
+            for flags in [(), ("--native",)]:
+                result = self.spx("run", version, *flags)
+                self.assertEqual(result.stdout, f"{expected}\n".encode())
+            site = self.consumer / f"web-{version}"
+            self.spx("build", version, "--target", "web", "-o", site)
+            [subject] = (self.consumer / version / "vendor").rglob("*.json")
+            print(version, "source asset", len(payload), "subject", subject.stat().st_size,
+                  "wasm", (site / "app.wasm").stat().st_size, "result", expected, flush=True)
+            if os.environ.get("SEMAPRAX_PLAYWRIGHT"):
+                subprocess.run([NODE, SCRIPT.with_name("test-package-assets.cjs"), site, str(expected)],
+                               check=True, timeout=60)
+        # Another complete installation exists, but cannot repair the lock.
+        original = subject.read_bytes()
+        subject.write_bytes(original.replace(b"sha256_", b"sha257_", 1))
+        self.assertIn(b"SPX-J123", self.spx("run", version, success=False).stderr)
+        subject.unlink()
+        self.spx("run", version, success=False)
+        self.assertFalse(subject.exists())
+
     def test_quality_reports_the_same_checked_sites_without_running_tests(self):
         def inspect(path, target, human=False):
             args = [sys.executable, "-IB", SCRIPT, "quality", "--compiler", SPX,

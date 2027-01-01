@@ -22,6 +22,8 @@ import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "package_proposals"))
+from asset_source import render_assets  # noqa: E402
+from assets import read_assets  # noqa: E402
 from snapshot import snapshot as snapshot_tree  # noqa: E402
 
 AUTHORITY = "semaprax.package-authority.v1"
@@ -420,7 +422,14 @@ def publish(args):
     package, version = check_name(args.package), check_version(args.version)
     name = f"{package}@{version}.json"
     namespace = store.authorize(package, args.token_file)
-    source = read_regular(args.source, MAX_SOURCE)
+    assets = None
+    if args.command == "publish-assets":
+        assets = read_assets(Path(args.project))
+        source = render_assets(package, assets)
+        if len(source) > MAX_SOURCE:
+            raise Refused("generated asset library is too large")
+    else:
+        source = read_regular(args.source, MAX_SOURCE)
     inspected_by = None
     if args.quality_target is not None:
         # This precedes the store lock, so a refusal creates no store entry.
@@ -441,6 +450,18 @@ def publish(args):
     if inspected_by is not None and compiler_digest != inspected_by:
         raise Refused("compiler changed after package quality inspection")
     subject = checked_subject(args.compiler, source, package, version)
+    if assets is not None:
+        report = json.loads(subject)["payload"]["report"]["payload"]
+        targets = {row["target"]: row["status"] for row in report["targets"]}
+        if targets != {"native64": "available", "wasm32": "available"}:
+            raise Refused("asset package exceeds a target projection or is unsupported")
+        canonical = report["source"]["text"]
+        for key, data in assets.items():
+            binding = "sha256_" + hashlib.sha256(data).hexdigest()
+            if f'@id("{package}.asset_{key}_len")' not in canonical or f"let {binding} = {len(data)};" not in canonical:
+                raise Refused("compiler did not retain the asset inventory")
+        if read_assets(Path(args.project)) != assets:
+            raise Refused("asset inputs changed during verification")
     if compiler_hash(args.compiler) != compiler_digest:
         raise Refused("compiler changed during verification")
     release = {
@@ -668,6 +689,9 @@ def main():
         choices=QUALITY_TARGETS,
         help="refuse unless static package quality passes for this target",
     )
+    command(
+        "publish-assets", publish, "compiler", "token-file", "package", "version", "project"
+    ).set_defaults(quality_target=None)
     command(
         "publish-project", publish_project,
         "compiler", "token-file", "package", "version", "project",

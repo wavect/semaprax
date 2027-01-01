@@ -146,6 +146,97 @@ The [Subject-v5 rules](OFFLINE-SEMANTIC-PACKAGE-LOCK-V3.md#subject-v5-locked-pro
 exclude nested producers, test dependencies, dependency policy, Rust bindings,
 effects and host authority. The ordinary snapshot and install commands follow.
 
+## Publish a data package
+
+Use a data package for a small table, template or locale file that must
+travel with the application. After [creating the store](#create-a-store),
+declare the whole inventory in `tables/assets.json`. This example contains
+the three UTF-8 bytes of `abc`.
+
+```sh
+mkdir -p tables/assets
+printf abc > tables/assets/alphabet.bin
+cat > tables/assets.json <<'JSON'
+{
+  "schema": "semaprax.package-assets.v1",
+  "assets": [{
+    "name": "letters",
+    "file": "alphabet.bin",
+    "bytes": 3,
+    "sha256": "sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+  }]
+}
+JSON
+python3 -IB scripts/package-publish.py publish-assets --store store \
+  --compiler "$SPX" --token-file acme.token --package acme.tables \
+  --version 1.0.0 --project tables
+```
+
+[Install](#release-a-catalog-and-install) `acme.tables@1.0.0` using the
+catalog pin. Import just the accessors the consumer needs.
+
+```semaprax
+module app;
+use function @id("acme.tables.asset_letters_len") from acme.tables as count;
+use function @id("acme.tables.asset_letters_byte") from acme.tables as at;
+@id("app.main")
+fn main() -> i64 { if count() == 3 { at(1) } else { -1 } }
+```
+
+The program returns 98. Indexing starts at zero and returns an i64 in
+0–255, or -1 outside the file. The compiler embeds the data as signed
+little-endian words in pure source. The length function binds the byte count
+to a local named with the SHA-256 digest. These facts survive canonical
+formatting and are covered by the subject and the consumer's package lock.
+A missing or changed vendored subject stops execution even when another
+version is installed. No file, network, process or home access occurs at
+lookup. **All declared bytes are public to package recipients**, including
+unimported assets. Use separate packages for separate audiences.
+
+The author selects a trusted project location. The reader opens the project
+directory, `assets.json`, `assets/` and its immediate files without following
+links. It rejects hard-linked files, unexpected directory entries and changes
+observed during the read. The publisher checks the logical inventory again
+after compiler verification. Use an author-controlled directory throughout.
+Local filenames are absent from the subject.
+
+- Use the exact JSON keys above, once each, in a UTF-8 manifest of at most
+  32 KiB. List 1–16 logical names in strict ascending order. Names match
+  `[a-z][a-z0-9_]{0,31}`. Package segments match `[a-z][a-z0-9_]*` and
+  generated stable IDs must fit 128 bytes.
+- Each filename is a single NFC component of at most 128 UTF-8 bytes. Omit
+  control characters, slashes, backslashes, colons, leading dots and trailing
+  dots or spaces. Names must remain distinct after Unicode case folding.
+- The input limits are 4,096 bytes per entry and 8,192 in total. The
+  ordinary compiler budgets also apply. Publication requires available
+  native64 and wasm32 projections. On the tested compiler a 4,096-byte
+  table reached the native projection limit ([#4118](https://github.com/wavect/semaprax/issues/4118)).
+  Keep tables small and check the intended consumer on each target.
+
+### Local asset measurements
+
+In [the locked consumer test](../scripts/test-package-publish.py), the same
+application reads every byte, multiplies it by its one-based position and
+sums the products. Both versions ran after deleting the producer and catalog.
+
+| Input bytes | Subject bytes | Web app.wasm bytes | Sum on interpreter, native and Chromium |
+| ---: | ---: | ---: | ---: |
+| 0 | 3,674 | 769 | 0 |
+| 265 | 4,795 | 2,075 | 5,922,039 |
+
+In local headless Chromium 151.0.7922.34 the median warm instantiation
+time rounded to 0.1 ms in both cases. The [browser probe](../scripts/test-package-assets.cjs)
+times nine instantiations with resident bytes after one warm-up, excluding
+module loading and the first call. Timer resolution limits this comparison.
+Set `SEMAPRAX_PLAYWRIGHT` to an installed Playwright module with Chromium
+available to include the browser check. With the compiler and scratch
+directory configured as below, run these checks individually.
+
+```sh
+python3 -IB scripts/test-package-asset-inputs.py
+python3 -IB scripts/test-package-publish.py PackagePublish.test_locked_assets
+```
+
 ## Release a catalog and install
 
 ```sh

@@ -1,3 +1,9 @@
+## Locked package data
+
+- Publish [small binary tables and templates](docs/PACKAGE-PUBLISH-V1.md#publish-a-data-package)
+  with `publish-assets`. Import their checked accessors from a locked dependency
+  for offline use in the interpreter, native code and Web builds (#4077).
+
 ## Public HTTPS destinations
 
 - Use [`https_get_public`](docs/HTTPS-CLIENT-IO-V1.md#public-destinations)

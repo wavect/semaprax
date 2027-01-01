@@ -1,7 +1,7 @@
 //! What the embedder of the default Web package gives to the program.
 //!
-//! A module that reads arguments, standard input, files, the environment or the
-//! clock gets the imports of what it uses, and `instantiate` and `instantiateBytes`
+//! A module that reads arguments, standard input, files, the environment, the
+//! clock or host randomness (the option `random`) gets the imports of what it uses, and `instantiate` and `instantiateBytes`
 //! take the options `args` and `stdin`, `files`, `env`, and `clockMs`. The host
 //! checks and holds them, with the limits and sentences of `semaprax run` for a
 //! single file. The command of a Project has the limit of its profile for the
@@ -11,8 +11,8 @@
 use super::aggregate::stdin_stream::READ_FAILED_STATUS;
 use super::aggregate::web_input::{
     Needs, CLOCK_IMPORT_NAME, ENVIRONMENT_IMPORT_NAMES, FILE_STATUS_IMPORT_NAME,
-    INPUT_IMPORT_NAMES, NO_ARGUMENT_STATUS, NO_VARIABLE_STATUS, SECOND_READ_STATUS,
-    STREAM_IMPORT_NAMES,
+    INPUT_IMPORT_NAMES, NO_ARGUMENT_STATUS, NO_VARIABLE_STATUS, RANDOM_IMPORT_NAMES,
+    RANDOM_STATUS_BASE, SECOND_READ_STATUS, STREAM_IMPORT_NAMES,
 };
 use super::printing_web::SILENT;
 use crate::clock_ops;
@@ -20,11 +20,13 @@ use crate::command_io_ops::{
     ARG_INDEX_OUT_OF_BOUNDS, INPUT_STATUS_DOMAIN, MAX_INPUT_BYTES, STDIN_READ_FAILED,
 };
 use crate::environment_ops;
+use crate::random_ops;
 use crate::source_command::{ARGUMENTS_REFUSAL, INPUT_BYTES, STDIN_REFUSAL};
 
 const INPUT_RUNTIME: &str = include_str!("input_runtime.js");
 const ENVIRONMENT_RUNTIME: &str = include_str!("environment_runtime.js");
 const FILES_RUNTIME: &str = include_str!("files_runtime.js");
+const RANDOM_RUNTIME: &str = include_str!("random_runtime.js");
 const STREAM_RUNTIME: &str = include_str!("stream_runtime.js");
 /// The reader itself, as a module of its own for its tests.
 const STREAM_PROVIDER: &str = include_str!("stdin_stream_provider.mjs");
@@ -74,6 +76,9 @@ pub(super) fn splice(runtime: &str, needs: Needs, prints: bool, command: bool) -
     }
     if needs.clock {
         clock(&mut result);
+    }
+    if needs.random {
+        random(&mut result);
     }
     if instance != "result" {
         let marker = if prints { PRINTING } else { SILENT };
@@ -230,6 +235,49 @@ fn clock(runtime: &mut String) {
         runtime,
         STATE,
         &format!("  if (options.clockMs === undefined) throw new TypeError(\"SEMAPRAX option clockMs is absent: {missing}\");\n  if (!Number.isInteger(options.clockMs)) throw new TypeError(\"SEMAPRAX option clockMs is not an integer\");\n  if (options.clockMs < 0 || options.clockMs > {latest}) throw new RangeError(\"SEMAPRAX option clockMs: {outside}\");\n  const programTime = BigInt(options.clockMs);\n"),
+    );
+}
+
+/// The option `random`: the budget of the instance and its source. A program without
+/// the option does not start. The page of the package grants none.
+fn random(runtime: &mut String) {
+    let [bytes, uuid] = RANDOM_IMPORT_NAMES;
+    let failures = [0, 1, 2, 3].map(|given| {
+        // Zero is a result that the host could not hold.
+        let code = if given == 0 {
+            random_ops::PROVIDER_FAILED
+        } else {
+            given
+        };
+        failure(
+            RANDOM_STATUS_BASE + given as i32,
+            random_ops::STATUS_DOMAIN,
+            code,
+        )
+    });
+    after(runtime, FAILURES, &failures.concat());
+    after(
+        runtime,
+        IMPORTS,
+        &format!("    {bytes}: orNone(0n, count => programRandom.bytes(count, allocate)),\n    {uuid}: orNone(0n, () => programRandom.uuid(allocate)),\n"),
+    );
+    before(
+        runtime,
+        STATE,
+        "  const programRandom = createProgramRandom(options, encoder);\n",
+    );
+    runtime.push('\n');
+    runtime.push_str(
+        &RANDOM_RUNTIME
+            .replace("__SEMAPRAX_RANDOM_MISSING__", random_ops::MISSING)
+            .replace(
+                "__SEMAPRAX_RANDOM_BUDGET__",
+                &random_ops::MAX_BUDGET_BYTES.to_string(),
+            )
+            .replace(
+                "__SEMAPRAX_RANDOM_CALL__",
+                &random_ops::MAX_CALL_BYTES.to_string(),
+            ),
     );
 }
 

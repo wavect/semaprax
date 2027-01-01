@@ -5,7 +5,17 @@ use std::path::Path;
 use semaprax::package_lock_v3::VerifiedDependencySubject;
 use serde_json::{json, Value};
 
-fn inventory(source: &str) -> Result<(String, BTreeMap<String, Value>), String> {
+/// One provider: what a consumer can import, and the rest of the package.
+struct Surface {
+    module: String,
+    public: BTreeMap<String, Value>,
+    private: BTreeMap<String, Value>,
+    /// The effect ceiling of a declared interface. `None` for a package that
+    /// keeps every written identity importable.
+    effects: Option<Vec<String>>,
+}
+
+fn inventory(source: &str) -> Result<Surface, String> {
     if source.len() > semaprax::package_report_v2::MAX_SOURCE_BYTES {
         return Err("provider source exceeds limit".into());
     }
@@ -56,7 +66,16 @@ fn inventory(source: &str) -> Result<(String, BTreeMap<String, Value>), String> 
             return Err("duplicate provider identity".into());
         }
     }
-    Ok((program.module.clone(), entries))
+    let exports = program.exports.as_deref();
+    let (public, private) = entries
+        .into_iter()
+        .partition(|(id, _)| exports.is_none_or(|exports| exports.exposes(id)));
+    Ok(Surface {
+        module: program.module.clone(),
+        public,
+        private,
+        effects: exports.map(|exports| exports.effects.clone()),
+    })
 }
 
 /// The subjects are already authenticated by the caller; this is descriptive,
@@ -78,8 +97,8 @@ pub(super) fn compare(
             "source_revision":candidate.source_revision,"capabilities":candidate.capabilities,"targets":candidate.targets,
             "dependencies":candidate.dependencies.iter().map(|d| json!({"package":d.package,"range":d.range})).collect::<Vec<_>>()},
     });
-    let (old_module, old, new_module, new) = match (left, right) {
-        (Ok((a, b)), Ok((c, d))) => (a, b, c, d),
+    let (before, after) = match (left, right) {
+        (Ok(a), Ok(b)) => (a, b),
         (a, b) => {
             return Ok(
                 json!({"schema":"semaprax.package-interface-impact.v1", "status":"unknown",
@@ -88,6 +107,7 @@ pub(super) fn compare(
             )
         }
     };
+    let (old, new) = (&before.public, &after.public);
     let mut changes = Vec::new();
     let ids: BTreeSet<_> = old.keys().chain(new.keys()).collect();
     for id in ids {
@@ -147,7 +167,8 @@ pub(super) fn compare(
     let status = if changes.iter().any(|row| row["status"] == "breaking") {
         "breaking"
     } else if changes.iter().any(|row| row["status"] == "review")
-        || old_module != new_module
+        || before.module != after.module
+        || before.effects != after.effects
         || base.dependencies != candidate.dependencies
         || base.capabilities != candidate.capabilities
         || base.targets != candidate.targets
@@ -158,10 +179,26 @@ pub(super) fn compare(
     } else {
         "additive"
     };
+    // A private change is no interface change, but it is no silent one either.
+    let private_changes: Vec<_> = before
+        .private
+        .keys()
+        .chain(after.private.keys())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .filter(|id| before.private.get(*id) != after.private.get(*id))
+        .collect();
+    let side = |surface: &Surface| {
+        json!({"status":if surface.effects.is_some() {"declared"} else {"every_written_identity"},
+            "effects":surface.effects,"public":surface.public.len(),"private":surface.private.len()})
+    };
     Ok(
         json!({"schema":"semaprax.package-interface-impact.v1","status":status,
-        "before_module":old_module,"after_module":new_module,"changes":changes,"context":context,
+        "before_module":before.module,"after_module":after.module,"changes":changes,"context":context,
+        "before_interface":side(&before),"after_interface":side(&after),
+        "private_declaration_changes":private_changes,
         "limitations":["structural comparison only", "contract implication and consumer compatibility not proved",
-                       "persistent identities follow linker importability", "no update authority"]}),
+                       "changes cover what a consumer can import", "private bodies are not compared",
+                       "no update authority"]}),
     )
 }

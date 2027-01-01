@@ -182,7 +182,9 @@ Choose an optimization from the largest avoidable row in `edit`, in the release
 binary as well as the development one. The development run points first to emitted C. The other costs
 remain candidates for investigation.
 
-1. `emitted_c_over_plain_c`: omit runtime C that the program cannot reach.
+1. `emitted_c_over_plain_c`: omit runtime C that the program cannot reach. The
+   smallest printing programs do this now; see
+   [Small printing programs](#small-printing-programs).
 2. `within_c_emission.resolve`: emission still resolves names and validates the
    HIR. For a simple program this no longer includes a second source pass.
 3. `scratch` and `publication`: the executable is linked in private scratch and
@@ -210,6 +212,50 @@ The source is still verified again in these cases:
 
 `verify::handoff` tests count the source passes and compare the C with that of
 the ordinary emitters.
+
+### Small printing programs
+
+Status: implemented for single-file `build --target native`. A local five-sample run on an M3 Pro with macOS and Clang 21 produced mixed
+results. Both compiler binaries were development builds with profiling support,
+and both invoked the ordinary optimized native target. Times below are process
+medians in milliseconds with phase collection off. The baseline uses the
+compiler inputs from 016a750a8d. The revised build includes other compiler
+changes in this batch, so the comparison cannot isolate pruning alone.
+
+| Fixture | Edit before | Edit after | Unchanged before | Unchanged after |
+| --- | ---: | ---: | ---: | ---: |
+| Literal output | 129.1 | 120.7 | 123.4 | 125.0 |
+| Function call | 129.3 | 133.4 | 127.0 | 133.0 |
+
+The first baseline print took 2269.5 ms. First invocations are reported
+separately by the runner and excluded from edit and unchanged medians.
+These results do not demonstrate a consistent speedup.
+
+The ordinary emitter validates and lowers the program first.
+`codegen::native_small_command` then shortens that C for a program where:
+
+- the only permit is `process.stdout.write`, which `println` implies;
+- there are at most 16 functions and 256 expressions, with `i64` and `bool`
+  parameters and results, and no contracts, generics or declared types; and
+- bodies hold only literals, immutable `let`, binary operators, direct calls,
+  string formatting and prints.
+
+It makes two kinds of change:
+
+- static runtime functions that no remaining code names are left out;
+- the status recorder, the failure reporter and the text check are compiled
+  once (`noinline`) instead of into each caller.
+
+The C of the program's own functions is unchanged. Results, messages, exit
+statuses and the refusal of bad arguments stay the same. If the runtime lacks an
+expected statement, or the generated C contains preprocessing or assembler
+spellings that can hide references, the build uses the ordinary C. The process
+adapter retains its argument validation and current-directory handling.
+
+Limits: `if`, loops, `let mut`, `print` of a string variable and every other
+permit keep the full runtime. So do `run --native`, Projects, the public
+`emit_c*` functions, and the part of a refused program that is tried again.
+All ordinary system headers remain included.
 
 ## PLAN comparison diagnostic census
 

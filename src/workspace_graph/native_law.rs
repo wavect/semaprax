@@ -39,9 +39,10 @@ pub(super) fn inert_program(
         interfaces: Vec::new(),
         protocols: Vec::new(),
         implementations: Vec::new(),
-        session_protocols: Vec::new(),
+        session_protocols: Box::default(),
         agents: Vec::new(),
         functions: Vec::new(),
+        exports: None,
     };
     Ok(Some((inert, canonical.len())))
 }

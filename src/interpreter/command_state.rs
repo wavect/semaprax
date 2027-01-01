@@ -14,6 +14,8 @@ pub(super) struct CommandInputState<'a> {
     pub(super) stdin_consumed: bool,
     /// The host's time for this invocation (`clock_ops`).
     pub(super) clock_ms: Option<i64>,
+    /// The host's randomness grant for this invocation (`random_ops`).
+    pub(super) random: Option<&'a mut crate::random_ops::HostRandom>,
     pub(super) hosted_budget: Option<super::hosted_budget::Meter>,
     /// A single-file run, which has its own input and output limits
     /// (`source_command::INPUT_BYTES` and `OUTPUT_BYTES`).

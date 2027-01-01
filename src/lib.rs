@@ -330,6 +330,7 @@ pub mod package_build_v2;
 ))]
 pub mod package_cache_host;
 pub mod package_compatibility;
+mod package_interface;
 pub mod package_lock;
 pub mod package_lock_v2;
 pub mod package_lock_v3;
@@ -416,6 +417,7 @@ pub mod public_generic_surface;
 pub mod public_generic_type;
 pub mod quality_route;
 pub mod query;
+pub(crate) mod random_ops;
 pub(crate) mod recursive_variants;
 pub mod region_report;
 #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]

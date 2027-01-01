@@ -1534,6 +1534,10 @@ pins targets; --verify checks. Build links no dependencies.
 and `process.environment.read` for `N` only. Use `file_write_atomic` and
 `env_get_or("N", "none")`. `--allow-read d` covers `d/`. Missing grants exit 2.
 
+For a [host UUID](HOST-RANDOMNESS-V1.md), permit `random.read` and call
+`host_uuid_v4()`. The Unix CLI needs `run f.spx --allow-random 16` for one
+UUID. `host_random_bytes(n)` uses the same budget.
+
 ## JSON documents and cursors
 
 Strict JSON: `std.data.json.scan = "^0.1.0"`, profile `useful-data.v1`.

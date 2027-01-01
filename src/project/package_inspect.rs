@@ -140,8 +140,9 @@ fn report(view: View<'_>, provider: Option<&str>) -> Result<Value, Vec<Diagnosti
         let path = external_dependencies::dependency_path(&subject.subject_digest);
         let source = sources.get(path.as_str()).ok_or_else(missing)?;
         if Some(name) == provider {
-            exports = Some(declarations::exports(source)?);
+            exports = Some(declarations::surface(source)?);
         }
+        let interface = declarations::interface(source)?;
         let requires: Vec<_> = subject.dependencies.iter().map(|d| &d.package).collect();
         let ranges: BTreeMap<_, _> = subject
             .dependencies
@@ -152,6 +153,7 @@ fn report(view: View<'_>, provider: Option<&str>) -> Result<Value, Vec<Diagnosti
             "name":name, "version":subject.coordinate.version, "subject_digest":subject.subject_digest,
             "direct":direct.is_some(),"range":direct.map(|row| row.range()),
             "requires":requires,"ranges":ranges,"targets":targets,"availability":subject.targets,
+            "interface":interface,
             "capabilities":subject.capabilities,"aliases":aliases.remove(name).unwrap_or_default()
         }));
     }
@@ -161,8 +163,12 @@ fn report(view: View<'_>, provider: Option<&str>) -> Result<Value, Vec<Diagnosti
             "provider is not an installed external package in this lock",
         )]);
     }
+    let (exports, private) = exports.map_or_else(Default::default, |surface| {
+        (surface.exports, surface.private)
+    });
     Ok(
         json!({"schema":"semaprax.package-inspect.v1","lock_digest":lock_digest,
-        "project":manifest.name(),"packages":packages,"provider":provider,"exports":exports.unwrap_or_default()}),
+        "project":manifest.name(),"packages":packages,"provider":provider,
+        "exports":exports,"private":private}),
     )
 }

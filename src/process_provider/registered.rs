@@ -99,7 +99,7 @@ impl HeldProcessTool {
     }
 }
 
-fn canonical_environment(
+pub(super) fn canonical_environment(
     mut entries: Vec<(Vec<u8>, Vec<u8>)>,
 ) -> Result<Vec<CString>, ProcessFailure> {
     if entries.len() > MAX_ENVIRONMENT_ENTRIES {

@@ -420,6 +420,19 @@ pub(super) fn ast_program_cost(
     for permit in &program.permits {
         cost.string(permit)?;
     }
+    if let Some(exports) = program.exports.as_deref() {
+        cost.value(exports)?;
+        for list in [
+            &exports.functions,
+            &exports.types,
+            &exports.protocols,
+            &exports.effects,
+        ] {
+            for item in list {
+                cost.string(item)?;
+            }
+        }
+    }
     for declaration in &program.types {
         ast_type_declaration_cost(declaration, cost)?;
     }

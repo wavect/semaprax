@@ -18,7 +18,7 @@ fn clone_source(program: &dyn ProgramSource) -> Program {
         interfaces: program.interfaces().to_vec(),
         protocols: program.protocols().to_vec(),
         implementations: program.implementations().to_vec(),
-        session_protocols: program.session_protocols().to_vec(),
+        session_protocols: program.session_protocols().to_vec().into_boxed_slice(),
         agents: program.agents().to_vec(),
         // Production invariant inputs are preselected to the full owning
         // producer before aliases exist. Keep its unchanged Function clone
@@ -32,6 +32,8 @@ fn clone_source(program: &dyn ProgramSource) -> Program {
         } else {
             program.functions().iter().cloned().collect()
         },
+        // Checked by the parser; resolution never reads it.
+        exports: None,
     }
 }
 

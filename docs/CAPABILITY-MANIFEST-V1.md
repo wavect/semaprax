@@ -66,7 +66,7 @@ The payload inventories, each deterministic and bytewise sorted:
 The `ambient_authority` object asserts, for each of the five domains in fixed
 order, `"declared"` when any required inventory token names that domain and
 `"none"` otherwise. `fs.read` and `fs.write` name `filesystem`. `clock.read`
-names no domain and appears only in its language effect row. A completely effect-free module therefore emits the
+and `random.read` name no domain and appear only in their language effect rows. A completely effect-free module therefore emits the
 explicit empty-by-default assertion with all five domains set to `"none"`:
 absence of evidence becomes explicit evidence of absence.
 
@@ -91,6 +91,7 @@ required inventories contain one, `language_effects` has a row for it:
 | `process.environment.read` | host-bound | host-bound | host-bound |
 | `process.execute` | host-bound | host-bound | host-bound |
 | `process.stderr.write`, `process.stdin.read`, `process.stdout.write` | provided | provided | host-bound |
+| [`random.read`](HOST-RANDOMNESS-V1.md) | host-bound | unsupported | host-bound |
 
 - `provided`: `semaprax run`, or the generated C11 program, performs the effect
   itself. `network.http` in C11 needs libcurl.

@@ -64,6 +64,8 @@ identities!(
     EnvValueUtf8,
     ProcessRun,
     ClockRead,
+    HostRandomBytes,
+    HostUuidV4,
 );
 
 // Fixed deployed data, not a charge on every invocation. This excludes code,

@@ -36,7 +36,19 @@ pub fn emit_verified_c_with_source_command(
     emit_resolved(source.program(), &resolved)
 }
 
-/// `resolved` is the resolution of `program`, made by the two callers above.
+/// [`emit_verified_c_with_source_command`] for an executable of `build`, which
+/// is compiled at once. A very small printing program leaves out the runtime
+/// that it cannot reach; every other program gets the same C.
+pub fn emit_verified_build_c_with_source_command(
+    source: &crate::verify::VerifiedSource,
+) -> Result<String, Diagnostic> {
+    let resolved =
+        crate::hir::resolve_verified_source(source).map_err(super::first_backend_diagnostic)?;
+    let c = emit_resolved(source.program(), &resolved)?;
+    Ok(super::native_small_command::compact(&resolved, &c).unwrap_or(c))
+}
+
+/// `resolved` is the resolution of `program`, made by the callers above.
 fn emit_resolved(
     program: &Program,
     resolved: &crate::hir::ResolvedProgram,

@@ -52,7 +52,7 @@ pub(crate) struct ExecutionOptions {
     /// Program arguments after `--`, passed to a single-file command-line
     /// program (`docs/TEXT-TOOLKIT-V1.md`).
     pub(crate) arguments: Vec<String>,
-    /// What `--allow-read`, `--allow-write` and `--allow-env` grant a
+    /// What `--allow-read`, `--allow-write`, `--allow-env` and `--allow-random` grant a
     /// single-file command-line program (`semaprax::source_grants`).
     pub(crate) grants: semaprax::source_grants::Grants,
     pub(crate) https: HttpsOptions,
@@ -251,6 +251,20 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
                     "--allow-write" => grants.write.push(value),
                     _ => grants.env.push(value),
                 }
+                index += 2;
+            }
+            #[cfg(not(unix))]
+            "--allow-random" if allow_source => {
+                eprintln!("--allow-random requires the Unix command grant adapter");
+                return Err(2);
+            }
+            #[cfg(unix)]
+            "--allow-random" if allow_source && grants.random.is_none() => {
+                grants.random = Some(positive_number(
+                    command,
+                    argument,
+                    number_option_value(args, index, command, argument)?,
+                )?);
                 index += 2;
             }
             "--json" if !json => {
@@ -720,11 +734,11 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
         return Err(2);
     }
     if !grants.is_empty() && command != "run" {
-        eprintln!("`--allow-read`, `--allow-write` and `--allow-env` belong to `run`; a test declares its inputs");
+        eprintln!("`--allow-read`, `--allow-write`, `--allow-env` and `--allow-random` belong to `run`; a test declares its inputs");
         return Err(2);
     }
     if !grants.is_empty() && (command_policy.is_some() || profile.is_some()) {
-        eprintln!("`--allow-read`, `--allow-write` and `--allow-env` grant a plain `run`; they do not combine with --caps, --policy or --profile");
+        eprintln!("`--allow-read`, `--allow-write`, `--allow-env` and `--allow-random` grant a plain `run`; they do not combine with --caps, --policy or --profile");
         return Err(2);
     }
     if (!https.hosts.is_empty() || https.fixture.is_some())

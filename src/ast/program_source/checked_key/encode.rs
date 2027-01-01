@@ -1,5 +1,6 @@
 //! Exactly the historical Program wire; an incomplete owner cannot encode.
 use super::CheckedSource;
+use crate::ast::package_exports::PackageExports;
 use crate::ast::program_source::ProgramSource;
 use crate::ast::Program;
 use crate::cache_codec::{Codec, Decoder, Encoder, Result};
@@ -34,7 +35,9 @@ impl Codec for CheckedSource {
             sequence(out, ready.implementations().iter())?;
             sequence(out, ready.agents().iter())?;
             sequence(out, ready.functions().iter())?;
-            sequence(out, ready.session_protocols().iter())
+            sequence(out, ready.session_protocols().iter())?;
+            // Import admission ends before a checked key, as for `module_uses`.
+            None::<Box<PackageExports>>.encode(out)
         })
     }
     fn decode(input: &mut Decoder<'_>) -> Result<Self> {

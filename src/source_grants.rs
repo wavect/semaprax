@@ -13,8 +13,12 @@
 //! - `--allow-env NAME`: the snapshot that `env_get_or` walks holds `NAME`
 //!   when the variable is set, and no name that was not given.
 //!
+//! - `--allow-random BYTES`: `host_random_bytes` and `host_uuid_v4` draw at
+//!   most this many bytes from the operating system (`random_ops`). Only the
+//!   interpreter has it; generated C refuses the permit.
+//!
 //! The module still declares the permit (`fs.read`, `fs.write`,
-//! `process.environment.read`). A flag never adds one: a flag whose permit the
+//! `process.environment.read`, `random.read`). A flag never adds one: a flag whose permit the
 //! module lacks is refused, and so is a permit to write or to read the
 //! environment without its flag. Both refusals come before `main` starts and
 //! have status 2.
@@ -45,6 +49,7 @@ use crate::environment_snapshot::EnvironmentSnapshot;
 pub const READ_FLAG: &str = "--allow-read";
 pub const WRITE_FLAG: &str = "--allow-write";
 pub const ENV_FLAG: &str = "--allow-env";
+pub const RANDOM_FLAG: &str = "--allow-random";
 
 /// The most directories the flags of one run name.
 pub const MAX_DIRECTORIES: usize = 8;
@@ -59,6 +64,8 @@ pub const MISSING_WRITE: &str = "the module permits `fs.write`; name the directo
      may write in with `--allow-write <dir>`";
 pub const MISSING_ENV: &str = "the module permits `process.environment.read`; name each variable \
      the program may read with `--allow-env NAME`";
+pub const MISSING_RANDOM: &str = "the module permits `random.read`; grant a budget of 1 to 65536 \
+     bytes with `--allow-random BYTES`";
 pub const TOO_MANY: &str = "at most 8 directories and 64 variables may be granted";
 pub const TOO_LONG: &str = "the granted variables hold more than 65536 bytes";
 /// After `--allow-read <dir>` or `--allow-write <dir>` behind a backquote.
@@ -77,15 +84,20 @@ pub struct Grants {
     pub read: Vec<String>,
     pub write: Vec<String>,
     pub env: Vec<String>,
+    /// The bytes of host randomness that the run may draw.
+    pub random: Option<usize>,
 }
 
 impl Grants {
     pub fn is_empty(&self) -> bool {
-        self.read.is_empty() && self.write.is_empty() && self.env.is_empty()
+        self.read.is_empty()
+            && self.write.is_empty()
+            && self.env.is_empty()
+            && self.random.is_none()
     }
 
     /// The flags as the arguments a built program takes before its own, with
-    /// the `--` that ends them.
+    /// the `--` that ends them. No built program has `--allow-random`.
     pub fn arguments(&self) -> Vec<String> {
         let mut arguments = Vec::new();
         for (flag, values) in [
@@ -111,11 +123,13 @@ fn permits(permits: &[String], effect: &str) -> bool {
 
 /// Whether `effect` is one a single file has only with a flag.
 pub fn needs_flag(effect: &str) -> bool {
-    effect == crate::filesystem_ops::WRITE_EFFECT || effect == crate::environment_ops::EFFECT
+    effect == crate::filesystem_ops::WRITE_EFFECT
+        || effect == crate::environment_ops::EFFECT
+        || effect == crate::random_ops::EFFECT
 }
 
 /// Whether the permits of a single file are those of a command-line program
-/// together with writing files or reading the environment.
+/// together with writing files, reading the environment or host randomness.
 pub fn selects(permits: &[String]) -> bool {
     permits.iter().any(|effect| needs_flag(effect))
         && permits
@@ -157,6 +171,20 @@ pub fn refusal(module: &[String], grants: &Grants) -> Option<String> {
             )));
         }
     }
+    let random = crate::random_ops::permitted(module);
+    if let Some(budget) = grants.random {
+        if !random {
+            return Some(refused(format!(
+                "`{RANDOM_FLAG}`{}{}{}",
+                NO_PERMIT[0],
+                crate::random_ops::EFFECT,
+                NO_PERMIT[1]
+            )));
+        }
+        if !(1..=crate::random_ops::MAX_BUDGET_BYTES).contains(&budget) {
+            return Some(refused(MISSING_RANDOM));
+        }
+    }
     if grants.read.len() + grants.write.len() > MAX_DIRECTORIES || grants.env.len() > MAX_NAMES {
         return Some(refused(TOO_MANY));
     }
@@ -172,6 +200,9 @@ pub fn refusal(module: &[String], grants: &Grants) -> Option<String> {
     }
     if permits(module, crate::environment_ops::EFFECT) && grants.env.is_empty() {
         return Some(refused(MISSING_ENV));
+    }
+    if random && grants.random.is_none() {
+        return Some(refused(MISSING_RANDOM));
     }
     None
 }
@@ -390,6 +421,7 @@ mod tests {
             read: strings(read),
             write: strings(write),
             env: strings(env),
+            random: None,
         };
         assert_eq!(refusal(&reads, &Grants::default()), None);
         assert_eq!(refusal(&reads, &grants(&["d"], &[], &[])), None);

@@ -36,6 +36,12 @@ thread_local! {
 pub fn emit_c_with_source_grants(program: &Program) -> Result<String, Diagnostic> {
     let resolved = crate::hir::resolve(program).map_err(super::first_backend_diagnostic)?;
     crate::source_command::validate_granted_authority(&resolved)?;
+    if crate::random_ops::permitted(&resolved.permits) {
+        return Err(Diagnostic::io(
+            "SPX-B103",
+            crate::random_ops::NATIVE_REFUSAL,
+        ));
+    }
     super::reject_native_rust_for_native(&resolved)?;
     let labels = super::contract_labels(program, &resolved);
     let profile = super::NativeOutputProfile::SourceCommand;

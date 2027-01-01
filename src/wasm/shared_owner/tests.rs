@@ -147,6 +147,8 @@ const ORDINARY_IMPORTS: &[&str] = &[
     "spx_env_name_utf8_v1",
     "spx_env_value_utf8_v1",
     "spx_file_status_v1",
+    "spx_host_random_bytes_v1",
+    "spx_host_uuid_v4_v1",
     "spx_stdin_read_v1",
     "spx_stdin_stream_chunk_v1",
     "spx_stdin_stream_drop_v1",

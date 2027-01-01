@@ -147,6 +147,8 @@ mod joined_instances;
 mod language_command_native;
 #[path = "project/line_command_native.rs"]
 mod line_command_native;
+#[path = "project/package_exports.rs"]
+mod package_exports;
 #[path = "project/package_inspect.rs"]
 mod package_inspect;
 

@@ -188,7 +188,7 @@ fn map_nested_error(error: &Diagnostic) -> Diagnostic {
 fn map_graph_error(error: Diagnostic) -> Diagnostic {
     match error.code {
         "SPX-G171" | "SPX-G175" => limit_error("package-source workspace bound failed"),
-        "SPX-PS503" => association_error(error.message),
+        "SPX-PS503" | crate::package_interface::IMPORT_CODE => association_error(error.message),
         "SPX-PS504" | "SPX-G172" | "SPX-H006" => profile_error(error.message),
         _ => authentication_error("package-source unified source replay failed"),
     }

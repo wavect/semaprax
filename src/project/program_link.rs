@@ -760,6 +760,14 @@ fn check_uses(
     let mut aliases = BTreeSet::new();
     let mut identities = BTreeSet::new();
     for import in &program.module_uses {
+        // The index holds every written identity. A package may hide some.
+        if let Some(provider) = modules
+            .iter()
+            .find(|module| module.program.module == import.target_module)
+        {
+            crate::package_interface::check_import(program, import, &provider.program)
+                .map_err(|error| vec![error])?;
+        }
         let known = targets.get(import.persistent_id.as_str()).filter(|target| {
             target.declared.kind() == import.kind
                 && target.module != index
@@ -1258,19 +1266,21 @@ fn join(
     };
     let mut joined = renamed(0);
     joined.module_uses.clear();
+    // Package boundaries end here, and the joined program is no package.
+    joined.exports = None;
     joined.permits = permits;
     let dependencies = (0..modules.len()).filter(|index| used[*index].is_some());
     let own = selected.iter().copied().filter(|index| *index != 0);
+    let mut session_protocols = std::mem::take(&mut joined.session_protocols).into_vec();
     for index in own.chain(dependencies) {
         let mut program = renamed(index);
         joined.types.append(&mut program.types);
         joined.protocols.append(&mut program.protocols);
         joined.implementations.append(&mut program.implementations);
-        joined
-            .session_protocols
-            .append(&mut program.session_protocols);
+        session_protocols.extend(std::mem::take(&mut program.session_protocols).into_vec());
         joined.functions.append(&mut program.functions);
     }
+    joined.session_protocols = session_protocols.into_boxed_slice();
     joined
 }
 

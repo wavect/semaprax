@@ -230,6 +230,9 @@ impl Evaluator<'_> {
                     }
                     Ok(Value::Int(ms))
                 }
+                Operation::HostRandomBytes | Operation::HostUuidV4 => {
+                    self.evaluate_host_random(call, environment, depth)
+                }
                 env if environment::handles(env) => {
                     self.evaluate_environment_operation(call, environment, depth)
                 }

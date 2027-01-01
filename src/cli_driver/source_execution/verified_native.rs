@@ -24,7 +24,7 @@ pub(super) fn native_source(source: &verify::VerifiedSource) -> Result<String, D
     let emitted = if semaprax::source_grants::selects(&program.permits) {
         codegen::emit_c_with_source_grants(program)
     } else if semaprax::source_command::runs_as_command(&program.permits) {
-        codegen::emit_verified_c_with_source_command(source)
+        codegen::emit_verified_build_c_with_source_command(source)
     } else {
         codegen::emit_verified_c(source)
     };

@@ -890,6 +890,14 @@ fn byte_capacity_expression_in(
                                 operation: crate::command_io_ops::name(call.operation),
                                 conservative_payload_bytes: crate::network_io_ops::MAX_CHUNK_BYTES,
                             })
+                        } else if crate::random_ops::is_random(call.operation) {
+                            Some(CapacityFlow::BytesCopy {
+                                site: expression.id.as_str().to_owned(),
+                                operation: crate::command_io_ops::name(call.operation),
+                                conservative_payload_bytes: crate::random_ops::result_capacity(
+                                    call.operation,
+                                ),
+                            })
                         } else {
                             None
                         };

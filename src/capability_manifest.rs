@@ -78,7 +78,7 @@ const TARGETS: [&str; 3] = ["interpreter", "native", "wasm"];
 
 /// Every effect that an operation of the language needs, in bytewise order,
 /// with its status on each of the [`TARGETS`].
-const LANGUAGE_EFFECTS: [(&str, [&str; 3]); 16] = [
+const LANGUAGE_EFFECTS: [(&str, [&str; 3]); 17] = [
     (crate::clock_ops::EFFECT, [PROVIDED, PROVIDED, HOST_BOUND]),
     (
         crate::filesystem_ops::READ_EFFECT,
@@ -139,6 +139,10 @@ const LANGUAGE_EFFECTS: [(&str, [&str; 3]); 16] = [
     (
         crate::host_io_ops::STDOUT_WRITE_EFFECT,
         [PROVIDED, PROVIDED, HOST_BOUND],
+    ),
+    (
+        crate::random_ops::EFFECT,
+        [HOST_BOUND, UNSUPPORTED, HOST_BOUND],
     ),
 ];
 

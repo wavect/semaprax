@@ -289,9 +289,10 @@ fn thirty_two_scalar_functions_fit_the_unchanged_canonical_source_budget() {
         interfaces: vec![],
         protocols: vec![],
         implementations: vec![],
-        session_protocols: vec![],
+        session_protocols: Box::default(),
         agents: vec![],
         functions,
+        exports: None,
     };
     let expected = crate::format::canonical(&program);
     let (actual, refused, used) =
@@ -421,9 +422,10 @@ fn resolver_512_payload_source_fits_the_same_canonical_budget_without_pattern_sc
         interfaces: vec![],
         protocols: vec![],
         implementations: vec![],
-        session_protocols: vec![],
+        session_protocols: Box::default(),
         agents: vec![],
         functions,
+        exports: None,
     };
     let expected = crate::format::canonical(&program);
     let (actual, refused, used) =

@@ -16,6 +16,7 @@ pub(super) fn validate_uses_with_registry(
     authored: &BTreeMap<&str, AuthoredDeclaration<'_>>,
     registry: Option<&LayoutRegistry<'_>>,
 ) -> Result<(), Vec<Diagnostic>> {
+    crate::package_interface::check_imports(programs).map_err(|error| vec![error])?;
     for program in programs {
         let mut function_aliases = BTreeSet::new();
         let mut type_aliases = BTreeSet::new();

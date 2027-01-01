@@ -1,3 +1,15 @@
+## Declare package interfaces and grant host services
+
+- Choose which identified declarations a package exposes and give them an
+  [effect ceiling](docs/PACKAGE-EXPORTS-V1.md) (#3972).
+- Grant [random bytes and UUIDv4](docs/HOST-RANDOMNESS-V1.md) explicitly
+  to a Rust host, Unix command or Web package (#3962).
+- Read [terminal events](docs/TERMINAL-EVENTS-V1.md) in a checked program.
+  A separate Rust host adapter drives [pseudo-terminal sessions](docs/TERMINAL-SESSIONS-V1.md)
+  on macOS (#3890, #3886).
+- Omit unused runtime functions from [small native printing commands](docs/WORKFLOW-PROFILING-V1.md#small-printing-programs)
+  after source verification and C lowering (#3918).
+
 ## Group entries by two keys and connect to WebSocket services
 
 - Use [nested maps](docs/MAP-SYNTAX-V1.md#nested-maps) for grouped counts

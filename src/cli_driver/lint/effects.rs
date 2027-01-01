@@ -169,7 +169,7 @@ fn body<'a>(function: &'a ResolvedFunction, functions: &Functions<'a>) -> Option
 
 /// Only an operation of the compiler can need one of these effects.
 fn host(effect: &str) -> bool {
-    effect == "clock.read"
+    matches!(effect, "clock.read" | "random.read")
         || ["process.", "fs.", "network."]
             .iter()
             .any(|group| effect.starts_with(group))

@@ -6,6 +6,7 @@
 //! bytes.
 
 pub mod flow;
+pub mod terminal_events;
 
 use crate::diagnostic::Diagnostic;
 use crate::environment_snapshot::EnvironmentSnapshot;
@@ -451,6 +452,13 @@ pub struct HostedSourceCommand {
 /// outside the years 1970 to 9999. A test passes a fixed number instead.
 pub use crate::clock_ops::{system_time_ms, MAX_MS as MAX_CLOCK_MS};
 
+/// The host randomness of `host_random_bytes` and `host_uuid_v4`: an explicit
+/// grant with a byte budget, from the operating system or from a provider.
+pub use crate::random_ops::{
+    HostRandom, RandomProvider, RandomUnavailable, MAX_BUDGET_BYTES as MAX_RANDOM_BUDGET_BYTES,
+    MAX_CALL_BYTES as MAX_RANDOM_CALL_BYTES,
+};
+
 /// The step budget of a command-line program: a number, or the default that
 /// grows with what the program reads.
 pub use crate::interpreter::source_command::CommandSteps;
@@ -549,8 +557,33 @@ pub fn execute_source_command_into(
     })
 }
 
+/// [`execute_source_command`] of a program that permits `random.read`, with the
+/// grant that answers it and no file, environment or clock authority. A module
+/// without the permit is refused. What the run drew stays charged to `random`.
+pub fn execute_random_source_command(
+    program: &ResolvedProgram,
+    entry_id: &str,
+    arguments: &[String],
+    random: &mut HostRandom,
+    max_steps: usize,
+) -> Result<HostedSourceCommand, Vec<Diagnostic>> {
+    execute_granted_source_command(
+        program,
+        entry_id,
+        arguments,
+        &[],
+        None,
+        Vec::new(),
+        None,
+        Some(random),
+        None,
+        CommandSteps::Exactly(max_steps),
+        None,
+    )
+}
+
 /// [`execute_source_command_with_stdin`] for a run whose flags grant
-/// directories or variables (`source_grants`). `files` answers the paths in
+/// directories, variables or randomness (`source_grants`). `files` answers the paths in
 /// `directories`, the text each such path begins with; the caller has checked
 /// the flags against the permits with `source_grants::refusal`.
 #[allow(clippy::too_many_arguments)]
@@ -562,6 +595,7 @@ pub fn execute_granted_source_command(
     files: Option<&mut dyn crate::filesystem_provider::FileProvider>,
     directories: Vec<Vec<u8>>,
     environment: Option<EnvironmentSnapshot>,
+    random: Option<&mut HostRandom>,
     clock_ms: Option<i64>,
     steps: CommandSteps,
     output: Option<crate::source_command::ProgramSink<'_>>,
@@ -569,6 +603,7 @@ pub fn execute_granted_source_command(
     let granted = crate::interpreter::source_command::Granted {
         directories,
         environment,
+        random,
     };
     let settled = crate::interpreter::source_command::evaluate_granted_source_command(
         program,

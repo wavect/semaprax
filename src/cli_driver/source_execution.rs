@@ -932,6 +932,12 @@ fn run_source_command(
         semaprax::source_grants::environment(&program.permits, grants).map_err(refuse)?;
     #[cfg(not(unix))]
     let _ = environment;
+    let random = grants
+        .random
+        .map(hosted_interpreter::HostRandom::system)
+        .transpose()
+        .map_err(|reason| refuse(format!("{}{reason}", semaprax::source_grants::REFUSAL)))?
+        .map(std::cell::RefCell::new);
     let stdin = snapshot_stdin(program, &options.arguments)?;
     let clock_ms = hosted_interpreter::system_time_ms();
     let https = (!options.https.hosts.is_empty())
@@ -951,6 +957,7 @@ fn run_source_command(
         #[cfg(unix)]
         if let Some(files) = opened.borrow_mut().as_mut() {
             let directories = files.texts();
+            let mut random = random.as_ref().map(std::cell::RefCell::borrow_mut);
             return hosted_interpreter::execute_granted_source_command(
                 program,
                 entry,
@@ -959,6 +966,7 @@ fn run_source_command(
                 Some(files as &mut dyn semaprax::filesystem_provider::FileProvider),
                 directories,
                 environment.clone(),
+                random.as_deref_mut(),
                 clock_ms,
                 steps,
                 output,
@@ -1000,9 +1008,10 @@ fn run_source_command(
     let hosted = run_streaming(options.json, |output| {
         execute(steps, output).map_err(run.locate)
     })?;
-    // Measuring fuel must never repeat file writes or GET requests.
+    // Measuring fuel must never repeat file writes, GET requests or draws of
+    // host randomness, which would also give the second run other values.
     let writes = (program.permits.iter()).any(|permit| permit == "fs.write");
-    let needed = (!writes && https.is_none())
+    let needed = (!writes && https.is_none() && random.is_none())
         .then(|| {
             command_needs(&hosted.evaluation, options.json, |steps| {
                 execute(CommandSteps::Exactly(steps), None)

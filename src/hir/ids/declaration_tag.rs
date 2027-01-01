@@ -123,6 +123,8 @@ fn all_closed() -> Vec<CompilerDeclaration> {
             crate::hir::ResolvedHostCommandOperation::EnvValueUtf8,
             crate::hir::ResolvedHostCommandOperation::ProcessRun,
             crate::hir::ResolvedHostCommandOperation::ClockRead,
+            crate::hir::ResolvedHostCommandOperation::HostRandomBytes,
+            crate::hir::ResolvedHostCommandOperation::HostUuidV4,
         ]
         .into_iter()
         .map(Command),

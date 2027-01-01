@@ -116,6 +116,7 @@ pub(crate) fn validate_operation_profile(
     let mut saw_environment = false;
     let mut saw_process = false;
     let mut saw_clock = false;
+    let mut saw_random = false;
 
     while let Some((execution_id, function)) = pending_functions.pop() {
         if !visited.insert(execution_id) {
@@ -140,6 +141,7 @@ pub(crate) fn validate_operation_profile(
                     match call.operation {
                         ResolvedHostCommandOperation::ProcessRun => saw_process = true,
                         ResolvedHostCommandOperation::ClockRead => saw_clock = true,
+                        random if crate::random_ops::is_random(random) => saw_random = true,
                         env if crate::environment_ops::is_environment(env) => {
                             saw_environment = true
                         }
@@ -185,6 +187,11 @@ pub(crate) fn validate_operation_profile(
         }
     }
 
+    if saw_random {
+        return Err(profile_error(
+            "host_random_bytes and host_uuid_v4 require a single-file command-line program with a randomness grant; no Project command profile supplies one",
+        ));
+    }
     if saw_clock && profile != CommandOperationProfile::LineV1 {
         return Err(profile_error(
             "clock_read requires a single-file command-line program or Line Command I/O v1",
@@ -364,6 +371,7 @@ pub(crate) fn by_name(name: &str) -> Option<ResolvedHostCommandOperation> {
         STDERR_APPEND_NAME => Some(ResolvedHostCommandOperation::StderrAppend),
         _ => crate::stdin_stream_ops::host_by_name(name)
             .or_else(|| crate::clock_ops::by_name(name))
+            .or_else(|| crate::random_ops::by_name(name))
             .or_else(|| crate::process_ops::by_name(name))
             .or_else(|| crate::environment_ops::by_name(name))
             .or_else(|| crate::filesystem_ops::by_name(name))
@@ -381,6 +389,7 @@ pub(crate) fn by_id(id: &str) -> Option<ResolvedHostCommandOperation> {
         STDERR_APPEND_ID => Some(ResolvedHostCommandOperation::StderrAppend),
         _ => crate::stdin_stream_ops::host_by_id(id)
             .or_else(|| crate::clock_ops::by_id(id))
+            .or_else(|| crate::random_ops::by_id(id))
             .or_else(|| crate::process_ops::by_id(id))
             .or_else(|| crate::environment_ops::by_id(id))
             .or_else(|| crate::filesystem_ops::by_id(id))
@@ -391,6 +400,8 @@ pub(crate) fn by_id(id: &str) -> Option<ResolvedHostCommandOperation> {
 pub(crate) const fn name(op: ResolvedHostCommandOperation) -> &'static str {
     match op {
         ResolvedHostCommandOperation::ClockRead => crate::clock_ops::NAME,
+        ResolvedHostCommandOperation::HostRandomBytes => crate::random_ops::BYTES_NAME,
+        ResolvedHostCommandOperation::HostUuidV4 => crate::random_ops::UUID_NAME,
         ResolvedHostCommandOperation::ProcessRun => crate::process_ops::NAME,
         env if crate::environment_ops::is_environment(env) => crate::environment_ops::name(env),
         ResolvedHostCommandOperation::ArgsLen => ARGS_LEN_NAME,
@@ -411,6 +422,8 @@ pub(crate) const fn name(op: ResolvedHostCommandOperation) -> &'static str {
 pub(crate) const fn id(op: ResolvedHostCommandOperation) -> &'static str {
     match op {
         ResolvedHostCommandOperation::ClockRead => crate::clock_ops::ID,
+        ResolvedHostCommandOperation::HostRandomBytes => crate::random_ops::BYTES_ID,
+        ResolvedHostCommandOperation::HostUuidV4 => crate::random_ops::UUID_ID,
         ResolvedHostCommandOperation::ProcessRun => crate::process_ops::ID,
         env if crate::environment_ops::is_environment(env) => crate::environment_ops::id(env),
         ResolvedHostCommandOperation::ArgsLen => ARGS_LEN_ID,
@@ -431,6 +444,7 @@ pub(crate) const fn id(op: ResolvedHostCommandOperation) -> &'static str {
 pub(crate) const fn effect(op: ResolvedHostCommandOperation) -> &'static str {
     match op {
         ResolvedHostCommandOperation::ClockRead => crate::clock_ops::EFFECT,
+        random if crate::random_ops::is_random(random) => crate::random_ops::EFFECT,
         ResolvedHostCommandOperation::ProcessRun => crate::process_ops::EFFECT,
         env if crate::environment_ops::is_environment(env) => crate::environment_ops::EFFECT,
         ResolvedHostCommandOperation::ArgsLen | ResolvedHostCommandOperation::ArgUtf8 => {
@@ -452,6 +466,7 @@ pub(crate) const fn effect(op: ResolvedHostCommandOperation) -> &'static str {
 pub(crate) const fn failure(op: ResolvedHostCommandOperation) -> CommandIoFailure {
     match op {
         ResolvedHostCommandOperation::ClockRead => CommandIoFailure::Infallible,
+        random if crate::random_ops::is_random(random) => CommandIoFailure::Status,
         ResolvedHostCommandOperation::ProcessRun => CommandIoFailure::Status,
         env if crate::environment_ops::is_environment(env) => CommandIoFailure::Status,
         ResolvedHostCommandOperation::ArgsLen | ResolvedHostCommandOperation::StderrWrite => {
@@ -480,6 +495,10 @@ pub(crate) const fn status_metadata(
 ) -> Option<CommandIoStatusMetadata> {
     match op {
         ResolvedHostCommandOperation::ClockRead => None,
+        random if crate::random_ops::is_random(random) => Some(CommandIoStatusMetadata {
+            domain: crate::random_ops::STATUS_DOMAIN,
+            codes: &crate::random_ops::STATUS_CODES,
+        }),
         ResolvedHostCommandOperation::ProcessRun => Some(CommandIoStatusMetadata {
             domain: crate::process_ops::STATUS_DOMAIN,
             codes: &crate::process_ops::STATUS_CODES,
@@ -531,7 +550,8 @@ pub(crate) const fn status_metadata(
 
 pub(crate) const fn arity(op: ResolvedHostCommandOperation) -> usize {
     match op {
-        ResolvedHostCommandOperation::ClockRead => 0,
+        ResolvedHostCommandOperation::ClockRead | ResolvedHostCommandOperation::HostUuidV4 => 0,
+        ResolvedHostCommandOperation::HostRandomBytes => 1,
         ResolvedHostCommandOperation::StdinStreamOpen => 0,
         ResolvedHostCommandOperation::StdinStreamNext => 1,
         ResolvedHostCommandOperation::ProcessRun => 8,
@@ -551,6 +571,7 @@ pub(crate) const fn arity(op: ResolvedHostCommandOperation) -> usize {
 pub(crate) fn ast_return_type(op: ResolvedHostCommandOperation) -> Type {
     match op {
         ResolvedHostCommandOperation::ClockRead => Type::I64,
+        random if crate::random_ops::is_random(random) => Type::Bytes,
         ResolvedHostCommandOperation::StdinStreamOpen
         | ResolvedHostCommandOperation::StdinStreamNext => crate::stdin_stream_ops::ast_reader(),
         ResolvedHostCommandOperation::ProcessRun => Type::Bytes,
@@ -575,6 +596,7 @@ pub(crate) fn ast_return_type(op: ResolvedHostCommandOperation) -> Type {
 pub(crate) fn return_type(op: ResolvedHostCommandOperation) -> ResolvedType {
     match op {
         ResolvedHostCommandOperation::ClockRead => ResolvedType::I64,
+        random if crate::random_ops::is_random(random) => ResolvedType::Bytes,
         ResolvedHostCommandOperation::StdinStreamOpen
         | ResolvedHostCommandOperation::StdinStreamNext => crate::stdin_stream_ops::reader(),
         ResolvedHostCommandOperation::ProcessRun => ResolvedType::Bytes,
@@ -599,6 +621,7 @@ pub(crate) fn return_type(op: ResolvedHostCommandOperation) -> ResolvedType {
 pub(crate) const fn result_ownership(op: ResolvedHostCommandOperation) -> OwnershipMode {
     match op {
         ResolvedHostCommandOperation::ClockRead => OwnershipMode::Value,
+        random if crate::random_ops::is_random(random) => OwnershipMode::Own,
         ResolvedHostCommandOperation::StdinStreamOpen
         | ResolvedHostCommandOperation::StdinStreamNext => OwnershipMode::Own,
         ResolvedHostCommandOperation::ProcessRun => OwnershipMode::Own,
@@ -641,6 +664,7 @@ pub(crate) fn required_effects(
 pub(crate) const fn admitted_in_while(op: ResolvedHostCommandOperation) -> bool {
     match op {
         ResolvedHostCommandOperation::ClockRead => true,
+        random if crate::random_ops::is_random(random) => false,
         ResolvedHostCommandOperation::StdinStreamOpen => false,
         ResolvedHostCommandOperation::StdinStreamNext => true,
         ResolvedHostCommandOperation::ProcessRun => false,
@@ -684,8 +708,11 @@ pub(crate) fn accepts_ast(op: ResolvedHostCommandOperation, index: usize, ty: &T
     index == 0
         && matches!(
             (op, ty),
-            (ResolvedHostCommandOperation::ArgUtf8, Type::Usize)
-                | (ResolvedHostCommandOperation::StderrWrite, Type::SliceU8)
+            (
+                ResolvedHostCommandOperation::ArgUtf8
+                    | ResolvedHostCommandOperation::HostRandomBytes,
+                Type::Usize
+            ) | (ResolvedHostCommandOperation::StderrWrite, Type::SliceU8)
                 | (ResolvedHostCommandOperation::StdoutAppend, Type::SliceU8)
                 | (ResolvedHostCommandOperation::StderrAppend, Type::SliceU8)
         )
@@ -716,19 +743,20 @@ pub(crate) fn accepts_resolved(
     index == 0
         && matches!(
             (op, ty),
-            (ResolvedHostCommandOperation::ArgUtf8, ResolvedType::Usize)
-                | (
-                    ResolvedHostCommandOperation::StderrWrite,
-                    ResolvedType::SliceU8
-                )
-                | (
-                    ResolvedHostCommandOperation::StdoutAppend,
-                    ResolvedType::SliceU8
-                )
-                | (
-                    ResolvedHostCommandOperation::StderrAppend,
-                    ResolvedType::SliceU8
-                )
+            (
+                ResolvedHostCommandOperation::ArgUtf8
+                    | ResolvedHostCommandOperation::HostRandomBytes,
+                ResolvedType::Usize
+            ) | (
+                ResolvedHostCommandOperation::StderrWrite,
+                ResolvedType::SliceU8
+            ) | (
+                ResolvedHostCommandOperation::StdoutAppend,
+                ResolvedType::SliceU8
+            ) | (
+                ResolvedHostCommandOperation::StderrAppend,
+                ResolvedType::SliceU8
+            )
         )
 }
 
@@ -747,6 +775,9 @@ pub(crate) fn ast_params(op: ResolvedHostCommandOperation) -> Vec<Param> {
     }
     if crate::network_io_ops::is_network(op) {
         return crate::network_io_ops::ast_params(op);
+    }
+    if crate::random_ops::is_random(op) {
+        return crate::random_ops::ast_params(op);
     }
     match op {
         ResolvedHostCommandOperation::ArgsLen

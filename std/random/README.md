@@ -2,6 +2,8 @@
 
 `std.random` is an explicit-state Park–Miller generator for reproducible
 simulation. It does not obtain host entropy and is unsuitable for secrets.
+Random bytes and UUIDs of the host are separate operations with their own
+permit: see [Host Randomness v1](../../docs/HOST-RANDOMNESS-V1.md).
 A valid state is an `i64` from 1 through 2147483646. `next_seed` returns the
 next state. Pass it to the next call to continue the sequence.
 

@@ -366,6 +366,7 @@ Audience: all documentation readers.
 - [Named String length conditions](STRING-LENGTH-CONDITIONS-V1.md)
 - [Borrowed String predicate conditions](BORROWED-STRING-PREDICATE-CONDITIONS-V1.md)
 - [Text Toolkit and command-line programs](TEXT-TOOLKIT-V1.md)
+- [Host Randomness v1](HOST-RANDOMNESS-V1.md)
 - [String Collections (string-keyed maps)](STRING-COLLECTIONS-V1.md)
 - [String Collections (string-keyed maps)](STRING-COLLECTIONS-V2.md)
 - [Wasm Text Toolkit v1](WASM-TEXT-TOOLKIT-V1.md)
@@ -770,6 +771,7 @@ Audience: all documentation readers.
 - [Offline published semantic lock snapshot](OFFLINE-PUBLISHED-SEMANTIC-LOCK-SNAPSHOT-V1.md)
 - [Offline deterministic package resolver v2](OFFLINE-PACKAGE-RESOLVER-V2.md)
 - [Package commands v1](PACKAGE-COMMANDS-V1.md)
+- [Package exports v1](PACKAGE-EXPORTS-V1.md)
 - [Package registry snapshot v1](PACKAGE-REGISTRY-SNAPSHOT-V1.md)
 - [Package registry snapshot v2](PACKAGE-REGISTRY-SNAPSHOT-V2.md)
 - [Package registry snapshot v3](PACKAGE-REGISTRY-SNAPSHOT-V3.md)
@@ -2171,3 +2173,6 @@ Audience: all documentation readers.
 - [Exact inputs for declared historical domains](evidence/declared-history-inputs-20261105/README.md)
 
 - [V13 digest text](evidence/finite-source-overlay-v2-20261018/digest-text-v13.md)
+
+- [Terminal Events v1](TERMINAL-EVENTS-V1.md)
+- [Terminal Sessions v1](TERMINAL-SESSIONS-V1.md)

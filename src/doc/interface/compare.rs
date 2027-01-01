@@ -36,10 +36,16 @@ impl Input {
     fn checked(&self) -> Result<Module, &'static str> {
         let program = crate::check(self.snapshot.source(), &self.path)
             .map_err(|errors| errors.first().map_or("check_failed", |e| e.code))?;
-        let entries = inventory(&program)?;
+        let mut entries = inventory(&program)?;
+        // With package exports, only these are an interface for a consumer.
+        let all = entries.len();
+        let exports = program.exports.as_deref();
+        entries.retain(|id, _| exports.is_none_or(|exports| exports.exposes(id)));
         Ok(Module {
             name: program.module.clone(),
             permits: program.permits.iter().cloned().collect(),
+            private: all - entries.len(),
+            export_effects: exports.map(|exports| exports.effects.clone()),
             entries,
         })
     }
@@ -48,6 +54,19 @@ struct Module {
     name: String,
     permits: BTreeSet<String>,
     entries: Inventory,
+    /// How many declarations the package exports leave out.
+    private: usize,
+    export_effects: Option<Vec<String>>,
+}
+impl Module {
+    fn describe(&self) -> Value {
+        let mut side = json!({"module":self.name,"permits":self.permits,
+            "declarations":self.entries.len()});
+        if let Some(effects) = &self.export_effects {
+            side["package_exports"] = json!({"effects":effects,"private":self.private});
+        }
+        side
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -150,6 +169,10 @@ fn difference(old: &Module, new: &Module) -> Value {
         verdict = verdict.max(Verdict::Review);
         reasons.push("permit_removed");
     }
+    if old.export_effects != new.export_effects {
+        verdict = verdict.max(Verdict::Review);
+        reasons.push("package_exports_changed");
+    }
     let mut changes = Vec::new();
     let ids: BTreeSet<_> = old.entries.keys().chain(new.entries.keys()).collect();
     for id in ids {
@@ -165,9 +188,7 @@ fn difference(old: &Module, new: &Module) -> Value {
         );
     }
     json!({"schema":SCHEMA,"verdict":verdict.label(),"reasons":reasons,
-        "before":{"module":old.name,"permits":old.permits,"declarations":old.entries.len()},
-        "after":{"module":new.name,"permits":new.permits,"declarations":new.entries.len()},
-        "changes":changes})
+        "before":old.describe(),"after":new.describe(),"changes":changes})
 }
 
 fn unavailable(side: &str, reason: &str) -> Value {

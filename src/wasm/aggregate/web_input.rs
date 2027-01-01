@@ -12,6 +12,7 @@ use crate::clock_ops;
 use crate::command_io_ops::{ARGS_LEN_ID, ARG_UTF8_ID, STDIN_READ_ID};
 use crate::environment_ops;
 use crate::hir::{ResolvedHostCommandCall, ResolvedHostCommandOperation as Op};
+use crate::random_ops;
 use crate::stdin_stream_ops;
 use crate::string_ops::{StringOp, FILE_READ_TEXT_ID, FILE_STATUS_ID};
 
@@ -66,11 +67,20 @@ const STREAM: [Import; 5] = [
     (STREAM_IMPORT_NAMES[4], stdin_stream_ops::DROP_ID, &[I64]),
 ];
 const CLOCK: [Import; 1] = [(CLOCK_IMPORT_NAME, clock_ops::ID, &[])];
+pub(in crate::wasm) const RANDOM_IMPORT_NAMES: [&str; 2] =
+    ["spx_host_random_bytes_v1", "spx_host_uuid_v4_v1"];
+const RANDOM: [Import; 2] = [
+    (RANDOM_IMPORT_NAMES[0], random_ops::BYTES_ID, &[I64]),
+    (RANDOM_IMPORT_NAMES[1], random_ops::UUID_ID, &[]),
+];
 /// Private wire statuses of `arg_utf8` past the last argument, of a second
 /// `stdin_read` and of an index past the last variable.
 pub(in crate::wasm) const NO_ARGUMENT_STATUS: i32 = 73;
 pub(in crate::wasm) const SECOND_READ_STATUS: i32 = 74;
 pub(in crate::wasm) const NO_VARIABLE_STATUS: i32 = 75;
+/// The private wire status of a failed draw is this plus what the import gave:
+/// a code of `random_ops`, or zero where the host had no memory for the result.
+pub(in crate::wasm) const RANDOM_STATUS_BASE: i32 = 80;
 
 /// What a program asks of its loader.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -81,6 +91,8 @@ pub(in crate::wasm) struct Needs {
     pub(in crate::wasm) environment: bool,
     /// `clock_read`.
     pub(in crate::wasm) clock: bool,
+    /// `host_random_bytes` or `host_uuid_v4`.
+    pub(in crate::wasm) random: bool,
     /// `file_read_text` or `file_status`.
     pub(in crate::wasm) files: bool,
     pub(in crate::wasm) file_status: bool,
@@ -92,6 +104,9 @@ impl Needs {
     /// What any body or contract of `program` uses.
     pub(in crate::wasm) fn of(program: &ResolvedProgram) -> Self {
         let mut needs = Self::default();
+        // A declared permit requires the same explicit host grant even when no
+        // reachable call draws bytes, matching hosted interpreter admission.
+        needs.random = random_ops::permitted(&program.permits);
         for (function, _) in executable_functions(program) {
             needs.stream |= stdin_stream_ops::resolved_function_uses(function);
             let mut pending = vec![&function.body];
@@ -104,6 +119,7 @@ impl Needs {
                             needs.environment = true;
                         }
                         Op::ClockRead => needs.clock = true,
+                        Op::HostRandomBytes | Op::HostUuidV4 => needs.random = true,
                         _ => {}
                     },
                     ResolvedExprKind::Call { callee, .. } => {
@@ -129,12 +145,14 @@ impl Needs {
         let environment: &[Import] = if self.environment { &ENVIRONMENT } else { &[] };
         let clock: &[Import] = if self.clock { &CLOCK } else { &[] };
         let stream: &[Import] = if self.stream { &STREAM } else { &[] };
+        let random: &[Import] = if self.random { &RANDOM } else { &[] };
         input
             .iter()
             .chain(environment)
             .chain(clock)
             .chain(status)
             .chain(stream)
+            .chain(random)
     }
 
     /// Whether the module has an import that only the default Web package supplies.
@@ -150,7 +168,7 @@ impl Needs {
 
     /// Refuses a program whose package does not supply its imports.
     pub(in crate::wasm) fn refusal(self) -> Diagnostic {
-        if self.input || self.environment || self.clock || self.stream {
+        if self.input || self.environment || self.clock || self.stream || self.random {
             target_gates::host_command_refusal()
         } else {
             crate::string_ops::text_toolkit_wasm_refusal(StringOp::FileStatus)
@@ -192,7 +210,7 @@ fn declaration(operation: Op) -> Option<&'static str> {
         Op::ArgUtf8 => Some(ARG_UTF8_ID),
         Op::StdinRead => Some(STDIN_READ_ID),
         Op::ClockRead => Some(clock_ops::ID),
-        operation if stdin_stream_ops::is_host(operation) => {
+        operation if stdin_stream_ops::is_host(operation) || random_ops::is_random(operation) => {
             Some(crate::command_io_ops::id(operation))
         }
         operation if environment_ops::is_environment(operation) => {
@@ -209,6 +227,7 @@ pub(in crate::wasm) fn is_import(name: &str) -> bool {
         .chain(&CLOCK)
         .chain(&FILE_STATUS)
         .chain(&STREAM)
+        .chain(&RANDOM)
         .any(|(import, _, _)| *import == name)
 }
 
@@ -219,6 +238,7 @@ pub(in crate::wasm) fn is_effect(effect: &str) -> bool {
         crate::string_ops::FILE_READ_TEXT_EFFECT,
         environment_ops::EFFECT,
         clock_ops::EFFECT,
+        random_ops::EFFECT,
     ]
     .contains(&effect)
 }
@@ -298,6 +318,7 @@ impl Emitter<'_> {
             Op::ArgsLen | Op::EnvLen => (ResolvedType::Usize, None),
             Op::EnvNameUtf8 | Op::EnvValueUtf8 => (ResolvedType::Str, Some(NO_VARIABLE_STATUS)),
             Op::ArgUtf8 => (ResolvedType::Str, Some(NO_ARGUMENT_STATUS)),
+            Op::HostRandomBytes | Op::HostUuidV4 => (ResolvedType::Bytes, Some(RANDOM_STATUS_BASE)),
             _ => (ResolvedType::Bytes, Some(SECOND_READ_STATUS)),
         };
         require_type(&expression.ty, &ty, "Web input result")?;
@@ -321,8 +342,20 @@ impl Emitter<'_> {
         if let Some(status) = failure {
             self.output.push(0x20);
             write_u32(self.output, local);
-            self.output.extend([0x50, 0x04, 0x40, 0x41]); // i64.eqz, if, i32.const
-            write_i64(self.output, i64::from(status));
+            if random_ops::is_random(call.operation) {
+                // A carrier is tagged, so a code of `random_ops` is none.
+                let codes = random_ops::STATUS_CODES.len() as i64;
+                self.output.push(0x42); // i64.const
+                write_i64(self.output, codes);
+                self.output.extend([0x58, 0x04, 0x40, 0x20]); // i64.le_u, if, local.get
+                write_u32(self.output, local);
+                self.output.extend([0xa7, 0x41]); // i32.wrap_i64, i32.const
+                write_i64(self.output, i64::from(status));
+                self.output.push(0x6a); // i32.add
+            } else {
+                self.output.extend([0x50, 0x04, 0x40, 0x41]); // i64.eqz, if, i32.const
+                write_i64(self.output, i64::from(status));
+            }
             self.output.push(0x21);
             write_u32(self.output, self.plan.status);
             self.emit_failure_cleanup(&expression.id, StatusLane::OperationFailure)?;

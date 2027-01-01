@@ -59,8 +59,12 @@ mod native_scalar_runtime;
 mod native_selected_file_command;
 #[cfg(any(test, feature = "unstable-native-host-internal"))]
 mod native_settlement_derivation;
+mod native_small_command;
 mod native_source_command;
-pub use native_source_command::{emit_c_with_source_command, emit_verified_c_with_source_command};
+pub use native_source_command::{
+    emit_c_with_source_command, emit_verified_build_c_with_source_command,
+    emit_verified_c_with_source_command,
+};
 mod native_source_https;
 pub use native_source_https::emit_c_with_source_https;
 mod native_source_grants;

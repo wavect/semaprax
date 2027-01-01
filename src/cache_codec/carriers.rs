@@ -63,7 +63,15 @@ mod ast {
         implementations,
         agents,
         functions,
-        session_protocols
+        session_protocols,
+        exports
+    });
+    codec_struct!(package_exports::PackageExports {
+        functions,
+        types,
+        protocols,
+        effects,
+        span
     });
     codec_struct!(SessionProtocolName { name, span });
     codec_enum!(SessionProtocolKind {

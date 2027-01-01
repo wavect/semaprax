@@ -80,6 +80,12 @@ pub(super) fn flow(
             operation: crate::command_io_ops::name(operation),
             conservative_payload_bytes: crate::network_io_ops::MAX_CHUNK_BYTES,
         }),
+        ResolvedHostCommandOperation::HostRandomBytes
+        | ResolvedHostCommandOperation::HostUuidV4 => Some(CapacityFlow::BytesCopy {
+            site,
+            operation: crate::command_io_ops::name(operation),
+            conservative_payload_bytes: crate::random_ops::result_capacity(operation),
+        }),
         ResolvedHostCommandOperation::ClockRead
         | ResolvedHostCommandOperation::EnvLen
         | ResolvedHostCommandOperation::EnvNameUtf8

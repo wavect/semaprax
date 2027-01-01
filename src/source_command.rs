@@ -199,8 +199,9 @@ pub(crate) fn validate_single_file_authority(program: &ResolvedProgram) -> Resul
 
 /// Authenticate a single-file program of a run whose flags grant a directory
 /// or a variable (`source_grants`). Beyond [`validate_single_file_authority`]
-/// it admits the permits `fs.write` and `process.environment.read`, the two
-/// writes of a whole file and the three reads of the environment snapshot.
+/// it admits the permits `fs.write`, `process.environment.read` and
+/// `random.read`, the two writes of a whole file, the three reads of the
+/// environment snapshot and the two draws of host randomness.
 /// The flags themselves are checked by `source_grants::refusal`.
 pub(crate) fn validate_granted_authority(program: &ResolvedProgram) -> Result<(), Diagnostic> {
     let selected =
@@ -354,6 +355,8 @@ fn validate_authority_inner(
                             | ResolvedHostCommandOperation::EnvLen
                             | ResolvedHostCommandOperation::EnvNameUtf8
                             | ResolvedHostCommandOperation::EnvValueUtf8
+                            | ResolvedHostCommandOperation::HostRandomBytes
+                            | ResolvedHostCommandOperation::HostUuidV4
                     );
                 if !base && !append && !snapshot && !grant {
                     let route = if matches!(

@@ -97,6 +97,7 @@ mod field_map;
 pub(crate) mod filesystem;
 mod function_values;
 mod generic_owned;
+mod host_random;
 pub mod internal_strings;
 mod iterator;
 mod lexical_control;
@@ -3586,6 +3587,7 @@ fn execute_prepared_hosted_command(
         stdin: Arc::from(stdin),
         stdin_consumed: false,
         clock_ms: prepared.clock_ms,
+        random: None,
         network: None,
         // A closure for the same trait-object lifetime reason as
         // `source_command`.

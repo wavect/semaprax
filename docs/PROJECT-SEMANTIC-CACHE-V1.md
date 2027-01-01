@@ -396,3 +396,12 @@ record and variant, in the resolved type and in the declaration index
 ([derived equality](RECORD-INVARIANTS-V1.md#derived-equality-on-copy-records-and-payload-variants)).
 Earlier payloads are not decoded under v13; their modules are checked from
 source again.
+
+`semaprax.project-checked-module-hir.v14` and
+`semaprax.project-frontend-canonical-ast.v4` require the source-authenticated
+[package export declaration](PACKAGE-EXPORTS-V1.md) and its effect ceiling.
+Earlier entries require fresh source checks. An unchanged consumer must
+still pass import validation against the current provider on a cache hit.
+The session protocol list now stores a fixed-length slice after parsing.
+This keeps the size of the program header unchanged when adding the
+optional export pointer. The export lists are charged separately.

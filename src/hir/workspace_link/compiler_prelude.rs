@@ -210,9 +210,10 @@ pub(super) fn workspace_linker_prelude_program() -> Program {
         interfaces: Vec::new(),
         protocols: Vec::new(),
         implementations: Vec::new(),
-        session_protocols: Vec::new(),
+        session_protocols: Box::default(),
         agents: Vec::new(),
         functions: Vec::new(),
+        exports: None,
     }
 }
 

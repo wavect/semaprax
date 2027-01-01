@@ -161,6 +161,7 @@ pub(crate) fn evaluate_resolved_network_command(
         stdin: Arc::from(stdin),
         stdin_consumed: false,
         clock_ms: None,
+        random: None,
         hosted_budget: None,
         single_file: false,
         output: None,

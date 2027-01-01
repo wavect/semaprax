@@ -616,6 +616,8 @@ pub enum ResolvedHostCommandOperation {
     EnvValueUtf8,
     ProcessRun,
     ClockRead,
+    HostRandomBytes,
+    HostUuidV4,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

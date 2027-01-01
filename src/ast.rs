@@ -7,6 +7,7 @@ mod drop_method_original;
 #[path = "ast/drop_method_roots.rs"]
 mod drop_method_roots;
 
+pub mod package_exports;
 pub(crate) mod program_source;
 
 #[path = "ast/drop_frontier.rs"]
@@ -183,13 +184,12 @@ pub struct Program {
     /// Static method requirements; no runtime dispatch representation.
     pub protocols: Vec<ProtocolDeclaration>,
     pub implementations: Vec<ProtocolImplementation>,
-    /// Declared session protocols (issue #297): checked, erased, no
-    /// runtime representation and no authority.
-    pub session_protocols: Vec<SessionProtocolDeclaration>,
-    /// Language-native Agent declarations. Frontend admission fixes all six
-    /// roles and operation kinds before semantic lowering.
+    /// Declared session protocols (issue #297): checked and erased.
+    pub session_protocols: Box<[SessionProtocolDeclaration]>,
+    /// Agents, with all six roles and operation kinds fixed by the frontend.
     pub agents: Vec<AgentDeclaration>,
     pub functions: Vec<Function>,
+    pub exports: Option<Box<package_exports::PackageExports>>,
 }
 
 impl Drop for Program {

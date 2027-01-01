@@ -67,6 +67,7 @@ mod open_lists;
 mod own_reads;
 mod owned_arms;
 mod owned_match;
+mod package_exports;
 pub(crate) mod param_modes;
 mod pattern_sugar;
 mod patterns;
@@ -161,12 +162,7 @@ impl Parser {
         }
         self.tuples.imported_parallel = scoped_pair::imported(&module_uses);
 
-        let permits = if self.at_keyword("permit") {
-            self.bump();
-            self.effect_set()?
-        } else {
-            Vec::new()
-        };
+        let (permits, exports) = self.module_policy()?;
         let mut types = Vec::new();
         let mut interfaces = Vec::new();
         let mut protocols = Vec::new();
@@ -237,9 +233,10 @@ impl Parser {
             interfaces,
             protocols,
             implementations,
-            session_protocols,
+            session_protocols: session_protocols.into_boxed_slice(),
             agents,
             functions,
+            exports,
         })?;
         self.declare_invariants(&mut program);
         implied_output::declare(&mut program);
@@ -252,6 +249,7 @@ impl Parser {
         // The rewrites nest, so the depth limit is applied to their result.
         let mut program = depth::validate_program(program)?;
         scoped_pair::lower(&mut program, &self.tokens)?;
+        crate::package_interface::validate(&program)?;
         if self.reordered {
             // Editor tools search these tokens by source offset.
             self.tokens.sort_by_key(|token| token.span.start);

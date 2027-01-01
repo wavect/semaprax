@@ -47,6 +47,18 @@ fn human(report: &Value) -> String {
             )
             .unwrap();
         }
+        let interface = &package["interface"];
+        if interface["status"] == "declared" {
+            let effects: Vec<_> = rows(&interface["effects"]).iter().map(text).collect();
+            let count = |key: &str| rows(&interface[key]).len();
+            writeln!(
+                out,
+                "  exports {} public, effects {{{}}}; source readable",
+                count("functions") + count("types") + count("protocols"),
+                effects.join(", ")
+            )
+            .unwrap();
+        }
         for dep in rows(&package["requires"]) {
             writeln!(
                 out,
@@ -80,6 +92,9 @@ fn human(report: &Value) -> String {
                 writeln!(out, "  {key} {}", terminal_field(text(clause))).unwrap();
             }
         }
+    }
+    for id in rows(&report["private"]) {
+        writeln!(out, "private {}", text(id)).unwrap();
     }
     out
 }

@@ -31,6 +31,8 @@ mod kernel_zero_tokens;
 mod literals;
 #[path = "format/node_text.rs"]
 mod node_text;
+#[path = "format/package_exports.rs"]
+mod package_exports;
 pub(crate) use literals::{canonical_borrowed_utf8_literal, write_test_input};
 #[path = "format/range_for.rs"]
 mod range_for;
@@ -298,11 +300,7 @@ pub(crate) fn write_canonical_commented(
         .unwrap();
         placement.trailing(output, module_use.span.start, 0);
     }
-    if !program.permits.is_empty() {
-        write!(output, "\npermit {{ ").unwrap();
-        write_joined(output, &program.permits, ", ");
-        writeln!(output, " }}").unwrap();
-    }
+    package_exports::write_policy(output, &program.permits, program.exports.as_deref());
     for declaration in &program.types {
         if declaration.name == crate::ast::SCOPED_PAIR {
             continue;

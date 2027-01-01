@@ -1,5 +1,8 @@
 # Protect command inputs before publication
 
+Status: Command policy guide with a runnable fixture.
+Audience: Operators configuring command input and output policies.
+
 A trusted host can add a `flow` object to its [command policy](HOSTED-COMMAND-BUDGETS-V1.md).
 Omitting it preserves the existing behavior. For example, save this policy
 in a private file and run the [echo fixture](../tests/fixtures/command-policy/echo.spx).

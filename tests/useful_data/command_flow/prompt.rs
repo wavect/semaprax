@@ -70,7 +70,7 @@ impl ProviderAdapter for Mock {
     }
 }
 fn policy(json: &[u8]) -> Policy {
-    Policy::from_json(json).ok().expect("policy")
+    Policy::from_json(json).expect("policy")
 }
 fn request(bytes: &[u8]) -> AdapterRequest {
     AdapterRequest {

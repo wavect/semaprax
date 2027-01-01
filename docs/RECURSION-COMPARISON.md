@@ -1,5 +1,8 @@
 # Proving a nested countdown
 
+Status: Comparison with a locally checked SEMAPRAX example.
+Audience: Language and verification researchers.
+
 30 December 2026 · [#3601](https://github.com/wavect/semaprax/issues/3601) and [#3602](https://github.com/wavect/semaprax/issues/3602)
 
 A grid scanner starts at an arbitrary row and column. A step decrements

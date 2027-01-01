@@ -61,12 +61,56 @@ call selects the failure, even if a later call could also fail. All
 started calls have settled at that point. No partial result is published.
 Ordinary call-depth, arithmetic and execution limits remain in force.
 
-The interpreter, native and Web implementations use their ordinary
-checked block and call machinery for this schedule. This revision
-makes no claim of overlapping task execution. The [native pair](SCOPED-PAIR-V1.md)
-has its own execution rules. The separate [scripted model](SCOPED-TASKS-V1.md)
-orders simulated work by task identity. Its schedule does not govern
-these source expressions.
+The interpreter and Web implementations use checked blocks and calls for
+this schedule. Native code can overlap eligible calls as described below.
+The [native pair](SCOPED-PAIR-V1.md) and the [scripted model](SCOPED-TASKS-V1.md)
+have their own execution rules.
+
+## Native scheduling
+
+On Unix and macOS, the native emitter can run bounded pure scalar work
+concurrently in an ordinary function body. Each invocation gets its own
+typed inputs, result fields, dependency masks, worker contexts and error
+slots. External scalar inputs are read left to right before dispatch.
+These reads are infallible. A task may read a sibling result only after
+that sibling succeeds. The scope publishes its joined result only after
+all workers finish.
+
+The ready set represents all 32 positions without a separate overflow
+queue. A worker claims the earliest ready declaration, runs its checked
+function outside the queue lock and publishes completion under the lock.
+A chain runs on the caller alone. Independent work can start additional
+threads, up to four workers including the caller by default. Compile the
+emitted C with `-DSPX_TASK_WORKERS=N` for a limit of 1 through 16. A
+failed thread start leaves unclaimed work for existing workers. A failed
+queue initialization uses source order. No call is retried.
+
+A failure cancels unclaimed work at or beyond its source position.
+Earlier declarations still run. An already running independent sibling
+may finish, but no dependent of the failed task starts. The earliest
+failing declaration wins even if a later one failed first. Each started
+call runs once. The parent joins all helpers, copies the selected failure
+and its diagnostic details into the parent arena and discards the child
+contexts. Cancellation is cooperative at task boundaries. The runtime
+does not interrupt a running call.
+
+The emitter rechecks the entire callee graph, including contracts.
+It admits scalar expressions, immutable locals, conditionals, direct
+calls to other eligible helpers and the [bounded countdown fold](SCOPED-PAIR-V1.md#bounded-countdown-folds).
+It refuses cycles and nested worker scopes. It checks at most 65,536
+expressions per scope, caps the sum of calls and countdown steps per
+task at 67,108,864, and limits a call path to 4,096 expression and
+frame units (16 units per frame). These are admission limits, not
+measurements of stack bytes or elapsed time.
+
+A graph outside those bounds keeps ordinary checked execution. Other
+serial cases include metered functions, active runtime tracing, contexts
+over 16 KiB, ownership cleanup routes and non-POSIX builds. A worker
+inherits invocation identity and call depth. It receives no imports,
+capabilities, provider state or trace buffer. The queue is local to one
+graph. Mixed programs do not retain an idle pair worker across graphs.
+
+See [native measurements and queue checks](../benchmarks/native-task-graph-v1/README.md).
 
 ## Inspection
 
@@ -78,7 +122,7 @@ from resolved value IDs. Source strings do not authorize any work.
 
 Graph and agent-context function facts with task scopes have an
 additive `task_scopes` array. Each `semaprax.task-scope.v1` fact names
-the scope expression, schedule, joined value, source spans and tasks.
+the scope expression, reference schedule, joined value, source spans and tasks.
 Each task records its value ID, name, call ID, callee ID, result type,
 declaration span and dependencies. A dependency identifies the earlier
 task, zero-based argument position and read span. Spans are half-open
@@ -89,5 +133,5 @@ returns a partial task graph for a function.
 ## Focused checks
 
 ```sh
-cargo test --locked --offline -p semaprax --test language --test project -- scoped_task --test-threads=1
+cargo test --locked --offline -p semaprax --test language --test project -- scoped_task native_task_graph:: --test-threads=1
 ```

@@ -1,5 +1,5 @@
 //! Ordinary native emission, plus a sealed selected closure view.
-use super::expression::scoped_pair;
+use super::expression::{scoped_pair, task_graph};
 use super::*;
 /// Ordinary prelude only, for the private selected fused-row unit. Full HIR
 /// validation runs first; no function, entry wrapper or public carrier is emitted.
@@ -423,7 +423,20 @@ fn emit_hir_c_with_validated_kind(
             .types
             .iter()
             .any(|ty| ty.name == crate::ast::SCOPED_PAIR);
+    let tasks = program.functions.iter().any(|function| {
+        let mut pending = vec![&function.body];
+        while let Some(expr) = pending.pop() {
+            if matches!(&expr.kind, ResolvedExprKind::Block { statements, .. }
+                if matches!(statements.first(), Some(hir::ResolvedStatement::Let { task: true, .. }))) {
+                return true;
+            }
+            hir::push_resolved_expression_children_in_authored_order(expr, &mut pending);
+        }
+        false
+    });
+    // Do not retain an idle pair thread across a task scope.
     let reuse_pairs = pairs
+        && !tasks
         && output_profile == NativeOutputProfile::Legacy
         && semantic.is_none()
         && selected.is_none()
@@ -521,11 +534,17 @@ fn emit_hir_c_with_validated_kind(
     if let Some(metering) = semantic {
         semantic_work::emit_runtime(&mut output, metering);
     }
+    if (pairs || tasks && scoped_pair::available(output_profile)) && semantic.is_none() {
+        output.push_str("#define SPX_SCOPED_WORKER 1\n");
+    }
     if pairs {
-        if semantic.is_none() {
-            output.push_str("#define SPX_SCOPED_WORKER 1\n");
-        }
         scoped_pair::emit_runtime(&mut output, reuse_pairs);
+    }
+    if tasks {
+        output.push_str("#if defined(SPX_SCOPED_WORKER) && (defined(__unix__) || defined(__APPLE__)) && !defined(_WIN32)\n#define SPX_TASK_QUEUE 1\n");
+        output.push_str(include_str!("expression/task_queue.c"));
+        output.push_str("#endif\n");
+        output.push_str(include_str!("expression/task_dispatch.c"));
     }
     emit_fixed_byte_array_declarations(&mut output, program)?;
     emit_aggregate_declarations_for_profile(
@@ -578,6 +597,9 @@ fn emit_hir_c_with_validated_kind(
         };
         if selected_root {
             output.push_str("#define spx_string_drop spx_final_utf8_owned_drop\n");
+        }
+        if tasks {
+            task_graph::emit_graphs(&mut output, function, &function_emission)?;
         }
         let emitted = emit_function_with_limits(
             &mut output,

@@ -1,3 +1,10 @@
+## Native task scheduling
+
+- Run [bounded graphs of pure scalar calls](docs/TASK-SCOPES-V1.md#native-scheduling)
+  on native workers. A dependent can start as soon as its inputs succeed.
+  The earliest source failure still wins (#4156).
+  See [local measurements](benchmarks/native-task-graph-v1/README.md).
+
 ## Checked task scopes
 
 - Name dependencies between pure scalar calls and select a result with

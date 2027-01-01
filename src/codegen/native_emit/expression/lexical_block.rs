@@ -45,7 +45,16 @@ impl<O: COutput> CEmitter<'_, O> {
                 let saved_resource_text_views = self.resource_text_views.clone();
                 // Names of borrowed owners: the block releases none of them.
                 let mut borrowed_names = Vec::new();
-                for statement in statements {
+                let scheduled = matches!(
+                    statements.first(),
+                    Some(ResolvedStatement::Let { task: true, .. })
+                ) && self.emit_task_graph(expr, statements)?;
+                let remaining = if scheduled {
+                    &statements[statements.len()..]
+                } else {
+                    statements.as_slice()
+                };
+                for statement in remaining {
                     match statement {
                         ResolvedStatement::CopyDiscard { value, .. } => {
                             let discarded = self.emit_expr(value)?;

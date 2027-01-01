@@ -37,6 +37,7 @@ mod scalar_match;
 pub(super) mod scoped_pair;
 mod stdin_stream;
 mod str_equality;
+pub(super) mod task_graph;
 mod unary;
 mod variant_equality;
 mod variant_if;

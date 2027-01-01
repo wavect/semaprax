@@ -3348,9 +3348,12 @@ loopback tests and is never selected by production emission.
 [Checked task scopes](TASK-SCOPES-V1.md) enter through
 `src/parser/task_scope.rs`. The source verifier checks signatures after
 import resolution. `src/hir/validation/task_scope.rs` authenticates task
-bindings and dependencies alongside ordinary block checks. The interpreter,
-native and Web backends execute the same lexical schedule through their
-existing block lowering. `src/graph/task_scopes.rs` exposes the checked
+bindings and dependencies alongside ordinary block checks. The interpreter
+and Web backends use ordinary block lowering. Native lowering in
+`src/codegen/native_emit/expression/task_graph.rs` can dispatch a typed
+frame after `task_admission.rs` rechecks the transitive scalar callees.
+`task_queue.c` owns the bounded ready set and mandatory joins.
+`task_dispatch.c` owns child status arenas and selected failure publication. `src/graph/task_scopes.rs` exposes the checked
 edges in graph and bounded context facts.
 
 `src/structured_tasks.rs` owns the bounded Rust scoped-thread runtime and its

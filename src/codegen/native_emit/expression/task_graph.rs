@@ -1,0 +1,314 @@
+//! Lower an admitted `tasks { ... }` block to one typed frame and one call
+//! thunk. The runtime chooses the schedule; this file fixes the calls, their
+//! argument snapshots and the dependencies between them.
+//!
+//! The thunk and the call site derive the same graph from the same HIR, so a
+//! site can only name a thunk that `emit_graphs` has already written. A block
+//! that is refused here keeps its ordinary left-to-right lowering.
+use super::super::{CFunction, NativeEmissionContext};
+use super::*;
+use crate::hir::{ResolvedBinding, ResolvedFunction, ResolvedProgram};
+use std::collections::HashMap;
+
+const MAX_TASKS: usize = 32;
+const MAX_ARGUMENTS: usize = 8;
+
+enum Argument<'x> {
+    /// Copied into the frame before any task starts.
+    Snapshot(&'x ResolvedExpr),
+    /// Read from the result field of this earlier task.
+    Result(usize),
+}
+
+struct Node<'x> {
+    binding: &'x ResolvedBinding,
+    target: &'x CFunction,
+    arguments: Vec<Argument<'x>>,
+    /// Bit `n` is set when this call reads the result of task `n`.
+    dependencies: u32,
+}
+
+fn scalar(ty: &ResolvedType) -> bool {
+    hir::is_scalar_resolved_type(ty)
+}
+
+/// The graph of `block`, or `None` when it must run as an ordinary block.
+fn graph<'x>(
+    program: &ResolvedProgram,
+    functions: &'x HashMap<FunctionExecutionId, CFunction>,
+    block: &'x ResolvedExpr,
+    statements: &'x [ResolvedStatement],
+) -> Option<Vec<Node<'x>>> {
+    if !matches!(block.kind, ResolvedExprKind::Block { .. })
+        || statements.is_empty()
+        || statements.len() > MAX_TASKS
+    {
+        return None;
+    }
+    let mut tasks = Vec::with_capacity(statements.len());
+    for statement in statements {
+        let ResolvedStatement::Let {
+            binding,
+            mutable: false,
+            task: true,
+            value,
+            ..
+        } = statement
+        else {
+            return None;
+        };
+        tasks.push((binding, value));
+    }
+    let mut nodes = Vec::with_capacity(tasks.len());
+    for (index, (binding, value)) in tasks.iter().copied().enumerate() {
+        let ResolvedExprKind::Call {
+            callee,
+            instance: None,
+            type_arguments,
+            args,
+        } = &value.kind
+        else {
+            return None;
+        };
+        let target = functions.get(&FunctionExecutionId::Monomorphic(callee.clone()))?;
+        if !type_arguments.is_empty()
+            || args.len() > MAX_ARGUMENTS
+            || args.len() != target.params.len()
+            || target.lent.contains(&true)
+            || target
+                .param_ownerships
+                .iter()
+                .any(|mode| *mode != hir::OwnershipMode::Value)
+            || !scalar(&target.return_type)
+            || value.ty != target.return_type
+            || binding.ty != target.return_type
+        {
+            return None;
+        }
+        let mut arguments = Vec::with_capacity(args.len());
+        let mut dependencies = 0u32;
+        for (argument, expected) in args.iter().zip(&target.params) {
+            if argument.ty != *expected || !scalar(expected) {
+                return None;
+            }
+            let source = match &argument.kind {
+                ResolvedExprKind::Place(place) => {
+                    if !place.projections.is_empty() {
+                        return None;
+                    }
+                    tasks.iter().position(|(task, _)| task.id == place.root)
+                }
+                _ => None,
+            };
+            arguments.push(match source {
+                Some(source) if source < index => {
+                    dependencies |= 1u32 << source;
+                    Argument::Result(source)
+                }
+                // A call cannot read its own result or a later one.
+                Some(_) => return None,
+                None => Argument::Snapshot(argument),
+            });
+        }
+        nodes.push(Node {
+            binding,
+            target,
+            arguments,
+            dependencies,
+        });
+    }
+    // The costlier transitive check of the callees runs on a fitting shape only.
+    scoped_pair::task_admission::admit(program, block).then_some(nodes)
+}
+
+/// An expression identity is unique in the program. Hex keeps it so in C.
+fn graph_symbol(id: &ExpressionId) -> String {
+    let mut symbol = crate::bounded_output::CappedString::new();
+    symbol.push_str("spx_task_graph_");
+    for byte in id.as_str().bytes() {
+        symbol.push_str(&format!("{byte:02x}"));
+    }
+    symbol.into_string()
+}
+
+fn argument_field(node: usize, index: usize) -> String {
+    format!("spx_arg_{node}_{index}")
+}
+
+fn result_field(node: usize) -> String {
+    format!("spx_result_{node}")
+}
+
+/// Write the frame and thunk of every admitted graph in the body of
+/// `function`. Call this after the prototypes and before the function itself,
+/// with the emission context that the function will use.
+pub(in crate::codegen::native_emit) fn emit_graphs(
+    out: &mut impl COutput,
+    function: &ResolvedFunction,
+    e: &NativeEmissionContext<'_>,
+) -> Result<(), Diagnostic> {
+    let execution = FunctionExecutionId::Monomorphic(function.id.clone());
+    if !scoped_pair::available(e.output_profile)
+        || function.cleanup_plan.lexical_control.is_some()
+        || e.semantic
+            .and_then(|meter| meter.ordinal(&execution))
+            .is_some()
+    {
+        return Ok(());
+    }
+    let mut pending = vec![&function.body];
+    while let Some(expression) = pending.pop() {
+        if let ResolvedExprKind::Block { statements, .. } = &expression.kind {
+            if let Some(nodes) = graph(e.program, e.functions, expression, statements) {
+                emit_graph(out, &graph_symbol(&expression.id), &nodes, e)?;
+            }
+        }
+        hir::push_resolved_expression_children_in_authored_order(expression, &mut pending);
+    }
+    Ok(())
+}
+
+fn emit_graph(
+    out: &mut impl COutput,
+    symbol: &str,
+    nodes: &[Node<'_>],
+    e: &NativeEmissionContext<'_>,
+) -> Result<(), Diagnostic> {
+    out.push_str(&format!("struct {symbol} {{\n"));
+    for (index, node) in nodes.iter().enumerate() {
+        for (position, argument) in node.arguments.iter().enumerate() {
+            if let Argument::Snapshot(value) = argument {
+                let ty = c_value_type(e.program, e.resource_abi, &value.ty)?;
+                let field = argument_field(index, position);
+                out.push_str(&format!("    {ty} {field};\n"));
+            }
+        }
+        let ty = c_value_type(e.program, e.resource_abi, &node.target.return_type)?;
+        out.push_str(&format!("    {ty} {};\n", result_field(index)));
+    }
+    out.push_str("};\n");
+    // Each call writes its own result field. A reader starts only after the
+    // runtime has observed the success of every task in its mask.
+    out.push_str(&format!(
+        "static __attribute__((unused)) spx_status_token {symbol}_call(struct spx_context *spx_ctx, uint32_t spx_node, void *spx_raw) {{\n    struct {symbol} *spx_frame = spx_raw;\n    switch (spx_node) {{\n"
+    ));
+    for (index, node) in nodes.iter().enumerate() {
+        out.push_str(&format!(
+            "    case UINT32_C({index}): return {}(spx_ctx",
+            node.target.symbol
+        ));
+        for (position, argument) in node.arguments.iter().enumerate() {
+            let field = match argument {
+                Argument::Snapshot(_) => argument_field(index, position),
+                Argument::Result(source) => result_field(*source),
+            };
+            out.push_str(&format!(", spx_frame->{field}"));
+        }
+        out.push_str(&format!(", &spx_frame->{});\n", result_field(index)));
+    }
+    out.push_str(
+        "    default: break;\n    }\n    spx_runtime_invariant_failure(\"task graph node\");\n}\n\n",
+    );
+    Ok(())
+}
+
+impl<O: COutput> CEmitter<'_, O> {
+    /// Whether `emit_graphs` has visited `block` for the current function.
+    /// Generic instances, closures and contract expressions have no thunk.
+    fn has_task_thunk(&self, block: &ResolvedExpr) -> bool {
+        if !matches!(self.execution, FunctionExecutionId::Monomorphic(_))
+            || !self
+                .program
+                .functions
+                .iter()
+                .any(|function| std::ptr::eq(function, self.function))
+        {
+            return false;
+        }
+        let mut pending = vec![&self.function.body];
+        while let Some(expression) = pending.pop() {
+            if expression.id == block.id {
+                return true;
+            }
+            hir::push_resolved_expression_children_in_authored_order(expression, &mut pending);
+        }
+        false
+    }
+
+    /// Emit the statements of a task block as one dispatch. `true` means that
+    /// every task has succeeded and its binding is ready for the block's tail.
+    /// `false` means that nothing was emitted.
+    pub(super) fn emit_task_graph(
+        &mut self,
+        expr: &ResolvedExpr,
+        statements: &[ResolvedStatement],
+    ) -> Result<bool, Diagnostic> {
+        if !scoped_pair::available(self.output_profile)
+            || self.bytes_plan.is_some()
+            || self.semantic_metered
+            || self.exact_terminal_routes()
+        {
+            return Ok(false);
+        }
+        let Some(nodes) = graph(self.program, self.functions, expr, statements) else {
+            return Ok(false);
+        };
+        if !self.has_task_thunk(expr) {
+            return Ok(false);
+        }
+        let symbol = graph_symbol(&expr.id);
+        let local = self.next_local;
+        self.next_local += 1;
+        let frame = format!("spx_task_frame_{local}");
+        let masks = format!("spx_task_dependencies_{local}");
+        let failed = format!("spx_task_failed_{local}");
+        self.line(&format!("struct {symbol} {frame} = {{0}};"));
+        for (index, node) in nodes.iter().enumerate() {
+            for (position, argument) in node.arguments.iter().enumerate() {
+                let Argument::Snapshot(argument) = argument else {
+                    continue;
+                };
+                let value = self.emit_expr(argument)?;
+                self.require_type(&value.ty, &node.target.params[position], "task argument")?;
+                self.line(&format!(
+                    "{frame}.{} = {};",
+                    argument_field(index, position),
+                    value.code
+                ));
+            }
+        }
+        let count = nodes.len();
+        let dependencies = nodes
+            .iter()
+            .map(|node| format!("UINT32_C({})", node.dependencies))
+            .collect::<Vec<_>>()
+            .budgeted_join(", ");
+        self.line(&format!(
+            "const uint32_t {masks}[{count}] = {{{dependencies}}};"
+        ));
+        self.line(&format!("uint32_t {failed} = UINT32_C(0);"));
+        self.line(&format!(
+            "spx_status = spx_task_dispatch(spx_ctx, UINT32_C({count}), {masks}, {symbol}_call, &{frame}, &{failed});"
+        ));
+        // Exact terminal routes were refused above. Every failed task leaves
+        // through the common epilogue, so its index selects no other exit.
+        self.line(&format!("(void){failed};"));
+        self.emit_operation_failure_check()?;
+        for (index, node) in nodes.iter().enumerate() {
+            let previous = self.variables.insert(
+                node.binding.id.clone(),
+                CBinding {
+                    name: format!("{frame}.{}", result_field(index)),
+                    ty: node.binding.ty.clone(),
+                },
+            );
+            if previous.is_some() {
+                return Err(backend_error(format!(
+                    "duplicate resolved local identity `{}`",
+                    node.binding.id
+                )));
+            }
+        }
+        Ok(true)
+    }
+}

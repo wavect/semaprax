@@ -1,5 +1,5 @@
 //! Each scoped task starts exactly as often, and in the same order, on every
-//! engine (#4144). The interpreter reports its own call trace. Native C and the
+//! reference schedule (#4144). The interpreter reports its own call trace. Native C and the
 //! published Wasm get a probe at each checked function entry, added to copies
 //! of the generated artifacts here. The ordinary artifacts run as controls.
 use super::{command_available, default_fails, default_prints, main_package, node, ARITHMETIC};
@@ -88,7 +88,21 @@ fn same_calls(source: &str, outcome: Result<i64, u32>, expected: &[&str]) {
     assert_eq!(interpreted(source, outcome), expected, "interpreter");
     let numbers: Vec<usize> = expected.iter().map(|id| number(id)).collect();
     if command_available("clang") {
-        assert_eq!(native(source, outcome), numbers, "native");
+        assert_eq!(native(source, outcome, 1), numbers, "native reference");
+        // Other ready work can start before cancellation reaches it. No task
+        // may repeat or run after a failed dependency.
+        let mut parallel = native(source, outcome, 4);
+        parallel.sort_unstable();
+        if outcome.is_err() {
+            assert!(parallel.starts_with(&[1, 2, 3]), "{parallel:?}");
+            assert!(
+                parallel[3..].iter().all(|n| [4, 5].contains(n)),
+                "{parallel:?}"
+            );
+            assert!(parallel.windows(2).all(|p| p[0] != p[1]));
+        } else {
+            assert_eq!(parallel, numbers);
+        }
     }
     if command_available("node") {
         // Two calls on one instance: the second starts from a clean state.
@@ -137,10 +151,12 @@ fn interpreted(source: &str, outcome: Result<i64, u32>) -> Vec<String> {
 const NATIVE_PROBE: &str = r#"#include <stdio.h>
 #include <stdlib.h>
 static int task_calls[64];
-static int task_call_count;
+#include <stdatomic.h>
+static atomic_int task_call_count;
 static void task_entered(int function) {
-    if (task_call_count == 64) abort();
-    task_calls[task_call_count++] = function;
+    int index = atomic_fetch_add(&task_call_count, 1);
+    if (index >= 64) abort();
+    task_calls[index] = function;
 }
 static void task_report(void) {
     fprintf(stderr, "calls=");
@@ -149,7 +165,7 @@ static void task_report(void) {
 }
 "#;
 
-fn native(source: &str, outcome: Result<i64, u32>) -> Vec<usize> {
+fn native(source: &str, outcome: Result<i64, u32>, workers: usize) -> Vec<usize> {
     let program = parse(source, Path::new("counts.spx")).unwrap();
     let mut c = codegen::emit_c(&program).unwrap();
     for id in IDS {
@@ -170,7 +186,11 @@ fn native(source: &str, outcome: Result<i64, u32>) -> Vec<usize> {
 
     let dir = TempDir::new("task-counts");
     let exe = dir.join(format!("counts{}", std::env::consts::EXE_SUFFIX));
-    codegen::compile_native_executable(&format!("{NATIVE_PROBE}{c}"), &exe).unwrap();
+    codegen::compile_native_executable(
+        &format!("#define SPX_TASK_WORKERS {workers}\n{NATIVE_PROBE}{c}"),
+        &exe,
+    )
+    .unwrap();
     let output = Command::new(&exe).output().unwrap();
     dir.close().unwrap();
     let stdout = String::from_utf8(output.stdout).unwrap();

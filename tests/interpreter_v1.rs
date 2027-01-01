@@ -38,6 +38,8 @@ mod external_identity;
 mod failure_site;
 #[path = "interpreter_v1/provided_text.rs"]
 mod provided_text;
+#[path = "interpreter_v1/provider_mode.rs"]
+mod provider_mode;
 #[path = "support/report.rs"]
 mod report_support;
 #[path = "interpreter_v1/retained_call.rs"]

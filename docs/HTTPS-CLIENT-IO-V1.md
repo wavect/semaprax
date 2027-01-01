@@ -40,6 +40,9 @@ per origin. An interpreter without an injected provider cannot perform network I
 
 ## Single-file GET
 
+Pair `network.http` with [`network.http.recorded`](DETERMINISTIC-PROVIDERS-V1.md)
+to require a fixture even when the operator grants the host.
+
 A file with `permit { network.http }` and a zero-argument `main` returning
 `i64` can call `https_get` under an explicit host grant. The function that
 calls it must declare `uses { network.http }`. The return value of `main`

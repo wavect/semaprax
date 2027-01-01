@@ -387,6 +387,141 @@ fn pair(f: fn(i64) -> i64, g: fn(i64) -> i64, x: i64) -> i64
     assert!(errors.contains(STDERR), "{errors}");
 }
 
+/// Each provider mode with a capability that it restricts.
+const MODES: [(&str, &str); 4] = [
+    ("clock.pinned", "clock.read"),
+    ("fs.isolated", "fs.read"),
+    ("fs.isolated", "fs.write"),
+    ("network.http.recorded", "network.http"),
+];
+
+/// A restricted helper, an unrestricted one and a caller of both.
+fn moded(permit: &str, restricted: &str, caller: &str) -> String {
+    format!(
+        r#"module demo.modes;
+permit {{ {permit} }}
+@id("demo.plain") fn plain(x: i64) -> i64 {{ x }}
+@id("demo.held") fn held(x: i64) -> i64 uses {{ {restricted} }} {{ x + 1 }}
+@id("demo.main") fn main() -> i64 {caller} {{ plain(held(1)) }}
+"#
+    )
+}
+
+fn effects_of<'a>(graph: &'a Value, id: &str) -> &'a Value {
+    let nodes = graph["nodes"].as_array().unwrap();
+    let node = nodes.iter().find(|node| node["id"] == id);
+    &node.unwrap_or_else(|| panic!("{id}: {nodes:#?}"))["effects"]
+}
+
+#[test]
+fn provider_mode_without_its_capability_is_refused() {
+    for (mode, base) in MODES {
+        let both = format!("{mode}, {base}");
+        let uses = format!("uses {{ {both} }}");
+        semaprax::check(&moded(&both, &both, &uses), "modes.spx").unwrap();
+
+        // The permit of the module does not complete the row of a function.
+        let shown = refused(&moded(&both, mode, &uses), "SPX-E164").to_string();
+        assert!(shown.contains("function `held`"), "{shown}");
+        assert!(shown.contains(&format!("`{mode}` in `uses`")), "{shown}");
+        assert!(shown.contains(&format!("`{base}`")), "{shown}");
+
+        let shown = refused(&moded(mode, mode, &uses), "SPX-E164").to_string();
+        assert!(shown.contains("module `demo.modes`"), "{shown}");
+        assert!(shown.contains(&format!("`{mode}` in `permit`")), "{shown}");
+    }
+    // The capability of another mode is no match.
+    let other = "clock.pinned, fs.read";
+    let uses = format!("uses {{ {other} }}");
+    let shown = refused(&moded(other, other, &uses), "SPX-E164").to_string();
+    assert!(shown.contains("without `clock.read`"), "{shown}");
+}
+
+#[test]
+fn provider_mode_of_a_helper_must_be_declared_by_its_caller() {
+    for (mode, base) in MODES {
+        let both = format!("{mode}, {base}");
+        let caller = format!("uses {{ {base} }}");
+        let error = refused(&moded(&both, &both, &caller), "SPX-E102");
+        let shown = error.to_string();
+        assert!(shown.contains("call to `held`"), "{shown}");
+        assert!(shown.contains(&format!("`{mode}`")), "{shown}");
+        assert!(shown.contains("add it to `main`"), "{shown}");
+        let help = error.help.as_deref().unwrap();
+        // The help writes the row in order.
+        let mut row = [mode, base];
+        row.sort_unstable();
+        let row = row.join(", ");
+        assert!(help.contains(&format!("uses {{ {row} }}")), "{help}");
+
+        let uses = format!("uses {{ {both} }}");
+        let shown = refused(&moded(base, &both, &uses), "SPX-E101").to_string();
+        assert!(shown.contains(&format!("uses `{mode}`")), "{shown}");
+    }
+}
+
+#[test]
+fn provider_mode_of_a_callback_reaches_the_caller_of_the_helper() {
+    let source = r#"module demo.modes;
+permit { clock.pinned, clock.read }
+@id("demo.apply") fn apply(f: fn(i64) -> i64, x: i64) -> i64 uses { callback.f } { f(x) }
+@id("demo.now") fn now(x: i64) -> i64 uses { clock.pinned, clock.read } { clock_read() + x }
+@id("demo.main") fn main() -> i64 uses { clock.pinned, clock.read } { apply(now, 1) }
+"#;
+    semaprax::check(source, "modes.spx").unwrap();
+    let graph = graph_of(source);
+    let rows = graph["effect_instances"].as_array().unwrap();
+    assert_eq!(rows.len(), 1, "{rows:#?}");
+    assert_eq!(rows[0]["callback_id"], "demo.now");
+    assert_eq!(rows[0]["effects"], json!(["clock.pinned", "clock.read"]));
+    assert_eq!(rows[0]["helper_effects"], json!([]));
+
+    let narrow = changed(
+        source,
+        "main() -> i64 uses { clock.pinned, clock.read }",
+        "main() -> i64 uses { clock.read }",
+    );
+    let error = refused(&narrow, "SPX-E102");
+    let shown = error.to_string();
+    assert!(shown.contains("`apply(now)`"), "{shown}");
+    assert!(shown.contains("`clock.pinned`"), "{shown}");
+    let help = error.help.as_deref().unwrap();
+    assert_eq!(
+        help,
+        "replace `uses { clock.read }` with `uses { clock.pinned, clock.read }`"
+    );
+}
+
+#[test]
+fn provider_mode_is_kept_by_the_formatter_and_the_graph() {
+    let path = Path::new("modes.spx");
+    for (mode, base) in MODES {
+        let both = format!("{mode}, {base}");
+        // A caller without a `uses` line gains the mode with the capability.
+        let source = moded(&both, &both, "");
+        semaprax::check(&source, path).unwrap();
+        let canonical = format::canonical(&parse(&source, path).unwrap());
+        assert!(
+            canonical.contains(&format!("permit {{ {both} }}")),
+            "{canonical}"
+        );
+        let uses = canonical.matches("uses {").count();
+        let kept = canonical.matches(mode).count();
+        assert_eq!((uses, kept), (2, 3), "{canonical}");
+        let again = parse(&canonical, path).unwrap();
+        assert_eq!(format::canonical(&again), canonical);
+
+        let graph = graph_of(&source);
+        assert_eq!(graph["permits"], json!([mode, base]));
+        assert_eq!(effects_of(&graph, "demo.held"), &json!([mode, base]));
+        assert_eq!(effects_of(&graph, "demo.plain"), &json!([]));
+        let main = effects_of(&graph, "demo.main").as_array().unwrap();
+        assert_eq!(main.len(), 2, "{main:?}");
+        assert!(main.contains(&json!(mode)) && main.contains(&json!(base)));
+        assert_eq!(graph_of(&canonical), graph);
+    }
+}
+
 #[test]
 fn vector_helpers_keep_scalar_callbacks_and_separate_grants() {
     let source = include_str!("../../examples/effectful-list/src/list.spx").replace(
@@ -436,4 +571,39 @@ fn vector_helpers_keep_scalar_callbacks_and_separate_grants() {
         &changed(&source, "-> Vec<i64>", "-> Vec<string>"),
         "SPX-E160",
     );
+}
+
+#[test]
+fn provider_mode_manifest_and_standalone_targets() {
+    use semaprax::capability_manifest::{generate, verify_envelope_against_source};
+    let dir = TempDir::new("provider-mode-manifest");
+    let source = dir.join("modes.spx");
+    for (mode, base) in MODES {
+        let both = format!("{mode}, {base}");
+        std::fs::write(&source, moded(&both, &both, &format!("uses {{ {both} }}"))).unwrap();
+        let envelope = generate(&source, &Default::default()).unwrap();
+        verify_envelope_against_source(&envelope, &source).unwrap();
+        let value: Value = serde_json::from_str(&envelope).unwrap();
+        let rows = value["payload"]["language_effects"].as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        let row = rows.iter().find(|row| row["effect"] == mode).unwrap();
+        assert_eq!(row["targets"]["interpreter"], "host_bound");
+        assert_eq!(row["targets"]["wasm"], "unsupported");
+        let native = if mode == "network.http.recorded" {
+            "host_bound"
+        } else {
+            "unsupported"
+        };
+        assert_eq!(row["targets"]["native"], native);
+        for target in ["native", "web"] {
+            let result = cli(
+                dir.path(),
+                &["build", "modes.spx", "--target", target, "-o", "denied"],
+            );
+            assert!(!result.status.success());
+            let errors = text(&result.stderr);
+            assert!(errors.contains("SPX-E164"), "{mode} {target} {errors}");
+            assert!(!dir.join("denied").exists());
+        }
+    }
 }

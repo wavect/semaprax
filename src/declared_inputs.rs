@@ -740,6 +740,9 @@ impl DeclaredFiles {
 }
 
 impl FileProvider for DeclaredFiles {
+    fn is_isolated_fixture(&self) -> bool {
+        true
+    }
     fn read(&mut self, path: &[u8], max: usize) -> Result<Vec<u8>, FileFailure> {
         let Some(bytes) = self.files.get(path) else {
             if self.missing.as_deref() != Some(path) {

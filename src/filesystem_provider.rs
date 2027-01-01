@@ -142,6 +142,13 @@ pub trait FileProvider {
         Ok(CheckedAtomicWriteOutcome::NotPublished)
     }
     fn settle(&mut self) {}
+    /// Whether every answer comes from sealed in-memory state that the host
+    /// supplied for this run, with no host directory behind it. Only such a
+    /// provider satisfies `fs.isolated`. It grants nothing, and a wrapper
+    /// answers for the provider it forwards to.
+    fn is_isolated_fixture(&self) -> bool {
+        false
+    }
 }
 
 /// A read-only borrow of an explicitly supplied provider. Paths keep their
@@ -245,6 +252,10 @@ impl FileProvider for ReadOnlyFileProvider<'_> {
 
     fn settle(&mut self) {
         self.inner.settle();
+    }
+
+    fn is_isolated_fixture(&self) -> bool {
+        self.inner.is_isolated_fixture()
     }
 }
 
@@ -369,6 +380,9 @@ impl FixtureFileProvider {
 }
 
 impl FileProvider for FixtureFileProvider {
+    fn is_isolated_fixture(&self) -> bool {
+        true
+    }
     fn read(&mut self, path: &[u8], max: usize) -> Result<Vec<u8>, FileFailure> {
         validate_path(path)?;
         if max > MAX_TEXT_FILE_BYTES {

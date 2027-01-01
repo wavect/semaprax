@@ -280,6 +280,14 @@ pub trait NetworkProvider {
         None
     }
 
+    /// Whether every HTTPS answer is replayed from a recorded exchange that
+    /// the host supplied, with no live transport behind it. Only such a
+    /// provider satisfies `network.http.recorded`. It grants nothing, and a
+    /// wrapper answers for the transport it forwards to.
+    fn is_recorded_fixture(&self) -> bool {
+        false
+    }
+
     /// Fetch one HTTPS URL and return a bounded, canonical HTTP/1.1-shaped
     /// response that can be consumed by `std.http`.
     fn https_get(&mut self, _url: &str, _max: usize) -> Result<Vec<u8>, HttpFailure> {

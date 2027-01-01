@@ -58,6 +58,8 @@ pub(crate) struct ExecutionOptions {
     /// What `--allow-read`, `--allow-write`, `--allow-env` and `--allow-random` grant a
     /// single-file command-line program (`semaprax::source_grants`).
     pub(crate) grants: semaprax::source_grants::Grants,
+    /// An explicit provider value. Only a source permit grants clock access.
+    pub(crate) fixed_clock_ms: Option<i64>,
     pub(crate) https: HttpsOptions,
 }
 
@@ -240,6 +242,7 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
     let mut native_timeout_ms = None;
     let mut native_max_output_bytes = None;
     let mut arguments = Vec::new();
+    let mut fixed_clock_ms = None;
     let mut grants = semaprax::source_grants::Grants::default();
     let mut https = HttpsOptions::default();
     let mut index = 0;
@@ -249,6 +252,20 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
             "--" if allow_source => {
                 arguments = args[index + 1..].to_vec();
                 break;
+            }
+            "--fixed-clock-ms" if command == "run" && fixed_clock_ms.is_none() => {
+                let value = number_option_value(args, index, command, argument)?;
+                let max = semaprax::hosted_interpreter::MAX_CLOCK_MS;
+                let Some(ms) = value
+                    .parse::<i64>()
+                    .ok()
+                    .filter(|ms| (0..=max).contains(ms) && ms.to_string() == value)
+                else {
+                    eprintln!("SPX-E164: --fixed-clock-ms requires a decimal integer in 0..={max}");
+                    return Err(2);
+                };
+                fixed_clock_ms = Some(ms);
+                index += 2;
             }
             "--allow-https" if command == "run" && https.hosts.len() < 8 => {
                 https
@@ -782,6 +799,12 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
         eprintln!("`--allow-read`, `--allow-write`, `--allow-env` and `--allow-random` grant a plain `run`; they do not combine with --caps, --policy or --profile");
         return Err(2);
     }
+    if fixed_clock_ms.is_some()
+        && (native || command_policy.is_some() || profile.is_some() || !https.hosts.is_empty())
+    {
+        eprintln!("SPX-E164: --fixed-clock-ms requires a plain interpreter run without HTTPS");
+        return Err(2);
+    }
     if (!https.hosts.is_empty() || https.fixture.is_some())
         && (https.hosts.is_empty()
             || !matches!(input, ExecutionInput::Source(_))
@@ -811,6 +834,7 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
         native_test,
         arguments,
         grants,
+        fixed_clock_ms,
         https,
     })
 }
@@ -895,6 +919,7 @@ mod tests {
                 test_selection: None,
                 arguments: Vec::new(),
                 grants: Default::default(),
+                fixed_clock_ms: None,
                 https: Default::default(),
             }
         );
@@ -918,6 +943,7 @@ mod tests {
                 test_selection: None,
                 arguments: Vec::new(),
                 grants: Default::default(),
+                fixed_clock_ms: None,
                 https: Default::default(),
             }
         );
@@ -952,6 +978,7 @@ mod tests {
                 test_selection: None,
                 arguments: Vec::new(),
                 grants: Default::default(),
+                fixed_clock_ms: None,
                 https: Default::default(),
             }
         );
@@ -983,6 +1010,7 @@ mod tests {
                 test_selection: None,
                 arguments: Vec::new(),
                 grants: Default::default(),
+                fixed_clock_ms: None,
                 https: Default::default(),
             }
         );
@@ -1039,6 +1067,7 @@ mod tests {
                 max_bytes: None,
                 arguments: Vec::new(),
                 grants: Default::default(),
+                fixed_clock_ms: None,
                 https: Default::default(),
             }
         );

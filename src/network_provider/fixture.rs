@@ -535,6 +535,10 @@ impl NetworkProvider for FixtureNetworkProvider {
         Some(DeadlinePolicy::with_clock(Duration::from_millis(self.deadline_ms), clock).start())
     }
 
+    fn is_recorded_fixture(&self) -> bool {
+        true
+    }
+
     /// Offline fixtures have no name resolver. Only public IP literals
     /// pass the same destination check used for live requests.
     #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]

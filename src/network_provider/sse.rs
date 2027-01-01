@@ -379,6 +379,10 @@ impl<P: NetworkProvider> NetworkProvider for SseProvider<P> {
         self.deadline.clone()
     }
 
+    fn is_recorded_fixture(&self) -> bool {
+        self.transport.is_recorded_fixture()
+    }
+
     fn connect(&mut self, _: &str, _: u16) -> Result<ProviderConnection, NetworkFailure> {
         Err(NetworkFailure::AuthorityDenied)
     }

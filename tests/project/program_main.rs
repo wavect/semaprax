@@ -1214,3 +1214,60 @@ for (const args of [["a", "b"], []]) {
         );
     }
 }
+
+#[test]
+fn imported_pinned_clock_requires_a_fixed_time_before_main_runs() {
+    let app = r#"module shop.app;
+use function @id("shop.ordinary") from shop.core as ordinary;
+use function @id("shop.pinned") from shop.core as pinned;
+
+permit { clock.pinned, clock.read, process.stdout.write }
+
+@id("shop.main")
+fn main() -> i64 uses { clock.pinned, clock.read, process.stdout.write } {
+    let first = ordinary();
+    println(string_from_i64(first));
+    let second = pinned();
+    println(string_from_i64(second));
+    0
+}
+"#;
+    let core = r#"module shop.core;
+permit { clock.pinned, clock.read }
+
+@id("shop.ordinary")
+fn ordinary() -> i64 uses { clock.read } { clock_read() }
+
+@id("shop.pinned")
+fn pinned() -> i64 uses { clock.pinned, clock.read } { clock_read() }
+"#;
+    let fixture = project("program-imported-pinned-clock", app, core);
+    let root = fixture.root.path();
+    let fmt = cli(root, &["fmt", "."]);
+    assert!(fmt.status.success(), "{}", stderr(&fmt));
+    let evidence = cli(root, &["run", ".", "--fixed-clock-ms", "5", "--json"]);
+    assert!(evidence.status.success(), "{}", stderr(&evidence));
+    let report: serde_json::Value = serde_json::from_slice(&evidence.stdout).unwrap();
+    assert_eq!(report["provider_mode"], "pinned_clock");
+    for time in ["0", "1700000000123", "253402300799999"] {
+        let run = cli(root, &["run", ".", "--fixed-clock-ms", time]);
+        assert!(run.status.success(), "{}", stderr(&run));
+        assert_eq!(stdout(&run), format!("{time}\n{time}\n"));
+    }
+    // Even the first, unrestricted call must not print on refusal.
+    for args in [
+        &["run", "."][..],
+        &["run", ".", "--native"],
+        &["run", ".", "--native", "--fixed-clock-ms", "1"],
+        &["run", ".", "--fixed-clock-ms", "253402300800000"],
+    ] {
+        let run = cli(root, args);
+        assert_eq!(run.status.code(), Some(2), "{args:?} {}", stderr(&run));
+        assert!(stdout(&run).is_empty(), "{args:?} {}", stdout(&run));
+        assert!(
+            stderr(&run).contains("SPX-E164"),
+            "{args:?} {}",
+            stderr(&run)
+        );
+    }
+}

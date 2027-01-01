@@ -225,8 +225,51 @@ pub(crate) fn validate_resource_output_authority(
     )
 }
 
+/// Permit beside `network.http` that restricts an invocation to recorded
+/// exchanges. It grants nothing.
+pub const RECORDED_HTTPS_EFFECT: &str = crate::source_verify::provider_mode::HTTP_RECORDED;
+
+/// Check the provider requirements of a single-file HTTPS run before anything
+/// is dispatched. `fixture` says whether the host selected a recorded provider.
+/// This route supplies no pinned clock and no isolated file state.
+pub fn validate_https_provider(permits: &[String], fixture: bool) -> Result<(), Diagnostic> {
+    let permitted = |name: &str| permits.iter().any(|effect| effect == name);
+    for marker in ["clock.pinned", "fs.isolated"] {
+        if permitted(marker) {
+            return Err(Diagnostic::io(
+                "SPX-E164",
+                format!("single-file HTTPS has no provider that satisfies `{marker}`"),
+            ));
+        }
+    }
+    if !permitted(RECORDED_HTTPS_EFFECT) {
+        return Ok(());
+    }
+    if !permitted("network.http") {
+        return Err(Diagnostic::io(
+            "SPX-E164",
+            "`network.http.recorded` restricts `network.http`, which the module does not permit",
+        )
+        .with_help("permit `network.http` as well; the restriction alone grants nothing"));
+    }
+    if !fixture {
+        return Err(Diagnostic::io(
+            "SPX-E164",
+            "`network.http.recorded` requires a recorded HTTPS provider, and none is selected",
+        )
+        .with_help(
+            "give the run both --allow-https HOST[:PORT] and --https-fixture FILE; it never falls back to live HTTPS",
+        ));
+    }
+    Ok(())
+}
+
 /// Single-file HTTPS has no filesystem, stdin, process, clock or POST authority.
+/// The provider of a caller is not known here, so a program that still carries
+/// a provider requirement is refused. The CLI checks its own selection with
+/// [`validate_https_provider`] first.
 pub fn validate_https_get(program: &ResolvedProgram) -> Result<(), Diagnostic> {
+    validate_https_provider(&program.permits, false)?;
     if !program
         .permits
         .iter()

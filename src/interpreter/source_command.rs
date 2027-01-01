@@ -276,6 +276,15 @@ fn evaluate_admitted<'a>(
     random: Option<&mut crate::random_ops::HostRandom>,
     output: Option<ProgramSink<'_>>,
 ) -> Result<SourceCommandEvaluation, Vec<Diagnostic>> {
+    // Provider-mode markers are answered before any provider hook runs. This
+    // route cannot attest where its time came from, so it has no pinned clock.
+    filesystem::provider_mode::admit(
+        &program.permits,
+        files.as_deref(),
+        provider.as_deref(),
+        clock_ms,
+    )
+    .map_err(|error| vec![error])?;
     let admitted = program
         .functions
         .iter()

@@ -37,6 +37,7 @@ mod contract_owners;
 mod declaration;
 mod function_map;
 pub(crate) mod funding;
+pub(crate) mod provider_mode;
 pub(crate) use capacity::source_capacity_functions as function_cells;
 #[cfg(test)]
 pub(crate) use declaration::verify_presenting_with_cells;

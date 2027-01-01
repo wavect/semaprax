@@ -277,6 +277,7 @@ pub(in super::super) fn build_native_after_refusal(
 ) -> Result<(), u8> {
     let refused = |error: Diagnostic| report(&[error], options.json);
     let linked = joined(manifest, errors).map_err(|errors| report(&errors, options.json))?;
+    clock::unsupported(linked.program(), options.json)?;
     let c_source = or_what_main_reaches(linked.program(), verified_native::native_source_of)
         .map(|c_source| linked.authored_c(&c_source))
         .map_err(|error| report(&linked.locate(vec![error]), options.json))?;
@@ -318,6 +319,7 @@ pub(in super::super) fn build_web_after_refusal(
 ) -> Result<(), u8> {
     let refused = |error: Diagnostic| report(&[error], options.json);
     let linked = joined(manifest, errors).map_err(|errors| report(&errors, options.json))?;
+    clock::unsupported(linked.program(), options.json)?;
     let output = options
         .output
         .clone()

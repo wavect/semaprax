@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use crate::diagnostic::Diagnostic;
 use crate::hir::{self, ResolvedType};
+use crate::interpreter::filesystem::provider_mode;
 use crate::interpreter::{
     argument_error, option_error, resolved_data_signature_is_admitted, scan_closure,
     selection_error, CommandEvaluation, CommandEvaluationOutcome, CommandInputState, Evaluator,
@@ -56,9 +57,11 @@ pub(crate) fn evaluate_resolved_network_command(
     }
     validate_input(arguments, stdin)?;
 
-    if program.permits.is_empty()
-        || program
-            .permits
+    // Checked before `start_invocation` or any other provider hook. The markers
+    // leave the inventory only after the provider has answered them.
+    let base = provider_mode::admit(&program.permits, None, Some(&*provider), None)?;
+    if base.is_empty()
+        || base
             .iter()
             .any(|permit| !ADMITTED_EFFECTS.contains(&permit.as_str()))
     {
@@ -92,10 +95,11 @@ pub(crate) fn evaluate_resolved_network_command(
         })
         .filter(|function| {
             resolved_data_signature_is_admitted(function, &program.declarations)
-                && function
-                    .effects
-                    .iter()
-                    .all(|effect| ADMITTED_EFFECTS.contains(&effect.as_str()))
+                && function.effects.iter().all(|effect| {
+                    ADMITTED_EFFECTS.contains(&effect.as_str())
+                        || (effect == provider_mode::HTTP_RECORDED
+                            && program.permits.contains(effect))
+                })
         })
         .map(|function| (function.id.as_str(), function))
         .chain(crate::interpreter::admitted_instances(program))

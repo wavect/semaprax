@@ -68,6 +68,9 @@ settlement occurs before result publication, as in v1.
 
 ## Provider and target boundary
 
+Use [`fs.isolated`](DETERMINISTIC-PROVIDERS-V1.md) alongside the file effect
+to require an in-memory provider before dispatch.
+
 The caller injects a mutable `FileProvider` for one invocation. Its retained
 root or fixture state is the explicit authority; there is no current-directory,
 home-directory, WASI, Node `fs`, libc path lookup, or ambient callback. The

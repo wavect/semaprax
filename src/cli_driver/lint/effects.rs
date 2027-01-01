@@ -4,7 +4,9 @@
 //! calls. A callee of the same file counts with what it needs itself, so one
 //! pass finds an effect that a whole call chain passes on. A callee of another
 //! file counts with what it declares. An effect in `uses` with a name of the
-//! program itself is a promise of its author and stays silent.
+//! program itself is a promise of its author and stays silent. So is a provider
+//! mode, such as `clock.pinned`, with the capability that it restricts beside
+//! it: removing either would lift the restriction or leave it without a subject.
 use super::unread::Functions;
 use super::{checked_functions, Advice, CheckedModule, Program, Rule, Span};
 use semaprax::ast::TypeDeclarationKind;
@@ -73,6 +75,7 @@ pub(super) fn collect<'a>(
     let permits = program.permits.iter();
     let unused: Vec<_> = permits
         .filter(|permit| !needed.contains(permit.as_str()) && !required.contains(permit))
+        .filter(|permit| !promised(permit, &program.permits))
         .map(String::as_str)
         .collect();
     if unused.is_empty() {
@@ -116,7 +119,9 @@ fn needs<'a>(
         // The callers in another file rely on the declared list.
         let own = match body(function, functions).filter(|_| !functions.imported.contains(id)) {
             Some((mut own, called)) => {
-                own.extend(declared.filter(|effect| !host(effect)));
+                own.extend(
+                    declared.filter(|effect| !host(effect) || promised(effect, &function.effects)),
+                );
                 calls.insert(id, called);
                 own
             }
@@ -173,6 +178,20 @@ fn host(effect: &str) -> bool {
         || ["process.", "fs.", "network."]
             .iter()
             .any(|group| effect.starts_with(group))
+}
+
+/// Whether `effect` is a provider mode, or a capability that a provider mode of
+/// the same `row` restricts. The verifier owns the pairs
+/// (`src/source_verify/provider_mode.rs`).
+fn promised(effect: &str, row: &[String]) -> bool {
+    let mode = match effect {
+        "clock.pinned" | "fs.isolated" | "network.http.recorded" => return true,
+        "clock.read" => "clock.pinned",
+        "fs.read" | "fs.write" => "fs.isolated",
+        "network.http" => "network.http.recorded",
+        _ => return false,
+    };
+    row.iter().any(|item| item == mode)
 }
 
 /// The first clause `keyword { a.b, c }` at or after a source offset.

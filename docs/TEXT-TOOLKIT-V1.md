@@ -858,6 +858,9 @@ profiles do not admit `clock.read`.
 
 #### Time in a Project
 
+To require the same explicit time throughout a run, pair `clock.read` with
+[`clock.pinned`](DETERMINISTIC-PROVIDERS-V1.md) and supply `--fixed-clock-ms N`.
+
 The fixed-effect Project profiles refuse `clock.read` (`SPX-G172`).
 [Joined programs](PROJECT-PROGRAM-V1.md) have their own run permissions.
 Project tests cannot declare `@given_clock`. A Project that needs the time

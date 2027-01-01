@@ -212,6 +212,10 @@ impl<P: NetworkProvider> NetworkProvider for HttpsBodyProvider<P> {
         self.client.start_invocation()
     }
 
+    fn is_recorded_fixture(&self) -> bool {
+        self.client.is_recorded_fixture()
+    }
+
     fn connect(&mut self, _: &str, _: u16) -> Result<ProviderConnection, NetworkFailure> {
         self.live()?;
         self.record(Err(NetworkFailure::AuthorityDenied))

@@ -1360,3 +1360,59 @@ fn main() -> i64 uses { network.http, process.stdout.write } {
         assert_eq!(no_host.0, 2, "{no_host:?}");
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn recorded_https_requires_a_fixture_before_main_runs() {
+    let url = "https://recording.invalid/data";
+    let bytes = url
+        .bytes()
+        .map(|b| format!("{b}u8"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let source = r#"module example.recorded;
+permit { network.http, network.http.recorded, process.stdout.write }
+@id("example.main")
+fn main() -> i64 uses { network.http, network.http.recorded, process.stdout.write } {
+    let prefix = [62u8];
+    let started = stdout_append(array_as_slice(prefix));
+    let url = [URL_BYTES];
+    let response = https_get(array_as_slice(url), 1024usize);
+    let count = stdout_append(bytes_as_slice(response));
+    if started == 1usize && count == 46usize { 7 } else { 8 }
+}
+"#
+    .replace("URL_BYTES", &bytes);
+    let program = Program::new(&source);
+    let response = "HTTP/1.1 200 semaprax\r\ncontent-length: 2\r\n\r\nok";
+    let fixture = serde_json::json!({
+        "schema": "semaprax.network-fixture.v3", "connections": [],
+        "https": [{"url": url, "response": response}]
+    });
+    std::fs::write(program.0.join("get.json"), fixture.to_string()).unwrap();
+    for &native in engines() {
+        let granted = ["--allow-https", "recording.invalid"];
+        let run = program.run(
+            native,
+            &[
+                "--allow-https",
+                "recording.invalid",
+                "--https-fixture",
+                "get.json",
+            ],
+            b"",
+        );
+        assert_eq!(
+            run,
+            (7, format!(">{response}"), String::new()),
+            "native={native}"
+        );
+        let denied = program.run(native, &granted, b"");
+        assert_eq!(denied.0, 2, "{denied:?}");
+        assert!(denied.1.is_empty(), "{denied:?}");
+        assert!(denied.2.contains("SPX-E164"), "{denied:?}");
+        let ungranted = program.run(native, &["--https-fixture", "get.json"], b"");
+        assert_eq!(ungranted.0, 2, "{ungranted:?}");
+        assert!(ungranted.1.is_empty(), "{ungranted:?}");
+    }
+}

@@ -803,6 +803,7 @@ fn lower_with_calls(
     if prints
         && lowered.permits.iter().all(|effect| {
             crate::source_command::admits_single_file(effect)
+                || crate::source_verify::provider_mode::restricted(effect).is_some()
                 || crate::source_grants::needs_flag(effect)
         })
         && super::super::repeated_writes::repeats(&lowered, false, true)

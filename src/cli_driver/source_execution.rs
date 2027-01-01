@@ -1,5 +1,7 @@
 //! Single-file source checking, build, execution, and diagnostic publication.
 use super::*;
+#[path = "source_execution/clock.rs"]
+mod clock;
 #[path = "source_execution/contract_detail.rs"]
 pub(crate) mod contract_detail;
 #[path = "source_execution/failure_site.rs"]
@@ -250,6 +252,7 @@ pub(super) fn build_source(options: &cli::build::BuildOptions, input: &Path) -> 
     let profile = native_profile::begin(&options.target)?;
     let (source, text) = verified_native::checked(input, options.json)?;
     let program = source.program();
+    clock::unsupported(program, options.json)?;
     let refused = |error: Diagnostic| report(&in_file(program, error), options.json);
     match options.target.as_str() {
         "native" => {
@@ -489,7 +492,10 @@ pub(super) fn run_selected_input(options: &cli::execution::ExecutionOptions) -> 
         }
         ExecutionInput::Source(path) => run_interpreted_source(path, options),
         ExecutionInput::Project(manifest_path)
-            if options.native || !options.arguments.is_empty() || !options.grants.is_empty() =>
+            if options.native
+                || options.fixed_clock_ms.is_some()
+                || !options.arguments.is_empty()
+                || !options.grants.is_empty() =>
         {
             project_program::run_with_program_options(manifest_path, options)
         }
@@ -568,6 +574,7 @@ fn run_native_program(
         &interpreter::InterpreterOptions,
     ) -> Result<interpreter::Interpretation, Vec<Diagnostic>>,
 ) -> Result<(), u8> {
+    clock::unsupported(program, false)?;
     let granted = granted_run(&program.permits, grants, false)?;
     let command = granted || semaprax::source_command::selects_single_file(&program.permits);
     if !command && !arguments.is_empty() {
@@ -641,7 +648,7 @@ pub(super) fn run_interpreted_source(
     // diagnostic mode so that `run --json` never falls back to human text.
     let (program, text) = checked_with_text(path, options.json)?;
     interpreter::observation::bind_source(&text);
-    https::admit(&program, !options.https.hosts.is_empty(), options.json)?;
+    let program = https::select(program, &options.https, options.json)?;
     let run = ProgramRun {
         subject: "single-file",
         path,
@@ -688,6 +695,8 @@ fn run_interpreted_program(
         interpreter::source_entry::EnvelopeUse,
     ) -> Result<interpreter::Interpretation, Vec<Diagnostic>>,
 ) -> Result<(), u8> {
+    let selected = clock::select(program, options.fixed_clock_ms, options.json)?;
+    let program = selected.as_ref();
     let granted = granted_run(&program.permits, &options.grants, options.json)?;
     // Persistent identities survive renames; default execution follows the
     // verified declaration named main and then forwards its exact identity.
@@ -925,7 +934,9 @@ fn run_source_command(
         .map_err(|reason| refuse(format!("{}{reason}", semaprax::source_grants::REFUSAL)))?
         .map(std::cell::RefCell::new);
     let stdin = snapshot_stdin(program, &options.arguments)?;
-    let clock_ms = hosted_interpreter::system_time_ms();
+    let clock_ms = options
+        .fixed_clock_ms
+        .or_else(hosted_interpreter::system_time_ms);
     let https = (!options.https.hosts.is_empty())
         .then(|| https::Provider::new(&options.https, options.json))
         .transpose()?
@@ -1048,8 +1059,20 @@ fn run_source_command(
                 return Err(report(&[Diagnostic::io("SPX-F105", detail)], true));
             }
         };
+        let mode = if options.fixed_clock_ms.is_some() {
+            "pinned_clock"
+        } else if options.https.fixture.is_some() {
+            "recorded_https"
+        } else {
+            ""
+        };
+        let header = if mode.is_empty() {
+            r#""schema":"semaprax.single-file-command.v1""#.to_owned()
+        } else {
+            format!(r#""schema":"semaprax.single-file-command.v2","provider_mode":"{mode}""#)
+        };
         let envelope = format!(
-            "{{\"schema\":\"semaprax.single-file-command.v1\",\"fuel\":{{\"steps_used\":{},\"max_steps\":{}}},\"outcome\":{outcome},\"stdout\":{},\"stderr\":{}}}",
+            "{{{header},\"fuel\":{{\"steps_used\":{},\"max_steps\":{}}},\"outcome\":{outcome},\"stdout\":{},\"stderr\":{}}}",
             hosted.evaluation.steps_used,
             hosted.evaluation.max_steps,
             serde_json::to_string(&hosted.stdout).expect("bytes serialize"),

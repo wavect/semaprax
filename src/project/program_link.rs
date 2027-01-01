@@ -16,7 +16,9 @@
 //!   before it. Its spans are therefore those of the concatenated text, no two
 //!   modules share one, and a line names its file.
 //! - **Authority.** A module may use only what it permits itself, and the
-//!   program permits what its entry module permits. Nothing is added.
+//!   program permits what its entry module permits. Nothing is added. A
+//!   provider mode in the `permit` of a dependency is not dropped with that
+//!   row: the program must permit it too.
 //!
 //! The modules of a dependency are joined like those of the Project, from the
 //! authenticated sources that the ordinary link takes. Only the functions that
@@ -37,6 +39,7 @@ use crate::diagnostic::Diagnostic;
 use crate::hir::ResolvedProgram;
 use crate::lexer::{lex, TokenKind};
 use crate::semantic_workspace::SemanticWorkspaceSource;
+use crate::source_verify::provider_mode;
 
 mod producer;
 pub(crate) use producer::producer_projection;
@@ -522,6 +525,15 @@ fn link_sources(
     let targets = targets(&modules);
     check_modules(manifest, &modules)?;
     check_exports(manifest, &modules, &targets)?;
+    // The joined program keeps no `permit` of a dependency, so the verifier
+    // would not see a mistake in it.
+    let misplaced: Vec<_> = modules
+        .iter()
+        .flat_map(|module| provider_mode::check(&module.program))
+        .collect();
+    if !misplaced.is_empty() {
+        return Err(layout.locate(misplaced));
+    }
     let providers = modules
         .iter()
         .enumerate()
@@ -532,6 +544,9 @@ fn link_sources(
     reached.retain(|index| modules[*index].own);
     let needed = used(&modules, &targets, &reached);
     check_authority(&modules, &reached, &needed).map_err(|errors| layout.locate(errors))?;
+    let entry = &modules[0].program;
+    check_provider_modes(&modules, &needed, &entry.permits.iter().collect(), entry)
+        .map_err(|errors| layout.locate(errors))?;
 
     let test_main = check_test_main(manifest, &modules).map_err(|errors| layout.locate(errors))?;
     let (names, respelled) = spellings(&modules, &targets, &layout.text);
@@ -545,11 +560,20 @@ fn link_sources(
         .filter(|module| module.own)
         .flat_map(|module| &module.program.permits)
         .collect();
+    let needed_by_all = used(&modules, &targets, &all);
+    // What the entry module does not reach, the test module does.
+    let tests = modules
+        .iter()
+        .map(|module| &module.program)
+        .find(|program| program.module == manifest.test_module())
+        .unwrap_or(entry);
+    check_provider_modes(&modules, &needed_by_all, &permitted, tests)
+        .map_err(|errors| layout.locate(errors))?;
     let whole = join(
         &modules,
         &names,
         &all,
-        &used(&modules, &targets, &all),
+        &needed_by_all,
         permitted.into_iter().cloned().collect(),
     );
     let program = join(
@@ -800,11 +824,17 @@ fn check_test_main(
     }
 }
 
-/// Whether a single file with these permits runs.
+/// Whether a single file with these permits runs. A provider mode is no
+/// capability, so it does not decide this; the program keeps it for the host.
 fn single_file_permits(permits: &[String]) -> bool {
+    let permits: Vec<String> = permits
+        .iter()
+        .filter(|effect| provider_mode::restricted(effect).is_none())
+        .cloned()
+        .collect();
     permits.is_empty()
-        || crate::source_command::runs_as_command(permits)
-        || crate::source_grants::selects(permits)
+        || crate::source_command::runs_as_command(&permits)
+        || crate::source_grants::selects(&permits)
 }
 
 /// A Web export keeps the signature that the host boundary takes.
@@ -1202,6 +1232,56 @@ fn check_authority(
                 "a Project has the authority that its entry module names: add `{effect}` to the \
                  `permit {{ … }}` of `{}`, or remove it from `{}`",
                 entry.module, program.module
+            ))]);
+        }
+    }
+    Ok(())
+}
+
+/// A dependency may state a provider mode for its whole module, and not in each
+/// `uses`. Where the program reaches a capability that the mode restricts,
+/// `permitted` must hold the mode too. Joining would otherwise lift it.
+fn check_provider_modes(
+    modules: &[Module],
+    used: &[Option<BTreeSet<String>>],
+    permitted: &BTreeSet<&String>,
+    holder: &Program,
+) -> Result<(), Refusal> {
+    for (module, names) in modules.iter().zip(used) {
+        let Some(names) = names else {
+            continue;
+        };
+        let program = &module.program;
+        let effects: BTreeSet<&str> = program
+            .functions
+            .iter()
+            .filter(|function| names.contains(&function.name))
+            .chain(methods(program))
+            .flat_map(|function| function.effects.iter().map(String::as_str))
+            .collect();
+        let missing = program.permits.iter().find(|effect| {
+            !permitted.contains(effect)
+                && provider_mode::applies(effect, |base| effects.contains(base))
+        });
+        if let Some(mode) = missing {
+            let span = holder
+                .functions
+                .first()
+                .map_or(Span::default(), |function| function.name_span);
+            return Err(vec![Diagnostic::error(
+                provider_mode::CODE,
+                format!(
+                    "the dependency `{}` requires provider mode `{mode}`, which module `{}` does \
+                     not permit",
+                    program.module, holder.module
+                ),
+                span,
+            )
+            .at_path(&holder.path)
+            .with_help(format!(
+                "add `{mode}` to the `permit {{ … }}` of `{}`, or do not call what the mode \
+                 restricts",
+                holder.module
             ))]);
         }
     }

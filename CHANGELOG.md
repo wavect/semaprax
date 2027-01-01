@@ -1,3 +1,8 @@
+## Deterministic providers
+
+- Require [fixed time, isolated files or recorded HTTP](docs/DETERMINISTIC-PROVIDERS-V1.md)
+  in checked effects. Missing providers stop the command before dispatch (#4101).
+
 ## Browser task workers
 
 - [Generate a typed browser worker client](scripts/web_tasks/README.md) for checked i64 task graphs (#4147).

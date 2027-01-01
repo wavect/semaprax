@@ -1,5 +1,6 @@
 //! Invocation-scoped filesystem authority and checked owned-byte publication.
 pub(crate) mod command;
+pub(crate) mod provider_mode;
 use super::command_journal::Attempt;
 use super::effect_trace::{self, EffectOperand};
 use super::{Environment, Evaluator, Flow, OwnedBytesValue, Value};

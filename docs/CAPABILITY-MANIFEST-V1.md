@@ -72,7 +72,8 @@ absence of evidence becomes explicit evidence of absence.
 
 ## Language effects and targets
 
-These are all effects that an operation of the language can need. When the
+The inventory includes effects and [provider restrictions](DETERMINISTIC-PROVIDERS-V1.md).
+A restriction grants no access on its own. When the
 required inventories contain one, `language_effects` has a row for it:
 
 ```json
@@ -81,12 +82,15 @@ required inventories contain one, `language_effects` has a row for it:
 
 | Effect | `interpreter` | `native` | `wasm` |
 | --- | --- | --- | --- |
+| `clock.pinned` | host-bound | unsupported | unsupported |
 | `clock.read` | provided | provided | host-bound |
+| `fs.isolated` | host-bound | unsupported | unsupported |
 | `fs.read` | provided | provided | host-bound |
 | `fs.write` | host-bound | host-bound | host-bound |
 | `network.accept`, `network.listen`, `network.tls` | host-bound | unsupported | unsupported |
 | `network.connect`, `network.read`, `network.write` | host-bound | provided | host-bound |
 | `network.http` | host-bound | provided | host-bound |
+| `network.http.recorded` | host-bound | host-bound | unsupported |
 | `process.args.read` | provided | provided | host-bound |
 | `process.environment.read` | host-bound | host-bound | host-bound |
 | `process.execute` | host-bound | host-bound | host-bound |

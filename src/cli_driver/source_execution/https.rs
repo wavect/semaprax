@@ -14,9 +14,47 @@ use semaprax::network_provider::{
     NetworkProvider, ProviderConnection, SystemResolver, WaitState, MAX_NETWORK_FIXTURE_BYTES,
 };
 
+/// Admit a checked program with the provider these options select. Only after
+/// a fixture satisfies `network.http.recorded` is that restriction discharged,
+/// so the engines, which refuse an open one, see ordinary `network.http`.
+/// [`Provider::new`] reads the same options and is then a fixture or an error.
+pub(super) fn select(
+    mut program: semaprax::ast::Program,
+    options: &HttpsOptions,
+    json: bool,
+) -> Result<semaprax::ast::Program, u8> {
+    let granted = !options.hosts.is_empty();
+    if granted && options.fixture.is_some() {
+        semaprax::source_command::validate_https_provider(&program.permits, true)
+            .map_err(|error| refuse_provider(error, json))?;
+        let open = |effect: &String| effect != semaprax::source_command::RECORDED_HTTPS_EFFECT;
+        program.permits.retain(open);
+        for function in &mut program.functions {
+            function.effects.retain(open);
+        }
+    }
+    admit(&program, granted, json)?;
+    Ok(program)
+}
+
+fn refuse_provider(error: Diagnostic, json: bool) -> u8 {
+    report_all(&[error], json);
+    2
+}
+
+/// Admit a program without a selected fixture. A restriction that is still
+/// present here has no provider and is refused.
 pub(super) fn admit(program: &semaprax::ast::Program, granted: bool, json: bool) -> Result<(), u8> {
     let permits = &program.permits;
     let http = permits.iter().any(|effect| effect == "network.http");
+    let recorded = permits
+        .iter()
+        .any(|effect| effect == semaprax::source_command::RECORDED_HTTPS_EFFECT);
+    // Clock and file restrictions of other runs belong to their own routes.
+    if granted || http || recorded {
+        semaprax::source_command::validate_https_provider(permits, false)
+            .map_err(|error| refuse_provider(error, json))?;
+    }
     let refusal = if granted && !http {
         Diagnostic::io("SPX-F102", "--allow-https requires the network.http permit")
     } else if http
@@ -349,8 +387,7 @@ pub(super) fn native(path: &Path, options: &HttpsOptions) -> Result<(), u8> {
     use std::os::unix::net::UnixStream;
     use std::process::Stdio;
 
-    let program = checked(path)?;
-    admit(&program, true, false)?;
+    let program = select(checked(path)?, options, false)?;
     let source = or_what_main_reaches(&program, codegen::emit_c_with_source_https)
         .map_err(|error| report(&in_file(&program, error), false))?;
     let mut provider = Provider::new(options, false)?;

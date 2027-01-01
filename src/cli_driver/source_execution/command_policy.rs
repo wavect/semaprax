@@ -498,6 +498,22 @@ pub(crate) fn run_with_policy(
     } else {
         hir::resolve(&source).map_err(|errors| report(&errors, options.json))?
     };
+    // A policy may rewrite the compiled permit inventory. Never let it
+    // erase a provider restriction, even during journal replay.
+    if program.permits.iter().any(|effect| {
+        matches!(
+            effect.as_str(),
+            "clock.pinned" | "fs.isolated" | "network.http.recorded"
+        )
+    }) {
+        return Err(report(
+            &[semaprax::diagnostic::Diagnostic::io(
+                "SPX-E164",
+                "this policy adapter cannot certify deterministic provider requirements",
+            )],
+            options.json,
+        ));
+    }
     if !plan.granted[5] && program.permits.iter().any(|permit| permit == CLOCK_READ) {
         return Err(refuse(
             "the program permits clock.read, which is not granted",

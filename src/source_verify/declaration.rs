@@ -299,6 +299,7 @@ fn verify_with_table<'p>(
     );
     diagnostics.extend(crate::session_protocol::source::check(program));
     diagnostics.extend(crate::session_protocol::typestate::check(program));
+    diagnostics.extend(super::provider_mode::check(program));
 
     check_class_methods(program, &types, &mut ids, &mut diagnostics);
 

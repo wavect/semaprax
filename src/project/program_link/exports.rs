@@ -68,6 +68,9 @@ pub(super) fn selected(program: &Program, exports: &[String], keep_main: bool) -
         .chain(super::methods(&kept))
         .flat_map(|function| function.effects.iter().cloned())
         .collect();
-    kept.permits.retain(|effect| effects.contains(effect));
+    kept.permits.retain(|effect| {
+        effects.contains(effect)
+            || super::provider_mode::applies(effect, |base| effects.contains(base))
+    });
     kept
 }

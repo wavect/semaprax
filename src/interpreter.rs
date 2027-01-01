@@ -3473,12 +3473,12 @@ fn prepare_hosted_command<'a>(
     hir::validate(program).map_err(|diagnostic| vec![diagnostic])?;
     validate_hosted_input(arguments, stdin, max_steps)?;
 
-    // Canonical permit order. Only a caller that grants file operations also
-    // admits a module that permits their effects, and only one that supplies a
-    // time admits a module that permits `clock.read`.
-    let clock_ms = crate::clock_ops::admit(&program.permits, clock_ms)
-        .map_err(|message| vec![option_error(message)])?;
-    let command_permits = crate::clock_ops::without_clock(&program.permits);
+    // Canonical permit order. File effects need a caller that grants them, and
+    // `clock.read` one that supplies a time. Provider-mode markers grant nothing.
+    let base = filesystem::provider_mode::prepared_base(&program.permits, clock_ms)?;
+    let clock_ms =
+        crate::clock_ops::admit(&base, clock_ms).map_err(|message| vec![option_error(message)])?;
+    let command_permits = crate::clock_ops::without_clock(&base);
     let command_effects = [
         crate::command_io_ops::ARGS_READ_EFFECT,
         crate::command_io_ops::STDERR_WRITE_EFFECT,
@@ -3580,6 +3580,7 @@ fn execute_prepared_hosted_command(
     ),
     Vec<Diagnostic>,
 > {
+    filesystem::provider_mode::hosted_files(&program.permits, extras.files.as_deref())?;
     let command_input = CommandInputState {
         arguments: arguments
             .iter()
@@ -3590,8 +3591,7 @@ fn execute_prepared_hosted_command(
         clock_ms: prepared.clock_ms,
         random: None,
         network: None,
-        // A closure for the same trait-object lifetime reason as
-        // `source_command`.
+        // A closure for the trait-object lifetime, as in `source_command`.
         #[allow(clippy::redundant_closure)]
         filesystem: extras
             .files

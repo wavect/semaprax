@@ -33,7 +33,8 @@ and uses canonical relative `.json` paths. It lists the entire finite dependency
 not just the roots. Each held file
 must independently replay as a Semantic Package Subject and its
 Semantic Package Report v2. [Locked producers](OFFLINE-SEMANTIC-PACKAGE-LOCK-V3.md#subject-v5-locked-producers)
-reconstruct the report and require the exact tested leaf objects. The table key must equal the subject coordinate's
+reconstruct the report and require the exact tested inputs, including
+[shared dependencies of other producers](OFFLINE-SEMANTIC-PACKAGE-LOCK-V3.md#subject-v6-nested-producers). The table key must equal the subject coordinate's
 package name.
 
 For every declared target, or both `native64` and `wasm32` when `[targets]` is

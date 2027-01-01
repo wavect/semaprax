@@ -23,6 +23,7 @@ SUBJECTS = {
     "semaprax.offline-semantic-package-subject.v3",
     "semaprax.offline-semantic-package-subject.v4",
     "semaprax.offline-semantic-package-subject.v5",
+    "semaprax.offline-semantic-package-subject.v6",
 }
 NAME = re.compile(r"[a-z][a-z0-9_-]*(\.[a-z0-9_-]+)*")
 HEADER = re.compile(r"\[([a-z][a-z-]*)\]")
@@ -144,7 +145,7 @@ def _dependencies(text, package):
         and payload.get("package") == package,
         f"package subject does not describe {package}",
     )
-    if subject["schema"].endswith(".v5"):
+    if subject["schema"].endswith((".v5", ".v6")):
         _require(
             type(payload.get("inputs")) is list
             and type(payload.get("objects")) is list

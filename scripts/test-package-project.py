@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Publish two libraries over one shared package, then use both offline.
+"""Publish libraries and a framework over one shared package, then use them offline.
 
 Set SPX to an absolute compiler path and TMPDIR to absolute private scratch.
 Python 3.11 or later is required. Every package, lock and catalog comes from
@@ -24,6 +24,8 @@ SPX = os.environ.get("SPX", "")
 TMPDIR = os.environ.get("TMPDIR", "")
 SCRIPT = Path(__file__).resolve().with_name("package-publish.py")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+SUBJECT_V5 = "semaprax.offline-semantic-package-subject.v5"
+SUBJECT_V6 = "semaprax.offline-semantic-package-subject.v6"
 
 BASE = """module base;
 @id("base.value") fn value() -> i64 { 40 }
@@ -62,6 +64,22 @@ web = ["NAME.value"]
 [dependencies]
 base = "^1.0.0"
 """
+FRAMEWORK_LEFT = """module framework;
+use function @id("left.value") from left as left_value;
+export v1 {
+    function "framework.value";
+    effects {}
+}
+@id("framework.value") fn value() -> i64 { left_value() }
+@id("framework.main") fn main() -> i64 { 0 }
+"""
+FRAMEWORK_BOTH = FRAMEWORK_LEFT.replace(
+    "export v1", 'use function @id("right.value") from right as right_value;\nexport v1'
+).replace("{ left_value() }", "{ left_value() + right_value() }")
+APP_FRAMEWORK = """module consumer.app;
+use function @id("framework.value") from framework as framework_value;
+@id("consumer.main") fn main() -> i64 { framework_value() }
+"""
 APP_LEFT = """module consumer.app;
 use function @id("left.value") from left as left_value;
 @id("consumer.main") fn main() -> i64 { left_value() }
@@ -90,6 +108,22 @@ web = ["consumer.main"]
 """
 
 
+def compact(value):
+    """The sorted, unescaped JSON that producer payloads use."""
+    return json.dumps(
+        value, sort_keys=True, separators=(",", ":"), ensure_ascii=False
+    ).encode()
+
+
+def envelope(schema, data):
+    """Wrap payload bytes with a correct length and digest."""
+    digest = hashlib.sha256(
+        schema.encode() + b"\0" + struct.pack("<Q", len(data)) + data
+    ).hexdigest()
+    head = f'{{"schema":"{schema}","digest":"sha256:{digest}","bytes":{len(data)}'
+    return head.encode() + b',"payload":' + data + b"}"
+
+
 def inventory(root):
     """Every file except the publisher's empty advisory `lock` file."""
     return {
@@ -116,7 +150,8 @@ class PackageProject(unittest.TestCase):
         self.token.write_bytes(secrets.token_bytes(32))
         self.token.chmod(0o600)
         granted = "sha256:" + hashlib.sha256(self.token.read_bytes()).hexdigest()
-        grants = [f"--grant={name}={granted}" for name in ("base", "left", "right")]
+        names = ("base", "framework", "left", "right")
+        grants = [f"--grant={name}={granted}" for name in names]
         self.tool("init", *grants)
 
         source = self.producer / "base.spx"
@@ -155,30 +190,54 @@ class PackageProject(unittest.TestCase):
         )  # fmt: skip
         self.assertEqual(receipt["status"], "published")
 
-    def publish_project(self, name, approve=None, **kw):
+    def publish_project(
+        self, name, approve=None, version="1.0.0", project=None, **kw
+    ):
         return self.tool(
             "publish-project", "--compiler", SPX, "--token-file", self.token,
-            "--package", name, "--version", "1.0.0", "--project", self.producer / name,
+            "--package", name, "--version", version,
+            "--project", project or self.producer / name,
             *(("--approve", approve) if approve else ()), **kw,
         )  # fmt: skip
 
     def review(self, name):
-        """Review without publishing and return the digest to approve."""
+        """Review a library over base 1.0.0 and return the digest to approve."""
+        receipt = self.reviewed(name, {"base": "^1.0.0"})
+        self.assertEqual(receipt["inputs"][0]["version"], "1.0.0")
+        return receipt["review"]
+
+    def reviewed(self, name, dependencies, **where):
+        """Review without publishing and return the whole receipt."""
         held = inventory(self.store)
-        receipt = self.publish_project(name)
+        receipt = self.publish_project(name, **where)
         self.assertRegex(receipt["review"], DIGEST)
         self.assertEqual(receipt["minimum_compiler"], "0.14.0")
         self.assertEqual(
-            receipt["dependencies"], [{"package": "base", "range": "^1.0.0"}]
+            receipt["dependencies"],
+            [{"package": k, "range": v} for k, v in sorted(dependencies.items())],
         )
-        self.assertEqual(receipt["inputs"][0]["version"], "1.0.0")
         self.assertEqual(receipt["capabilities"], [])
         self.assertEqual(
             receipt["targets"], {"native64": "available", "wasm32": "available"}
         )
         self.assertNotEqual(receipt.get("status"), "published")
         self.assertEqual(inventory(self.store), held)
-        return receipt["review"]
+        return receipt
+
+    def release(self, name, dependencies, **where):
+        """Review, then publish exactly what was reviewed."""
+        receipt = self.reviewed(name, dependencies, **where)
+        done = self.publish_project(name, approve=receipt["review"], **where)
+        self.assertEqual(done["status"], "published")
+        return receipt
+
+    def published(self, name, version="1.0.0"):
+        """The stored subject bytes of a release and their digest."""
+        record = self.store / f"releases/{name}@{version}.json"
+        digest = json.loads(record.read_bytes())["subject"]
+        raw = (self.store / "objects" / (digest[7:] + ".json")).read_bytes()
+        self.assertEqual(digest, "sha256:" + hashlib.sha256(raw).hexdigest())
+        return raw, digest
 
     def publish_library(self, name, step):
         self.library(name, step)
@@ -212,27 +271,62 @@ class PackageProject(unittest.TestCase):
 
     def library(self, name, step):
         """Install the shared package into a new locked producer Project."""
+        source = LIBRARY.replace("STEP", str(step))
+        leaf = (self.producer / "leaf", self.leaf["pin"])
+        self.produce(name, "base", source, 40 + step, leaf)
+
+    def produce(self, name, dependency, source, expected, catalog):
+        """Install one published dependency into a new locked producer Project."""
         draft, project = self.producer / (name + "-draft"), self.producer / name
 
         def fill(text):
-            text = text.replace("NAME", name).replace("STEP", str(step))
-            return text.replace("EXPECTED", str(40 + step))
+            return text.replace("NAME", name).replace("EXPECTED", str(expected))
 
         self.write_project(
             draft,
-            fill(LIBRARY_MANIFEST),
-            {name + ".spx": fill(LIBRARY), "tests.spx": fill(LIBRARY_TESTS)},
+            fill(LIBRARY_MANIFEST).replace("base = ", dependency + " = "),
+            {name + ".spx": fill(source), "tests.spx": fill(LIBRARY_TESTS)},
         )
-        self.select(
-            "install",
-            draft,
-            "base@1.0.0",
-            project,
-            self.producer / "leaf",
-            self.leaf["pin"],
-        )
+        self.select("install", draft, dependency + "@1.0.0", project, *catalog)
         self.spx("lock", project, "--verify")
         self.spx("test", project)
+
+    def adopt(self, project, coordinate, out, catalog):
+        """Update a locked Project through its review. Return the plan."""
+        target = self.consumer / out
+        plan = json.loads(
+            self.select("update", project, coordinate, out, *catalog).stdout
+        )
+        self.assertFalse(plan["published"])
+        self.assertFalse(target.exists())
+        approval = ("--approve", plan["review"])
+        done = self.select("update", project, coordinate, out, *catalog, *approval)
+        self.assertEqual(json.loads(done.stdout), {**plan, "published": True})
+        return plan
+
+    def revise(self, project, name, expected, version=None, source=None):
+        """Edit a producer's version, source or expected result, then relock."""
+        if version is not None:
+            manifest = project / "semaprax.toml"
+            text = manifest.read_text()
+            self.assertEqual(text.count('\nversion = "1.0.0"\n'), 1)
+            manifest.write_text(
+                text.replace('\nversion = "1.0.0"\n', f'\nversion = "{version}"\n')
+            )
+        if source is not None:
+            self.edit(project / "src" / (name + ".spx"), source.replace("NAME", name))
+        tests = LIBRARY_TESTS.replace("NAME", name).replace("EXPECTED", str(expected))
+        self.edit(project / "src/tests.spx", tests)
+        self.spx("lock", project, "--write")
+        self.spx("lock", project, "--verify")
+
+    def refuse_update(self, project, coordinate, out, catalog):
+        """An update with no consistent selection must leave no output."""
+        result = self.select(
+            "update", project, coordinate, out, *catalog, success=False
+        )
+        self.assertIn(b"SPX-PR603", result.stderr)
+        self.assertFalse((self.consumer / out).exists())
 
     def test_two_libraries_share_one_package_in_an_offline_consumer(self):
         self.publish_library("left", 1)
@@ -380,19 +474,9 @@ class PackageProject(unittest.TestCase):
         )
         self.assertNotEqual(payload, changed)
 
-        def encode(data):
-            digest = hashlib.sha256(
-                schema.encode() + b"\0" + struct.pack("<Q", len(data)) + data
-            ).hexdigest()
-            return (
-                f'{{"schema":"{schema}","digest":"sha256:{digest}","bytes":{len(data)},"payload":'.encode()
-                + data
-                + b"}"
-            )
-
-        self.assertEqual(encode(payload), raw)
+        self.assertEqual(envelope(schema, payload), raw)
         forged = self.consumer / "forged.json"
-        forged.write_bytes(encode(changed))
+        forged.write_bytes(envelope(schema, changed))
         result = self.spx(
             "package",
             "catalog",
@@ -457,6 +541,272 @@ class PackageProject(unittest.TestCase):
         aside.rename(held)
         self.snapshot("next")
         self.assertEqual(inventory(self.producer / "next"), catalog)
+
+    def test_a_framework_over_two_libraries_is_an_ordinary_dependency(self):
+        self.publish_library("left", 1)
+        self.publish_library("right", 2)
+        libraries = (
+            self.producer / "libraries",
+            self.snapshot("libraries")["pin"],
+        )
+        self.produce("framework", "left", FRAMEWORK_LEFT, 41, libraries)
+        first = self.producer / "framework-first"
+        self.adopt(self.producer / "framework", "right@1.0.0", first, libraries)
+        self.revise(first, "framework", 83, source=FRAMEWORK_BOTH)
+        direct = {"left": "^1.0.0", "right": "=1.0.0"}
+        receipt = self.release("framework", direct, project=first)
+
+        # The review covers every package in the closure, each exactly once.
+        raw, _ = self.published("framework")
+        subject = json.loads(raw)
+        payload = subject["payload"]
+        self.assertEqual((subject["schema"], payload["schema"]), (SUBJECT_V6,) * 2)
+        needs = {"base": [], "left": ["base"], "right": ["base"]}
+        self.assertEqual(
+            payload["inputs"],
+            [
+                {
+                    "package": name,
+                    "version": "1.0.0",
+                    "sha256": self.published(name)[1],
+                    "requires": requires,
+                }
+                for name, requires in needs.items()
+            ],
+        )
+        self.assertEqual(receipt["inputs"], payload["inputs"])
+        leaf, left, right = payload["objects"]
+        self.assertEqual(leaf.encode(), self.published("base")[0])
+        for name, held in (("left", left), ("right", right)):
+            library = json.loads(self.published(name)[0])
+            # A library over independent leaves keeps its earlier schema.
+            self.assertEqual(library["schema"], SUBJECT_V5)
+            self.assertEqual(
+                held, {key: library["payload"][key] for key in ("manifest", "sources")}
+            )
+
+        # left 1.1.0 keeps the tested base. right 1.1.0 moves to another one.
+        self.revise(
+            self.producer / "left", "left", 43, "1.1.0", LIBRARY.replace("STEP", "3")
+        )
+        self.release("left", {"base": "^1.0.0"}, version="1.1.0")
+        self.publish_base("1.1.0")
+        middle = (self.producer / "middle", self.snapshot("middle")["pin"])
+        moved = self.producer / "right-next"
+        self.adopt(self.producer / "right", "base@1.1.0", moved, middle)
+        self.revise(moved, "right", 42, "1.1.0")
+        receipt = self.release(
+            "right", {"base": "^1.0.0"}, version="1.1.0", project=moved
+        )
+        self.assertEqual(receipt["inputs"][0]["version"], "1.1.0")
+
+        following = self.producer / "framework-next"
+        self.adopt(first, "left@1.1.0", following, middle)
+        self.revise(following, "framework", 85, "1.1.0")
+        where = {"version": "1.1.0", "project": following}
+        receipt = self.reviewed("framework", direct, **where)
+        self.assertEqual(
+            {row["package"]: row["version"] for row in receipt["inputs"]},
+            {"base": "1.0.0", "left": "1.1.0", "right": "1.0.0"},
+        )
+
+        # Revoking base in a copy of the store withdraws every release over it,
+        # even where the framework names base only through its libraries.
+        live, self.store = self.store, self.producer / "revoked-store"
+        shutil.copytree(live, self.store)
+        self.tool(
+            "revoke", "--token-file", self.token, "--package", "base",
+            "--version", "1.0.0", "--reason", "withdrawn",
+        )  # fmt: skip
+        held = inventory(self.store)
+        refusal = "pinned input base@1.0.0 is revoked"
+        self.publish_project(
+            "framework", approve=receipt["review"], refuse=refusal, **where
+        )
+        self.publish_project("framework", project=first, refuse=refusal)
+        self.snapshot("withdrawn", refuse=refusal)
+        self.assertFalse((self.producer / "withdrawn").exists())
+        self.assertEqual(inventory(self.store), held)
+        self.store = live
+
+        # The live store still accepts the same review.
+        done = self.publish_project("framework", approve=receipt["review"], **where)
+        self.assertEqual(done["status"], "published")
+        final = self.snapshot("catalog")
+        self.assertEqual(final["count"], 8)
+
+        # left was tested with base 1.0.0 and right 1.1.0 with base 1.1.0.
+        held, project = inventory(self.store), inventory(following)
+        self.refuse_update(
+            following,
+            "right@1.1.0",
+            self.producer / "mixed",
+            (self.producer / "catalog", final["pin"]),
+        )
+        self.assertEqual(inventory(self.store), held)
+        self.assertEqual(inventory(following), project)
+
+        # From here the consumer has only the catalog and its pin.
+        catalog = (self.consumer / "catalog", final["pin"])
+        shutil.copytree(self.producer / "catalog", catalog[0])
+        shutil.rmtree(self.producer)
+        self.write_project(
+            self.consumer / "app",
+            APP_MANIFEST,
+            {"app.spx": APP_FRAMEWORK, "tests.spx": APP_TESTS},
+        )
+        result = self.select("install", "app", "framework@1.0.0", "one", *catalog)
+        self.assertEqual(
+            [(r["package"], r["version"]) for r in json.loads(result.stdout)["packages"]],
+            [(name, "1.0.0") for name in ("base", "framework", "left", "right")],
+        )
+        self.spx("lock", "one", "--verify")
+        self.assertEqual(self.spx("run", "one").stdout, b"83\n")
+        installed = inventory(self.consumer / "one")
+
+        plan = self.adopt("one", "framework@1.1.0", "two", catalog)
+        library = {"base": "^1.0.0"}
+        self.assertEqual(
+            [(r["name"], r["version"], r["range"], r["requires"]) for r in plan["after"]],
+            [
+                ("base", "1.0.0", None, {}),
+                ("framework", "1.1.0", "=1.1.0", direct),
+                ("left", "1.1.0", None, library),
+                ("right", "1.0.0", None, library),
+            ],
+        )
+        updated = inventory(self.consumer / "two")
+        # No release of the framework was tested with this base.
+        self.refuse_update("two", "base@1.1.0", "conflict", catalog)
+
+        shutil.rmtree(catalog[0])
+        for name, value, tree in (
+            ("one", b"83\n", installed),
+            ("two", b"85\n", updated),
+        ):
+            self.spx("lock", name, "--verify")
+            self.assertEqual(self.spx("run", name).stdout, value)
+            self.assertEqual(inventory(self.consumer / name), tree)
+
+    def test_replay_rebuilds_every_input_of_a_two_level_producer(self):
+        self.publish_library("left", 1)
+        pin = self.snapshot("libraries")["pin"]
+        libraries = (self.producer / "libraries", pin)
+        self.produce("framework", "left", FRAMEWORK_LEFT, 41, libraries)
+        raw = self.spx(
+            "package", "subject", "--project", self.producer / "framework"
+        ).stdout
+        payload = json.loads(raw)["payload"]
+        # The encoder is exact, so each refusal below comes from its one change.
+        self.assertEqual(envelope(SUBJECT_V6, compact(payload)), raw)
+        self.assertEqual(
+            [(r["package"], r["requires"]) for r in payload["inputs"]],
+            [("base", []), ("left", ["base"])],
+        )
+
+        # Another valid subject for base 1.0.0 that left was not tested with.
+        other = self.producer / "other.spx"
+        self.edit(other, BASE.replace("40", "39"))
+        other = self.spx("package", "subject", other, "--version", "1.0.0").stdout
+        other_digest = "sha256:" + hashlib.sha256(other).hexdigest()
+
+        def substitute(p):
+            p["objects"][0] = other.decode()
+
+        def substitute_and_repin(p):
+            substitute(p)
+            p["inputs"][0]["sha256"] = other_digest
+
+        def omit(p):
+            del p["objects"][0], p["inputs"][0]
+
+        def repeat(p):
+            p["objects"].append(p["objects"][1])
+            p["inputs"].append(p["inputs"][1])
+
+        def reorder(p):
+            p["objects"].reverse()
+            p["inputs"].reverse()
+
+        def hide_edge(p):
+            p["inputs"][1]["requires"] = []
+
+        def cycle(p):
+            # base becomes a producer over left, which is a producer over base.
+            swap = {"base": "left", "left": "base"}
+
+            def swapped(text):
+                return re.sub(r"\b(?:base|left)\b", lambda m: swap[m[0]], text)
+
+            library = p["objects"][1]
+            p["objects"][0] = {
+                "manifest": swapped(library["manifest"]),
+                "sources": [swapped(text) for text in library["sources"]],
+            }
+            p["inputs"][0]["requires"] = ["left"]
+
+        def change_source(p):
+            sources = p["objects"][1]["sources"]
+            changed = sources[0].replace("+ 1", "+ 9")
+            self.assertNotEqual(changed, sources[0])
+            sources[0] = changed
+
+        def mistype(p):
+            p["objects"][1] = 1
+
+        def extend(p):
+            p["objects"][1]["path"] = "left"
+
+        # Repin a valid native-only library. The framework requires both
+        # targets, so reconstruction must refuse the narrower dependency.
+        native = json.loads(self.published("left")[0])["payload"]
+        native["manifest"] += '\n[targets]\nmatrix = ["native64"]\n'
+        native["targets"]["wasm32"] = "unavailable"
+        native_wire = envelope(SUBJECT_V5, compact(native))
+        path = self.consumer / "native.json"
+        path.write_bytes(native_wire)
+        self.spx(
+            "package", "catalog", "--out", "native-only",
+            "--issued", "1000", "--expires", "2000", path,
+        )
+
+        def target_mismatch(p):
+            p["objects"][1]["manifest"] = native["manifest"]
+            p["inputs"][1]["sha256"] = "sha256:" + hashlib.sha256(native_wire).hexdigest()
+
+        def future_compiler(p):
+            child = p["objects"][1]
+            child["manifest"] = child["manifest"].replace("0.14.0", "999.0.0")
+
+        def too_large(p):
+            p["objects"][1]["sources"][0] += " " * (4 * 1024 * 1024)
+
+        def claim_capability(p):
+            p["capabilities"] = ["clock.read"]
+
+        forged = self.consumer / "forged.json"
+        for change in (
+            substitute, substitute_and_repin, omit, repeat, reorder, hide_edge,
+            cycle, change_source, mistype, extend, claim_capability,
+            target_mismatch, future_compiler, too_large,
+        ):  # fmt: skip
+            with self.subTest(change.__name__):
+                value = json.loads(compact(payload))
+                change(value)
+                self.assertNotEqual(value, payload)
+                forged.write_bytes(envelope(SUBJECT_V6, compact(value)))
+                result = self.spx(
+                    "package", "catalog", "--out", "untrusted",
+                    "--issued", "1000", "--expires", "2000", forged, success=False,
+                )  # fmt: skip
+                self.assertEqual(result.returncode, 1)
+                diagnostic = {
+                    future_compiler: rb"SPX-J147",
+                    too_large: rb"SPX-PL606",
+                    target_mismatch: rb"SPX-PL603",
+                }.get(change, rb"SPX-PL60[1-7]")
+                self.assertRegex(result.stderr, diagnostic + rb": subject verification failed")
+                self.assertFalse((self.consumer / "untrusted").exists())
 
 
 if __name__ == "__main__":

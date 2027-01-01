@@ -1,3 +1,11 @@
+## Nested library publication
+
+- [Publish a library over other libraries](docs/PACKAGE-PUBLISH-V1.md#publish-a-library-over-other-libraries)
+  through the local author workflow. The compiler checks that shared
+  dependencies match the releases each library used (#4133).
+- Compress recurring words inside grouped source evidence with a fixed
+  V35 dictionary. Replay keeps the same logical bytes and size limits (#4134).
+
 ## Private Web application rows
 
 - Use a [projected view](docs/WEBAPP-ROUTES-V1.md#keep-stored-fields-on-the-server)

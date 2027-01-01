@@ -147,6 +147,20 @@ class Discover(unittest.TestCase):
         )
         self.assertEqual(discover(self.root, "other.package"), [])
 
+    def test_nested_producer_uses_direct_edges(self):
+        # A reviewed v6 object table includes the transitive leaf. Discovery
+        # must not mistake it for a second direct dependency of acme.
+        data = json.loads(subject("acme", ["acme.math"], version=6))
+        data["payload"].update(
+            inputs=[{"package": "acme.base"}, {"package": "acme.math"}],
+            objects=[subject("acme.base"), {"manifest": "", "sources": []}],
+        )
+        (self.root / "vendor/acme.subject.json").write_text(json.dumps(data))
+        self.assertEqual(
+            discover(self.root, "acme.base"),
+            [["acme", "acme.math", "acme.base"], ["acme.math", "acme.base"]],
+        )
+
     def test_project_without_dependencies(self):
         self.manifest.write_text(MANIFEST.partition("\n[dependencies]")[0])
         self.assertEqual(discover(self.root, "acme.base"), [])
@@ -188,6 +202,7 @@ class Discover(unittest.TestCase):
         for text, message in (
             (subject("acme.other"), "does not describe"),
             (subject("acme.base", version=5), "unsupported package subject"),
+            (subject("acme.base", version=6), "unsupported package subject"),
             (subject("acme.base", ["acme"]), "cycle"),
             (subject("acme.base", ["acme.gone"]), "no package acme.gone"),
             ('{"schema":1,"schema":2}', "duplicate JSON key"),

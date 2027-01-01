@@ -31,6 +31,8 @@ RELEASE = "semaprax.package-release.v1"
 REVOCATION = "semaprax.package-revocation.v1"
 PROJECT_REVIEW = "semaprax.package-project-review.v1"
 PROJECT_SUBJECT = "semaprax.offline-semantic-package-subject.v5"
+TRANSITIVE_SUBJECT = "semaprax.offline-semantic-package-subject.v6"
+PROJECT_SCHEMAS = (PROJECT_SUBJECT, TRANSITIVE_SUBJECT)
 MAX_SOURCE = 4 * 1024 * 1024
 MAX_SUBJECT = 16 * 1024 * 1024
 MAX_RECORD = 64 * 1024
@@ -264,12 +266,21 @@ class Store:
         Call this with the store locked. Other subject schemas pin no inputs.
         """
         subject = json.loads(data)
-        if subject["schema"] != PROJECT_SUBJECT:
+        if subject["schema"] not in PROJECT_SCHEMAS:
             return []
         payload = subject["payload"]
+        # Both schemas carry the complete selection. Walk it once under
+        # the lock, including shared inputs and indirect revocations.
+        transitive = subject["schema"] == TRANSITIVE_SUBJECT
+        fields = {"package", "version", "sha256"}
+        if transitive:
+            fields.add("requires")
+        if not 1 <= len(payload["inputs"]) <= 3:
+            raise Refused("expected one to three pinned inputs")
+        required = [row["package"] for row in payload["dependencies"]]
         objects, names = [], set()
         for row in payload["inputs"]:
-            if set(row) != {"package", "version", "sha256"}:
+            if set(row) != fields:
                 raise Refused("invalid pinned input")
             package, version = check_name(row["package"]), check_version(row["version"])
             coordinate = f"{package}@{version}"
@@ -283,10 +294,16 @@ class Store:
                 raise Refused(f"pinned input {coordinate} is revoked")
             if release["subject"] != row["sha256"]:
                 raise Refused(f"pinned input {coordinate} differs from the published release")
-            objects.append(self.subject(release))
-        for row in payload["dependencies"]:
-            if row["package"] not in names:
-                raise Refused(f"dependency {row['package']} has no pinned input")
+            pinned = self.subject(release)
+            if transitive:
+                dependencies = json.loads(pinned)["payload"]["dependencies"]
+                if row["requires"] != sorted(dep["package"] for dep in dependencies):
+                    raise Refused(f"pinned edges differ from the published release {coordinate}")
+                required.extend(row["requires"])
+            objects.append(pinned)
+        for dependency in required:
+            if dependency not in names:
+                raise Refused(f"dependency {dependency} has no pinned input")
         return objects
 
 
@@ -513,7 +530,7 @@ def checked_project(store, compiler, work, package, version):
     if len(subject) > MAX_SUBJECT:
         raise Refused("package subject is too large")
     value = json.loads(subject)
-    if value["schema"] != PROJECT_SUBJECT:
+    if value["schema"] not in PROJECT_SCHEMAS:
         raise Refused("compiler returned an unexpected project subject")
     payload = value["payload"]
     if (payload["package"], payload["version"]) != (package, version):

@@ -64,7 +64,7 @@ of one Project also see each other whole.
 ## Authentication
 
 The block is part of the canonical source. The package report, Subject v3,
-v4 or [v5](OFFLINE-SEMANTIC-PACKAGE-LOCK-V3.md#subject-v5-locked-producers), the Project lock and the registry already bind that source by digest, so
+v4, [v5](OFFLINE-SEMANTIC-PACKAGE-LOCK-V3.md#subject-v5-locked-producers) or [v6](OFFLINE-SEMANTIC-PACKAGE-LOCK-V3.md#subject-v6-nested-producers), the Project lock and the registry already bind that source by digest, so
 no envelope schema changed. An edited block fails subject verification. A
 valid subject with other exports has another digest and fails
 `lock --verify`.

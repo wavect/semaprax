@@ -563,3 +563,18 @@ contract and grants no source or archive authority. The existing owning ingress
 case retains the v1 routes and refusals and adds v2 reconstruction, version,
 type, range, UTF-8 and authentication controls; their execution remains pending
 the joint focused batch.
+
+## V35 compressed transport
+
+The V35 writer abbreviates whole runs of lowercase ASCII letters in the
+grouped V34 string column. The frame before the first vertical tab gives
+the string count by its number of double quotes. The column ends at that
+many closing quotes. Leave the frame, separators and binary trailer intact.
+
+Bytes 128 through 254 select the [fixed ordered dictionary](evidence/finite-source-overlay-v2-20261018/overlay_page_codecs.py)
+starting at zero. Byte 255 escapes exactly one literal byte in 128 through
+255. The reader rejects missing or low escapes, missing delimiters, and
+any reconstruction beyond the declared logical length. Restore the V34
+order after expanding the words. The 262,144-byte wire limit, 524,288-byte
+logical limit and authentication of the complete V20 bytes still apply.
+Earlier schemas retain their own decoding rules.

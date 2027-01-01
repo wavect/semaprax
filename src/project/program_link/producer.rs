@@ -115,10 +115,32 @@ pub(crate) fn producer_projection(
         .map(|dependency| dependency.name())
         .collect();
     let supplied: BTreeSet<&str> = dependencies.keys().map(String::as_str).collect();
-    if declared != supplied || declared.iter().any(|name| name.starts_with("std.")) {
+    if !declared.is_subset(&supplied) || supplied.iter().any(|name| name.starts_with("std.")) {
         return Err(refuse(
             "package producer dependencies must be ordinary published packages",
         ));
+    }
+    // A producer imports its direct requirements. A supplied module outside
+    // that set must be reachable through the imports of those requirements.
+    // The checked linker below enforces export visibility and rejects cycles.
+    let mut reachable = BTreeSet::new();
+    let mut pending = declared.iter().copied().collect::<Vec<_>>();
+    while let Some(name) = pending.pop() {
+        if !reachable.insert(name) {
+            continue;
+        }
+        let Some(program) = dependencies.get(name) else {
+            return Err(refuse("package producer is missing an imported dependency"));
+        };
+        pending.extend(
+            program
+                .module_uses
+                .iter()
+                .map(|item| item.target_module.as_str()),
+        );
+    }
+    if reachable != supplied {
+        return Err(refuse("package producer received an unused dependency"));
     }
     let names = entry
         .functions

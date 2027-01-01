@@ -215,3 +215,228 @@ fn v34_groups_are_stable_and_leave_binary_trailers_untouched() {
         assert!(restore_string_order(bad, 1024).is_err());
     }
 }
+
+// The V35 wire table: bytes 128 through 254 name these words in order.
+// Changing, adding or reordering a word requires a new page schema.
+const WORDS: &str = "\
+    source canonical txt whole before src plan tests current metadata \
+    replay cleanup main ordinary history owner shared comparison projection workspace \
+    opt receiving graph expected paired lexical prefix merge pre cursor \
+    docs original borrowed call tail scope compact evidence links final \
+    pair local hir carriers directory overlay after identity and certified \
+    browser json stage retained pins inputs invocation expression facts complete \
+    imports incoming flat sort held reflows census view reader batch \
+    value prepared oracle ailang frontier next checkpoint funded segments callees \
+    semantic alias constructor reachable heads validation proof direct audit bdd \
+    storage format boxed custody full repair inline compile modular factored \
+    physical vera historical affine release host parent gaps arena errors \
+    typed primitives byte empty selected string merged lookup singleton signature \
+    inverse prelude capacity scratch record loaded loan";
+
+// V35 abbreviates words inside the V34 grouped strings only. Byte 255
+// escapes one literal high byte. The frame and the columns after the last
+// grouped string are copied without interpretation.
+pub(super) fn expand_words(raw: &[u8], length: usize) -> Result<Vec<u8>, &'static str> {
+    const INVALID: &str = "v35 word column";
+    let split = raw.iter().position(|&b| b == 11).ok_or(INVALID)?;
+    let frame = &raw[..split];
+    require!(!frame.contains(&0), "v35 frame");
+    let mut remaining = frame.iter().filter(|&&b| b == b'"').count();
+    require!(remaining > 0, "v35 string count");
+    require!(split < length, "v35 reconstructed length");
+    let words: Vec<_> = WORDS.split(' ').map(str::as_bytes).collect();
+    let mut output = Vec::with_capacity(raw.len().min(length));
+    output.extend_from_slice(&raw[..=split]);
+    let mut at = split + 1;
+    while remaining > 0 {
+        let byte = *raw.get(at).ok_or(INVALID)?;
+        let piece = match byte {
+            0 | 11 => return Err(INVALID),
+            128..=254 => *words.get(usize::from(byte - 128)).ok_or(INVALID)?,
+            255 => {
+                at += 1;
+                let literal = raw.get(at..at + 1).ok_or("v35 truncated escape")?;
+                require!(literal[0] >= 128, "v35 low escape");
+                literal
+            }
+            _ => &raw[at..at + 1],
+        };
+        require!(
+            piece.len() <= length - output.len(),
+            "v35 reconstructed length"
+        );
+        output.extend_from_slice(piece);
+        remaining -= usize::from(byte == b'"');
+        at += 1;
+    }
+    let tail = &raw[at..];
+    require!(
+        tail.len() <= length - output.len(),
+        "v35 reconstructed length"
+    );
+    output.extend_from_slice(tail);
+    Ok(output)
+}
+
+#[cfg(test)]
+pub(super) fn encode_base92(bytes: &[u8]) -> String {
+    let alphabet: Vec<_> = (b'!'..=b'~')
+        .filter(|&symbol| !matches!(symbol, b'"' | b'\\'))
+        .collect();
+    let mut encoded = Vec::new();
+    for group in bytes.chunks(13) {
+        let mut padded = [0; 16];
+        padded[16 - group.len()..].copy_from_slice(group);
+        let mut value = u128::from_be_bytes(padded);
+        let mut digits = [0; 16];
+        let width = super::BASE92_WIDTHS[group.len()];
+        for digit in digits[..width].iter_mut().rev() {
+            *digit = alphabet[(value % 92) as usize];
+            value /= 92;
+        }
+        encoded.extend_from_slice(&digits[..width]);
+    }
+    String::from_utf8(encoded).unwrap()
+}
+
+#[cfg(test)]
+pub(super) fn encode_base93(bytes: &[u8]) -> String {
+    let alphabet: Vec<_> = (b' '..=b'~')
+        .filter(|symbol| !matches!(symbol, b'"' | b'\\'))
+        .collect();
+    let blocks = (bytes.len() * 8).div_ceil(85);
+    let mut encoded = vec![alphabet[blocks * 85 - bytes.len() * 8]];
+    for block in 0..blocks {
+        let mut value = 0_u128;
+        for bit in block * 85..(block + 1) * 85 {
+            let set = bytes.get(bit / 8).map_or(0, |b| (b >> (7 - bit % 8)) & 1);
+            value = value * 2 + u128::from(set);
+        }
+        let mut digits = [0; 13];
+        for digit in digits.iter_mut().rev() {
+            *digit = alphabet[(value % 93) as usize];
+            value /= 93;
+        }
+        encoded.extend_from_slice(&digits);
+    }
+    String::from_utf8(encoded).unwrap()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::tests::{v24_envelope, v24_fixture};
+    use super::super::{canonical, decode_base92, decoded20, is_successor20};
+    use super::super::{SCHEMA_V34, SCHEMA_V35};
+    use super::*;
+
+    #[test]
+    fn v35_expands_only_grouped_strings_and_escapes_high_bytes() {
+        let words: Vec<_> = WORDS.split(' ').collect();
+        assert_eq!(words.len(), 127);
+        assert_eq!((words[0], words[126]), ("source", "loan"));
+        // The frame and trailer contain token and escape bytes on purpose.
+        let packed = b"\x80\"\xff\"\x0b\x80/\xfe\"\xff\x80\xff\xff\"\x80\xff\0\"\x0b";
+        let plain = b"\x80\"\xff\"\x0bsource/loan\"\x80\xff\"\x80\xff\0\"\x0b";
+        assert_eq!(expand_words(packed, plain.len()).unwrap(), plain);
+        for length in 0..plain.len() {
+            assert!(expand_words(packed, length).is_err(), "{length}");
+        }
+        for bad in [
+            &b""[..],
+            b"\"no delimiter",
+            b"no strings\x0b\x80",
+            b"\0\"\x0b\x80\"",
+            b"\"\x0b\x80",
+            b"\"\"\x0b\x80\"",
+            b"\"\x0b\xff",
+            b"\"\x0b\xff\"",
+            b"\"\x0b\xff\x7f\"",
+            b"\"\x0b\x80\0\"",
+            b"\"\x0b\x80\x0b\"",
+        ] {
+            assert!(expand_words(bad, 1024).is_err(), "{bad:?}");
+        }
+    }
+
+    // Returns the V34 frame and the same frame with V35 word tokens.
+    fn pack(v30: &[u8]) -> (Vec<u8>, Vec<u8>) {
+        let split = v30.iter().position(|&b| b == 11).unwrap();
+        let parts: Vec<_> = v30[..split].split(|&b| b == b'"').collect();
+        let mut frame = Vec::new();
+        let mut strings = Vec::new();
+        for pair in parts.chunks(2) {
+            frame.extend_from_slice(pair[0]);
+            if let Some(&value) = pair.get(1) {
+                let start = frame.len().saturating_sub(3);
+                strings.push((frame[start..].to_vec(), value));
+                frame.push(b'"');
+            }
+        }
+        strings.sort_by(|a, b| a.0.cmp(&b.0));
+        frame.push(11);
+        let mut words: Vec<_> = WORDS.split(' ').zip(128_u8..).collect();
+        words.sort_by_key(|(word, _)| std::cmp::Reverse(word.len()));
+        let (mut plain, mut packed) = (frame.clone(), frame);
+        for (_, mut value) in strings {
+            plain.extend_from_slice(value);
+            plain.push(b'"');
+            while let Some((&byte, rest)) = value.split_first() {
+                assert!(byte < 128);
+                let word = words.iter().find(|(w, _)| value.starts_with(w.as_bytes()));
+                if let Some(&(word, token)) = word {
+                    packed.push(token);
+                    value = &value[word.len()..];
+                } else {
+                    packed.push(byte);
+                    value = rest;
+                }
+            }
+            packed.push(b'"');
+        }
+        plain.extend_from_slice(&v30[split + 1..]);
+        packed.extend_from_slice(&v30[split + 1..]);
+        (plain, packed)
+    }
+
+    #[test]
+    fn v35_roundtrips_and_authenticates_the_logical_page() {
+        use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
+
+        let (logical, framed) = v24_fixture();
+        let name = URL_SAFE_NO_PAD.encode([255; 32]);
+        let mut expected = format!(
+            "{{\"counts\":[123],\"file\":\"{name}.txt\",\"inputs\":[\"src/path.rs\",\"src/path.rs\"],"
+        )
+        .into_bytes();
+        expected.extend_from_slice(&logical[1..]);
+        let end = framed.iter().position(|&b| b == 0).unwrap();
+        let mut v30 =
+            b"{\"counts\":[\x05],\"file\":\"\x03.txt\",\"inputs\":[\"src/path.rs\",\x04],".to_vec();
+        v30.extend_from_slice(&framed[1..end]);
+        v30.extend_from_slice(b"\x0b\x02\x00\x00\x00\xf6\x01");
+        v30.extend_from_slice(&framed[end..]);
+        let (plain, packed) = pack(&v30);
+        assert!(packed.len() < plain.len());
+        assert_eq!(expand_words(&packed, expected.len()).unwrap(), plain);
+
+        let make = |schema: &str, bytes: &[u8]| {
+            let mut page = v24_envelope(&expected, bytes);
+            let compressed = decode_base92(page["payload"].as_str().unwrap()).unwrap();
+            let payload = encode_base93(&compressed);
+            assert_eq!(decode_base93(&payload).unwrap(), compressed);
+            page["payload"] = payload.into();
+            page["schema"] = schema.into();
+            page
+        };
+        for page in [make(SCHEMA_V34, &plain), make(SCHEMA_V35, &packed)] {
+            assert!(is_successor20(&page));
+            assert_eq!(canonical(&decoded20(&page).unwrap().0), expected);
+        }
+        // The older reader never interprets V35 tokens.
+        assert!(decoded20(&make(SCHEMA_V34, &packed)).is_err());
+        let mut corrupt = packed;
+        let token = corrupt.iter().position(|&b| b == 128).unwrap();
+        corrupt[token] = 129;
+        assert!(decoded20(&make(SCHEMA_V35, &corrupt)).is_err());
+    }
+}

@@ -5213,7 +5213,9 @@ and [Resolver v2](OFFLINE-PACKAGE-RESOLVER-V2.md).
 For [locked library publication](PACKAGE-PUBLISH-V1.md#publish-a-locked-library),
 `cli/package/producer` reads lock-bound sources. `project/program_link/producer`
 checks the exported entry and links its imports. `package_lock_v3/producer`
-reconstructs the report for replay and binds exact leaf objects. Only the local
+reconstructs the report for replay and binds exact inputs. Its `closure`
+module rebuilds nested producers in dependency order against one set of
+shared objects. Only the local
 publisher checks credentials, runs the author tests and commits store records.
 
 `package_registry::leaf_manifest_v1` owns dependency-free Build-v1 producer

@@ -710,11 +710,11 @@ class OverlayV24Tests(unittest.TestCase):
                 subject = self.page
                 if schema == self.codec['V25_SCHEMA']:
                     subject = subject | {'alias': self.digests[0].hex()}
-                if schema in (self.codec['V26_SCHEMA'], self.codec['V27_SCHEMA'], self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA'], self.codec['V31_SCHEMA'], self.codec['V32_SCHEMA'], self.codec['V33_SCHEMA'], self.codec['V34_SCHEMA']):
+                if schema in (self.codec['V26_SCHEMA'], self.codec['V27_SCHEMA'], self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA'], self.codec['V31_SCHEMA'], self.codec['V32_SCHEMA'], self.codec['V33_SCHEMA'], self.codec['V34_SCHEMA'], self.codec['V35_SCHEMA']):
                     subject = subject | {'filename': base64.urlsafe_b64encode(self.digests[0]).decode()[:-1] + '.txt'}
-                if schema in (self.codec['V27_SCHEMA'], self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA'], self.codec['V31_SCHEMA'], self.codec['V32_SCHEMA'], self.codec['V33_SCHEMA'], self.codec['V34_SCHEMA']):
+                if schema in (self.codec['V27_SCHEMA'], self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA'], self.codec['V31_SCHEMA'], self.codec['V32_SCHEMA'], self.codec['V33_SCHEMA'], self.codec['V34_SCHEMA'], self.codec['V35_SCHEMA']):
                     subject['sources'] = ['src/owner.rs'] * 2
-                if schema in (self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA'], self.codec['V31_SCHEMA'], self.codec['V32_SCHEMA'], self.codec['V33_SCHEMA'], self.codec['V34_SCHEMA']):
+                if schema in (self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA'], self.codec['V31_SCHEMA'], self.codec['V32_SCHEMA'], self.codec['V33_SCHEMA'], self.codec['V34_SCHEMA'], self.codec['V35_SCHEMA']):
                     subject['numbers'] = [123]
                 wire = self.codec['encode_compressed_page'](subject, schema)
                 self.assertEqual(wire['schema'], schema)
@@ -891,6 +891,22 @@ class OverlayV24Tests(unittest.TestCase):
         ):
             with self.subTest(data=invalid), self.assertRaises(AssertionError):
                 unpack(invalid + (trailer if b"\0" in invalid else b""), 1024)
+
+    def test_dense_v35_retries_only_after_page_overflow(self):
+        self.check_dense_retries("V35_SCHEMA")
+
+    def test_v35_escaped_dictionary_and_opaque_trailer(self):
+        transform = self.codec["_v35_words"]
+        frame = b'["","]\v'
+        trailer = b'\x00"\v\xff\x80'
+        source = frame + b'source"\x80\xffloan"untouchedsource"' + trailer
+        packed = frame + b'\x80"\xff\x80\xff\xff\xfe"untouchedsource"' + trailer
+        self.assertEqual(transform(source, len(source)), packed)
+        self.assertEqual(transform(packed, len(source), restore=True), source)
+        for bad in (b'', frame+b'""', frame+b'\xff"""', frame+b'\xffa"""',
+                    frame+b'"\v""', frame+b'\0"""', frame+b'\x80"""'):
+            with self.subTest(bad=bad), self.assertRaises(AssertionError):
+                transform(bad, len(bad), restore=True)
 
     def test_dense_v34_retries_only_after_page_overflow(self):
         self.check_dense_retries("V34_SCHEMA")

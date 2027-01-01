@@ -114,7 +114,8 @@ requires hard links within the store filesystem.
 ## Publish a locked library
 
 Use `publish-project` for a pure scalar library that imports functions from
-one to three self-contained packages already released in the same store.
+packages already released in the same store. The full dependency tree may
+contain up to three distinct packages besides the library you publish.
 The package name must equal the entry module. Supply a package version, a
 canonical entry source and one canonical test module with a named test.
 List the same function IDs in the entry's `export v1` block and the manifest's
@@ -142,9 +143,27 @@ release contents. An identical published tree returns its stored receipt.
 Publish a new library version to change a tested dependency.
 
 **Both source modules, including tests, and all input subjects are distributed.**
-The [Subject-v5 rules](OFFLINE-SEMANTIC-PACKAGE-LOCK-V3.md#subject-v5-locked-producers)
-exclude nested producers, test dependencies, dependency policy, Rust bindings,
-effects and host authority. The ordinary snapshot and install commands follow.
+Test dependencies, dependency policy, Rust bindings, effects and host
+authority are outside this workflow.
+
+### Publish a library over other libraries
+
+Suppose `framework` imports `left` and `right`, and both libraries use
+`base`. Publish `base` first, then each library against the same tested
+release. Install the two libraries in the framework project. Keep only
+`left` and `right` in its direct dependencies. The installer records
+all three inputs in the lock. Follow the same review and approval steps
+above. The [v6 subject](OFFLINE-SEMANTIC-PACKAGE-LOCK-V3.md#subject-v6-nested-producers)
+stores the shared package once. Review each input's exact digest and
+its direct dependency names in `requires`.
+
+The publisher checks all selected releases against its live store again
+before publication and snapshot export. A revoked shared input blocks
+both. To change the shared release, review and republish every dependent
+library with the same new selection before publishing the next framework.
+Two incompatible selections cannot be combined, even when both versions
+fit an authored range. Consumers install just the framework and receive
+its tested dependencies through the ordinary catalog workflow.
 
 ## Publish a data package
 
@@ -399,7 +418,13 @@ SPX=/absolute/path/to/semaprax TMPDIR=/absolute/scratch python3 -IB scripts/test
 SPX=/absolute/path/to/semaprax TMPDIR=/absolute/scratch python3 -IB scripts/test-package-project.py -v
 ```
 
-The project fixture publishes two libraries over the same package, verifies
+The nested framework test publishes two versions of a framework, each
+over a pair of libraries sharing a leaf. It checks compatible updates,
+conflicting selections, revocation and operation after both producer and
+catalog deletion. The replay test checks altered objects and pins, a
+cycle, an incompatible target, a future compiler and the byte limit.
+
+The original project fixture publishes two libraries over the same package, verifies
 the consumer after deleting the catalog and checks refusals and stale reviews.
 The single-file fixture creates random credentials in scratch. It covers refused
 publications, retry, a changed version, a simulated stop before the commit

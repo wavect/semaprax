@@ -12,7 +12,7 @@ mod model;
 mod producer;
 mod subject;
 use crate::package_lock::wire::WireProfile;
-pub use producer::{create_project_subject, SUBJECT_SCHEMA_V5};
+pub use producer::{create_project_subject, SUBJECT_SCHEMA_V5, SUBJECT_SCHEMA_V6};
 
 pub const SCHEMA: &str = "semaprax.offline-semantic-package-lock.v3";
 pub const SUBJECT_SCHEMA: &str = "semaprax.offline-semantic-package-subject.v3";
@@ -83,9 +83,10 @@ pub struct VerifiedLock {
     pub packages: Vec<Coordinate>,
 }
 
-/// Independently replayed Subject-v3 or v4 facts needed by a Project that links an
-/// exact local SEMAPRAX dependency. The canonical source comes only from the
-/// authenticated embedded Report-v2 subject.
+/// Independently replayed subject facts needed by a Project that links an exact
+/// local SEMAPRAX dependency. For Subject-v3 and v4 the canonical source comes
+/// only from the authenticated embedded Report-v2 subject. For producers
+/// (Subject-v5 and v6) it is the original entry, with its imports intact.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct VerifiedDependencySubject {
     pub coordinate: Coordinate,
@@ -193,7 +194,7 @@ fn create(
     result
 }
 
-/// Replay one exact Subject-v3 or v4 envelope and return its source-authenticated
+/// Replay one exact Subject-v3 to v6 envelope and return its source-authenticated
 /// implementation facts. This grants no path, cache, registry, build, or
 /// publication authority.
 pub fn verify_dependency_subject(bytes: &str) -> Result<VerifiedDependencySubject, Diagnostic> {

@@ -1,3 +1,4 @@
+use super::quoted::encode_base92;
 use super::*;
 use std::cell::Cell;
 use std::io::Write;
@@ -835,6 +836,9 @@ fn compressed_overlay_keeps_both_whole_histories_and_refuses_damaged_streams() {
     let mut compressed = match schema {
         SCHEMA_V23 | SCHEMA_V24 | SCHEMA_V25 | SCHEMA_V26 | SCHEMA_V27 | SCHEMA_V28
         | SCHEMA_V29 | SCHEMA_V30 | SCHEMA_V31 => decode_base92(payload).unwrap(),
+        SCHEMA_V32 | SCHEMA_V33 | SCHEMA_V34 | SCHEMA_V35 => {
+            quoted::decode_base93(payload).unwrap()
+        }
         SCHEMA_V22 => decode_base85(payload).unwrap(),
         SCHEMA_V21 => engine.decode(payload).unwrap(),
         _ => panic!("expected compressed page"),
@@ -843,6 +847,7 @@ fn compressed_overlay_keeps_both_whole_histories_and_refuses_damaged_streams() {
     let damaged = match schema {
         SCHEMA_V23 | SCHEMA_V24 | SCHEMA_V25 | SCHEMA_V26 | SCHEMA_V27 | SCHEMA_V28
         | SCHEMA_V29 | SCHEMA_V30 | SCHEMA_V31 => encode_base92(&compressed),
+        SCHEMA_V32 | SCHEMA_V33 | SCHEMA_V34 | SCHEMA_V35 => quoted::encode_base93(&compressed),
         SCHEMA_V22 => {
             let mut encoded = Vec::new();
             for chunk in compressed.chunks(4) {
@@ -888,27 +893,7 @@ fn base85_enforces_canonical_groups_and_tails() {
     }
 }
 
-fn encode_base92(bytes: &[u8]) -> String {
-    let alphabet: Vec<_> = (b'!'..=b'~')
-        .filter(|&symbol| !matches!(symbol, b'"' | b'\\'))
-        .collect();
-    let mut encoded = Vec::new();
-    for group in bytes.chunks(13) {
-        let mut padded = [0; 16];
-        padded[16 - group.len()..].copy_from_slice(group);
-        let mut value = u128::from_be_bytes(padded);
-        let mut digits = [0; 16];
-        let width = BASE92_WIDTHS[group.len()];
-        for digit in digits[..width].iter_mut().rev() {
-            *digit = alphabet[(value % 92) as usize];
-            value /= 92;
-        }
-        encoded.extend_from_slice(&digits[..width]);
-    }
-    String::from_utf8(encoded).unwrap()
-}
-
-fn v24_envelope(logical: &[u8], framed: &[u8]) -> Value {
+pub(super) fn v24_envelope(logical: &[u8], framed: &[u8]) -> Value {
     let mut stream = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::best());
     stream.write_all(framed).unwrap();
     serde_json::json!({
@@ -917,7 +902,7 @@ fn v24_envelope(logical: &[u8], framed: &[u8]) -> Value {
     })
 }
 
-fn v24_fixture() -> (Vec<u8>, Vec<u8>) {
+pub(super) fn v24_fixture() -> (Vec<u8>, Vec<u8>) {
     use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 
     let digests = [[0; 32], [1; 32], [255; 32]];

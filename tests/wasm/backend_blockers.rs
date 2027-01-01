@@ -321,6 +321,146 @@ matrix = ["native64"]
     }
 }
 
+/// The export profile of a module with a Copy record takes no function value.
+/// `pairs` creates two closures, and `left` and the recursive `cycle` call it.
+/// `work` does not reach `stray`.
+const CLOSURES: &str = r#"@id("app.apply") fn apply(op: fn(i64) -> i64, n: i64) -> i64 { op(n) }
+@id("app.fold") fn fold(op: fn(i64, i64) -> i64, n: i64) -> i64 { op(n, n) }
+@id("app.pairs") fn pairs(seed: i64) -> i64 {
+    apply(fn(v: i64) -> i64 { v + seed }, seed) + fold(fn(a: i64, b: i64) -> i64 { a * b + seed }, seed)
+}
+@id("app.stray") fn stray(n: i64) -> i64 { apply(fn(v: i64) -> i64 { v - n }, n) }
+@id("app.cycle") fn cycle(n: i64) -> i64 { if n == 0 { pairs(0) } else { cycle(n - 1) } }
+@id("app.left") fn left(n: i64) -> i64 { pairs(n) }
+@id("app.work") fn work(n: i64) -> i64 { left(n) + cycle(n) }
+@id("app.main") fn main() -> i64 { work(1) }
+"#;
+
+fn exported(program: &Program, max_bytes: usize) -> (Explanation, Value) {
+    let revision = graph::revision(program);
+    let target = Target::CoreWasm;
+    let result = explain(program, &revision, "app.work", target, None, max_bytes).unwrap();
+    assert!(result.report.len() <= max_bytes);
+    let report: Value = serde_json::from_str(&result.report).unwrap();
+    assert_eq!(report["revision"], revision);
+    (result, report)
+}
+
+#[test]
+fn a_refused_closure_has_its_source_its_parent_and_both_paths() {
+    let whole = program(&[RECORD, CLOSURES]);
+    // The refusal is one of the export profile: both builds of `main` pass.
+    for (target, _) in TARGETS {
+        build(&whole, target).unwrap();
+        let (result, _) = explained(&whole, target, 1 << 16);
+        assert_eq!(result.decision, Decision::Admitted);
+    }
+
+    let (result, report) = exported(&whole, 1 << 16);
+    assert_eq!(result.decision, Decision::Blocked);
+    let rows = blockers(&report);
+    let ids = rows.iter().map(|row| row["id"].as_str().unwrap());
+    assert_eq!(
+        ids.collect::<Vec<_>>(),
+        ["app.pairs", "app.apply", "app.fold", "app.stray"]
+    );
+    let source = format!("module app.blockers;\n{RECORD}{CLOSURES}");
+    let written = |place: &Value| {
+        let at = |key: &str| place[key].as_u64().unwrap() as usize;
+        source[at("start")..at("end")].to_owned()
+    };
+    let first = &rows[0]["closure"];
+    assert_eq!(rows[0]["location"], first["created"]);
+    assert!(written(&first["created"]).starts_with("fn(v: i64) -> i64 { v + seed"));
+    assert_eq!(first["parent"], "app.pairs");
+    assert_eq!(first["refused"], "construction");
+    let parent = ["app.work", "app.cycle", "app.pairs"];
+    assert_eq!(rows[0]["path"], json!(parent));
+    assert_eq!(first["construction"], json!(parent));
+    // The body is entered by the indirect call in `apply`.
+    assert_eq!(first["reach"], "entry");
+    assert_eq!(
+        first["application"],
+        json!([
+            "app.work",
+            "app.cycle",
+            "app.pairs",
+            "app.apply",
+            first["id"]
+        ])
+    );
+    // One route through each caller, and none from the recursion.
+    assert_eq!(rows[0]["routes"].as_array().unwrap().len(), 2);
+    assert_eq!(report["source"]["routes_complete"], true);
+
+    // The helpers are refused for their parameter, which is no closure.
+    assert!(rows[1].get("closure").is_none());
+    assert!(rows[2].get("closure").is_none());
+    assert_eq!(rows[3]["reach"], "unreached");
+    assert_eq!(rows[3]["closure"]["reach"], "unreached");
+    assert_eq!(rows[3]["closure"]["construction"], Value::Null);
+    assert_eq!(rows[3]["closure"]["application"], Value::Null);
+
+    // The ordinary emitter stops at the first declaration, `apply`.
+    let export = ["app.work".to_owned()];
+    let refusal = wasm::emit_module_with_scalar_exports(&whole, &export).unwrap_err();
+    assert_eq!(rows[1]["code"], refusal.code);
+    assert_eq!(rows[1]["message"], &*refusal.message);
+    assert_eq!(rows[1]["location"]["start"], refusal.span.unwrap().start);
+
+    // Without the first closure the same parent is refused for the second.
+    let second = CLOSURES.replace("apply(fn(v: i64) -> i64 { v + seed }, seed)", "seed");
+    let (_, report) = exported(&program(&[RECORD, &second]), 1 << 16);
+    let row = &blockers(&report)[0];
+    assert_eq!(row["id"], "app.pairs");
+    assert_ne!(row["closure"]["id"], first["id"]);
+    assert_eq!(row["closure"]["application"][3], "app.fold");
+
+    // Two closures that one call can enter: neither application is claimed.
+    let shared = CLOSURES.replace(
+        "fold(fn(a: i64, b: i64) -> i64 { a * b + seed }, seed)",
+        "apply(fn(v: i64) -> i64 { v * seed }, seed)",
+    );
+    let (_, report) = exported(&program(&[RECORD, &shared]), 1 << 16);
+    let closure = &blockers(&report)[0]["closure"];
+    assert_eq!(closure["construction"], json!(parent));
+    assert_eq!(closure["reach"], "unknown");
+    assert_eq!(closure["application"], Value::Null);
+
+    let stale = graph::revision(&program(&[RECORD, &second]));
+    let target = Target::CoreWasm;
+    let refused = explain(&whole, &stale, "app.work", target, None, 1 << 16).unwrap_err();
+    assert_eq!(refused[0].code, "SPX-G527");
+}
+
+#[test]
+fn a_refused_closure_is_located_within_a_byte_budget() {
+    let whole = program(&[RECORD, CLOSURES]);
+    let (full, report) = exported(&whole, 1 << 16);
+    let mut smallest = report.clone();
+    let source = &mut smallest["source"];
+    source["blockers"] = json!([blockers(&report)[0]]);
+    source["blockers"][0]["routes"] = json!([]);
+    source["omitted"] = json!(3);
+    source["segments"] = json!([]);
+    source["routes_complete"] = json!(false);
+    let row = source["blockers"][0].to_string().len();
+    let closure = source["blockers"][0]["closure"].to_string().len();
+    // A blocker is counted with its separator.
+    let needed = smallest.to_string().len() + 1;
+    let (cut, report) = exported(&whole, needed);
+    assert_eq!(cut.omitted, 3);
+    assert_eq!(report, smallest);
+    let (none, report) = exported(&whole, needed - 1);
+    assert_eq!(none.decision, Decision::Blocked);
+    assert_eq!(none.omitted, 4);
+    assert!(blockers(&report).is_empty());
+    println!(
+        "closure refusal bytes: full report {}, smallest budget {needed}, row {row}, closure {closure}",
+        full.report.len()
+    );
+}
+
 #[test]
 fn web_exports_report_the_overriding_output_refusal() {
     let program = program(&[

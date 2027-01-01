@@ -83,3 +83,31 @@ edit. It counts tokens per file using tiktoken 0.12.0 with cached
 python3 benchmarks/cross-language-v1/ailang/formatting/widths.py \
   --semaprax "$SPX" --scratch "$SCRATCH"
 ```
+
+## Checking readable projects
+
+Starting from the readable layout, the usual round trip runs `fmt .`,
+`check . --json` and `fmt --readable .`. The [read-only check](../../../../docs/CANONICAL-COMMENTS-V1.md#check-the-readable-layout)
+runs `check . --readable --json` once. It produced identical check output
+and diagnostics on all three projects and rewrote zero bytes.
+
+| Project | Round trip bytes rewritten | Round trip median (ms) | Read-only median (ms) |
+| --- | ---: | ---: | ---: |
+| indexed-updates | 16,040 | 211.0 | 148.3 |
+| analytics-pipeline-project | 3,030 | 308.1 | 165.6 |
+| config-validator-project | 1,554 | 73.3 | 42.3 |
+
+The [driver](check_readable.py) alternates which workflow runs first in
+four pairs on temporary copies. It checks file contents, inode numbers and
+modification times after each process. Bytes rewritten count the new sizes
+of changed files after each call. Every round trip restored the original
+bytes. Wall times include process startup and exclude snapshots. These
+[local debug-build measurements](check_readable.json) include the binary
+digest and project revisions. Timings depend on the machine and build.
+
+Run from the repository root with an existing scratch directory.
+
+```sh
+python3 benchmarks/cross-language-v1/ailang/formatting/check_readable.py \
+  --semaprax "$SPX" --scratch "$SCRATCH"
+```

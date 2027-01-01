@@ -796,6 +796,11 @@ The CLI, SARIF reporter and language server share that view for diagnostics.
 `src/project/program_link/overlay.rs` checks the editor's complete manifest
 source list and joins it with the held package inputs. Only the Project's
 own sources may be replaced by editor text.
+`src/project/program_link/readable.rs` checks a Project saved in the
+[readable layout](CANONICAL-COMMENTS-V1.md#check-the-readable-layout). The saved
+files stay the held inputs; the build takes their canonical texts, and
+diagnostics are carried back before any hint reads a file. The operation only
+borrows the result, so this route cannot publish.
 `src/cli_driver/lint/repair.rs` binds proposed edits to source bytes and
 checks the shifted findings on the resulting module before preview.
 Its `repair/rename.rs` submodule resolves coordinated reads before rechecking

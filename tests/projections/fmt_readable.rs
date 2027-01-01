@@ -109,6 +109,168 @@ fn a_project_is_printed_written_checked_and_restored() {
     root.close().unwrap();
 }
 
+/// Every file below `root` with its bytes.
+fn inventory(root: &std::path::Path) -> Vec<(std::path::PathBuf, Vec<u8>)> {
+    let mut files = Vec::new();
+    let mut pending = vec![root.to_path_buf()];
+    while let Some(directory) = pending.pop() {
+        for entry in std::fs::read_dir(directory).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                pending.push(path);
+            } else {
+                let bytes = std::fs::read(&path).unwrap();
+                files.push((path, bytes));
+            }
+        }
+    }
+    files.sort();
+    files
+}
+
+fn refused(arguments: &[&str]) -> Vec<serde_json::Value> {
+    let (status, stdout, stderr) = cli(arguments);
+    assert_eq!(status, 1, "{arguments:?}: {stdout}{stderr}");
+    let rows: Vec<serde_json::Value> = stdout
+        .lines()
+        .map(|line| serde_json::from_str(line).unwrap())
+        .collect();
+    assert!(!rows.is_empty(), "{arguments:?}: {stderr}");
+    rows
+}
+
+/// The bytes that a row names in its file under `root`. Its line and column
+/// must be those of its first byte.
+fn named(root: &std::path::Path, row: &serde_json::Value) -> String {
+    let text = std::fs::read_to_string(root.join(row["path"].as_str().unwrap())).unwrap();
+    let at = |field: &str| row["location"][field].as_u64().unwrap() as usize;
+    let before = &text[..at("start")];
+    let line = before.rsplit('\n').next().unwrap();
+    assert_eq!(at("line"), before.matches('\n').count() + 1, "{row}");
+    assert_eq!(at("column"), line.chars().count() + 1, "{row}");
+    text[at("start")..at("end")].split_whitespace().collect()
+}
+
+/// The readable Project at `readable` has the errors of its canonical copy at
+/// `canonical`, each in its own text. Neither check writes.
+fn same_errors(readable: &std::path::Path, canonical: &std::path::Path) -> Vec<serde_json::Value> {
+    let before = inventory(readable);
+    let found = refused(&["check", "--readable", readable.to_str().unwrap(), "--json"]);
+    assert_eq!(inventory(readable), before);
+    let expected = refused(&["check", canonical.to_str().unwrap(), "--json"]);
+    assert_eq!(found.len(), expected.len(), "{found:?}\n{expected:?}");
+    for (row, copy) in found.iter().zip(&expected) {
+        for field in ["code", "severity", "message", "path", "help"] {
+            assert_eq!(row[field], copy[field]);
+        }
+        assert_eq!(named(readable, row), named(canonical, copy));
+    }
+    found
+}
+
+#[test]
+fn a_readable_project_is_checked_as_its_canonical_copy() {
+    let root = project("check");
+    let example = TempDir::new("fmt-readable-example");
+    std::fs::create_dir(example.join("src")).unwrap();
+    let from = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/indexed-updates");
+    for name in [
+        "semaprax.toml",
+        "src/app.spx",
+        "src/tests.spx",
+        "src/updates.spx",
+    ] {
+        std::fs::write(example.join(name), std::fs::read(from.join(name)).unwrap()).unwrap();
+    }
+    for dir in [&root, &example] {
+        let dir = dir.to_str().unwrap();
+        let text = success(&["check", dir]);
+        let json = success(&["check", dir, "--json"]);
+        success(&["fmt", "--readable", dir]);
+        let before = inventory(std::path::Path::new(dir));
+        assert_eq!(success(&["check", "--readable", dir]), text);
+        assert_eq!(success(&["check", dir, "--readable", "--json"]), json);
+        assert_eq!(inventory(std::path::Path::new(dir)), before);
+        // The ordinary check still admits the canonical text only.
+        assert!(cli(&["check", dir]).2.contains("SPX-G170"));
+    }
+    let dir = root.to_str().unwrap();
+    let file = root.join("src/app.spx");
+    for misuse in [
+        &["check", "--readable", file.to_str().unwrap()][..],
+        &["check", "--readable", "--readable", dir],
+        &["check", dir, "--readable", "--lint"],
+    ] {
+        assert_eq!(cli(misuse).0, 2, "{misuse:?}");
+    }
+    example.close().unwrap();
+    root.close().unwrap();
+}
+
+#[test]
+fn errors_of_a_readable_project_are_in_the_saved_text() {
+    let (readable, canonical) = (project("places"), project("places-copy"));
+    let dir = readable.to_str().unwrap();
+    let app = readable.join("src/app.spx");
+    let broken = APP_READABLE.replace("        1\n", "        missing\n");
+    std::fs::write(&app, &broken).unwrap();
+    std::fs::write(
+        canonical.join("src/app.spx"),
+        APP.replace("{ 1 }", "{ missing }"),
+    )
+    .unwrap();
+    let rows = same_errors(&readable, &canonical);
+    assert_eq!(rows[0]["path"], "src/app.spx");
+    assert_eq!(named(&readable, &rows[0]), "missing");
+    assert_eq!(rows[0]["location"]["line"], 11);
+    assert_eq!(rows[0]["location"]["column"], 9);
+    let (status, stdout, stderr) = cli(&["check", "--readable", dir]);
+    assert_eq!((status, stdout.as_str()), (1, ""));
+    assert!(stderr.contains(" at src/app.spx:11:9"), "{stderr}");
+
+    // The next check reads the edited text, so no earlier place survives.
+    let comment = "    // Ответ λ\n";
+    let moved = broken.replace(comment, &format!("{comment}    // ещё\n"));
+    std::fs::write(&app, moved).unwrap();
+    let rows = refused(&["check", "--readable", dir, "--json"]);
+    assert_eq!(named(&readable, &rows[0]), "missing");
+    assert_eq!(rows[0]["location"]["line"], 12);
+    std::fs::write(&app, APP_READABLE).unwrap();
+    success(&["check", "--readable", dir]);
+
+    // A signature in one module breaks the long expression of another.
+    let core = CORE.replace("left: i64, right: i64", "left: i64");
+    let core = core.replace("left + right", "left");
+    for root in [&readable, &canonical] {
+        std::fs::write(root.join("src/core.spx"), &core).unwrap();
+    }
+    std::fs::write(canonical.join("src/app.spx"), APP).unwrap();
+    let rows = same_errors(&readable, &canonical);
+    assert!(rows.iter().any(|row| row["path"] == "src/app.spx"));
+    canonical.close().unwrap();
+    readable.close().unwrap();
+}
+
+#[test]
+fn a_readable_check_refuses_every_other_layout() {
+    let root = project("drift");
+    let dir = root.to_str().unwrap();
+    let app = root.join("src/app.spx");
+    let spaced = APP_READABLE.replace("        1\n", "         1\n");
+    // The canonical text has a long line, so it is not in this layout either.
+    for (text, line) in [(spaced.as_str(), 11), (APP, 8)] {
+        std::fs::write(&app, text).unwrap();
+        let before = inventory(&root);
+        let rows = refused(&["check", "--readable", dir, "--json"]);
+        assert_eq!(rows.len(), 1);
+        assert_eq!(rows[0]["code"], "SPX-G170");
+        assert_eq!(rows[0]["path"], "src/app.spx");
+        assert_eq!(rows[0]["location"]["line"], line);
+        assert_eq!(inventory(&root), before);
+    }
+    root.close().unwrap();
+}
+
 #[test]
 fn a_file_keeps_its_graph_and_an_edit_returns_to_canonical() {
     let root = TempDir::new("fmt-readable-file");

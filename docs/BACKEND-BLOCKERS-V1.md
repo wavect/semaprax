@@ -62,6 +62,20 @@ The report is one `semaprax.backend-blockers.v1` JSON object.
   the stable ID, its declaration and refusal positions, and the code. `reach` is
   `entry` with a `path`, or `unreached`: the emitters compile every function, so
   an unreached one can refuse the module too.
+- A blocker about a closure also has `closure`. No other blocker has this field.
+  - `id` names the lifted body and changes with the revision. `parent` is the
+    stable ID of the function that creates the closure, and `created` the
+    position of its expression.
+  - `refused` is `construction` when the target refuses the whole closure
+    expression, and `body` when it refuses something inside it.
+  - `construction` is a shortest path to `parent`. `application` is one to the
+    call that enters the body, and ends with `id`. Each is null without a path.
+  - `reach` is about the body: `entry` with an `application`, `unreached` when
+    the entry does not reach `parent`, and otherwise `unknown`.
+
+  A refusal found in the parent keeps the ID, `path` and `routes` of the parent.
+  A refused lifted body is a blocker of its own: its ID is `closure.id`, `name`
+  and `declared` are null, and `path` and `routes` lead to its application.
 - A `module` blocker is a refusal of the whole program, such as a resource
   type. It has no path and `reach` is `unknown`.
 - `source.segments` is a tree of `[caller position or null, ID]`. Paths with the
@@ -108,7 +122,19 @@ returns its ordinary diagnostics. Reports never exceed 1 MiB.
 - A module refusal stops the emitter, so declarations behind it are unobserved.
   Some refusals of one function come from such an early stage, for example the
   native prototypes, and have no path.
-- A refused closure body has `reach` `unknown` and no path.
+- An application is shown only where the checked program leaves one target for
+  the call: a local name that is never assigned and starts with the closure, or
+  a call whose captured value or signature admits no other function or closure
+  that the entry can create. Two closures with one signature that reach the same
+  helper are both `unknown`. So is a closure that no such call enters. This is
+  stricter than for named functions, where every possible target has a path.
+- What a closure body calls counts as called by its parent. A path through such
+  a call names the parent and not the closure.
+- A refusal at the name that a closure is bound to, or at a parameter that takes
+  one, is not about the closure expression and has no `closure`.
+- No authored program is known that checks and is then refused in its lifted
+  body. The export profile refuses closures in the parent, before they are
+  lifted.
 - Command, text, data and component profiles and the npm, OCI and Rust targets
   have other emitters or further checks. `admitted` says nothing about them, nor
   about a C compiler, linker or host. The command refuses these targets, and a
@@ -130,8 +156,24 @@ returns its ordinary diagnostics. Reports never exceed 1 MiB.
   unreached function and the repaired Project with real `native` and `web`
   builds, so it needs a C compiler. The library gate adds a resource type, the
   manifest matrix, the aggregate Wasm emitter and a Web export whose
-  output restriction overrides a declaration refusal. Browser execution
+  output restriction overrides a declaration refusal. Both gates have a closure
+  that a Web export beside a Copy record refuses, and print the bytes of its
+  report, which `--nocapture` shows. `src/backend_blockers/tests.rs` forges
+  refusals of lifted bodies in both emitters. Browser execution
   and host availability remain outside this check.
+
+## Closure report sizes
+
+The CLI fixture uses 621 bytes of application source. Its Web export
+refuses closure construction and its native build succeeds. The compact
+JSON report takes 1,979 bytes, including an 817-byte blocker row.
+
+The separate Core Wasm library fixture has four blockers. The full report
+takes 3,058 bytes. A budget of 1,422 bytes retains the first blocker without
+routes and counts the three omitted blockers. That row takes 837 bytes,
+including 422 for the closure details. At 1,421 bytes the decision remains
+blocked and the report counts all four omissions. These measurements cover
+a refusal at construction. The lifted-body cases use synthetic refusals.
 
 ## Local build comparison
 

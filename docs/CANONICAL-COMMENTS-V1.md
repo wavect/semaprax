@@ -496,9 +496,10 @@ semaprax fmt --readable examples/indexed-updates --print
 | `--print` | Prints the text and never writes. Each Project source follows a `// ==== <path> ====` line. |
 | `--print --json` | Prints one `semaprax.fmt-readable.v1` document and never writes. |
 
-A Project admits its canonical text only, so `check` refuses a readable
-source with `SPX-G170`. Run `semaprax fmt <input>` after editing to return to
-the canonical text. Commit that text.
+A Project admits its canonical text only, so an ordinary `check` refuses a
+readable source with `SPX-G170`. Use the [readable check](#check-the-readable-layout)
+while editing. Run `semaprax fmt <input>` afterwards to return to the canonical
+text. Commit that text.
 
 The target width is 100 Unicode scalar values. A line that fits keeps its
 canonical bytes. A longer line is broken by these rules.
@@ -537,6 +538,37 @@ describe the readable target, as they describe the compact one below.
 
 Cases in `src/cli/fmt/readable.rs` and `tests/projections/fmt_readable.rs` pin
 the layout, the return to canonical bytes and the unchanged graph.
+
+#### Check the readable layout
+
+`semaprax check --readable [<dir>|semaprax.toml|--manifest-path path] [--json]`
+checks a whole Project whose saved sources are in this layout. It writes no
+file and creates no generation.
+
+```sh
+semaprax check --readable path/to/project --json
+```
+
+The command holds the saved files as an ordinary check does and rechecks them
+at the end. It formats each of the Project's own sources in memory, then
+requires the readable layout of that canonical text to equal the saved bytes.
+Any other text is `SPX-G170` at the first difference, including a canonical
+source with a line that the layout would break. Law sources have their own
+grammar and are taken as they are.
+
+The canonical texts then pass the ordinary loader, with the same identities,
+effects and dependency policy. A successful check prints the same lines as a
+check of a canonical copy, so its revision is that of the canonical Project.
+Builds, publication, managed edits and every other command still require the
+canonical text.
+
+Each diagnostic has its usual code, message and help. Its path, line, column
+and byte offsets, and those of related locations, are in the saved text. So are
+places that a message or help spells as `line 3, column 5` or `at 3:5` outside
+backticks. Offsets count UTF-8 bytes and columns count Unicode scalar values.
+Every run reads the files again. Positions from before an edit do not apply
+after it. The option takes a Project only and does not combine with other
+`check` modes.
 
 ### Compact formatter profile
 

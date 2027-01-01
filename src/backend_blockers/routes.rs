@@ -13,6 +13,36 @@ pub(super) const MAX_SEGMENTS: usize = 4096;
 /// The most calls that [`detach`] looks for.
 const MAX_DETACHED: usize = 64;
 
+/// The persistent call graph, with the closures that [`Self::add`] brings in.
+pub(super) struct Calls {
+    by_owner: BTreeMap<DeclarationId, BTreeSet<DeclarationId>>,
+    by_callee: BTreeMap<DeclarationId, BTreeSet<DeclarationId>>,
+}
+
+impl Calls {
+    pub(super) fn new(index: &PersistentCallIndex) -> Self {
+        Self {
+            by_owner: index.calls_by_owner().clone(),
+            by_callee: index.callers_by_callee().clone(),
+        }
+    }
+
+    pub(super) fn add(&mut self, caller: &DeclarationId, callee: &DeclarationId) {
+        let calls = self.by_owner.entry(caller.clone()).or_default();
+        calls.insert(callee.clone());
+        let callers = self.by_callee.entry(callee.clone()).or_default();
+        callers.insert(caller.clone());
+    }
+
+    pub(super) fn calls_by_owner(&self) -> &BTreeMap<DeclarationId, BTreeSet<DeclarationId>> {
+        &self.by_owner
+    }
+
+    fn callers_by_callee(&self) -> &BTreeMap<DeclarationId, BTreeSet<DeclarationId>> {
+        &self.by_callee
+    }
+}
+
 /// A tree of every path from the entry to a blocked declaration that repeats no
 /// function. Shorter paths come first, equal lengths in the order of the IDs.
 #[derive(Default)]
@@ -26,7 +56,7 @@ pub(super) struct Routes {
 
 impl Routes {
     pub(super) fn trace(
-        index: &PersistentCallIndex,
+        index: &Calls,
         root: &DeclarationId,
         wanted: &BTreeSet<DeclarationId>,
         limit: usize,
@@ -125,7 +155,7 @@ fn pruned(
 
 /// The functions that call `id` and that the entry reaches.
 fn callers<'a>(
-    index: &'a PersistentCallIndex,
+    index: &'a Calls,
     reached: &'a BTreeMap<DeclarationId, Option<DeclarationId>>,
     id: &'a DeclarationId,
 ) -> impl Iterator<Item = &'a DeclarationId> + 'a {
@@ -141,7 +171,7 @@ fn callers<'a>(
 /// This is a minimum cut: each round finds one more path that shares no call
 /// with the others, walking from the blocked declarations to their callers.
 pub(super) fn detach(
-    index: &PersistentCallIndex,
+    index: &Calls,
     reached: &BTreeMap<DeclarationId, Option<DeclarationId>>,
     root: &DeclarationId,
     blocked: &BTreeSet<DeclarationId>,

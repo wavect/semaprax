@@ -170,3 +170,5 @@ shows the common human form.
 `fmt --readable` adds the [readable layout](CANONICAL-COMMENTS-V1.md#readable-layout)
 for a source or a project. Its `--print` form never writes, and
 `--print --json` prints one document for all selected sources.
+`check --readable` is the [read-only check](CANONICAL-COMMENTS-V1.md#check-the-readable-layout)
+of a project in that layout.

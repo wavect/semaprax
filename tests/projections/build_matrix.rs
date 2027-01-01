@@ -265,6 +265,83 @@ fn explained_blockers_match_real_builds_before_and_after_their_calls_go() {
     assert_eq!(report["source"]["admitted"], true);
 }
 
+/// A Web export beside a Copy record takes no function value, and a native
+/// program does. The vector helper selects the joined linker.
+const CLOSURE: &str = r#"module calculator.app;
+
+@id("app.size") fn size(v: borrow Vec<i64>) -> usize { vec_len<i64>(v) }
+@id("app.Pair") record Pair { @id("app.Pair.left") left: i64, }
+@id("app.apply") fn apply(op: fn(i64) -> i64, n: i64) -> i64 { op(n) }
+@id("app.make") fn make(seed: i64) -> i64 {
+    let pair = Pair { left: seed };
+    apply(fn(v: i64) -> i64 { v + seed }, pair.left)
+}
+@id("app.left") fn left(n: i64) -> i64 { make(n) }
+@id("app.right") fn right(n: i64) -> i64 { make(n) + 1 }
+@id("app.work") fn work(n: i64) -> i64 { left(n) + right(n) }
+@id("app.main") fn main() -> i64 { work(1) }
+"#;
+
+#[test]
+fn an_explained_closure_names_its_source_parent_and_paths() {
+    let root = calculator("target-closure");
+    let (head, _) = TABLES.split_once("web = ").unwrap();
+    std::fs::write(
+        root.join("semaprax.toml"),
+        format!("{head}web = [\"app.work\"]\n"),
+    )
+    .unwrap();
+    let program = semaprax::parse(CLOSURE, "app.spx").unwrap();
+    let app = semaprax::format::canonical(&program);
+    std::fs::write(root.join("src/app.spx"), &app).unwrap();
+    let before = names(&root);
+    let explain = |target, status| {
+        let args = ["check", ".", "--targets", "--target", target, "--explain"];
+        invoke(&root, &args, status)
+    };
+    assert_eq!(explain("native", 0)["decision"], "admitted");
+
+    let report = explain("web", 1);
+    let checked = invoke(&root, &["check", ".", "--json"], 0);
+    assert_eq!(report["revision"], checked["revision"]);
+    let rows = report["source"]["blockers"].as_array().unwrap();
+    let row = rows.iter().find(|row| row["id"] == "app.make").unwrap();
+    assert_eq!(row["routes"].as_array().unwrap().len(), 2);
+    let closure = &row["closure"];
+    assert_eq!(closure["parent"], "app.make");
+    assert_eq!(closure["refused"], "construction");
+    assert_eq!(closure["created"], row["location"]);
+    assert_eq!(closure["created"]["file"], "src/app.spx");
+    let start = closure["created"]["start"].as_u64().unwrap() as usize;
+    assert!(app[start..].starts_with("fn(v: i64)"));
+    assert_eq!(
+        closure["construction"],
+        serde_json::json!(["app.work", "app.left", "app.make"])
+    );
+    assert_eq!(
+        closure["application"],
+        serde_json::json!([
+            "app.work",
+            "app.left",
+            "app.make",
+            "app.apply",
+            closure["id"]
+        ])
+    );
+    println!(
+        "closure refusal bytes: source {}, report {}, row {}",
+        app.len(),
+        report.to_string().len(),
+        row.to_string().len()
+    );
+    assert_eq!(explain("web", 1), report);
+
+    let args = ["build", ".", "--target", "web", "-o", "refused", "--json"];
+    let refusal = invoke(&root, &args, 1);
+    assert!(rows.iter().any(|row| row["code"] == refusal["code"]));
+    assert_eq!(names(&root), before);
+}
+
 #[test]
 fn target_usage_cannot_select_a_private_target_or_source() {
     let root = calculator("target-usage");

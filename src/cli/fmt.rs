@@ -169,6 +169,11 @@ pub(crate) fn editor_edit<'a>(source: &str, canonical: &'a str) -> (usize, usize
     preview::trim(source, canonical)
 }
 
+/// The readable layout of a canonical text, as `fmt --readable` writes it.
+pub(crate) fn readable_layout(canonical: &str) -> Option<String> {
+    readable::layout(canonical)
+}
+
 /// The sources of the Project whose `semaprax.toml`, the nearest above `path`,
 /// lists it as a source. A manifest that cannot be read as one counts and names
 /// none: the explicit text is admitted everywhere, the short text only outside

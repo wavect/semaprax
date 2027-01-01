@@ -150,8 +150,10 @@ with `SPX-J102`. The formatter keeps `//` comments; the
 [comment contract](CANONICAL-COMMENTS-V1.md) defines exact placement.
 
 To review or edit long expressions, use `fmt --readable <input>`. It breaks lines
-over 100 characters. Add `--print` to read the result without writing. Run
-`fmt <input>` before `check`, because a project admits its canonical text only.
+over 100 characters. Add `--print` to read the result without writing. While you
+edit a project in this layout, `check --readable <dir>` checks it without
+writing and reports positions in your text. Run `fmt <input>` before every other
+project command, because those admit the canonical text only.
 See the [readable layout](CANONICAL-COMMENTS-V1.md#readable-layout).
 
 Inspect checked meaning by stable identity:

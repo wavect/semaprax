@@ -189,6 +189,7 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
             Ok(())
         }
         CommandId::Check if check_batch::selected(&args[1..]) => check_batch::run(&args[1..]),
+        CommandId::Check if readable_check::selected(&args) => readable_check::run(&args),
         CommandId::Check if sarif::selected(&args) => sarif::run(&args),
         CommandId::Check if matrix::selected(&args) => matrix::run(&args, host.is_some()),
         CommandId::Check if contract_verdict::selected(&args) => contract_verdict::run(&args),

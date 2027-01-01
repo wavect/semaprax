@@ -145,7 +145,7 @@ pub(super) fn print(
 
 /// `source` with every line over [`WIDTH`] broken where its syntax allows, or
 /// `None` when the result would not hold the same tokens and comments.
-fn layout(source: &str) -> Option<String> {
+pub(super) fn layout(source: &str) -> Option<String> {
     let (mut tokens, comments) = lex_with_comments(source, "readable.spx").ok()?;
     tokens.retain(|token| token.kind != TokenKind::Eof);
     let mut printer = Printer::new(source, &tokens);

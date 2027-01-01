@@ -11,8 +11,12 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use serde_json::{json, Value};
 
+mod closures;
 mod routes;
-use routes::{Routes, MAX_SEGMENTS};
+#[cfg(test)]
+mod tests;
+use closures::Closures;
+use routes::{Calls, Routes, MAX_SEGMENTS};
 
 use crate::ast::{Program, Span};
 use crate::call_index::PersistentCallIndex;
@@ -77,6 +81,8 @@ pub(crate) fn observe<T>(
     function: &ResolvedFunction,
     emitted: Result<T, Diagnostic>,
 ) -> Result<Option<T>, Diagnostic> {
+    #[cfg(test)]
+    let emitted = tests::forged(function, emitted);
     let refusal = match emitted {
         Ok(value) => return Ok(Some(value)),
         Err(refusal) => refusal,
@@ -331,6 +337,10 @@ fn describe(
     let shown = part.filter(Observation::refused).unwrap_or(whole);
 
     let index = PersistentCallIndex::build(&resolved).map_err(|error| vec![error])?;
+    let mut index = Calls::new(&index);
+    let closures = Closures::collect(&resolved);
+    let reached = shortest_paths(&index, &root.id);
+    closures.link(&resolved, &mut index, &reached);
     let paths = shortest_paths(&index, &root.id);
     let blocked = shown
         .declarations
@@ -356,7 +366,7 @@ fn describe(
         unobserved.push("later_refusals_in_blocked_declarations");
         unobserved.push("module_checks_after_declarations");
     }
-    let mut blockers = rows(subject, &resolved, &paths, shown);
+    let mut blockers = rows(subject, &resolved, &closures, &paths, shown);
 
     let build = match target {
         Target::Native => "native",
@@ -467,7 +477,7 @@ fn refuse(code: &'static str, message: String) -> Vec<Diagnostic> {
 /// lengths are decided by the order of the identities. A call of a function
 /// value counts as a call of every function it can hold.
 fn shortest_paths(
-    index: &PersistentCallIndex,
+    index: &Calls,
     root: &DeclarationId,
 ) -> BTreeMap<DeclarationId, Option<DeclarationId>> {
     let mut callers = BTreeMap::from([(root.clone(), None)]);
@@ -483,31 +493,46 @@ fn shortest_paths(
     callers
 }
 
+/// The path from the entry to `id` in the result of [`shortest_paths`].
+fn path_to<'a>(
+    callers: &'a BTreeMap<DeclarationId, Option<DeclarationId>>,
+    id: &DeclarationId,
+) -> Option<Vec<&'a str>> {
+    let mut path = Vec::new();
+    let mut step = callers.get_key_value(id);
+    while let Some((at, caller)) = step {
+        path.push(at.as_str());
+        step = caller.as_ref().and_then(|id| callers.get_key_value(id));
+    }
+    path.reverse();
+    (!path.is_empty()).then_some(path)
+}
+
 /// Module refusals first, then reached declarations by the length of their
-/// path, then the others.
+/// path, then the others. Only a refusal about a closure has `closure`.
 fn rows(
     subject: &Subject<'_>,
     program: &ResolvedProgram,
+    closures: &Closures<'_>,
     callers: &BTreeMap<DeclarationId, Option<DeclarationId>>,
     shown: Observation,
 ) -> Vec<Value> {
     let mut rows = Vec::new();
     for (id, refusal) in shown.declarations {
-        let mut path = Vec::new();
-        let mut step = callers.contains_key(&id).then_some(&id);
-        while let Some(at) = step {
-            path.push(at.as_str());
-            step = callers.get(at).and_then(Option::as_ref);
-        }
-        path.reverse();
+        let path = path_to(callers, &id);
         let declared = declaration(program, &id);
-        let (rank, reach) = match (path.is_empty(), &declared) {
-            (false, _) => (1, "entry"),
-            (true, Some(_)) => (2, "unreached"),
-            // A lifted closure body has no place in the call index.
-            (true, None) => (3, "unknown"),
+        let reach = match (&path, &declared) {
+            (Some(_), _) => "entry",
+            (None, Some(_)) => "unreached",
+            (None, None) => closures.reach(&id, callers).unwrap_or("unknown"),
         };
-        let row = json!({
+        let rank = match reach {
+            "entry" => 1,
+            "unreached" => 2,
+            _ => 3,
+        };
+        let length = path.as_ref().map_or(0, Vec::len);
+        let mut row = json!({
             "scope": "declaration",
             "reach": reach,
             "id": id.as_str(),
@@ -516,10 +541,13 @@ fn rows(
             "code": refusal.code,
             "message": subject.text(&refusal.message),
             "location": refusal.span.map(|span| subject.place(span)),
-            "path": (!path.is_empty()).then_some(&path),
+            "path": path,
             "routes": [],
         });
-        rows.push(((rank, path.len(), id.as_str().to_owned()), row));
+        if let Some(closure) = closures.describe(subject, &id, refusal.span, callers) {
+            row["closure"] = closure;
+        }
+        rows.push(((rank, length, id.as_str().to_owned()), row));
     }
     rows.sort_by(|left, right| left.0.cmp(&right.0));
     let module = shown.module.map(|refusal| {

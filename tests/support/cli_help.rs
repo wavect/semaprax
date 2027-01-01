@@ -35,6 +35,7 @@ const CHECK_LINES: &[&str] = &[
     "semaprax check <file> --lint --rename-preview <source-sha256>\n",
     "semaprax check <file.md> --examples [--run] [--json]\n",
     "semaprax check <file|project> --type-detail [--json]\n",
+    "semaprax check --readable [<dir>|semaprax.toml|--manifest-path path] [--json]\n",
     "semaprax check [<file>|<dir>|semaprax.toml|--manifest-path path] [--lint [--fatal-warnings]] --sarif\n",
     "semaprax check --verdict-json\n",
     "semaprax check --triage-json\n",

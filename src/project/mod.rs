@@ -96,8 +96,9 @@ pub use program_link::evidence::{
     joined_instances, with_locked_list_law_source, with_program_lock,
 };
 pub use program_link::{
-    overlay_sources, reached_yield, with_session_inputs, without_unreached, without_untested,
-    JoinedSource, ProjectProgram, ProjectSessionEntry, ProjectSessionInputs,
+    overlay_sources, reached_yield, with_readable_project, with_session_inputs, without_unreached,
+    without_untested, JoinedSource, ProjectProgram, ProjectSessionEntry, ProjectSessionInputs,
+    ReadablePlaces,
 };
 mod public_utf8_api;
 #[cfg(test)]

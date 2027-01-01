@@ -46,12 +46,14 @@ mod inventory;
 mod modules;
 mod names;
 mod overlay;
+mod readable;
 mod session;
 mod testing;
 mod unreached;
 pub use modules::JoinedSource;
 use names::Names;
 pub use overlay::overlay_sources;
+pub use readable::{with_readable_project, ReadablePlaces};
 pub use session::{with_session_inputs, ProjectSessionEntry, ProjectSessionInputs};
 pub use unreached::{reached_yield, without_unreached, without_untested};
 

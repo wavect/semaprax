@@ -134,6 +134,8 @@ mod native_profile;
 mod project_goals;
 #[path = "source_execution/read_report.rs"]
 mod read_report;
+#[path = "source_execution/readable_check.rs"]
+pub(super) mod readable_check;
 #[path = "source_execution/verified_native.rs"]
 mod verified_native;
 pub(super) use read_report::{

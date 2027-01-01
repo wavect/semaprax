@@ -1,6 +1,9 @@
 //! Optional advice on checked standalone source. Never part of admission or code generation.
 
-use super::{cli, graph, hir, load, report, report_all, terminal_field, Diagnostic};
+use super::{
+    cli, graph, hir, load, lost_report, publish_diagnostics, publish_line, report, terminal_field,
+    Diagnostic,
+};
 use semaprax::ast::{
     expression_statement, BinaryOp, Expr, ExprKind, LetSyntax, Program, Span, Statement,
 };
@@ -89,8 +92,8 @@ pub(super) fn file(
 
 pub(super) use project::{
     dependencies, file_clauses, file_refutations, fixes as project_fixes, joined_refutations,
-    manifest_of, observing, project_refutations, prove_laws, prove_project_laws, proved_clauses,
-    warnings as project_warnings, with_refutations, Chosen, Observed,
+    joined_warnings, manifest_of, observing, project_refutations, prove_laws, prove_project_laws,
+    proved_clauses, warnings as project_warnings, with_refutations, Chosen, Observed,
 };
 pub(super) use repair::{file_fixes, Fix};
 
@@ -157,7 +160,7 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
         }
     }
     let analysis = semaprax::verify::analyze(&program);
-    report_all(&analysis.diagnostics, json);
+    publish_diagnostics(&analysis.diagnostics, json).map_err(lost_report)?;
     let Some(resolved) = analysis.resolved else {
         return Err(1);
     };
@@ -167,8 +170,8 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
     let omitted = total - shown;
     let unfollowed = flow::alone((&resolved).into()).ends.len();
     let refuted = file_refutations(&program.path, &source, &resolved);
-    report_all(&refuted, json);
-    report_all(&warnings, json);
+    publish_diagnostics(&refuted, json).map_err(lost_report)?;
+    publish_diagnostics(&warnings, json).map_err(lost_report)?;
     let revision = graph::revision(&program);
     if json {
         let mut lint = serde_json::json!(
@@ -176,19 +179,21 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
         if unfollowed != 0 {
             lint["unfollowed"] = unfollowed.into();
         }
-        println!(
+        publish_line(format_args!(
             "{}",
             serde_json::json!({
                 "status":"verified", "path":program.path, "revision":revision, "lint":lint
             })
-        );
+        ))
+        .map_err(lost_report)?;
     } else {
         let path = terminal_field(&program.path);
-        println!(
+        publish_line(format_args!(
             "verified {path} ({revision})\nlint warnings {total}, shown {shown}, omitted {omitted}"
-        );
+        ))
+        .map_err(lost_report)?;
         if unfollowed != 0 {
-            println!("{}", unfollowed_line(unfollowed));
+            publish_line(format_args!("{}", unfollowed_line(unfollowed))).map_err(lost_report)?;
         }
     }
     if fatal && (total != 0 || !analysis.diagnostics.is_empty() || !refuted.is_empty()) {

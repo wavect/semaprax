@@ -45,10 +45,12 @@ mod handoff;
 mod inventory;
 mod modules;
 mod names;
+mod overlay;
 mod testing;
 mod unreached;
 pub use modules::JoinedSource;
 use names::Names;
+pub use overlay::overlay_sources;
 pub use unreached::{reached_yield, without_unreached, without_untested};
 
 /// The refusals of the scalar profile. Another code is an error in the Project

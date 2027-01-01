@@ -8,8 +8,8 @@ use super::text;
 use semaprax::diagnostic::Diagnostic;
 use semaprax::project::references::editor::{self, RenamedSource};
 use semaprax::project::{
-    self, ProjectFrontendCache, ProjectFrontendSource, ProjectManifest, ProjectRevision,
-    MAX_MANIFEST_BYTES, MAX_TOTAL_SOURCE_BYTES,
+    self, ProjectFrontendCache, ProjectFrontendSource, ProjectManifest, ProjectProgram,
+    ProjectRevision, MAX_MANIFEST_BYTES, MAX_TOTAL_SOURCE_BYTES,
 };
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -196,21 +196,63 @@ impl Project {
     }
 
     /// Check the complete project with the open documents in place. A project
-    /// without errors has the warnings of `semaprax check --lint`.
-    pub(super) fn check(&self, checked: &mut Checked, limit: usize) -> Vec<Diagnostic> {
+    /// without errors has the warnings of `semaprax check --lint`. `true` says
+    /// that a joined project has more of them than are returned.
+    pub(super) fn check(&self, checked: &mut Checked, limit: usize) -> (Vec<Diagnostic>, bool) {
         let all: lint::Chosen = Box::new(|_| true);
         let (built, observed) = lint::observing(Some((all, limit)), || self.build(checked));
         match built {
-            Ok(revision) => warnings(checked, &revision, observed, limit),
+            Ok(revision) => (warnings(checked, &revision, observed, limit), false),
             // The authenticated loader adds help that needs the saved files.
-            Err(errors) if !self.sources.iter().any(|source| source.edited) => {
+            Err(errors) if !self.edited() => {
                 let manifest = self.real.join(MANIFEST_FILE);
-                project::with_authenticated_project(&manifest, |snapshot| snapshot.check())
-                    .err()
-                    .unwrap_or(errors)
+                let errors =
+                    project::with_authenticated_project(&manifest, |snapshot| snapshot.check())
+                        .err()
+                        .unwrap_or(errors);
+                self.joined(errors, limit)
             }
-            Err(errors) => errors,
+            Err(errors) => self.joined(errors, limit),
         }
+    }
+
+    /// The warnings of the project as one joined program, where `errors` are
+    /// refusals of the scalar profile only, as `semaprax check` joins it. The
+    /// joined program is that of the open texts. One place of `limit` is left
+    /// for the notice that warnings are missing.
+    fn joined(&self, errors: Vec<Diagnostic>, limit: usize) -> (Vec<Diagnostic>, bool) {
+        if !ProjectProgram::may_follow(&errors) {
+            return (errors, false);
+        }
+        let manifest = self.real.join(MANIFEST_FILE);
+        let found = self.inputs().and_then(|own| {
+            ProjectProgram::with_overlay_after_refusal(
+                &manifest,
+                &self.manifest,
+                &own,
+                errors,
+                |linked| lint::joined_warnings(&linked, None, limit + 1),
+            )
+        });
+        match found {
+            Ok(mut rows) if rows.len() > limit => {
+                rows.truncate(limit - 1);
+                (rows, true)
+            }
+            Ok(rows) | Err(rows) => (rows, false),
+        }
+    }
+
+    fn edited(&self) -> bool {
+        self.sources.iter().any(|source| source.edited)
+    }
+
+    /// The listed sources with the open documents in place.
+    fn inputs(&self) -> Result<Vec<ProjectFrontendSource>> {
+        self.sources
+            .iter()
+            .map(|source| ProjectFrontendSource::new(&source.relative, &source.text))
+            .collect()
     }
 
     /// The steps that set an expected type, under each type mismatch.
@@ -296,11 +338,7 @@ impl Project {
     }
 
     fn compile(&self, cache: &mut ProjectFrontendCache) -> Result<Arc<ProjectRevision>> {
-        let mut inputs = self
-            .sources
-            .iter()
-            .map(|source| ProjectFrontendSource::new(&source.relative, &source.text))
-            .collect::<Result<Vec<_>>>()?;
+        let mut inputs = self.inputs()?;
         if !self.manifest.dependency_sources().is_empty()
             || !self.manifest.test_dependency_sources().is_empty()
         {
@@ -308,15 +346,25 @@ impl Project {
             let manifest = self.real.join(MANIFEST_FILE);
             let saved = project::with_authenticated_project(&manifest, |snapshot| {
                 Ok(snapshot.retain_revision())
-            })?;
-            if self.is_text_of(&saved) {
-                saved.check()?;
-                return Ok(saved);
-            }
-            for source in saved.sources() {
-                if !self.sources.iter().any(|s| s.relative == source.path()) {
-                    inputs.push(ProjectFrontendSource::new(source.path(), source.source())?);
+            });
+            match saved {
+                Ok(saved) if self.is_text_of(&saved) => {
+                    saved.check()?;
+                    return Ok(saved);
                 }
+                Ok(saved) => {
+                    for source in saved.sources() {
+                        if !self.sources.iter().any(|s| s.relative == source.path()) {
+                            inputs
+                                .push(ProjectFrontendSource::new(source.path(), source.source())?);
+                        }
+                    }
+                }
+                // The refusal is about saved text that an open document replaces.
+                Err(_) if self.edited() => {
+                    inputs = project::overlay_sources(&manifest, &self.manifest, &inputs)?;
+                }
+                Err(errors) => return Err(errors),
             }
         }
         let revision = cache.build(&self.manifest, &inputs)?.into_revision();

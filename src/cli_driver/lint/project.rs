@@ -695,7 +695,7 @@ pub(super) fn run(manifest: &Path, only: Option<&Path>, json: bool, fatal: bool)
             let errors = failure.into_legacy_unfunded();
             let file = only.as_ref().map(|(_, file)| file.as_deref());
             let found = ProjectProgram::with_after_refusal(manifest, errors, |linked| {
-                joined(&linked, file)
+                joined(&linked, file, MAX_SHOWN)
             })
             .map_err(|errors| report(&errors, json))?;
             return match found {
@@ -742,12 +742,35 @@ struct Found {
     unfollowed: usize,
 }
 
+/// The same diagnostics in the editor and SARIF as on the command line.
+/// A selected file must be a canonical path listed by this project. A caller
+/// that needs to signal truncation can ask for one more than its limit.
+pub(in super::super) fn joined_warnings(
+    linked: &ProjectProgram,
+    only: Option<&Path>,
+    limit: usize,
+) -> Result<Vec<Diagnostic>, Vec<Diagnostic>> {
+    let Some(found) = joined(linked, only.map(Some), limit)? else {
+        return Err(vec![Diagnostic::io(
+            "SPX-G172",
+            "the selected source does not belong to this Project",
+        )]);
+    };
+    Ok(found
+        .refuted
+        .into_iter()
+        .chain(found.shown)
+        .take(limit)
+        .collect())
+}
+
 /// The findings of a Project that runs as one joined program, for every source
 /// that its manifest lists or only for `file`. `None` where the manifest does
 /// not list that file. The checked program and the texts are those of `linked`.
 fn joined(
     linked: &ProjectProgram,
     file: Option<Option<&Path>>,
+    limit: usize,
 ) -> Result<Option<Found>, Vec<Diagnostic>> {
     let manifest = linked.manifest();
     let chosen = |path: &str| {
@@ -773,8 +796,7 @@ fn joined(
     let texts = sources
         .iter()
         .map(|source| (source.path, Cow::Owned(source.placed())));
-    let (shown, totals, unfollowed) =
-        module_warnings(manifest, texts, &modules, &joining, MAX_SHOWN)?;
+    let (shown, totals, unfollowed) = module_warnings(manifest, texts, &modules, &joining, limit)?;
     // The same reading as in `check` of this Project.
     let mut refuted = joined_refutations(linked);
     refuted.retain(|warning| {
@@ -800,8 +822,8 @@ fn publish(path: &Path, found: &Found, json: bool, fatal: bool) -> Result<(), u8
         unfollowed,
     } = found;
     let unfollowed = *unfollowed;
-    report_all(refuted, json);
-    report_all(shown, json);
+    publish_diagnostics(refuted, json).map_err(lost_report)?;
+    publish_diagnostics(shown, json).map_err(lost_report)?;
     let shown = shown.len();
     let total: usize = totals.iter().map(|(_, count)| count).sum();
     let omitted = total - shown;
@@ -816,20 +838,32 @@ fn publish(path: &Path, found: &Found, json: bool, fatal: bool) -> Result<(), u8
         if unfollowed != 0 {
             lint["unfollowed"] = unfollowed.into();
         }
-        println!(
+        publish_line(format_args!(
             "{}",
             serde_json::json!({
                 "status":"verified", "path":path, "revision":revision, "lint":lint
             })
-        );
+        ))
+        .map_err(lost_report)?;
     } else {
-        println!("verified {} ({revision})", terminal_field(&path));
+        publish_line(format_args!(
+            "verified {} ({revision})",
+            terminal_field(&path)
+        ))
+        .map_err(lost_report)?;
         for (path, total) in totals.iter().filter(|(_, total)| *total != 0) {
-            println!("  {} lint warnings {total}", terminal_field(path));
+            publish_line(format_args!(
+                "  {} lint warnings {total}",
+                terminal_field(path)
+            ))
+            .map_err(lost_report)?;
         }
-        println!("lint warnings {total}, shown {shown}, omitted {omitted}");
+        publish_line(format_args!(
+            "lint warnings {total}, shown {shown}, omitted {omitted}"
+        ))
+        .map_err(lost_report)?;
         if unfollowed != 0 {
-            println!("{}", unfollowed_line(unfollowed));
+            publish_line(format_args!("{}", unfollowed_line(unfollowed))).map_err(lost_report)?;
         }
     }
     if fatal && (total != 0 || !refuted.is_empty()) {

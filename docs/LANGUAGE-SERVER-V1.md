@@ -143,6 +143,16 @@ documents in place of their saved text and reports errors in every listed
 source. If no manifest lists the document, the server checks it alone,
 as `semaprax check <file>` does.
 
+For a Project that runs as one joined program, the server uses the same
+fallback as the CLI for diagnostics. It checks every listed source in
+manifest order, substituting open text only for the corresponding Project
+source. Package sources come from the checked dependency snapshot. Changes
+to held inputs invalidate the check. An incomplete provider edit invalidates
+advice on its open importers immediately. Joined warnings carry the original
+source ranges and have no quick fixes. If the Project has more than 512
+warnings, the server shows the first 511 and a notice on the requesting
+document.
+
 Local absolute URIs such as `file:/work/app.spx`, `file:///work/app.spx`
 and `FILE://LOCALHOST/work/app.spx` identify the same path. The server
 compares the scheme and localhost without ASCII case distinctions and

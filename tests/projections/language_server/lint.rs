@@ -1,6 +1,9 @@
 //! Lint warnings and quick fixes beside the output of `check --lint --json`.
 use super::*;
 
+#[path = "joined.rs"]
+mod joined;
+
 /// `😀` moves the UTF-16 columns away from the byte offsets.
 const SOURCE: &str = r#"module demo;
 @id("demo.half") fn half(n: i64) -> i64 requires n >= 0 { n / 2 }

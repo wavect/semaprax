@@ -784,6 +784,10 @@ field by field (`lint/flow/value.rs`). The operations it watches are tables in
 `lint/flow/rules.rs`. `lint/project.rs` runs the pass on every source of a Project
 through `src/project/checked_modules.rs`. For a joined program
 `src/project/program_link/modules.rs` splits the checked form by source.
+The CLI, SARIF reporter and language server share that view for diagnostics.
+`src/project/program_link/overlay.rs` checks the editor's complete manifest
+source list and joins it with the held package inputs. Only the Project's
+own sources may be replaced by editor text.
 `src/cli_driver/lint/repair.rs` binds proposed edits to source bytes and
 checks the shifted findings on the resulting module before preview.
 Its `repair/rename.rs` submodule resolves coordinated reads before rechecking

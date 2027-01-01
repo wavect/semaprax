@@ -1232,6 +1232,8 @@ fn project_overlay_wire_contract_is_closed_and_bounded() {
     fs::remove_dir_all(root).unwrap();
 }
 
+#[path = "cli_check_routing_v1/closed_pipe.rs"]
+mod closed_pipe;
 #[path = "cli_check_routing_v1/contract_certificates.rs"]
 mod contract_certificates;
 #[path = "cli_check_routing_v1/diagnostic_edits.rs"]

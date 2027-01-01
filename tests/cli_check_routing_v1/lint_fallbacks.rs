@@ -277,3 +277,56 @@ fn lint_fallback_is_silent_on_bundled_applications() {
         assert!(!text.contains(CODE), "{path}: {text}");
     }
 }
+
+#[test]
+fn owned_json_field_results_warn_only_for_the_provided_empty_object() {
+    let source = r#"module p.fallback;
+@id("read") fn read(text: string) -> Result<Json, string> {
+    let v = json_parse(text)?;
+    match own v.get("fields") { Some(fields) => Ok(fields), None => Ok(json_object()), }
+}
+@id("early") fn early(text: string) -> Result<Json, string> {
+    let v = json_parse(text)?;
+    if let Some(fields) = v.get("fields") { return Ok(fields); }
+    Ok(json_object())
+}
+@id("strict") fn strict(text: string) -> Result<Json, string> {
+    let v = json_parse(text)?;
+    match own v.get("fields") { Some(fields) => Ok(fields), None => Err("missing"), }
+}
+@id("main") fn main() -> i64 { 0 }
+"#;
+    let root = fixture();
+    let rows = lint_rows(&root, source);
+    let found = rows
+        .iter()
+        .filter(|row| row["code"] == CODE)
+        .collect::<Vec<_>>();
+    assert_eq!(found.len(), 2, "{rows:?}");
+    for (row, (index, _)) in found.iter().zip(source.match_indices("Ok(json_object())")) {
+        assert_eq!(row["location"]["start"], index, "{row}");
+        assert_eq!(
+            row["location"]["end"],
+            index + "Ok(json_object())".len(),
+            "{row}"
+        );
+        assert!(
+            row["message"]
+                .as_str()
+                .unwrap()
+                .contains("an empty JSON object"),
+            "{row}"
+        );
+    }
+    // A user can choose the same name and persistent identity for an
+    // ordinary function that constructs a nonempty object.
+    let own = source.replace(
+        "@id(\"main\")",
+        r#"@id("p.fallback.json_object")
+fn json_object() -> Json { json_parse("{\"x\":1}").unwrap() }
+@id("main")"#,
+    );
+    let rows = lint_rows(&root, &own);
+    assert!(!rows.iter().any(|row| row["code"] == CODE), "{rows:?}");
+    fs::remove_dir_all(root).unwrap();
+}

@@ -100,6 +100,13 @@ semaprax check examples/meaning.spx
 semaprax run examples/meaning.spx
 ```
 
+When reading part of a report through a pipe, expect the producer to exit
+with status 1 if it detects the closed pipe. Ordinary `check`, `check --lint`,
+`check --type-detail` and `graph` stop at that write without printing a panic
+or a later completion row. Other write failures report `SPX-I101` if stderr
+is available. A missing report from a command with effects cannot tell you
+whether it committed. Check the resulting state before retrying.
+
 By default, single-file `run` evaluates `@id("app.main")` in the bounded
 reference interpreter, not a generated executable. Set `--max-steps` and
 `--max-bytes` to control limits and `--json` for machine-readable results.

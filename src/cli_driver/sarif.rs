@@ -2,6 +2,7 @@
 //! `check` and `check --lint` as one SARIF 2.1.0 document. Exit status is that
 //! of the same command without `--sarif`.
 use super::{cli, lint, Diagnostic, Severity};
+use semaprax::project::ProjectProgram;
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -185,12 +186,15 @@ fn project_report(manifest: &Path, only: Option<&Path>, lint: bool, fatal: bool)
         .parent()
         .map_or_else(PathBuf::new, Path::to_path_buf);
     let root = root.canonicalize().unwrap_or(root);
-    let only = only.and_then(|path| path.canonicalize().ok());
+    let selected = only.map(|path| path.canonicalize().ok());
     let chosen = {
         let root = root.clone();
+        let selected = selected.clone();
         move |path: &str| {
-            only.as_ref()
-                .is_none_or(|only| root.join(path).canonicalize().ok().as_ref() == Some(only))
+            selected.as_ref().is_none_or(|only| {
+                only.as_ref()
+                    .is_some_and(|only| root.join(path).canonicalize().ok().as_ref() == Some(only))
+            })
         }
     };
     let linted = lint.then(|| (Box::new(chosen) as lint::Chosen, usize::MAX));
@@ -214,14 +218,41 @@ fn project_report(manifest: &Path, only: Option<&Path>, lint: bool, fatal: bool)
             |errors| cli::manifest_hint::hint_missing_manifest(errors, manifest),
         )
     });
-    let checked = checked
-        .map_err(|failure| failure.into_legacy_unfunded())
-        .and_then(|(sources, mut rows)| {
-            if let Some(read) = observed {
-                rows.extend(read?.rows);
-            }
-            Ok((sources, rows))
-        });
+    let checked = match checked {
+        Err(failure)
+            if failure.reported().is_some_and(ProjectProgram::may_follow)
+                && selected.as_ref().is_none_or(Option::is_some) =>
+        {
+            let errors = failure.into_legacy_unfunded();
+            ProjectProgram::with_after_refusal(manifest, errors, |linked| {
+                let rows = if lint {
+                    lint::joined_warnings(
+                        &linked,
+                        selected.as_ref().and_then(Option::as_deref),
+                        usize::MAX,
+                    )?
+                } else {
+                    let mut rows = linked.warnings().to_vec();
+                    rows.extend(lint::joined_refutations(&linked));
+                    rows
+                };
+                let sources = linked
+                    .joined_sources()
+                    .iter()
+                    .map(|source| (source.path.to_owned(), source.text().to_owned()))
+                    .collect();
+                Ok((sources, rows))
+            })
+        }
+        other => other
+            .map_err(|failure| failure.into_legacy_unfunded())
+            .and_then(|(sources, mut rows)| {
+                if let Some(read) = observed {
+                    rows.extend(read?.rows);
+                }
+                Ok((sources, rows))
+            }),
+    };
     let mut report = Report::default();
     let (mut sources, mut rows) = match checked {
         Ok((sources, rows)) => {

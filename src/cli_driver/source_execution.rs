@@ -130,8 +130,13 @@ pub(super) mod matrix;
 mod native_profile;
 #[path = "source_execution/project_goals.rs"]
 mod project_goals;
+#[path = "source_execution/read_report.rs"]
+mod read_report;
 #[path = "source_execution/verified_native.rs"]
 mod verified_native;
+pub(super) use read_report::{
+    lost_report, publish_diagnostics, publish_line, report, report_all, report_fixable,
+};
 pub(super) fn checked(path: &Path) -> Result<semaprax::ast::Program, u8> {
     checked_for_output(path, false)
 }
@@ -168,32 +173,9 @@ pub(super) fn load_checked(
     match parse(&source, path) {
         Ok(program) => Ok((program, source)),
         Err(error) => {
-            report_fixable(&source, path, &[error], json);
+            report_fixable(&source, path, &[error], json).map_err(lost_report)?;
             Err(1)
         }
-    }
-}
-
-/// `report_all`, with an additive `fix` member on each JSON row whose exact
-/// edit was checked. Rows without one keep their original bytes.
-pub(super) fn report_fixable(source: &str, path: &Path, errors: &[Diagnostic], json: bool) {
-    if !json {
-        return report_all(errors, json);
-    }
-    let fixes = cli::editor_buffer::attach::attach(source, path, errors);
-    for (error, fix) in errors.iter().zip(fixes) {
-        let Some(fix) = fix else {
-            report_all(std::slice::from_ref(error), json);
-            continue;
-        };
-        let mut row = String::new();
-        let _ = error.write_json_row(&mut row);
-        row.pop();
-        // As in `report_all`, a closed stream keeps the compiler's status.
-        let _ = std::io::Write::write_all(
-            &mut std::io::stdout().lock(),
-            format!("{row},\"fix\":{fix}}}\n").as_bytes(),
-        );
     }
 }
 
@@ -1327,32 +1309,6 @@ pub(crate) fn interpretation_text(
             "SPX-F106",
             "interpreter envelope has an unknown outcome",
         )),
-    }
-}
-
-pub(super) fn report(errors: &[Diagnostic], json: bool) -> u8 {
-    report_all(errors, json);
-    1
-}
-
-pub(super) fn report_all(errors: &[Diagnostic], json: bool) {
-    use semaprax::diagnostic::writer::{write_lines, IoWriter};
-    if errors.is_empty() {
-        return;
-    }
-    let shown = web_refusal::explain(errors);
-    let errors = shown.as_ref();
-    if json {
-        let stdout = std::io::stdout();
-        let mut stream = stdout.lock();
-        let mut output = IoWriter::new(&mut stream);
-        let _ = write_lines(&mut output, errors, true);
-    } else {
-        let stderr = std::io::stderr();
-        let mut stream = stderr.lock();
-        let mut output = IoWriter::new(&mut stream);
-        let shown = cli::identity_notes::folded(errors);
-        let _ = write_lines(&mut output, &shown, false);
     }
 }
 

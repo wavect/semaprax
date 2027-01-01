@@ -27,16 +27,22 @@ pub(super) fn check(manifest: &Path, errors: Vec<Diagnostic>, json: bool) -> Res
         Ok((linked, refuted))
     })
     .map_err(|errors| report(&errors, json))?;
-    report_all(linked.warnings(), json);
-    report_all(&refuted, json);
+    publish_diagnostics(linked.warnings(), json).map_err(lost_report)?;
+    publish_diagnostics(&refuted, json).map_err(lost_report)?;
     if json {
-        println!(
+        publish_line(format_args!(
             "{{\"status\":\"verified\",\"name\":{},\"revision\":{}}}",
             semaprax::diagnostic::quote_json(linked.name()),
             semaprax::diagnostic::quote_json(linked.revision())
-        );
+        ))
+        .map_err(lost_report)?;
     } else {
-        println!("verified project {} ({})", linked.name(), linked.revision());
+        publish_line(format_args!(
+            "verified project {} ({})",
+            linked.name(),
+            linked.revision()
+        ))
+        .map_err(lost_report)?;
     }
     Ok(())
 }

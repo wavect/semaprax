@@ -236,6 +236,67 @@ fn other<T>(values: own Vec<T>, callback: fn(T) -> T) -> Vec<T>
     }
 }
 
+/// An editor joins its open texts with the package files. Saved text that it
+/// replaces does not count, and a held input that changes ends the operation.
+#[test]
+fn generic_callback_overlay_joins_open_text_with_package_files() {
+    use semaprax::project::{overlay_sources, ProjectFrontendSource, ProjectManifest};
+    let source =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("benchmarks/cross-language-v1/ailang/pipeline");
+    let read = |name: &str| fs::read_to_string(source.join(name)).unwrap();
+    let fixture = crate::dependency_fixture::project(
+        "generic-callback-overlay",
+        "acme.pipeline",
+        "vendor/pipeline.json",
+        &read("provider.spx"),
+        &read("semaprax.toml"),
+        &[
+            ("src/app.spx", &read("src/app.spx")),
+            ("src/tests.spx", &read("src/tests.spx")),
+        ],
+    );
+    let (root, path) = (fixture.path(), fixture.manifest());
+    let manifest = ProjectManifest::parse(&fs::read_to_string(&path).unwrap()).unwrap();
+    let refusal = || {
+        semaprax::project::with_authenticated_project(&path, |snapshot| snapshot.check().map(drop))
+            .unwrap_err()
+    };
+    let errors = refusal();
+    let expected = ProjectProgram::load(&path).unwrap().revision().to_owned();
+    let app = fs::read_to_string(root.join("src/app.spx")).unwrap();
+    let tests = fs::read_to_string(root.join("src/tests.spx")).unwrap();
+    let own = [
+        ProjectFrontendSource::new("src/app.spx", &app).unwrap(),
+        ProjectFrontendSource::new("src/tests.spx", &tests).unwrap(),
+    ];
+
+    fs::write(root.join("src/app.spx"), "module consumer.app; fn").unwrap();
+    let sources = overlay_sources(&path, &manifest, &own).unwrap();
+    assert_eq!(sources.len(), 3);
+    for invalid in [&own[..1], &sources[..]] {
+        let Err(errors) = overlay_sources(&path, &manifest, invalid) else {
+            panic!("accepted an invalid overlay")
+        };
+        assert!(errors.iter().any(|e| e.code == "SPX-J102"), "{errors:?}");
+    }
+    assert_eq!(sources[0].source(), app);
+    let revision =
+        ProjectProgram::with_overlay_after_refusal(&path, &manifest, &own, errors, |linked| {
+            Ok(linked.revision().to_owned())
+        })
+        .unwrap();
+    assert_eq!(revision, expected);
+
+    fs::write(root.join("src/app.spx"), &app).unwrap();
+    let drift =
+        ProjectProgram::with_overlay_after_refusal(&path, &manifest, &own, refusal(), |_| {
+            fs::write(root.join("src/tests.spx"), format!("{tests}\n")).unwrap();
+            Ok(())
+        })
+        .unwrap_err();
+    assert!(drift.iter().any(|e| e.code == "SPX-J102"), "{drift:?}");
+}
+
 #[cfg(feature = "unstable-workflow-profiling")]
 #[test]
 fn generic_callback_joined_handoff_replays_once() {

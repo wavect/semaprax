@@ -211,7 +211,7 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
                 .diagnostics
                 .iter()
                 .any(|item| item.severity == Severity::Error);
-            report_fixable(&source, &path, &analysis.diagnostics, json);
+            report_fixable(&source, &path, &analysis.diagnostics, json).map_err(lost_report)?;
             if failed {
                 Err(1)
             } else {
@@ -219,23 +219,21 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
                     .map_err(|errors| report(&errors, json))?;
                 // `verified` alone would read as if no clause were known false.
                 if let Some(resolved) = &analysis.resolved {
-                    report_all(
-                        &lint::file_refutations(&program.path, &source, resolved),
-                        json,
-                    );
+                    let refuted = lint::file_refutations(&program.path, &source, resolved);
+                    publish_diagnostics(&refuted, json).map_err(lost_report)?;
                 }
-                if json {
-                    println!(
+                let verified = if json {
+                    format!(
                         "{{\"status\":\"verified\",\"path\":{},\"revision\":{}}}",
                         semaprax::diagnostic::quote_json(&path.display().to_string()),
                         semaprax::diagnostic::quote_json(&graph::revision(&program))
-                    );
+                    )
                 } else {
                     let name = path.to_string_lossy();
                     let name = terminal_field(&name);
-                    println!("verified {name} ({})", graph::revision(&program));
-                }
-                Ok(())
+                    format!("verified {name} ({})", graph::revision(&program))
+                };
+                publish_line(verified).map_err(lost_report)
             }
         }
         CommandId::ProjectCandidateGitPublish => {
@@ -365,21 +363,18 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
                 if flag == "--joined" && !project.is_empty() && !project.starts_with('-') {
                     let output =
                         cli::graph::joined(project).map_err(|errors| report(&errors, false))?;
-                    println!("{output}");
-                    return Ok(());
+                    return publish_line(output).map_err(lost_report);
                 }
             }
             let path = cli::graph::parse(&args[1..])?;
             if let Some(output) =
                 cli::graph::project_output(&path).map_err(|errors| report(&errors, false))?
             {
-                println!("{output}");
-                return Ok(());
+                return publish_line(output).map_err(lost_report);
             }
             let program = checked(&path)?;
             let output = graph::to_json(&program).map_err(|errors| report(&errors, false))?;
-            println!("{output}");
-            Ok(())
+            publish_line(output).map_err(lost_report)
         }
         CommandId::Doc if args.get(1).is_some_and(|s| s == "--diff") => cli::doc::diff(&args[2..]),
         CommandId::Doc | CommandId::JsonCodec => {

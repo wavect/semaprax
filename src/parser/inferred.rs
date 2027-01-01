@@ -943,6 +943,7 @@ impl Pass<'_> {
         self.bare_case(value);
         self.short_outcome(value, expected);
         self.record_arms(value);
+        self.flag_branches(value);
         self.children(value, expected);
         self.updated_reads(value);
         if discarded {

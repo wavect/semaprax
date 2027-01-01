@@ -1,3 +1,12 @@
+## JSON field results and diagnostic delivery
+
+- Return an owned [JSON field](docs/JSON-VALUE-V1.md#reading) from a match or
+  early return. Flag a missing field that becomes an empty success (#4088).
+- Report joined project findings in SARIF and the editor. Recheck unsaved
+  changes across imports and disclose omitted warnings (#4093).
+- Stop ordinary check and graph reports quietly with status 1 when a reader
+  closes the pipe (#4095).
+
 ## Joined projects and interpreter diagnostics
 
 - Lint a [joined project](docs/LINT-V1.md#projects-and-files-with-imports) at

@@ -16,6 +16,11 @@ pub struct JoinedSource<'a> {
 }
 
 impl JoinedSource<'_> {
+    /// The authored bytes held during checking, without the join separator.
+    pub fn text(&self) -> &str {
+        self.source
+    }
+
     /// The source behind blank text, as it was parsed for the join: parsing it
     /// again gives the spans of the checked program.
     pub fn placed(&self) -> String {

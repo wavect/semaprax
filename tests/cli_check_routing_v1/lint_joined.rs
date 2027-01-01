@@ -196,6 +196,17 @@ fn lint_joined_accepts_the_first_match_application() {
     let (found, summary) = rows(&root, ".");
     assert_eq!(summary["status"], "verified");
     assert_eq!(summary["revision"], checked["revision"]);
+    for flags in [&[".", "--sarif"][..], &[".", "--lint", "--sarif"][..]] {
+        let report = cli(&root, flags);
+        assert!(report.status.success(), "{report:?}");
+        let doc: serde_json::Value = serde_json::from_slice(&report.stdout).unwrap();
+        let results = doc["runs"][0]["results"].as_array().unwrap();
+        if flags.contains(&"--lint") {
+            assert_eq!(results.len(), found.len());
+        } else {
+            assert!(results.is_empty(), "{results:?}");
+        }
+    }
     assert_eq!(summary["lint"]["total"], found.len());
     let modules = summary["lint"]["modules"].as_array().unwrap();
     let paths: Vec<_> = modules.iter().map(|module| &module["path"]).collect();
@@ -453,6 +464,27 @@ fn lint_joined_keeps_the_counterexamples_that_only_a_sample_finds() {
         assert!(message.contains(&sample), "{message}");
     }
     assert_eq!(refuted(&["semaprax.toml", "--lint", "--json"]), found);
+    for flags in [
+        &["semaprax.toml", "--sarif"][..],
+        &["semaprax.toml", "--lint", "--sarif"][..],
+    ] {
+        let output = cli(&root, flags);
+        assert!(output.status.success(), "{output:?}");
+        let document: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let results = document["runs"][0]["results"].as_array().unwrap();
+        let samples: Vec<_> = results
+            .iter()
+            .filter(|row| row["ruleId"] == "SPX-S114")
+            .collect();
+        assert_eq!(samples.len(), found.len(), "{results:#?}");
+        for (row, expected) in samples.iter().zip(&found) {
+            assert_eq!(
+                row["locations"][0]["physicalLocation"]["artifactLocation"]["uri"],
+                expected["path"]
+            );
+            assert!(row.get("fixes").is_none());
+        }
+    }
 
     // `src/app.spx` has no other finding, so the sample alone is fatal.
     let (own, summary) = rows(&root, "src/app.spx");
@@ -545,5 +577,57 @@ fn down(n: i64) -> i64
     }
     assert_eq!(probe(carriers, down), before);
     assert!(probe(&carriers.replace("v > x", "v == x"), down).is_empty());
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn lint_joined_sarif_matches_project_and_selected_file() {
+    let root = project();
+    let batch = root.join("src/batch.spx");
+    let text = fs::read_to_string(&batch).unwrap();
+    fs::write(
+        &batch,
+        text.replacen("module joined.batch;", "// café\nmodule joined.batch;", 1),
+    )
+    .unwrap();
+    format_project(&root);
+    for input in ["semaprax.toml", "src/batch.spx"] {
+        let (expected, _) = rows(&root, input);
+        let output = cli(&root, &[input, "--lint", "--sarif"]);
+        assert!(output.status.success(), "{output:?}");
+        let document: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let actual = document["runs"][0]["results"].as_array().unwrap();
+        assert_eq!(actual.len(), expected.len(), "{actual:#?}");
+        for (row, finding) in actual.iter().zip(&expected) {
+            assert_eq!(row["ruleId"], finding["code"]);
+            let location = &row["locations"][0]["physicalLocation"];
+            assert_eq!(location["artifactLocation"]["uri"], finding["path"]);
+            assert_eq!(location["region"]["startLine"], finding["location"]["line"]);
+            assert_eq!(
+                location["region"]["startColumn"],
+                finding["location"]["column"]
+            );
+            assert!(row.get("fixes").is_none(), "{row}");
+        }
+        assert_eq!(
+            cli(&root, &[input, "--lint", "--fatal-warnings", "--sarif"])
+                .status
+                .code(),
+            Some(1)
+        );
+    }
+    let text = fs::read_to_string(&batch).unwrap();
+    fs::write(
+        &batch,
+        text.replace("joined.parser.even", "joined.parser.odd"),
+    )
+    .unwrap();
+    let output = cli(&root, &["semaprax.toml", "--lint", "--sarif"]);
+    assert_eq!(output.status.code(), Some(1));
+    let report = String::from_utf8(output.stdout).unwrap();
+    assert!(
+        report.contains("SPX-G") && !report.contains("SPX-LINT"),
+        "{report}"
+    );
     fs::remove_dir_all(root).unwrap();
 }

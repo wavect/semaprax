@@ -26,6 +26,8 @@ type Absent = &'static str;
 
 /// The checked identities of every form of `Option` and `Result`.
 struct Outcomes {
+    /// The compiler-provided empty object constructor of this module.
+    json_object: Option<String>,
     /// Each case; `Err` of a case with data.
     cases: BTreeMap<String, Result<Absent, Absent>>,
     /// The `Ok` cases.
@@ -38,7 +40,20 @@ struct Outcomes {
 
 impl Outcomes {
     fn of(program: &Program) -> Self {
+        // The text prelude gives every token of a supplied function the
+        // span of the request. An authored function, even with the same
+        // explicit identity, has distinct spans for its name and body.
+        let json_object = program
+            .functions
+            .iter()
+            .find(|f| {
+                f.name == "json_object"
+                    && f.name_span == f.body.span
+                    && f.stable_id == format!("{}.json_object", program.module)
+            })
+            .map(|f| f.stable_id.clone());
         let mut all = Self {
+            json_object,
             cases: BTreeMap::new(),
             successes: BTreeSet::new(),
             flags: BTreeMap::new(),
@@ -277,6 +292,32 @@ impl<'a> Body<'a> {
         }
     }
 
+    /// A Result holding a Json stores its text and nodes separately. Both
+    /// must come from the same immutable binding of the supplied constructor.
+    fn empty_object(&self, fields: &[&ResolvedFieldInitializer]) -> bool {
+        let Some(constructor) = &self.outcomes.json_object else {
+            return false;
+        };
+        let [first, second] = fields else {
+            return false;
+        };
+        let (E::Place(a), E::Place(b)) = (&first.value.kind, &second.value.kind) else {
+            return false;
+        };
+        if a.root != b.root
+            || a.projections.len() != 1
+            || b.projections.len() != 1
+            || a.projections == b.projections
+        {
+            return false;
+        }
+        let Some(value) = self.names.get(&a.root) else {
+            return false;
+        };
+        matches!(&self.behind(value).kind,E::Call {callee,args,..}
+            if callee.as_str()==constructor && args.is_empty())
+    }
+
     /// Where `expr` ends in `Ok` with an empty value, and what that value is.
     fn lost(&self, mut expr: &'a ResolvedExpr) -> Option<(Span, &'static str)> {
         let fields = loop {
@@ -290,6 +331,9 @@ impl<'a> Body<'a> {
                 _ => break self.success(expr)?,
             };
         };
+        if self.empty_object(&fields) {
+            return Some((expr.span, "an empty JSON object"));
+        }
         let kinds = fields
             .iter()
             .map(|field| self.empty(&field.value, DEPTH))
@@ -548,6 +592,28 @@ fn scan(program: &Program, checked: &CheckedModule<'_>, before: usize) -> Vec<Fa
                 E::Match {
                     scrutinee, arms, ..
                 } => body.matched(scrutinee, arms),
+                // Multi-field owned results join on the carrier flag.
+                E::If {
+                    condition,
+                    then_branch,
+                    else_branch,
+                } => {
+                    let Some(absent) = outcomes.flag(condition) else {
+                        return;
+                    };
+                    let Some((span, empty)) = body.lost(else_branch) else {
+                        return;
+                    };
+                    if !body.carries(then_branch) {
+                        return;
+                    }
+                    vec![Loss {
+                        scrutinee: condition,
+                        absent,
+                        span,
+                        empty,
+                    }]
+                }
                 E::Block { statements, tail } => body.split(statements, tail).into_iter().collect(),
                 _ => return,
             };

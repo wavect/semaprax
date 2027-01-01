@@ -1,6 +1,9 @@
 //! Bounded delivery over the ordinary single-file check. Nothing is cached.
 //! A cursor selects a position in a newly recomputed ordered report.
-use super::{cli, graph, lint, parse, project, report, report_all, report_workspace, Diagnostic};
+use super::{
+    cli, graph, lint, lost_report, parse, project, publish_diagnostics, publish_line, report,
+    report_workspace, Diagnostic,
+};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -422,15 +425,16 @@ pub(crate) fn check_project(manifest: &Path, json: bool, detail: bool) -> Result
         Err(failure) => return Err(report_workspace(&failure, json)),
     };
     warnings.extend(refuted.map_err(|errors| report(&errors, json))?);
-    report_all(&warnings, json);
+    publish_diagnostics(&warnings, json).map_err(lost_report)?;
     if json {
-        println!(
+        publish_line(format_args!(
             "{{\"status\":\"verified\",\"name\":{},\"revision\":{}}}",
             semaprax::diagnostic::quote_json(&name),
             semaprax::diagnostic::quote_json(&revision)
-        );
+        ))
+        .map_err(lost_report)?;
     } else {
-        println!("verified project {name} ({revision})");
+        publish_line(format_args!("verified project {name} ({revision})")).map_err(lost_report)?;
     }
     Ok(())
 }
@@ -456,22 +460,24 @@ fn detail_run(args: &[String]) -> Result<(), u8> {
     let (program, source) = super::load_checked(path, json)?;
     let (mut diagnostics, revision) = file_diagnostics(&program, &source);
     semaprax::typed_holes::explain_types(&program, &mut diagnostics);
-    report_all(&diagnostics, json);
+    publish_diagnostics(&diagnostics, json).map_err(lost_report)?;
     let Some(revision) = revision else {
         return Err(1);
     };
     let name = path.display().to_string();
     if json {
-        println!(
+        publish_line(format_args!(
             "{{\"status\":\"verified\",\"path\":{},\"revision\":{}}}",
             semaprax::diagnostic::quote_json(&name),
             semaprax::diagnostic::quote_json(&revision)
-        );
+        ))
+        .map_err(lost_report)?;
     } else {
-        println!(
+        publish_line(format_args!(
             "verified {} ({revision})",
             semaprax::diagnostic::terminal_field(&name)
-        );
+        ))
+        .map_err(lost_report)?;
     }
     Ok(())
 }

@@ -233,6 +233,7 @@ impl Sources {
                         repository,
                         "src/cli_driver/source_execution/webapp_report.rs",
                     ),
+                    read(repository, "src/cli_driver/source_execution/read_report.rs"),
                     read(repository, "src/cli_driver/source_execution/web_refusal.rs"),
                     read(repository, "src/cli_driver/source_execution/https.rs"),
                     read(

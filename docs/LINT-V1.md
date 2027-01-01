@@ -435,6 +435,12 @@ record whose every field is empty, zero, `false` or `None`. The constructors are
 known by their checked identities, so a variant of the program with cases named
 `Ok` and `None` is not reported.
 
+For [JSON fields](JSON-VALUE-V1.md#reading), the warning also points to
+`Ok(json_object())` when the other branch returns the selected document.
+This covers both `match own v.get("fields")` and a successful early return
+from `if let`. A user function named `json_object` does not count. Return
+`Err("missing")` if callers must distinguish absence from an empty object.
+
 Silent are `Ok(0)`, `Ok(false)` and `Ok(None)`, a record with one field that is
 not a default, an empty result outside such an arm, an arm with a guard, and a
 `match` whose other arm returns only literals.
@@ -493,8 +499,11 @@ lists the file, and only its own findings are reported. Without such a manifest 
 is refused with `SPX-G172`, as by the ordinary check. `--fatal-warnings` and
 `--json` work in both forms. `--review`, `--fix-plan`, `--fix-preview` and the
 rename routes still take one standalone file: they refuse a Project, and a file
-whose imports only a Project can resolve. The editor and `--sarif` do not join a
-Project yet and show the refusal of its profile.
+whose imports only a Project can resolve. The [editor](LANGUAGE-SERVER-V1.md) and `--sarif` use the
+same joined check for eligible Projects. Both report findings at authored
+locations and offer no edits to the synthetic program. Invalid imports
+remain errors. A SARIF request naming one source limits the lint findings
+to that source.
 
 ## Limits and output
 

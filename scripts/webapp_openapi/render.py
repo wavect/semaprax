@@ -54,7 +54,7 @@ TOP_LEVEL = {"schema", "source_digest", "module", "account", "enums", "entities"
 RUNTIME_POLICY = [
     "Read and write policies depend on the caller and the row. A hidden row is reported as 404, like a missing one, and is omitted from collections, labels, links and totals.",
     "Row rules, unique keys, workflow steps, locked defaults, cross-row constraints and reference visibility are checked by the server and reported as 400, or 403 for a forbidden proposal.",
-    "A document entry grants no access. Authentication, CSRF and policy checks run on every request.",
+    "A document entry grants no access. The server applies the authentication, CSRF and policy rules for each route.",
     "With accounts, --setup accepts unauthenticated loopback requests until the first password exists. Security requirements here describe normal operation.",
     "--require-projection makes X-Semaprax-Projection mandatory except for readiness. --require-session-pin makes X-Semaprax-Session mandatory on dependent requests.",
     "--require-row-guards makes X-Semaprax-If-Row mandatory for update and delete and refuses unguarded actions with 428. --require-create-ticket makes the create ticket mandatory for create.",
@@ -77,6 +77,10 @@ HANDLER_POLICY = [
     "A signed-in declared route requires an account session. --setup does not satisfy it.",
     "A declared action honors X-Semaprax-If-Row on its own path. --require-row-guards makes that header mandatory there and refuses a missing one with 428.",
 ]
+VERIFIED_POLICY = [
+    "A verified:<name> declared route accepts only a bearer credential for the verifier the operator configured under that name. A session, cookie or CSRF token does not satisfy it.",
+    "A verified caller acts as its mapped local account under the same read, write and row rules. The credential grants nothing further.",
+]
 VIEW_FIELDS = {"title": "string", "subtitle": "string", "badge": "string", "highlight": "bool"}
 PROJECTED_POLICY = [
     "x-semaprax-projected lists entities that publish only their view fields and row ID. Every other stored field is server-only.",
@@ -94,6 +98,12 @@ def _projected(entity):
 def _need(condition, message):
     if not condition:
         raise ValueError("webapp openapi: " + message)
+
+
+def _verifier(access):
+    """Return the verifier name of a verified access mode, or None."""
+    match = re.fullmatch(r"verified:([a-z][a-z0-9_]{0,31})", access) if isinstance(access, str) else None
+    return match and match.group(1)
 
 
 def _ref(name):
@@ -173,6 +183,9 @@ def _check_contract(api, projection):
     _need(set(pre["create_ticket"]["required_on"]) == {"create_once", "create_status"},
           "create ticket precondition changed")
     authentication = "session_cookie_or_setup" if accounts else "none"
+    if any(_verifier(h["access"]) for e in api["entities"] for h in e.get("handlers", [])):
+        _need(accounts, "verified routes require accounts")
+        authentication = "session_cookie_or_verified_bearer"
     _need(api["authority"] == {"authentication": authentication, "authorization": "server",
                                "unreadable_row": 404, "denied": 403}, "authority changed")
     wire = api["wire"]
@@ -202,7 +215,7 @@ def _check_handlers(api):
               and segments.count("{id}") == 1
               and all(s == "{id}" or re.fullmatch(r"[a-z][a-z0-9-]*", s) for s in segments[1:]),
               f"unsupported path of handler {name}")
-        _need(access in ("public", "signed-in", "projected"), f"missing or unknown access of handler {name}")
+        _need(access in ("public", "signed-in", "projected") or _verifier(access), f"missing or unknown access of handler {name}")
         _need(access == "public" or api["account"] is not None, f"handler {name} requires accounts")
         _need(type(handler["status"]) is int and handler["status"] == 200, f"handler {name} status changed")
         if handler["method"] == "GET":
@@ -216,7 +229,7 @@ def _check_handlers(api):
                           for field in response["fields"]), f"unsupported view of handler {name}")
         else:
             _need(handler["method"] == "POST", f"unsupported method of handler {name}")
-            _need(access == "signed-in", f"action handler {name} is not signed-in")
+            _need(access == "signed-in" or _verifier(access), f"action handler {name} is not signed-in or verified")
             _need(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", handler["action"]),
                   f"unsupported action of handler {name}")
             _need(handler["response"] == {"kind": "row"}, f"handler {name} response changed")
@@ -241,6 +254,8 @@ def _check_projected(api):
               f"projected entity {path} needs a separate account entity")
         _need(len(views) == 1 and views[0]["access"] == "projected",
               f"projected entity {path} needs exactly one projected view")
+        _need(not any(_verifier(handler["access"]) for handler in handlers),
+              f"projected entity {path} has a verified handler")
         published = {field["name"]: field for field in views[0]["response"]["fields"]}
         _need(len(entity["fields"]) == len(published)
               and all(published.get(field["name"]) == field for field in entity["fields"]),
@@ -421,7 +436,7 @@ def _render(api, projection):
     row_id = _param("id", "path", _ref("Id"), True)
 
     def add(key, op_id, method, path, status, success, errors, params=(), body=None,
-            session=True, entity=None, security=None):
+            session=True, entity=None, security=None, csrf=True):
         """Add one operation. session covers the cookie and the optional pin."""
         write = method not in ("GET", "HEAD")
         shape = re.sub(r"\{[^}]*\}", "{}", path)
@@ -435,7 +450,7 @@ def _render(api, projection):
             parameters.append(_param("X-Semaprax-Session", "header", _ref("Hex64"),
                                      key in SESSION_REQUIRED or key == "live",
                                      "Session pin from GET /api/session. Not a credential."))
-        if write:
+        if write and csrf:
             parameters.append(_param("X-CSRF-Token", "header", _ref("Hex64"), True,
                                      "Token from GET /api/session/csrf, sent with its seed cookie."))
         codes = {"403", "412", "500", "503", *errors}
@@ -450,7 +465,7 @@ def _render(api, projection):
             number = code.split("-")[0]
             _need(number not in responses, f"response collision {op_id} {number}")
             responses[number] = {"$ref": "#/components/responses/" + code}
-        # Declared routes advertise no policy, row digest or live cursor.
+        # Declared routes omit general policy and live cursor headers.
         if method == "GET" and key != "handler":
             headers = {
                 "X-Semaprax-Require-Create-Ticket": _header({"const": "1"}, "Present when creates require a ticket."),
@@ -622,9 +637,17 @@ def _render(api, projection):
                     "X-Semaprax-If-Row", "header", _ref("Hex64"),
                     description="X-Semaprax-Row from the reviewed detail response. Mandatory under --require-row-guards.")]
                 body = _json(action_inputs(handler["action"], handler["inputs"]))
+            verifier = _verifier(handler["access"])
+            caller = {"session": handler["access"] != "public"}
+            if verifier:
+                errors = [*errors, "401-verified"]
+                if handler["method"] == "POST":
+                    params[-1]["description"] = "Guard from the paired verified GET. Mandatory under --require-row-guards."
+                elif any(h["method"] == "POST" and h["access"] == handler["access"] for h in entity["handlers"]):
+                    success["headers"] = {"X-Semaprax-Row": _header(_ref("Hex64"), "Opaque guard for writable rows.")}
+                caller = {"session": False, "csrf": False, "security": [{"verified." + verifier: []}]}
             operation = add("handler", f"{path}.handlers.{handler['id']}", handler["method"], handler["path"],
-                            200, success, errors, params, body, session=handler["access"] != "public",
-                            entity=entity)
+                            200, success, errors, params, body, entity=entity, **caller)
             operation["x-semaprax-access"]["caller"] = handler["access"]
             operation["x-semaprax-handler"] = {key: handler[key] for key in ("id", "handler", "action")}
 
@@ -714,6 +737,16 @@ def _render(api, projection):
         for name, cookie_name in (
             ("csrfSeed", "csrfSeed"), ("hostCsrfSeed", "__Host-csrfSeed"),
             *((("session", "sid"), ("hostSession", "__Host-sid")) if accounts else ()))}
+    responses = _shared_responses()
+    verifiers = sorted({_verifier(handler["access"]) for handler in declared} - {None})
+    for name in verifiers:
+        security_schemes["verified." + name] = {
+            "type": "http", "scheme": "bearer",
+            "description": f"Credential for the operator-configured verifier {name}. Send it without cookies."}
+    if verifiers:
+        responses["401-verified"] = {
+            "description": "No single credential that the configured verifier accepts for an active account.",
+            "content": _json(_ref("Error"))}
     document = {
         "openapi": "3.1.0",
         "info": {"title": api["module"], "version": api["source_digest"],
@@ -725,7 +758,7 @@ def _render(api, projection):
         "x-semaprax-serving": api["serving"],
         "x-semaprax-runtime-policy": list(RUNTIME_POLICY),
         "paths": document_paths,
-        "components": {"schemas": schemas, "responses": _shared_responses(),
+        "components": {"schemas": schemas, "responses": responses,
                        "securitySchemes": security_schemes},
     }
     for section in ("uploads", "live"):
@@ -736,6 +769,11 @@ def _render(api, projection):
         document["x-semaprax-handlers"] = [
             {key: handler[key] for key in ("id", "handler", "method", "path", "access", "action")}
             for handler in declared]
+    if verifiers:
+        policy = document["x-semaprax-runtime-policy"]
+        policy[:] = [line for line in policy if not line.startswith("With accounts, --setup")]
+        policy.append("Apps with verified routes refuse --setup. Initialize the first account offline.")
+        policy.extend(VERIFIED_POLICY)
     if projected:
         document["x-semaprax-runtime-policy"] += PROJECTED_POLICY
         document["x-semaprax-projected"] = projected

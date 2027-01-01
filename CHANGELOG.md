@@ -1,3 +1,8 @@
+## Web application identity
+
+- Declare [verified Web routes](docs/WEBAPP-VERIFIED-ROUTES-V1.md) for an
+  integration with its own local account, policies and row guards (#4142).
+
 ## Deterministic providers
 
 - Require [fixed time, isolated files or recorded HTTP](docs/DETERMINISTIC-PROVIDERS-V1.md)

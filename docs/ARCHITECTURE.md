@@ -5054,6 +5054,11 @@ Read-only commands live in focused modules such as
 and resolves their handler IDs against classified views and actions after
 default policies bind. The generated schema, graph, API inventory and Rust
 client consume that model. The server owns caller and row authorization.
+For [verified routes](WEBAPP-VERIFIED-ROUTES-V1.md), an explicit operator
+preload supplies a projection-bound identity host. The reference host in
+`scripts/web_identity/host.mjs` checks signed inputs against trusted public
+keys, a generation and a clock. The server checks the local account and
+repeats authorization after reading the body, before an action runs.
 For [projected reads](WEBAPP-ROUTES-V1.md#keep-stored-fields-on-the-server),
 `webapp/publication.rs` retains the executable model in a server-only module
 and builds a client inventory from the declared result fields and action

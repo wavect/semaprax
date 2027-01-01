@@ -46,11 +46,19 @@ pub(super) struct Route {
     pub(super) method: String,
     /// The template, with exactly one `{id}` segment.
     pub(super) path: String,
-    /// `public`, `projected` or `signed-in`.
+    /// `public`, `projected`, `signed-in` or `verified:<name>`.
     pub(super) access: String,
     /// The action's verb, or `None` for a view.
     pub(super) action: Option<String>,
     pub(super) view_fields: Vec<String>,
+}
+
+impl Route {
+    /// Whether the route refuses every session and needs a caller that the
+    /// operator-configured verifier accepts.
+    pub(super) fn verified(&self) -> bool {
+        self.access.starts_with("verified:")
+    }
 }
 
 #[derive(Debug, Default)]

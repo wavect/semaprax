@@ -6,6 +6,7 @@
 // node server.mjs --init-account --data EMPTY_DIR < account.json
 // node server.mjs --check-https --https-origin https://app.example --tls-cert CHAIN.pem --tls-key KEY.pem
 // node server.mjs --https-origin https://app.example --tls-cert CHAIN.pem --tls-key KEY.pem [--host H] [--data DIR]
+// node --import ./identity-host.mjs server.mjs ...   (required to serve an app with verified:<name> routes)
 // node server.mjs --self-test [--data DIR]   (verify the whole app against its schema; exit 0/1)
 // node server.mjs --self-test-offline       (verify pure schema/runtime behavior without IO)
 // With accounts, --setup admits unauthenticated requests as an unrestricted setup user while no account
@@ -80,6 +81,25 @@ if (ALLOW_UPLOADS && !HAS_UPLOADS) usage();
 const { isMultipart, readUpload, STORED_LIMIT } = HAS_UPLOADS ? await import("./uploads.mjs") : {};
 if (HAS_UPLOADS && (SELF || SELF_OFFLINE)) {
   console.error("self-test cannot synthesize uploads; test this application with its own files");
+  process.exit(2);
+}
+// A route with access verified:<name> takes its caller from the verifier
+// that the operator preloaded under that name, never from a session.
+const verifierOf = (route) => route.access.startsWith("verified:") ? route.access.slice(9) : null;
+const VERIFIERS = new Set(entities.flatMap((ent) => (ent.routes || []).map(verifierOf)).filter((name) => name !== null));
+if (VERIFIERS.size && (!ACCOUNT || ![...VERIFIERS].every((name) => /^[a-z][a-z0-9_]{0,31}$/.test(name)))) projectionMismatch();
+if (REQUIRE_ROW_GUARDS && entities.some(({ routes }) => routes?.some((post) =>
+  post.method === "POST" && verifierOf(post) &&
+  !routes.some((get) => get.method === "GET" && get.access === post.access)))) {
+  console.error("verified actions with --require-row-guards need a GET with the same verifier on the same entity");
+  process.exit(2);
+}
+if (VERIFIERS.size && SETUP) {
+  console.error("--setup cannot serve verified routes; create the first account with --init-account");
+  process.exit(2);
+}
+if (VERIFIERS.size && SELF) {
+  console.error("self-test cannot supply a trusted verifier; test this application with its own identity host");
   process.exit(2);
 }
 if ((SELF_PASSWORD || REQUIRE_SESSION_PIN || CLEAR_ON_HIDE) && !ACCOUNT) usage();
@@ -210,11 +230,12 @@ if (SELF_OFFLINE && optionsSeen.size !== 1) usage();
 if (SELF && [...optionsSeen].some((name) => !["self-test", "data"].includes(name))) usage();
 const secure = tlsFlags.some((name) => optionsSeen.has(name));
 if (secure && (SETUP || optionsSeen.has("port") || !tlsFlags.every((name) => optionsSeen.has(name)))) usage();
-if (SETUP || (SHARED && !INIT && !secure)) {
+if (SETUP || ((SHARED || VERIFIERS.size) && !INIT && !secure)) {
   // Never resolve a name for the unrestricted listener.
   if (opt.host === "localhost") opt.host = "127.0.0.1";
   if (opt.host !== "127.0.0.1" && opt.host !== "::1") {
-    console.error(SETUP ? "--setup requires a loopback host (127.0.0.1, ::1 or localhost)" : "shared HTTP requires a loopback host");
+    console.error(SETUP ? "--setup requires a loopback host (127.0.0.1, ::1 or localhost)" :
+      SHARED ? "shared HTTP requires a loopback host" : "verified routes over HTTP require a loopback host");
     usage();
   }
   if (!/^[0-9]+$/.test(opt.port) || Number(opt.port) > 65535) usage();
@@ -278,13 +299,30 @@ function pinAssets() {
   return { hex, files };
 }
 let pinned;
-if (optionsSeen.has("pin-assets") || SHARED) {
+if (optionsSeen.has("pin-assets") || SHARED || VERIFIERS.size) {
   try {
     const checked = verified ?? pinAssets();
     if (optionsSeen.has("pin-assets")) pinned = checked;
   }
   catch { projectionMismatch(); }
 }
+// The operator's trusted module installs its verifier before this file
+// loads. Read it once, before any listener or data directory is opened.
+// Its projection must name the deployment whose files were just checked.
+function identityHost() {
+  try {
+    const host = globalThis[Symbol.for("semaprax.web.identity.v1")];
+    if (host === undefined && !VERIFIERS.size) return null;
+    const { projection, names, resolve } = host;
+    if (VERIFIERS.size && Object.isFrozen(host) && Object.isFrozen(names) && Object.keys(host).sort().join() === "names,projection,resolve" &&
+        projection === S.projectionDigest && typeof resolve === "function" && Array.isArray(names) &&
+        names.length === VERIFIERS.size && new Set(names).size === names.length &&
+        names.every((name) => VERIFIERS.has(name))) return (name, token) => Reflect.apply(resolve, host, [name, token]);
+  } catch { /* never print a host error, which could carry configuration */ }
+  console.error("identity host mismatch; preload one frozen host for this projection and exactly its verified route names");
+  process.exit(2);
+}
+const resolveIdentity = INIT || CHECK_HTTPS ? null : identityHost();
 const LIMIT = 1 << 20;
 // Set up the listener before opening the data directory. An invalid TLS
 // configuration must never mutate state or start an HTTP fallback.
@@ -855,6 +893,37 @@ function matchesSession(req, c) {
   return !!ACCOUNT && typeof value === "string" && /^[0-9a-f]{64}$/.test(value) &&
     crypto.timingSafeEqual(Buffer.from(value, "hex"), Buffer.from(binding(req, c), "hex"));
 }
+// The caller of a verified route, or undefined after answering. Resolve
+// again after every await: keys, claims and accounts can change meanwhile.
+// The caller holds only what the local account row and row policies permit.
+// Never log or return the token, a claim or a verifier's own error.
+const unverified = (res) => void send(res, 401, '{"error":"verified identity required"}', undefined, { "www-authenticate": "Bearer" });
+function verifiedCaller(req, res, name) {
+  const supplied = req.headersDistinct.authorization;
+  const token = supplied?.length === 1 && /^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/.exec(supplied[0])?.[1];
+  // A browser credential beside the token makes the caller ambiguous.
+  if (!token || token.length > 1536 ||
+      ["cookie", "x-csrf-token", sessionHeader].some((header) => req.headers[header] !== undefined)) return unverified(res);
+  let id = null, login;
+  try {
+    const identity = resolveIdentity(name, token);
+    if (identity instanceof Promise) {
+      identity.catch(() => {});
+      throw new Error();
+    }
+    if (identity === null) return unverified(res);
+    const { account } = identity;
+    ({ login } = identity);
+    if (typeof account === "string" && typeof login === "string") id = queryId(account);
+    if (id === null) throw new Error();
+  } catch { return void fail(res, 503, "identity verification unavailable"); }
+  const u = accT.rows.get(id);
+  if (!u || u[ACCOUNT.login] !== login || !allowed(u)) return unverified(res);
+  return { u, free: false };
+}
+// An app with verified routes refuses a token anywhere else, so it can
+// never accompany a session. Other apps keep ignoring this header.
+const strayToken = (req) => VERIFIERS.size > 0 && req.headers.authorization !== undefined;
 // Setup authority and a missing policy never open a projected entity.
 const member = (c, policy, r) => !!c.u && !c.free && !!policy && pass(policy, r, c.u);
 const canR = (c, t, r) => t.published ? true : sealed(t) ? member(c, t.ent.canRead, r)
@@ -1463,11 +1532,18 @@ function page(req, res, t, c) {
 const rowTag = (t, row) => sha(sealed(t)
   ? rt.rowMatchInput(PUBLIC.get(t.ent.path), project(t, row)) : rt.rowMatchInput(t.ent, row));
 
+// A verified GET exposes only the view. Bind its opaque guard to the
+// caller and deployment so hidden values cannot be guessed offline.
+const verifiedTag = (t, row, name, actor) => crypto.createHmac("sha256", sessionSecret)
+  .update(JSON.stringify(["semaprax.webapp.verified-row.v1", S.projectionDigest, name,
+    String(actor), t.ent.path, String(row.id), rowTag(t, row)])).digest("hex");
+
 // This precondition grants no access. Check it only against a
 // readable, writable row, after the last await preceding the mutation.
-function rowChanged(req, res, t, cur, required = false) {
+function rowChanged(req, res, t, cur, required = false, verifier = null, actor = null) {
   const match = req.headers["x-semaprax-if-row"];
-  if (match === undefined ? !required : match === rowTag(t, cur)) return false;
+  if (match === undefined ? !required : match === (verifier
+    ? verifiedTag(t, cur, verifier, actor) : rowTag(t, cur))) return false;
   fail(res, 412, "This row changed. Reload to review the latest values before trying again.");
   return true;
 }
@@ -1609,14 +1685,18 @@ async function api(req, res, parts, c, routed = null) {
   // hidden field. A projected entity gives one answer for all of them.
   const unavailable = () => fail(res, 400, "action unavailable");
   function propose() {
-    const c = who(req);
-    if (!c || !matchesSession(req, c) || actor !== c.u?.id) return fail(res, 401, "sign in required");
+    const verifier = routed && verifierOf(routed);
+    const c = verifier ? verifiedCaller(req, res, verifier) : who(req);
+    if (verifier) {
+      if (!c) return;
+      if (actor !== c.u.id) return unverified(res);
+    } else if (!c || !matchesSession(req, c) || actor !== c.u?.id) return fail(res, 401, "sign in required");
     const cur = hasId ? t.rows.get(id) : null;
     if (!hasId && !canNew(c, t)) return fail(res, 403, `not allowed to create ${t.ent.name}`);
     if (!hasId && ticket !== undefined && !tickets.valid(ticket, t.ent.path, csrf)) return rejectTicket();
     if (hasId && (!cur || !canR(c, t, cur))) return fail(res, 404, `${t.ent.name} ${id} not found`);
     if (hasId && !canW(c, t, cur)) return fail(res, 403, `not allowed to update this ${t.ent.name}`);
-    if ((m === "PUT" || guarded) && rowChanged(req, res, t, cur, guarded)) return;
+    if ((m === "PUT" || guarded) && rowChanged(req, res, t, cur, guarded, verifier, actor)) return;
     if (action) {
       let args;
       if (action.inputs?.length) {
@@ -2031,14 +2111,18 @@ async function declaredRoute(req, res, { matches, id }) {
   const found = matches.find(({ route }) => route.method === req.method);
   if (!found) return send(res, 405, '{"error":"method not allowed"}', undefined,
     { allow: [...new Set(matches.map(({ route }) => route.method))].sort().join(", ") });
+  const { ent, route } = found, read = route.method === "GET", verifier = verifierOf(route);
+  if (!verifier && strayToken(req)) return unverified(res);
   if (!currentStore(res)) return;
   if (req.headers[ticketHeader] !== undefined)
     return fail(res, 400, "Create ticket requires a create or its status check.");
-  const { ent, route } = found, read = route.method === "GET";
   // A public read never consults a session. Its row policy sees no caller,
   // even in setup mode or when the request carries a valid cookie.
   let c = { u: null, free: false };
-  if (!read || route.access !== "public") {
+  if (verifier) {
+    c = verifiedCaller(req, res, verifier);
+    if (!c) return;
+  } else if (!read || route.access !== "public") {
     c = who(req);
     // Setup authority has no account and cannot stand in for a signed-in caller.
     if (!c?.u) return fail(res, 401, "sign in required");
@@ -2048,7 +2132,7 @@ async function declaredRoute(req, res, { matches, id }) {
   if (!read) return api(req, res, [ent.path, id, "actions", route.action], c, route);
   const t = tables.get(ent.path), row = t.rows.get(BigInt(id));
   if (!row || !canR(c, t, row)) return fail(res, 404, `${ent.name} ${id} not found`);
-  // Send only the view. A row digest would also cover its undisclosed fields.
+  // The body is only the view. A row digest also covers undisclosed fields.
   let body;
   try {
     if (ent.projected) {
@@ -2056,12 +2140,17 @@ async function declaredRoute(req, res, { matches, id }) {
       body = JSON.stringify(view);
     } else body = JSON.stringify(ent.view(row));
   } catch { return fail(res, 500, "view unavailable"); }
-  return send(res, 200, body);
+  // A verified caller cannot use the detail GET for its row guard. Give it
+  // the digest only where its own action route already returns the full row.
+  const guard = verifier && !ent.projected && canW(c, t, row) &&
+    ent.routes.some((other) => other.method === "POST" && other.access === route.access);
+  return send(res, 200, body, undefined, guard ? { "X-Semaprax-Row": verifiedTag(t, row, verifier, c.u.id) } : {});
 }
 
 async function dispatch(req, res) {
   const declared = declaredRoutes(req.url);
   if (declared) return declaredRoute(req, res, declared);
+  if (strayToken(req)) return unverified(res);
   let parts;
   try { parts = new URL(req.url, "http://x").pathname.split("/").filter(Boolean).map(decodeURIComponent); } catch { return fail(res, 404, "not found"); }
   if (parts[0] === "api") return route(req, res, parts.slice(1));

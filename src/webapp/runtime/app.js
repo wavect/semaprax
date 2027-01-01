@@ -767,11 +767,15 @@ function rowActions(e, row) {
   if (!e.actions?.length || (!e.projected && !canW(e, row)) || ACC?.entity === e.path) return null;
   // Declared actions require a signed-in account, which setup mode lacks.
   if (SETUP && e.routes?.length) return null;
+  // A browser session can never satisfy a verified route, so do not offer it.
+  const offered = e.actions.filter((action) =>
+    !e.routes?.some((r) => r.action === action.name && r.access.startsWith("verified:")));
+  if (!offered.length) return null;
   const guard = h("input", { type: "checkbox", checked: requireRowGuards || guardActions, disabled: requireRowGuards, autocomplete: "off" });
   guard.addEventListener("change", () => {
     if (!requireRowGuards && guard.isConnected && visible.current()) guardActions = guard.checked;
   });
-  const buttons = e.actions.map((action) => {
+  const buttons = offered.map((action) => {
     const label = action.name[0].toUpperCase() + action.name.slice(1).replaceAll("_", " ");
     const check = (args) => {
       if (e.projected) return "";

@@ -91,6 +91,9 @@ lookup occurs.
 
 ## Verify an external identity before dispatch
 
+For generated Node applications see [verified Web routes](WEBAPP-VERIFIED-ROUTES-V1.md).
+The operator installs that verifier separately from this Rust host.
+
 Use `authentication::identity` when a Rust host accepts a signed identity
 token from a configured external issuer. The host chooses the issuer,
 audience, purpose-specific token type and public keys independently of the

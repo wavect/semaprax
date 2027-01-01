@@ -36,6 +36,15 @@ const PROJECTED_ACTIONS: &str = "  With actions: snapshot(id, status, body, row_
   The resulting client::Snapshot<Row> has row() and guards listed actions only.
 ";
 
+const VERIFIED: &str = "\
+Paths listed with (verified:<name>)
+  Builders return client::Verified<T>. Supply one Authorization: Bearer credential for that operator-configured verifier in your transport. Send no cookie, session pin or CSRF token.
+  Forward source_header() and row_header() if present with method(), path() and body(). Then decode(status, body)? -> T.
+";
+
+const VERIFIED_ACTIONS: &str = "  actions::<verb>::request(id, &Input)? or guarded(id, row:&str, &Input)? -> client::Verified<Row>. row is X-Semaprax-Row from the verified GET for the same ID.
+";
+
 fn fields(out: &mut String, group: &str, members: &[Field]) {
     write!(out, "  {group} {{").unwrap();
     for (i, field) in members.iter().enumerate() {
@@ -141,11 +150,14 @@ fn render(model: &Model, module: &str, digest: &str, reads_only: bool, sessions:
             out.push_str(PROJECTED_ACTIONS);
         }
     }
+    // A verified action has its own builders, so describe these only if used.
     if !reads_only
-        && model
-            .entities
-            .iter()
-            .any(|e| !account(model, e) && !e.action_inputs.is_empty())
+        && model.entities.iter().any(|e| {
+            !account(model, e)
+                && e.action_inputs
+                    .iter()
+                    .any(|(verb, _)| !routes::action(e, verb).is_some_and(|r| r.verified()))
+        })
     {
         out.push_str("  actions::<verb>::request(id, &Input)? -> Row for listed actions\n");
         out.push_str(
@@ -154,6 +166,20 @@ fn render(model: &Model, module: &str, digest: &str, reads_only: bool, sessions:
         if routes::declared(model) {
             out.push_str("  Both builders POST to the path listed with the action. Only guarded sends X-Semaprax-If-Row.\n");
         }
+    }
+    let verified = |action: bool| {
+        model
+            .entities
+            .iter()
+            .flat_map(|e| &e.routes)
+            .any(|route| route.verified() && route.action.is_some() == action)
+    };
+    let verified_actions = !reads_only && verified(true);
+    if verified_actions || verified(false) {
+        out.push_str(VERIFIED);
+    }
+    if verified_actions {
+        out.push_str(VERIFIED_ACTIONS);
     }
     for (name, cases) in exposed_enums(model, !reads_only) {
         let cases = cases.iter().map(|case| ident(case)).collect::<Vec<_>>();

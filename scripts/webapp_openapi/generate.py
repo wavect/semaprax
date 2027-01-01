@@ -70,10 +70,21 @@ def check_handlers(api, doc):
                     for methods in doc["paths"].values() for operation in methods.values())
     if published != len(declared):
         raise ValueError("unexpected handler")
+    verifiers = set()
     for handler in declared:
         operation = doc["paths"][handler["path"]][handler["method"].lower()]
         security = []
-        if handler["access"] != "public":
+        if handler["access"].startswith("verified:"):
+            # A browser credential must never be an alternative here.
+            scheme = "verified." + handler["access"].removeprefix("verified:")
+            verifiers.add(scheme)
+            security = [{scheme: []}]
+            names = {parameter["name"] for parameter in operation["parameters"]}
+            if (names & {"X-CSRF-Token", "X-Semaprax-Session"}
+                    or operation["responses"].get("401")
+                    != {"$ref": "#/components/responses/401-verified"}):
+                raise ValueError("verified handler accepts browser credentials")
+        elif handler["access"] != "public":
             security = [{"session": []}, {"hostSession": []}]
             if handler["method"] != "GET":
                 security = [{"session": [], "csrfSeed": []}, {"hostSession": [], "hostCsrfSeed": []}]
@@ -82,6 +93,11 @@ def check_handlers(api, doc):
                 or operation.get("x-semaprax-handler")
                 != {key: handler[key] for key in ("id", "handler", "action")}):
             raise ValueError("handler access or identity changed")
+    schemes = {name: scheme for name, scheme in doc["components"]["securitySchemes"].items()
+               if name.startswith("verified.")}
+    if set(schemes) != verifiers or any(
+            (scheme["type"], scheme["scheme"]) != ("http", "bearer") for scheme in schemes.values()):
+        raise ValueError("verifier inventory changed")
 
 
 def check_projected(api, doc):

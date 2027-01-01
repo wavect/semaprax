@@ -286,6 +286,14 @@ pub(super) fn render(model: &Model, module: &str, digest: &str, scoped: bool) ->
             "max_body_bytes":1048576
         }
     });
+    if model
+        .entities
+        .iter()
+        .flat_map(|e| &e.routes)
+        .any(|r| r.verified())
+    {
+        contract["authority"]["authentication"] = json!("session_cookie_or_verified_bearer");
+    }
     if model.has_uploads() {
         contract["uploads"] = json!({
             "enabled_by":"--allow-uploads","disabled":403,

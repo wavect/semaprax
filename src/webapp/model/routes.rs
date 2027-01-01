@@ -7,9 +7,10 @@ use std::collections::{BTreeMap, BTreeSet};
 
 const RECORD: &str = "WebRoute";
 const PREFIX: &str = "route_";
+const VERIFIED: &str = "verified:";
 const FIELDS: [&str; 4] = ["handler", "method", "path", "access"];
 
-const HELP: &str = "use `record WebRoute { handler: string, method: string, path: string, access: string }` and a pure zero-argument route_<name> function with its own @id, returning a direct WebRoute literal of string constants: handler is the explicit @id of an <entity>_view (GET) or <entity>_action_<verb> (POST), path is like /catalog/{id}, access is public or projected (GET only), or signed-in; once any route is declared, every action needs exactly one";
+const HELP: &str = "use `record WebRoute { handler: string, method: string, path: string, access: string }` and a pure zero-argument route_<name> function with its own @id, returning a direct WebRoute literal of string constants: handler is the explicit @id of an <entity>_view (GET) or <entity>_action_<verb> (POST), path is like /catalog/{id}, access is public or projected (GET only), signed-in, or verified:<name> for a verifier the operator configures; once any route is declared, every action needs exactly one";
 
 /// One checked `route_<name>` literal, before its handler is resolved.
 pub(super) struct Declaration<'p> {
@@ -135,11 +136,35 @@ fn declaration(function: &Function) -> Result<Declaration<'_>, Vec<Diagnostic>> 
     }
     match (route.access, route.method) {
         ("signed-in", _) | ("public" | "projected", "GET") => {}
-        ("public" | "projected", _) => return Err(invalid("a POST route must be signed-in")),
-        _ => return Err(invalid("access must be public, projected or signed-in")),
+        ("public" | "projected", _) => {
+            return Err(invalid("a POST route must be signed-in or verified:<name>"))
+        }
+        (access, _) => match access.strip_prefix(VERIFIED) {
+            Some(name) if verifier_name(name) => {}
+            Some(_) => {
+                return Err(invalid(
+                    "a verifier name must start with a lowercase letter and use at most 32 lowercase letters, digits or underscores",
+                ))
+            }
+            None => {
+                return Err(invalid(
+                    "access must be public, projected, signed-in or verified:<name>",
+                ))
+            }
+        },
     }
     path(route.path).map_err(invalid)?;
     Ok(route)
+}
+
+/// The name only selects a verifier that the operator configures. It is not
+/// an issuer, a credential or a grant.
+fn verifier_name(name: &str) -> bool {
+    name.len() <= 32
+        && name.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
+        && name
+            .bytes()
+            .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
 }
 
 /// Literal segments start with a letter and row IDs with a digit, so two
@@ -218,14 +243,22 @@ fn check_publication(entity: &Entity, entities: &[Entity]) -> Result<(), &'stati
     Ok(())
 }
 
-/// The custom path of an action, for the plain-text listing.
+/// The custom path of an action, for the plain-text listing. A verified
+/// action also names its access, since the listing's default is sign-in.
 pub(super) fn action_path(routes: &[Declaration], function: &Function) -> Option<String> {
     routes
         .iter()
         .find(|r| {
             r.method == "POST" && function.explicit_id && r.handler == function.stable_id.as_str()
         })
-        .map(|r| r.path.replace("{id}", "<id>"))
+        .map(|r| {
+            let path = r.path.replace("{id}", "<id>");
+            if r.access.starts_with(VERIFIED) {
+                format!("{path} {}", r.access)
+            } else {
+                path
+            }
+        })
 }
 
 /// Resolve every handler, then attach the routes in declaration order.
@@ -280,7 +313,15 @@ pub(super) fn bind(
             continue;
         }
         if route.access != "public" && account.is_none() {
-            invalid("signed-in access needs an `<entity>_account` function");
+            invalid("signed-in, projected and verified access need an `<entity>_account` function");
+            continue;
+        }
+        if route.access.starts_with(VERIFIED)
+            && classified
+                .iter()
+                .any(|(f, owner, ..)| owner == index && projects(routes, f))
+        {
+            invalid("a projected entity does not support verified access");
             continue;
         }
         if route.access == "public" && reads_account[*index] {

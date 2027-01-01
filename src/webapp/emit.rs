@@ -182,7 +182,10 @@ pub(super) fn api(model: &Model) -> String {
     out.push_str(
         "window: append &labels=page for readable labels of displayed references on this page\n",
     );
-    if model.entities.iter().any(|e| !e.routes.is_empty()) {
+    let mut declared = model.entities.iter().flat_map(|e| &e.routes);
+    if declared.any(|route| route.verified()) {
+        out.push_str("Paths listed with verified:<name> accept one Authorization: Bearer credential for the verifier the operator configures under that name. Send no cookie, session pin or CSRF token. The mapped account keeps its ordinary read and write policies. Other declared action paths require sign-in. Every declared action accepts X-Semaprax-If-Row.\n");
+    } else if model.entities.iter().any(|e| !e.routes.is_empty()) {
         out.push_str("Declared action paths require sign-in and accept X-Semaprax-If-Row from the detail GET.\n");
     } else if model.entities.iter().any(|e| !e.action_inputs.is_empty()) {
         out.push_str("actions: append /guarded to a listed POST path to require X-Semaprax-If-Row from the detail GET's X-Semaprax-Row\n");

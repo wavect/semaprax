@@ -98,11 +98,16 @@ receives its row fields and declared `input_*` values. It cannot take a
 caller identity from the request. The server checks authorization again
 after reading the request body.
 
-Use the same deployment pins, session pin, cookies and CSRF token as for
+Use [`verified:<name>`](WEBAPP-VERIFIED-ROUTES-V1.md) for a GET or POST
+that requires an operator-provided external identity. These routes refuse
+browser credentials. With row guards required, pair each verified action
+with a view on the same entity and verifier.
+
+For session routes, use the same deployment pins, session pin, cookies and CSRF token as for
 the [generated client](WEBAPP-CLIENT-V1.md). For a conditional action,
 read `X-Semaprax-Row` from the ordinary detail GET and send it as
 `X-Semaprax-If-Row` to the declared path. The header is mandatory with
-`--require-row-guards`. A view response omits the row digest.
+`--require-row-guards`. A session or public view omits the row digest.
 
 | Status | Example |
 | --- | --- |
@@ -120,7 +125,7 @@ Malformed route declarations normally produce `SPX-WA109`. Ordinary
 type and shape errors can precede route validation. A valid route grants
 no new effects. This version supports single-row views and actions on the
 generated Node server. It does not expose arbitrary functions, collections,
-custom authentication providers or streaming responses.
+token issuance or streaming responses.
 
 ## Inspect and test
 

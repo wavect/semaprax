@@ -83,6 +83,78 @@ def verify(compiler, root):
         out = root / "refused"
         invoke("webapp", source, "-o", out, refusal="SPX-WA109")
         assert not out.exists()
+
+    signed_in, partner = 'access: "signed-in"', 'access: "verified:partner"'
+    action = '"/tasks/{id}/add", '
+
+    def refused(text, reason):
+        source.write_text(text)
+        out = root / "refused"
+        invoke("webapp", source, "-o", out, refusal="SPX-WA109")
+        invoke("webapp", source, "-o", out, refusal=reason)
+        assert not out.exists()
+
+    assert action + signed_in in original
+    for name in ("", "Partner", "1partner", "_partner", "a-b", "a b", "a:b", "a" * 33):
+        refused(
+            original.replace(action + signed_in, f'{action}access: "verified:{name}"'),
+            "a verifier name must start with a lowercase letter",
+        )
+    for access in ("verified", "Verified:partner", " verified:partner"):
+        refused(
+            original.replace(action + signed_in, f'{action}access: "{access}"'),
+            "access must be public, projected, signed-in or verified:<name>",
+        )
+    # Without accounts, no verified identity can map to a local caller.
+    account_blocks = tuple(
+        f'@id("routes.{name}")'
+        for name in ("member.account", "member.can_write", "task.can_read", "task.can_write")
+    )
+    blocks = original.split("\n\n")
+    kept = [block for block in blocks if not block.startswith(account_blocks)]
+    assert len(blocks) - len(kept) == len(account_blocks)
+    refused(
+        "\n\n".join(kept).replace(signed_in, partner),
+        "verified access need an `<entity>_account` function",
+    )
+    projected = fixture.with_name("projected.spx").read_text()
+    assert signed_in in projected
+    refused(
+        projected.replace(signed_in, partner),
+        "a projected entity does not support verified access",
+    )
+
+    # One entity mixes a session view with a verified action, then both verified.
+    longest = "a" * 32
+    for text, name, view_access in (
+        (original.replace(action + signed_in, action + partner), "partner", "signed-in"),
+        (
+            original.replace(signed_in, f'access: "verified:{longest}"'),
+            longest,
+            f"verified:{longest}",
+        ),
+    ):
+        source.write_text(text)
+        folder = root / f"verified-{name}"
+        projections_of = json.loads(invoke("webapp", source, "--api", "--json"))
+        task = next(e for e in projections_of["entities"] if e["path"] == "task")
+        access = {r["method"]: r["access"] for r in task["handlers"]}
+        assert access == {"GET": view_access, "POST": f"verified:{name}"}
+        assert json.loads(invoke("webapp", source, "--graph"))["web_handlers"]["task"] == task["handlers"]
+        assert f"/tasks/<id>/add verified:{name}" in invoke("webapp", source, "--api")
+        invoke("webapp", source, "-o", folder)
+        invoke("webapp", source, "--verify-site", folder)
+        assert f'"verified:{name}"' in (folder / "schema.js").read_text()
+        client = invoke("webapp", source, "--rust-client", "--sessions")
+        assert "Result<client::Verified<Row>, client::Error>" in client
+        assert "__spx_routed_action" not in client
+        assert "pub fn guarded(id: i64, row: &str, input: &Input)" in client
+        assert "pub fn row_header(&self)" in client
+        assert ("client::verified_view::<View>" in client) == (view_access != "signed-in")
+        reader = invoke("webapp", source, "--rust-client", "--read-only")
+        assert "verified_action" not in reader
+    source.write_text(original)
+    assert "Verified" not in invoke("webapp", source, "--rust-client")
     print("Web routes, policy changes, graph, clients and refused publication passed")
 
 

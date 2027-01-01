@@ -172,3 +172,9 @@ for a source or a project. Its `--print` form never writes, and
 `--print --json` prints one document for all selected sources.
 `check --readable` is the [read-only check](CANONICAL-COMMENTS-V1.md#check-the-readable-layout)
 of a project in that layout.
+
+## Text growth advice
+
+`check <file|project> --lint --prepends [--json]` lists possible repeated
+copies of a growing text. [Lint v1](LINT-V1.md#repeated-text-prepends)
+defines the routes, findings and limits of this optional advice.

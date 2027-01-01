@@ -520,6 +520,46 @@ With `--json` the report is one `semaprax.frame-advice.v1` object with
 At most 64 calls are shown, sorted by path and place. A Project and a file with
 imports are read [as below](#projects-and-files-with-imports).
 
+## Repeated text prepends
+
+```sh
+semaprax check example.spx --lint --prepends
+semaprax check examples/json-column --lint --prepends --json
+```
+
+A loop that assigns `text = piece + text` can copy all of the accumulated
+text on every pass. A recursive call such as `build(n - 1, piece + text)`
+has the same cost when it carries `text` in the corresponding parameter.
+For a fixed prefix of *w* bytes added *n* times to an initially empty
+string, copying the previous result each time costs *w × n × (n − 1) / 2*
+bytes. If the pieces can be visited in reverse order, appending may avoid
+those copies. Preserve the order of effects and failures.
+
+The command checks source without executing it or applying edits. It
+recognizes `+` and `string_concat` on resolved bindings. It follows joins,
+block results and branches in the assigned or passed expression. A fresh
+local declared inside the loop starts over on each pass. A possible reset
+of the binding anywhere in the loop, including a nested loop, suppresses
+the advice for that loop. A direct self call that may replace the parameter
+also suppresses the advice for that parameter. Conditional resets can
+therefore hide growth on another path.
+
+The check cannot infer trip counts or actual prefix sizes. It skips empty
+literal prefixes, left-hand appends, field updates, aliases through
+intermediate bindings, mutual recursion and closure bodies. Bounded cases
+can be intentional. See the [measurements and JSON column example](../benchmarks/cross-language-v1/ailang/prepends/README.md).
+
+The JSON object `semaprax.prepend-advice.v1` identifies the checked
+`revision` and lists up to 64 `sites` in path and source order. Each site
+names the declaring `function`, the resolved `binding` and its source
+`name`, the `path`, the `kind` (`loop` or `recursion`), the declaration
+span `declared` and the join span `location`. The two spans give zero-based
+byte offsets `start` and exclusive `end`, plus one-based `line` and
+`column`. Count a generic site once across its checked instances. Both
+output forms give `total`, `shown` and `omitted`. A site that cannot be
+placed back into its original Project source counts as omitted.
+Ordinary diagnostics take precedence, including `SPX-T209` for shadowing.
+
 ## In an editor
 
 The [language server](LANGUAGE-SERVER-V1.md) shows the same warnings while you

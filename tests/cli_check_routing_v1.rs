@@ -1276,6 +1276,8 @@ mod lint_input;
 mod lint_joined;
 #[path = "cli_check_routing_v1/lint_names.rs"]
 mod lint_names;
+#[path = "cli_check_routing_v1/lint_prepends.rs"]
+mod lint_prepends;
 #[path = "cli_check_routing_v1/lint_project.rs"]
 mod lint_project;
 #[path = "cli_check_routing_v1/lint_rename.rs"]

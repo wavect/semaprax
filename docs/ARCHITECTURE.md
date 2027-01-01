@@ -685,7 +685,12 @@ opt-in [contract trace](INTERPRETER-V1.md#optional-contract-trace) worker.
 during an ordinary single-file interpretation. Its events include restarts
 of a reused frame. For static [frame advice](LINT-V1.md#self-calls-that-keep-a-frame),
 `src/cli_driver/lint/frames.rs` uses the same `src/hir/self_tail.rs`
-classification as the engines.
+classification as the engines. The frame report and
+[prepend advice](LINT-V1.md#repeated-text-prepends) share the checked
+source and Project loader in `src/cli_driver/lint/advice.rs`.
+`lint/prepend_sites.rs` follows resolved binding identities through loops
+and self calls. `lint/prepends.rs` maps findings to their original files
+and limits output after duplicate generic sites have been removed.
 [Failure locations](INTERPRETER-V1.md#locate-a-failed-contract) use that
 same evaluator. `src/interpreter/failure_site.rs` checks the failing frame
 against the observed status and converts the retained span to byte and

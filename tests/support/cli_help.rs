@@ -27,6 +27,7 @@ const CHECK_LINES: &[&str] = &[
     "semaprax check <file|project> --lint [--json]\n",
     "semaprax check <file|project> --lint --fatal-warnings [--json]\n",
     "semaprax check <file|project> --lint --frames [--json]\n",
+    "semaprax check <file|project> --lint --prepends [--json]\n",
     "semaprax check <file> --lint --fix-plan [--json]\n",
     "semaprax check <file> --lint --fix-preview <source-sha256>\n",
     "semaprax check <file> --lint --review [--brief] --json\n",

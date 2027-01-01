@@ -12,6 +12,8 @@ use semaprax::project::CheckedModule;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+#[path = "lint/advice.rs"]
+mod advice;
 #[path = "lint/arguments.rs"]
 mod arguments;
 #[path = "lint/arms.rs"]
@@ -38,6 +40,10 @@ mod frames;
 mod measure;
 #[path = "lint/names.rs"]
 mod names;
+#[path = "lint/prepend_sites.rs"]
+mod prepend_sites;
+#[path = "lint/prepends.rs"]
+mod prepends;
 #[path = "lint/project.rs"]
 mod project;
 #[path = "lint/repair.rs"]
@@ -122,6 +128,7 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
         flags = &flags[..flags.len() - 1];
     }
     let fatal = match flags {
+        [flag] if flag == "--prepends" => return prepends::run(path, manifest, json),
         [flag] if flag == "--frames" => return frames::run(path, manifest, json),
         [] if manifest => return project::run(path, None, json, false),
         [flag] if manifest && flag == "--fatal-warnings" => {

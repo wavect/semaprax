@@ -3360,7 +3360,12 @@ pool scoped to the current invocation.
 edges in graph and bounded context facts.
 
 `src/structured_tasks.rs` owns the bounded Rust scoped-thread runtime and its
-invocation-owned HTTPS task adapter. A provider moves into one lexical task,
+invocation-owned HTTPS task adapter. The [scoped mailbox](SCOPED-MAILBOX-V1.md)
+in `src/structured_tasks/mailbox.rs` serializes accepted messages and
+commits only a successful checked reducer result. Its handler module
+selects a pure export from a retained Project revision.
+
+For HTTPS, a provider moves into one lexical task,
 settles exactly once on every exit path, and publishes a typed result only
 after settlement. Pre-start cancellation prevents transport; started blocking
 I/O drains, and a late response is discarded against a bounded caller-selected

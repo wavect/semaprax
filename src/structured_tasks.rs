@@ -7,6 +7,8 @@
 
 #![forbid(unsafe_code)]
 
+pub mod mailbox;
+
 use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};

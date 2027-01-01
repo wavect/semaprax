@@ -1,3 +1,8 @@
+## Scoped mailboxes
+
+- [Supervise a checked Project reducer](docs/SCOPED-MAILBOX-V1.md)
+  from Rust with bounded queues, restart limits and replay (#4158).
+
 ## Async Rust workflows
 
 - [Chain checked calls from Rust](docs/PROJECT-SOURCE-LOCAL-FUTURE-V1.md#chain-checked-calls-from-rust)

@@ -44,6 +44,8 @@ mod full_toolchain;
 mod image_project;
 #[path = "support/law_fixture.rs"]
 mod law_fixture;
+#[path = "project/mailbox.rs"]
+mod mailbox;
 #[path = "support/native_probe.rs"]
 mod native_probe;
 #[path = "support/native_project.rs"]

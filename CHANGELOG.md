@@ -3,6 +3,8 @@
 - Publish [small binary tables and templates](docs/PACKAGE-PUBLISH-V1.md#publish-a-data-package)
   with `publish-assets`. Import their checked accessors from a locked dependency
   for offline use in the interpreter, native code and Web builds (#4077).
+- Reuse the checked package program for [bounded native projection](docs/PACKAGE-REPORT-V2.md#native-projection-cost).
+  Small lookup tables that exhausted the native sink now install (#4118).
 
 ## Public HTTPS destinations
 

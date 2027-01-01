@@ -247,6 +247,63 @@ fn main() -> i64 {
         self.spx("run", version, success=False)
         self.assertFalse(subject.exists())
 
+    def test_native_table_projection(self):
+        # A balanced 32-word table used to exhaust the native target sink
+        # while rebuilding a package. Exercise every byte, including high bits.
+        def tree(start, count):
+            if count == 1:
+                return str(int.from_bytes(bytes(range(8*start, 8*start+8)), "little", signed=True))
+            half = count // 2
+            left, right = tree(start, half), tree(start+half, half)
+            return f"if word < {start+half} {{ {left} }} else {{ {right} }}"
+
+        table = self.source("table.spx", """module vendor.math;
+@id("vendor.math.asset_weights_len")
+fn asset_weights_len() -> i64 { 256 }
+@id("vendor.math.asset_weights_words_0")
+fn asset_weights_words_0(word: i64) -> i64 { TREE }
+@id("vendor.math.asset_weights_byte")
+fn asset_weights_byte(index: i64) -> i64 {
+    if index < 0 || index >= 256 { -1 } else {
+        let word = index / 8;
+        let bits = asset_weights_words_0(word);
+        i64_bit_and(i64_ushr(bits, index % 8 * 8), 255)
+    }
+}
+@id("vendor.math.test_asset_weights")
+fn test_asset_weights() -> i64 {
+    if asset_weights_len() == 256 && asset_weights_byte(-1) == -1 &&
+        asset_weights_byte(256) == -1 && asset_weights_byte(0) == 0 &&
+        asset_weights_byte(255) == 255 { 0 } else { 1 }
+}
+@id("vendor.math.main") fn main() -> i64 { 0 }
+""".replace("TREE", tree(0, 32)))
+        self.assertEqual(self.publish(table)["status"], "published")
+        pin = self.snapshot("catalog")["pin"]
+        shutil.copytree(self.producer / "catalog", self.consumer / "catalog")
+        self.project("""module consumer.app;
+use function @id("vendor.math.asset_weights_byte") from vendor.math as lookup;
+@id("consumer.main")
+fn main() -> i64 {
+    let mut i = 0;
+    while i < 256 && lookup(i) == i {
+        i = i + 1;
+        0
+    }
+    if lookup(-1) == -1 && lookup(256) == -1 { i } else { -1 }
+}
+""")
+        self.install("1.0.0", "installed", "catalog", pin)
+        self.spx("lock", "installed", "--verify")
+        for flags in [(), ("--native",)]:
+            self.assertEqual(self.spx("run", "installed", *flags).stdout, b"256\n")
+        self.spx("build", "installed", "--target", "web", "-o", "site")
+        if os.environ.get("SEMAPRAX_PLAYWRIGHT"):
+            subprocess.run(
+                [NODE, SCRIPT.with_name("test-package-assets.cjs"), self.consumer / "site", "256"],
+                check=True, timeout=60,
+            )
+
     def test_quality_reports_the_same_checked_sites_without_running_tests(self):
         def inspect(path, target, human=False):
             args = [sys.executable, "-IB", SCRIPT, "quality", "--compiler", SPX,

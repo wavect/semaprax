@@ -57,6 +57,40 @@ execution authority. `available` records only deterministic compiler
 projection. Contract facts are structural identities, not implication proofs.
 Compatibility classification is intentionally not part of this stage.
 
+### Native projection cost
+
+Package v2 reuses the resolved subject it just checked. Native generation
+runs complete staged validation and retains a receipt tied to that immutable
+program. As on the Wasm path, cleanup replay has its own existing scratch
+and work bounds. The native sink still charges intermediate emission work
+and output against 16 MiB. The emitter retains source contract labels and
+checks the import boundary. Raw HIR callers retain their original validation
+accounting. A target that previously reported `projection_limit_exceeded`
+may now report `available`. Regenerate affected beta reports and dependent
+locks from approved source because replay compares the exact envelope.
+
+The [focused comparison](../tests/offline_package/native_projection.rs)
+uses a balanced table of signed little-endian words. Both paths start with
+the same parsed program and resolved HIR. The previous path also resolves
+it again during emission. Each row is one local macOS development-build
+observation with `unstable-workflow-profiling`. Times include checking the
+returned C against an independently emitted reference.
+
+| Words | Reference C bytes | Previous sink charge | Staged sink charge | Previous ms | Staged ms |
+| ---: | ---: | ---: | ---: | ---: | ---: |
+| 8 | 42,169 | 11,992,043 | 128,228 | 32.31 | 15.64 |
+| 16 | 45,429 | 12,978,118 | 143,922 | 37.96 | 18.68 |
+| 32 | 56,496 | 16,775,178 before refusal | 174,627 | 50.94 | 30.19 |
+| 64 | 76,189 | 16,773,847 before refusal | 232,545 | 79.88 | 51.76 |
+
+A refused projection has no C result. Charges measure cumulative work on
+the sink, excluding the separate replay ledger. They do not measure peak
+memory. Every successful projection matched the reference bytes. The
+32-word case succeeded at exactly 174,627 charged bytes and refused one
+byte below. The [package test](../scripts/test-package-publish.py) checks
+each of the 256 positions and both invalid indexes through an installed
+consumer on the interpreter, native code and Web.
+
 ## Evidence state
 
 Focused evidence is authored for source-bound replay, source/semantic

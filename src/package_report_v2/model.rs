@@ -61,7 +61,7 @@ pub(super) fn target_proofs(program: &Program, resolved: &ResolvedProgram) -> [T
             "native64",
             "production_c11_projection",
             has_export_candidate,
-            || codegen::emit_c(program).map(|_| ()),
+            || codegen::CandidateNative::emit_package(program, resolved).map(drop),
         ),
         target_projection(
             "wasm32",

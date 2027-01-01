@@ -17,6 +17,8 @@ use crate::{bounded_output, format, graph, hir, parse, patch, verify};
 
 mod contract;
 mod model;
+#[cfg(feature = "unstable-workflow-profiling")]
+pub mod projection_probe;
 mod wire;
 
 pub const SCHEMA: &str = "semaprax.semantic-package-report.v2";

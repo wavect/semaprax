@@ -28,6 +28,9 @@ mod linked_scalar_wasm_build;
 mod lock;
 #[path = "offline_package/multi_source_capsule.rs"]
 mod multi_source_capsule;
+#[cfg(feature = "unstable-workflow-profiling")]
+#[path = "offline_package/native_projection.rs"]
+mod native_projection;
 #[cfg(any(target_os = "linux", target_vendor = "apple"))]
 #[path = "offline_package/package_advisory.rs"]
 mod package_advisory;

@@ -143,10 +143,33 @@ impl<'a> CandidateNative<'a> {
         &self.validated
     }
     pub(crate) fn emit(self) -> Result<String, Diagnostic> {
+        self.emit_with_labels(&HashMap::new())
+    }
+
+    /// The report already resolved this exact parsed subject. Preserve the
+    /// source emitter's import refusal, closure rewrite and contract text.
+    pub(crate) fn emit_package(
+        source: &crate::ast::Program,
+        resolved: &'a ResolvedProgram,
+    ) -> Result<String, Diagnostic> {
+        crate::build_refusal::refuse_parsed_rust_imports(source, "SPX-B103", "native")?;
+        if let Some(rewritten) = hir::closure::desugar_owning_closures(source) {
+            let lowered =
+                hir::resolve(&rewritten).map_err(super::super::first_backend_diagnostic)?;
+            return CandidateNative::prepare(&lowered)?
+                .emit_with_labels(&super::super::contract_labels(&rewritten, &lowered));
+        }
+        Self::prepare(resolved)?.emit_with_labels(&super::super::contract_labels(source, resolved))
+    }
+
+    fn emit_with_labels(
+        self,
+        labels: &HashMap<ExpressionId, String>,
+    ) -> Result<String, Diagnostic> {
         let validated = native_resource::OrdinaryValidatedProgram::from_validated(self.validated);
         let result = emit_hir_c_with_validated_kind(
             validated.program(),
-            &HashMap::new(),
+            labels,
             NativeOutputProfile::Legacy,
             None,
             None,

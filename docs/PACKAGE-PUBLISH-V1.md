@@ -209,9 +209,10 @@ Local filenames are absent from the subject.
   dots or spaces. Names must remain distinct after Unicode case folding.
 - The input limits are 4,096 bytes per entry and 8,192 in total. The
   ordinary compiler budgets also apply. Publication requires available
-  native64 and wasm32 projections. On the tested compiler a 4,096-byte
-  table reached the native projection limit ([#4118](https://github.com/wavect/semaprax/issues/4118)).
-  Keep tables small and check the intended consumer on each target.
+  native64 and wasm32 projections. After the [native projection
+  fix](PACKAGE-REPORT-V2.md#native-projection-cost), a 4,096-byte table
+  passed both subject projections locally. The end-to-end consumer test
+  below covers 265 bytes. Check the intended consumer on each target.
 
 ### Local asset measurements
 

@@ -1,0 +1,155 @@
+module bench.record_reduction;
+
+permit { process.args.read, process.stdout.write }
+
+@id("reduction.order")
+record Order {
+    @id("reduction.order.kind")
+    kind: i64,
+    @id("reduction.order.quantity")
+    quantity: i64,
+    @id("reduction.order.price")
+    price: i64,
+}
+
+@id("reduction.totals")
+record Totals {
+    @id("reduction.totals.amount")
+    amount: i64,
+    @id("reduction.totals.billed")
+    billed: i64,
+}
+
+@id("reduction.charge")
+variant Charge {
+    @id("reduction.charge.flat")
+    Flat {
+        @id("reduction.charge.flat.amount")
+        amount: i64,
+    },
+    @id("reduction.charge.bulk")
+    Bulk {
+        @id("reduction.charge.bulk.amount")
+        amount: i64,
+        @id("reduction.charge.bulk.divisor")
+        divisor: i64,
+    },
+    @id("reduction.charge.waived")
+    Waived,
+}
+
+// `quantity > 0` must be tested first: it protects the division.
+@id("reduction.classify")
+fn classify(kind: i64, quantity: i64, price: i64) -> Charge
+{
+    if kind == 2 {
+        Charge::Waived {}
+    } else if kind == 1 && quantity > 0 && 1000 / quantity < 400 {
+        Charge::Bulk { amount: quantity * price, divisor: 10 }
+    } else {
+        Charge::Flat { amount: quantity * price }
+    }
+}
+
+@id("reduction.charge_of")
+fn charge_of(kind: i64, quantity: i64, price: i64) -> i64
+{
+    match classify(kind, quantity, price) {
+        Charge::Flat { amount: whole } => whole,
+        Charge::Bulk { amount: full, divisor: part } => full - full / part,
+        Charge::Waived {} => 0,
+    }
+}
+
+// Scenarios: 0 generated, 1 zero quantities, 2 the sum overflows at row 1,
+// 3 the sum overflows at row 1 and the last transform overflows as well.
+@id("reduction.orders")
+fn orders(scenario: i64, count: usize) -> Vec<Order>
+{
+    let mut made = vec_with_capacity<Order>(count);
+    let huge = 5000000000000000000;
+    let mut seed = 7;
+    for i in 0usize..count {
+        seed = (seed * 1103 + 12345) % 1000003;
+        let last = scenario == 3 && i + 1usize == count;
+        let high = last || (scenario >= 2 && i < 2usize);
+        let low = scenario == 2 && i == 2usize;
+        let kind = if scenario == 0 { seed % 3 } else if scenario == 1 { 1 } else { 0 };
+        let quantity = if scenario == 0 { seed / 3 % 8 } else if scenario == 1 { 0 } else if last { 4 } else { 1 };
+        let price = if scenario == 0 { seed / 24 % 1000 } else if high { huge } else if low { 0 - huge } else { 5 };
+        made = vec_push<Order>(made, Order { kind: kind, quantity: quantity, price: price });
+    }
+    made
+}
+
+// kernel begins
+@id("reduction.fits")
+fn fits(total: i64, amount: i64) -> bool
+{
+    if amount < 0 {
+        total >= -9223372036854775808 - amount
+    } else {
+        total <= 9223372036854775807 - amount
+    }
+}
+
+// The pass of `fused.spx` written by hand: the same transform is called
+// directly, and a sum that would overflow is held back in the same way.
+@id("reduction.kernel")
+fn kernel(rows: borrow Vec<Order>) -> Totals
+{
+    let count = vec_len<Order>(rows);
+    let mut total = 0;
+    let mut billed = 0;
+    let mut held = 0;
+    let mut full = false;
+    let mut index = 0usize;
+    while index < count {
+        let order = vec_get<Order>(rows, index);
+        let amount = charge_of(order.kind, order.quantity, order.price);
+        if !full {
+            if fits(total, amount) {
+                total += amount;
+                if order.quantity > 0 && amount > 0 { billed += 1; }
+            } else {
+                held = amount;
+                full = true;
+            }
+        }
+        index += 1usize;
+    }
+    Totals { amount: total + held, billed: billed }
+}
+// kernel ends
+
+@id("reduction.number")
+fn number(index: usize) -> i64
+{
+    match arg_i64(index) { Some(n) => n, None => -1, }
+}
+
+// Arguments: scenario, rows, rounds. Prints the amount and the billed rows.
+@id("app.main")
+fn main() -> i64
+{
+    let scenario = number(0usize);
+    let count = number(1usize);
+    let rounds = number(2usize);
+    if scenario < 0 || scenario > 3 || count < 0 || count > 1048576 || rounds < 1 || rounds > 1000000 {
+        2
+    } else if count * rounds > 1000000000 {
+        2
+    } else {
+        let rows = orders(scenario, usize_from_i64(count));
+        let first = kernel(rows);
+        let mut stable = true;
+        for turn in 1..rounds {
+            let next = kernel(rows);
+            stable = stable && next.amount == first.amount && next.billed == first.billed;
+        }
+        let amount = first.amount;
+        let billed = first.billed;
+        println("{amount} {billed}");
+        if stable { 0 } else { 3 }
+    }
+}

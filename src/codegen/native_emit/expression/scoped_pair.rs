@@ -115,15 +115,13 @@ pub(super) fn fold_layout(
             && expr.ownership == hir::OwnershipMode::Value
             && matches!(&expr.kind, E::Place(place) if place.root == *id && place.projections.is_empty())
     };
-    let literal = |expr: &ResolvedExpr| match expr.kind {
-        E::Int(n)
-            if expr.ty == ResolvedType::I64
+    let literal = |expr: &ResolvedExpr| {
+        matches!(
+            expr.kind,
+            E::Int(n) if expr.ty == ResolvedType::I64
                 && expr.ownership == hir::OwnershipMode::Value
-                && (0..=crate::ast::SCOPED_PAIR_MAX_STEPS).contains(&n) =>
-        {
-            true
-        }
-        _ => false,
+                && (0..=crate::ast::SCOPED_PAIR_MAX_STEPS).contains(&n)
+        )
     };
     if steps.is_some_and(|steps| {
         steps.ty != ResolvedType::I64

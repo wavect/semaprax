@@ -196,14 +196,17 @@ class TextListContracts(unittest.TestCase):
                 "--full",
             )
             self.assertEqual(incomplete["status"], "incomplete")
-            _, wide = verify(
-                prefix,
+            # Above eight, only the element-local fragment is admitted.
+            wide = SOURCE.replace("<= 3usize", "<= 9usize")
+            verify(prefix, 3, "", "--full", template=wide)
+            _, correlated = verify(
+                "forall i: usize in 0usize..names.len(): vec_str_at(names, i) == vec_str_at(names, 0usize)",
                 4,
                 "",
                 "--full",
-                template=SOURCE.replace("<= 3usize", "<= 9usize"),
+                template=wide,
             )
-            self.assertEqual(wide["status"], "incomplete")
+            self.assertEqual(correlated["status"], "incomplete")
 
     def test_literal_containment(self):
         with tempfile.TemporaryDirectory(prefix="text-contains-", dir=TMPDIR) as work:
@@ -405,6 +408,92 @@ class TextListContracts(unittest.TestCase):
         vector["args"][0]["args"][0]["value"] = "2"
         with self.assertRaises(ValueError):
             list_replay.check_text_vector(vector, ["abc"])
+
+    def test_replay_exhaustion_is_not_a_mismatch(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        self.addCleanup(sys.path.pop, 0)
+        import compiler_verify
+        import regression
+        import review
+
+        compiler = Path(SPX)
+        fuel = dict(kind="fuel_exhausted")
+        depth = dict(kind="call_depth_exceeded")
+        # Cover the enumerated and the element-local route.
+        for bound in ("names.len() <= 1usize", "names.len() >= 1usize"):
+            data = (
+                SOURCE.replace("names.len() <= 3usize", bound)
+                .replace("REQUIRES", "")
+                .replace("PREDICATE", 'forall name in names: name == "x"')
+                .encode()
+            )
+            raw, binary = review.compile_snapshot(compiler, data)
+
+            def check():
+                return compiler_verify.check(compiler, data, raw, binary, None)
+
+            def incomplete():
+                result = check()
+                self.assertEqual(
+                    (result["status"], result["reason"]),
+                    ("incomplete", "unsupported text list replay budget"),
+                )
+                self.assertTrue(
+                    all("obligations" not in row for row in result["functions"])
+                )
+
+            traces, run = [], regression.run
+
+            def record(work, cmd):
+                traces.append(run(work, cmd))
+                return traces[-1]
+
+            with patch.object(regression, "run", side_effect=record):
+                self.assertEqual(check()["status"], "refuted")
+            ((code, wire),) = traces
+            good = review.decode(wire)
+            events = good["events"]
+            self.assertEqual(
+                [e["outcome"] for e in events], ["passed", "failed", "aborted"]
+            )
+
+            def changed(**fields):
+                reply = code, review.encode(dict(good, **fields))
+                return patch.object(regression, "run", return_value=reply)
+
+            for fields in (
+                dict(outcome=fuel, events=events[:1]),
+                dict(outcome=depth, events=[]),
+                dict(outcome=fuel, events=events[:1], dropped=1),
+                dict(events=events[:2], dropped=1),
+            ):
+                with self.subTest(bound=bound, exhausted=fields), changed(**fields):
+                    incomplete()
+            for fields in (
+                dict(events=events[:2]),
+                dict(dropped=1),
+                dict(events=events[1:], dropped=1),
+                dict(events=events[:2], dropped=1, outcome=dict(kind="returned")),
+                dict(outcome=fuel, events=events[1:2]),
+                dict(outcome=fuel, events=events[:1], revision="other"),
+                dict(outcome=fuel, events=events[:1], source="other"),
+                dict(outcome=fuel, events=events[:1], function="other"),
+            ):
+                with self.subTest(bound=bound, mismatch=fields), changed(**fields):
+                    with self.assertRaisesRegex(ValueError, "wrong list contract"):
+                        check()
+            with patch.object(review, "MAX_SOURCE", len(data)):
+                incomplete()
+            error = ValueError("graph exceeds limit")
+            with patch.object(review, "compile_snapshot", side_effect=error):
+                incomplete()
+            error = ValueError("compiler drift")
+            with patch.object(review, "compile_snapshot", side_effect=error):
+                with self.assertRaisesRegex(ValueError, "compiler drift"):
+                    check()
+            with patch.object(regression, "file_digest", return_value="other"):
+                with self.assertRaisesRegex(ValueError, "compiler changed"):
+                    check()
 
 
 if __name__ == "__main__":

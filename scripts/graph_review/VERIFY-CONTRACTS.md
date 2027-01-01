@@ -1102,9 +1102,11 @@ push, the original checked functions, the trace and the selected status.
 
 The [text-list checker](text_list_contracts.py) admits one pure, explicitly
 identified function with a borrowed `Vec<string>` parameter, a boolean
-expression body and a postcondition. The first requirement must bound
-`names.len()` by a literal at most eight. Each permitted length gets
-symbolic elements. Later requirements restrict the domain. The optional
+expression body and a postcondition. When the first requirement bounds
+`names.len()` by a literal at most eight, each permitted length gets
+symbolic elements as described here. Without such a bound the policy must be
+[element-local](#prove-an-element-policy-at-every-length).
+Later requirements restrict the domain. The optional
 entry point follows the same constant rule as the integer list checker.
 Direct `forall` and `exists` clauses can use element syntax or a literal
 `usize` start through the list length, exclusive. Terms include list length,
@@ -1152,6 +1154,78 @@ found so far. A needle that is not a literal is unsupported even when the list
 is empty. Other unsupported operations, excluded domains with no admissible
 input and solver uncertainty also yield `incomplete`. See the
 [focused regressions](test_text_list_contracts.py).
+
+#### Prove an element policy at every length
+
+A package path list needs no artificial length guard. This policy is proved
+for every representable list, from empty through 1,048,576 strings, which is
+the [vector limit](../../src/vec_ops.rs) on every engine.
+
+```semaprax
+module example.paths;
+@id("example.safe")
+fn safe(names: borrow Vec<string>) -> bool
+    requires forall word in names: str_starts_with(word, str"pkg-") && !str_contains(word, str".")
+    ensures forall word in names: !str_contains(word, str"..")
+{ true }
+@id("app.main")
+fn main() -> i64 ensures result == 0 { 0 }
+```
+
+The [element checker](text_list_elements.py) runs when no leading literal
+bound of at most eight is present. It admits two kinds of clause.
+
+- A length clause combines comparisons between `names.len()` and `usize`
+  literals with boolean operators. Guarantees may also read `result`. The
+  body has the same form without `result`, so it cannot inspect elements.
+- An element clause is a direct `forall` over the whole list. Its predicate
+  combines equality, literal prefixes and literal containment with boolean
+  operators. It may read only the current element. The one other admitted
+  read is `vec_str_at(names, names.len())`, which faults in every list.
+
+The checker authenticates the generated loop before using its predicate. The
+loop starts at zero, stops at the list length, advances by one and passes the
+same list each time. The proof then has two parts.
+
+- **Empty case.** The loop exits before evaluating any predicate.
+- **Step.** At index `k` below the length, the earlier element clauses hold for
+  `names[k]`. The solver shows for one arbitrary word that they imply the
+  current predicate without a fault. The loop advances to `k + 1`. For a
+  requirement the step shows only that evaluation cannot fault. Its truth is
+  then assumed.
+
+The step is valid at every `k` because the admitted predicate mentions neither
+the index as a value nor another element. The loop guard keeps the current
+read in bounds. Length clauses never restrict a word and element clauses never
+restrict a nonzero length, so the two domains can be solved separately. The
+word classes are the same as above.
+
+A word that breaks the step refutes the policy at any admitted nonempty
+length. The checker builds a list of the least admitted length. If some
+word passes the clause, it fills the list with that word and puts the failing
+one last. Adding `requires names.len() > 8usize` to a false policy therefore
+reports index 8 of nine elements. The interpreter must reproduce the clause,
+the status and every preceding event. A replay holds at most 24 elements and
+64 events. Exceeding either gives `unsupported text list replay budget`, not a
+verdict. This budget does not restrict proofs.
+
+Both text-list routes give the same reason if the replay wrapper exceeds its
+source or graph size limit, or if the interpreter runs out of fuel, call depth
+or trace space. The partial trace must match the source, revision and function,
+and its events must be a prefix of the expected ones. Any disagreement, a
+changed tool or a process timeout refuses the report with exit 2.
+
+Comparisons between elements, other indices, a nonzero start, `exists` and
+predicates on the index are `incomplete`, even where a short list would
+satisfy them. Use a leading bound of at most eight for those. A domain with no
+list is `empty_domain`. If only the empty list is admitted, the result is
+`empty_element_domain`, even when every guarantee concerns the length. For
+example, contradictory element requirements would otherwise prove
+`names.len() == 0usize`. An explicit zero-length requirement is treated alike.
+The receipt records the method, the length limit, the admitted reads and the
+replay budget under `scope`, and the empty case and step for each clause.
+Allocation, fuel and other resource limits remain unproved. See the
+[element regressions](test_text_list_elements.py).
 
 ### Record inputs and text fields
 

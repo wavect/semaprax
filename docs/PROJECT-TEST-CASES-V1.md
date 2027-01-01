@@ -419,6 +419,9 @@ with `target`, `passed`, and `tests`; each test has `stable_id`, `name`,
 `fuel_exhausted`, `call_depth_exceeded` or `stopped`), `result`, `failure`,
 `stdout`, `stderr` and the written `files`.
 
+[`--case-timeout-ms N`](TEST-CASE-TIMEOUT-V1.md) gives each interpreted test
+and law a wall-time limit.
+
 The attributes are part of the test's text wherever the compiler shows it. `fmt`
 keeps them and their order. The semantic graph lists
 them in source order under `test_inputs`, with `"authority":"none"`: `tests`

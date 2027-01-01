@@ -1,8 +1,12 @@
 //! Laws sampled as tests (`docs/FILE-LAWS-V1.md`).
 
 use super::*;
+use crate::declared_inputs::{CaseBudget, CaseRun};
 use crate::hir::ResolvedProgram;
 use crate::interpreter::property_case::Cases;
+
+const REASON_TIMED_OUT: &str = "wall_time_exceeded";
+const REASON_NOT_RUN: &str = "not_run";
 
 /// What the samples of one law showed. They never prove it: [`Self::prove`]
 /// records a proof that the caller holds.
@@ -23,7 +27,24 @@ pub struct LawSample {
 /// default. `linked` are the programs of a Project that resolve its imports;
 /// the first one that holds a law evaluates its calls into other modules.
 pub fn sample_laws(program: &Program, linked: &[&ResolvedProgram]) -> Vec<LawSample> {
-    sample_selected_laws(program, linked, &[], &|_| true)
+    sample_selected_laws(program, linked, &[], &|_| true, None)
+}
+
+/// The `selected` laws of one file, each as one case of `budget`: all of its
+/// samples and the reduction of a counterexample share one limit.
+pub fn sample_laws_within(
+    program: &Program,
+    selected: &dyn Fn(&str) -> bool,
+    budget: &CaseBudget,
+) -> Vec<LawSample> {
+    sample_selected_laws(program, &[], &[], selected, Some(budget))
+}
+
+impl Analyzer<'_> {
+    /// Whether the steps or the wall time of this analysis are used up.
+    pub(super) fn spent(&self) -> bool {
+        self.steps >= self.limit || crate::interpreter::private_deadline::expired()
+    }
 }
 
 /// `sample_laws` for the laws whose stable identity `selected` accepts.
@@ -33,6 +54,7 @@ pub(crate) fn sample_selected_laws(
     linked: &[&ResolvedProgram],
     measured: &[Program],
     selected: &dyn Fn(&str) -> bool,
+    budget: Option<&CaseBudget>,
 ) -> Vec<LawSample> {
     let options = PropertyTestOptions::default();
     let mut analyzer = Analyzer::new(program);
@@ -54,12 +76,21 @@ pub(crate) fn sample_selected_laws(
         }
         // One law cannot spend the steps of the next.
         analyzer.steps = 0;
-        let entry = match analyzer.analyze_function(index, law, &options) {
-            FunctionOutcome::Analyzed(entry) => {
+        let mut analyze = || analyzer.analyze_function(index, law, &options);
+        let outcome = match budget {
+            Some(budget) => budget.run(analyze),
+            None => CaseRun::Finished(analyze()),
+        };
+        let entry = match outcome {
+            CaseRun::Finished(FunctionOutcome::Analyzed(entry)) => {
                 serde_json::from_str(&entry.json).map_err(|error| error.to_string())
             }
-            FunctionOutcome::Deferred(reason) => Err(reason.to_owned()),
-            FunctionOutcome::Exhausted => Err(REASON_EVALUATION_STEP_BUDGET_EXHAUSTED.to_owned()),
+            CaseRun::Finished(FunctionOutcome::Deferred(reason)) => Err(reason.to_owned()),
+            CaseRun::Finished(FunctionOutcome::Exhausted) => {
+                Err(REASON_EVALUATION_STEP_BUDGET_EXHAUSTED.to_owned())
+            }
+            CaseRun::TimedOut => Err(REASON_TIMED_OUT.to_owned()),
+            CaseRun::NotRun => Err(REASON_NOT_RUN.to_owned()),
         };
         samples.push(LawSample {
             proof: None,
@@ -110,8 +141,20 @@ impl LawSample {
 
     /// Record that the law is proved for every input that meets `requires`
     /// and for which it returns a value. `reasoning` names the proof.
+    /// A law that its [`CaseBudget`] stopped or left out keeps that status.
     pub fn prove(&mut self, reasoning: &'static str) {
-        self.proof = Some(reasoning);
+        if self.interruption() == CaseRun::Finished(()) {
+            self.proof = Some(reasoning);
+        }
+    }
+
+    /// Whether a [`CaseBudget`] stopped this law or left it out.
+    pub fn interruption(&self) -> CaseRun<()> {
+        match self.entry.as_ref().err().map(String::as_str) {
+            Some(REASON_TIMED_OUT) => CaseRun::TimedOut,
+            Some(REASON_NOT_RUN) => CaseRun::NotRun,
+            _ => CaseRun::Finished(()),
+        }
     }
 
     /// `refuted` by an input that the interpreter evaluated, `proved`,

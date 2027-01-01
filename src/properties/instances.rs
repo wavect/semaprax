@@ -2,9 +2,10 @@
 //! The caller supplies all selectors again at replay. Reports are evidence only.
 mod resolve;
 use super::{
-    data, input_value, parameter_stream_seed, source_digest, InputKind, MAX_CASES_LIMIT,
+    data, input_value, parameter_stream_seed, source_digest, timed, InputKind, MAX_CASES_LIMIT,
     MAX_TOTAL_STEPS,
 };
+use crate::declared_inputs::CaseBudget;
 use crate::diagnostic::Diagnostic;
 use crate::hir::{ResolvedFunctionInstance, ResolvedType};
 use crate::interpreter::property_case::{CaseOutcome, Cases};
@@ -32,25 +33,36 @@ fn scalar(ty: &ResolvedType) -> Result<InputKind, Vec<Diagnostic>> {
     })
 }
 
+/// The inputs of an instance that the interpreter admits.
+fn admit(
+    cases: &Cases,
+    instance: &ResolvedFunctionInstance,
+) -> Result<Vec<InputKind>, Vec<Diagnostic>> {
+    let function = &instance.function;
+    if !cases.admits(instance.id.as_str()) || function.params.len() > 64 {
+        return Err(refusal(
+            "property instance or callee outside checked interpreter profile",
+        ));
+    }
+    function.params.iter().map(|p| scalar(&p.ty)).collect()
+}
+
+/// The members of a row that name its instance.
+fn named(instance: &ResolvedFunctionInstance) -> Value {
+    json!({"template":instance.template.as_str(),"instance":instance.id.as_str(),
+        "type_arguments":instance.type_arguments.iter().map(ResolvedType::identity_key).collect::<Vec<_>>()})
+}
+
 fn sample(
     cases: &Cases,
     instance: &ResolvedFunctionInstance,
+    kinds: &[InputKind],
     max_cases: usize,
     seed: u64,
     budget: &mut usize,
 ) -> Result<Value, Vec<Diagnostic>> {
     let function = &instance.function;
     let key = instance.id.as_str();
-    if !cases.admits(key) || function.params.len() > 64 {
-        return Err(refusal(
-            "property instance or callee outside checked interpreter profile",
-        ));
-    }
-    let kinds = function
-        .params
-        .iter()
-        .map(|p| scalar(&p.ty))
-        .collect::<Result<Vec<_>, _>>()?;
     let mut streams: Vec<_> = (0..kinds.len())
         .map(|i| parameter_stream_seed(seed, 0, i))
         .collect();
@@ -145,9 +157,14 @@ fn sample(
     } else {
         "passed"
     };
-    Ok(json!({"template":instance.template.as_str(),"instance":key,
-        "type_arguments":instance.type_arguments.iter().map(ResolvedType::identity_key).collect::<Vec<_>>(),
-        "status":status,"attempted":attempted,"passed":passed,"filtered":filtered,"failure":failure,"reason":reason}))
+    let mut row = named(instance);
+    row["status"] = json!(status);
+    row["attempted"] = json!(attempted);
+    row["passed"] = json!(passed);
+    row["filtered"] = json!(filtered);
+    row["failure"] = failure;
+    row["reason"] = json!(reason);
+    Ok(row)
 }
 
 /// Sample only the supplied template identities and concrete scalar vectors.
@@ -157,6 +174,17 @@ pub fn sample_instances(
     requests: &[(String, String)],
     max_cases: usize,
     seed: u64,
+) -> Result<String, Vec<Diagnostic>> {
+    sample_instances_within(path, requests, max_cases, seed, None)
+}
+
+/// [`sample_instances`], each instance as one case of `limit`.
+pub fn sample_instances_within(
+    path: &Path,
+    requests: &[(String, String)],
+    max_cases: usize,
+    seed: u64,
+    limit: Option<&CaseBudget>,
 ) -> Result<String, Vec<Diagnostic>> {
     if !(1..=MAX_REQUESTS).contains(&requests.len())
         || !(1..=MAX_CASES_LIMIT).contains(&max_cases)
@@ -175,29 +203,53 @@ pub fn sample_instances(
     let (augmented, resolved, keys) = resolve::resolve(&program, source, requests)?;
     let cases = Cases::linked(&resolved, &[augmented]);
     let mut budget = MAX_TOTAL_STEPS;
-    let mut rows = Vec::new();
+    // Every instance is admitted before the first one starts.
+    let mut instances = Vec::new();
     for key in keys {
         let instance = resolved
             .function_instances
             .iter()
             .find(|i| i.id.as_str() == key)
             .ok_or_else(|| refusal("property instance disappeared during resolution"))?;
-        rows.push(sample(&cases, instance, max_cases, seed, &mut budget)?);
+        instances.push((instance, admit(&cases, instance)?));
     }
+    let mut rows = Vec::new();
+    for (instance, kinds) in &instances {
+        let run = || sample(&cases, instance, kinds, max_cases, seed, &mut budget);
+        rows.push(match timed::bounded(limit, run) {
+            Ok(row) => row?,
+            Err((status, reason)) => {
+                let mut row = named(instance);
+                row["status"] = json!(status);
+                row["reason"] = json!(reason);
+                row
+            }
+        });
+    }
+    let count = |status: &str| rows.iter().filter(|row| row["status"] == status).count();
+    let timed_out = count("timed_out") > 0;
+    let totals = json!({"instances":rows.len(),"passed":count("passed"),"failed":count("failed"),
+        "incomplete":count("incomplete"),"timed_out":count("timed_out"),"not_run":count("not_run")});
     let status = if rows.iter().any(|row| row["status"] == "failed") {
         "failed"
+    } else if timed_out {
+        "timed_out"
     } else if rows.iter().any(|row| row["status"] != "passed") {
         "incomplete"
     } else {
         "passed"
     };
-    let report = json!({
+    let mut report = json!({
         "schema":"semaprax.property-instances.v1","source":source_digest(source),
         "revision":crate::graph::revision(&program),"seed":seed,"max_cases":max_cases,
         "scope":"requested_instances","status":status,"instances":rows,
         "steps":MAX_TOTAL_STEPS-budget,"step_limit":MAX_TOTAL_STEPS
-    })
-    .to_string();
+    });
+    if timed_out {
+        report["case_timeout_ms"] = json!(timed::limit_ms(limit));
+        report["totals"] = totals;
+    }
+    let report = report.to_string();
     if report.len() >= 64 * 1024 {
         return Err(refusal("property instance report exceeds 65536 bytes"));
     }

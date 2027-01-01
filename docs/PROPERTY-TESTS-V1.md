@@ -13,9 +13,11 @@ target or generated backend and changes no source.
 ## Command
 
 ```sh
-semaprax properties <file> [--max-cases N] [--max-functions N] [--max-bytes N] [--seed N] [--strict] [--brief]
+semaprax properties <file> [--max-cases N] [--max-functions N] [--max-bytes N] [--seed N] [--case-timeout-ms N] [--strict] [--brief]
 ```
 
+- `--case-timeout-ms`: a [wall-time limit](TEST-CASE-TIMEOUT-V1.md) for each
+  function or `--instance`. Exceeding it fails the run without `--strict` too.
 - `--max-cases` (default 64, maximum 4096): candidate input tuples generated
   per analyzed function.
 - `--max-functions` (default 64, maximum 1024): functions processed in

@@ -6,16 +6,18 @@ mod instances;
 mod laws;
 mod optional;
 pub use carrier::strict_failures;
-pub use instances::sample_instances;
+pub use instances::{sample_instances, sample_instances_within};
 pub(crate) use laws::sample_selected_laws;
-pub use laws::{sample_laws, LawSample};
+pub use laws::{sample_laws, sample_laws_within, LawSample};
 mod sampler;
 mod scalar_types;
+mod timed;
+pub use timed::{generate, generate_within, timeout_failures};
 mod witness;
 use witness::Case;
 pub use witness::{
-    mutate_results, reduce_counterexample, reduce_guided, reduce_targeted, TargetedMode,
-    TargetedOptions, WitnessRange, MAX_PROBES,
+    guided_within, mutate_results, reduce_counterexample, reduce_guided, reduce_targeted,
+    TargetedMode, TargetedOptions, WitnessRange, MAX_PROBES,
 };
 
 use crate::ast::{
@@ -228,7 +230,7 @@ pub(crate) fn sample_checked_source(source: &str, path: &Path) -> Result<String,
         graph::MAX_AGENT_CONTEXT_BYTES,
         DEFAULT_SEED,
     )?;
-    Ok(build_report(source, path, &program, &options, true))
+    Ok(build_report(source, path, &program, &options, true, None))
 }
 
 /// [`sample_checked_source`] of the functions that state an `ensures`, in at
@@ -270,13 +272,6 @@ pub(crate) fn sample_within(
     Ok(format!("{{\"functions\":[{}]}}", entries.join(",")))
 }
 
-pub fn generate(
-    source_path: &Path,
-    options: &PropertyTestOptions,
-) -> Result<String, Vec<Diagnostic>> {
-    generate_with_hook(source_path, options, &mut |_, _| Ok(()))
-}
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum HookPhase {
     AfterParse,
@@ -286,6 +281,7 @@ enum HookPhase {
 fn generate_with_hook(
     source_path: &Path,
     options: &PropertyTestOptions,
+    budget: Option<&crate::declared_inputs::CaseBudget>,
     hook: &mut dyn FnMut(HookPhase, &Path) -> std::io::Result<()>,
 ) -> Result<String, Vec<Diagnostic>> {
     let canonical_source_path = patch::canonical_source_path(source_path)?;
@@ -301,7 +297,14 @@ fn generate_with_hook(
             format!("property test hook failed: {error}"),
         )]
     })?;
-    let report = build_report(snapshot.source(), source_path, &program, options, false);
+    let report = build_report(
+        snapshot.source(),
+        source_path,
+        &program,
+        options,
+        false,
+        budget,
+    );
     hook(HookPhase::BeforeFinalCheck, &canonical_source_path).map_err(|error| {
         vec![Diagnostic::io(
             "SPX-I207",
@@ -313,7 +316,8 @@ fn generate_with_hook(
 }
 
 #[derive(Default)]
-struct Summary {
+struct Summary<'b> {
+    timed: timed::Timed<'b>,
     functions_total: usize,
     functions_analyzed: usize,
     functions_deferred: usize,
@@ -330,6 +334,7 @@ fn build_report<'a>(
     program: &'a Program,
     options: &PropertyTestOptions,
     strict_nested: bool,
+    budget: Option<&crate::declared_inputs::CaseBudget>,
 ) -> String {
     let mut analyzer = Analyzer::new(program);
     analyzer.source = Some(source);
@@ -338,7 +343,7 @@ fn build_report<'a>(
     let mut summary = Summary::default();
     let mut used_cases = 0usize;
     let mut step_stop = false;
-
+    summary.timed = timed::Timed::new(budget);
     let authored = |function: &Function| !crate::ast::quantifiers::is_minted(function);
     for (index, function) in program.functions.iter().enumerate() {
         if !authored(function) {
@@ -347,7 +352,11 @@ fn build_report<'a>(
         if step_stop || entries.len() >= options.max_functions {
             break;
         }
-        match analyzer.analyze_function(index, function, options) {
+        let analyze = || analyzer.analyze_function(index, function, options);
+        let Some(outcome) = summary.timed.run(function, &mut entries, analyze) else {
+            continue;
+        };
+        match outcome {
             FunctionOutcome::Deferred(reason) => {
                 summary.functions_deferred += 1;
                 entries.push(deferred_entry_json(function, reason));
@@ -459,12 +468,12 @@ fn render_report(
     let functions_json = entries[..count].budgeted_join(",");
     bformat!(
         "{{\"schema\":\"{}\",\"source\":{{\"path\":{},\"revision\":{},\"sha256\":{}}},\
-\"seed\":\"{}\",\"limits\":{{\"max_cases\":{},\"max_functions\":{},\"max_bytes\":{}}},\
+\"seed\":\"{}\",\"limits\":{{\"max_cases\":{},\"max_functions\":{},\"max_bytes\":{}{}}},\
 \"budget\":{{\"used_functions\":{},\"used_cases\":{},\"used_nodes\":{}}},\
 \"truncation\":{{\"truncated\":{},\"reasons\":[{}],\"omitted_functions\":{}}},\
 \"summary\":{{\"functions_total\":{},\"functions_analyzed\":{},\"functions_deferred\":{},\
 \"functions_with_counterexamples\":{},\"cases_attempted\":{},\"filtered_cases\":{},\
-\"discharged_cases\":{},\"runtime_failure_cases\":{}}},\
+\"discharged_cases\":{},\"runtime_failure_cases\":{}{}}},\
 \"functions\":[{}],\"nonclaims\":[{}]}}",
         SCHEMA,
         path_json,
@@ -474,6 +483,7 @@ fn render_report(
         options.max_cases,
         options.max_functions,
         options.max_bytes,
+        summary.timed.limits_json(),
         entries.len(),
         used_cases,
         used_nodes,
@@ -488,6 +498,7 @@ fn render_report(
         summary.filtered_cases,
         summary.discharged_cases,
         summary.runtime_failure_cases,
+        summary.timed.summary_json(),
         functions_json,
         NONCLAIMS_JSON,
     )
@@ -699,7 +710,7 @@ impl<'a> Analyzer<'a> {
 
     fn scan(&mut self, expression: &Expr) -> Option<&'static str> {
         self.steps += 1;
-        if self.steps >= self.limit {
+        if self.spent() {
             return Some(REASON_EVALUATION_STEP_BUDGET_EXHAUSTED);
         }
         match &expression.kind {
@@ -790,7 +801,7 @@ impl<'a> Analyzer<'a> {
         depth: usize,
     ) -> Outcome {
         self.steps += 1;
-        if self.steps >= self.limit {
+        if self.spent() {
             return Outcome::Exhausted;
         }
         match &expression.kind {
@@ -987,7 +998,7 @@ impl<'a> Analyzer<'a> {
                         Statement::While {
                             condition, body, ..
                         } => loop {
-                            if self.steps >= self.limit {
+                            if self.spent() {
                                 interrupted = Some(Outcome::Exhausted);
                                 break;
                             }
@@ -1106,7 +1117,7 @@ impl<'a> Analyzer<'a> {
             let fixed = case_index
                 .checked_sub(options.max_cases)
                 .map(|at| &extra[at]);
-            if self.steps >= self.limit {
+            if self.spent() {
                 // The seeded cases stand when the added ones find no room.
                 if fixed.is_some() {
                     break;

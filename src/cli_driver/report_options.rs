@@ -280,12 +280,23 @@ mod guided;
 mod instances;
 
 pub(super) fn run_properties(args: &[String]) -> Result<(), u8> {
+    use super::declared_tests::case_timeout;
+    let mut args = args;
+    let (mut budget, rest);
+    budget = None;
+    if args.iter().any(|argument| argument == case_timeout::OPTION) {
+        let (limit_ms, others) = case_timeout::limit("properties", args)?;
+        let limit = std::time::Duration::from_millis(limit_ms);
+        budget = Some(semaprax::declared_inputs::CaseBudget::new(limit));
+        rest = others;
+        args = &rest;
+    }
     let path = required_path(args, 1)?;
     if args.get(2).is_some_and(|s| s == "--instance") {
-        return instances::run(&path, &args[2..]);
+        return instances::run(&path, &args[2..], budget.as_ref());
     }
     if args.get(2).is_some_and(|s| s == "--guided") {
-        return guided::run(&path, &args[3..]);
+        return guided::run(&path, &args[3..], budget.as_ref());
     }
     let mut strict = false;
     let mut brief = false;
@@ -307,7 +318,11 @@ pub(super) fn run_properties(args: &[String]) -> Result<(), u8> {
         }
     }
     let options = property_options(&plain)?;
-    let report = properties::generate(&path, &options).map_err(|errors| report(&errors, false))?;
+    let report = match &budget {
+        Some(budget) => properties::generate_within(&path, &options, budget),
+        None => properties::generate(&path, &options),
+    }
+    .map_err(|errors| report(&errors, false))?;
     if brief {
         let compact = brief_properties(&report)
             .filter(|text| text.len() <= options.max_bytes)
@@ -320,13 +335,14 @@ pub(super) fn run_properties(args: &[String]) -> Result<(), u8> {
         println!("{report}");
     }
     // Always decide from the original report, including truncated coverage.
-    let failures = if strict {
-        properties::strict_failures(&report)
+    // A function that had no time to finish fails the run without `--strict`.
+    let (mode, failures) = if strict {
+        ("properties --strict", properties::strict_failures(&report))
     } else {
-        Vec::new()
+        ("properties", properties::timeout_failures(&report))
     };
     for failure in &failures {
-        eprintln!("properties --strict: {failure}");
+        eprintln!("{mode}: {failure}");
     }
     if failures.is_empty() {
         Ok(())
@@ -355,17 +371,18 @@ fn brief_properties(report: &str) -> Option<String> {
             _ => false,
         });
     }
-    Some(
-        json!({
-            "schema": "semaprax.properties-brief.v1",
-            "sha256": full["source"]["sha256"],
-            "seed": full["seed"],
-            "summary": full["summary"],
-            "truncation": full["truncation"],
-            "functions": full["functions"].take(),
-        })
-        .to_string(),
-    )
+    let mut brief = json!({
+        "schema": "semaprax.properties-brief.v1",
+        "sha256": full["source"]["sha256"],
+        "seed": full["seed"],
+        "summary": full["summary"],
+        "truncation": full["truncation"],
+        "functions": full["functions"].take(),
+    });
+    if let Some(limit) = full["limits"].get("case_timeout_ms") {
+        brief["case_timeout_ms"] = limit.clone();
+    }
+    Some(brief.to_string())
 }
 
 pub(super) fn property_options(args: &[String]) -> Result<properties::PropertyTestOptions, u8> {

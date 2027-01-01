@@ -204,6 +204,84 @@ fn quiet_core() -> String {
     core[..end].to_owned()
 }
 
+/// `docs/TEST-CASE-TIMEOUT-V1.md`, on the clock of the host.
+#[test]
+fn a_case_timeout_bounds_the_cases_and_laws_of_a_project() {
+    let report = |label: &str, core: &str, limit: &str| {
+        let fixture = project_with_tests(label, QUIET_APP, core, PRINTING_TESTS);
+        let run = cli(
+            fixture.root.path(),
+            &["test", "--case-timeout-ms", limit, "--json"],
+        );
+        let text = stdout(&run);
+        let json: serde_json::Value = serde_json::from_str(text.trim())
+            .unwrap_or_else(|error| panic!("{error}: {text}{}", stderr(&run)));
+        (run.status.code(), json)
+    };
+    let (code, json) = report("case-timeout-pass", TESTED_CORE, "300000");
+    assert_eq!(code, Some(0), "{json}");
+    assert_eq!(json["totals"]["cases"], 4, "{json}");
+    assert_eq!(json["totals"]["passed"], 4, "{json}");
+
+    let stalled = format!(
+        "{TESTED_CORE}\n@id(\"shop.core.stall\")\nfn test_stall() -> i64\n{{\n    let mut index = 0;\n    while index < 1000000000 {{\n        index = index + 1;\n        0\n    }}\n    0\n}}\n"
+    );
+    let (code, json) = report("case-timeout-stall", &stalled, "20");
+    assert_eq!(code, Some(1), "{json}");
+    assert_eq!(json["passed"], false);
+    assert_eq!(json["totals"]["cases"], 5, "{json}");
+    assert_eq!(json["totals"]["timed_out"], 1, "{json}");
+    // Laws come last, so this one is never reached and never passes.
+    let law = json["cases"].as_array().unwrap().last().unwrap();
+    assert_eq!(law["stable_id"], "shop.core.law");
+    assert_eq!(law["status"], "not_run");
+    assert_eq!(law["passed"], false);
+}
+
+/// A Project that its own profile links runs the cases that plain `test` runs:
+/// those of the test module, then the laws of every source.
+#[test]
+fn a_case_timeout_loads_a_project_through_its_profile() {
+    let tests = format!(
+        "{TESTS}\n@id(\"shop.tests.stall\")\nfn test_stall() -> i64\n{{\n    let mut index = 0;\n    while index < 1000000000 {{\n        index = index + 1;\n        0\n    }}\n    0\n}}\n\n@id(\"shop.tests.after\")\nfn test_after() -> i64\n{{\n    0\n}}\n"
+    );
+    let fixture = project_with_tests("case-timeout-scalar", QUIET_APP, TESTED_CORE, &tests);
+    let run = cli(
+        fixture.root.path(),
+        &["test", "--case-timeout-ms", "50", "--json"],
+    );
+    assert_eq!(run.status.code(), Some(1), "{}", stderr(&run));
+    let json: serde_json::Value = serde_json::from_str(stdout(&run).trim()).unwrap();
+    let rows: Vec<_> = json["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            (
+                row["stable_id"].as_str().unwrap(),
+                row["status"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("shop.tests.main", "passed"),
+            ("shop.tests.stall", "timed_out"),
+            ("shop.tests.after", "not_run"),
+            ("shop.core.law", "not_run"),
+        ]
+    );
+
+    // `useful-data.v1`, which does not run as one program.
+    let example = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/json-integer");
+    let run = cli(&example, &["test", "--case-timeout-ms", "300000", "--json"]);
+    assert_eq!(run.status.code(), Some(0), "{}", stderr(&run));
+    let json: serde_json::Value = serde_json::from_str(stdout(&run).trim()).unwrap();
+    assert_eq!(json["totals"]["cases"], 1, "{json}");
+    assert_eq!(json["totals"]["passed"], 1, "{json}");
+}
+
 #[test]
 fn main_prints_and_reads_arguments_on_both_engines() {
     let fixture = project("program-main-engines", APP, CORE);

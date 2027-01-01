@@ -27,7 +27,11 @@ pub(super) fn expected(path: &Path, invalid: fn(&str) -> u8) -> Result<Vec<u8>, 
     Ok(bytes)
 }
 
-pub(super) fn run(path: &Path, args: &[String]) -> Result<(), u8> {
+pub(super) fn run(
+    path: &Path,
+    args: &[String],
+    budget: Option<&semaprax::declared_inputs::CaseBudget>,
+) -> Result<(), u8> {
     let mut args = args.iter().map(String::as_str);
     let id = args
         .next()
@@ -83,15 +87,36 @@ pub(super) fn run(path: &Path, args: &[String]) -> Result<(), u8> {
         return Err(invalid("choose --brief or --expand"));
     }
     let previous = verify.map(|p| expected(p, invalid)).transpose()?;
-    let run = if mutate {
-        properties::mutate_results
-    } else {
-        properties::reduce_guided
-    };
-    let output = run(path, id, options.seed, options.max_cases, probes).map_err(|errors| {
+    let output = properties::guided_within(
+        path,
+        id,
+        options.seed,
+        options.max_cases,
+        probes,
+        mutate,
+        budget,
+    )
+    .map_err(|errors| {
         report_all(&errors, false);
         2
     })?;
+    let value: serde_json::Value =
+        serde_json::from_str(&output).map_err(|_| invalid("invalid guided report"))?;
+    let reason = outcome(&value);
+    let digest = semaprax::audit_capsule::sha256_digest(format!("{output}\n").as_bytes());
+    // Before the receipt: a search without a result is no mismatch.
+    if reason == "timed_out" {
+        if brief {
+            println!("{}", summary(&value, reason, digest));
+        } else {
+            println!("{output}");
+        }
+        eprintln!(
+            "timed out {id}: exceeded its wall-time limit of {} ms",
+            value["case_timeout_ms"]
+        );
+        return Err(4);
+    }
     if let Some(bytes) = previous {
         if bytes.strip_suffix(b"\n") != Some(output.as_bytes()) {
             eprintln!("properties --guided: receipt mismatch");
@@ -102,15 +127,11 @@ pub(super) fn run(path: &Path, args: &[String]) -> Result<(), u8> {
         println!("{output}");
         return Ok(());
     }
-    let value: serde_json::Value =
-        serde_json::from_str(&output).map_err(|_| invalid("invalid guided report"))?;
-    let reason = outcome(&value);
     let decision = match reason {
         "counterexample" | "survivor" => 3,
         "complete" | "all_rejected" => 0,
         _ => 4,
     };
-    let digest = semaprax::audit_capsule::sha256_digest(format!("{output}\n").as_bytes());
     if expand.is_some_and(|expected| expected != digest) {
         eprintln!("properties --guided: evidence mismatch");
         return Err(1);
@@ -130,7 +151,9 @@ pub(super) fn run(path: &Path, args: &[String]) -> Result<(), u8> {
 fn outcome(value: &serde_json::Value) -> &'static str {
     let obs = &value["observation"];
     let audit = &value["mutations"];
-    if obs["outcome"] == "counterexample" {
+    if obs["outcome"] == "timed_out" {
+        "timed_out"
+    } else if obs["outcome"] == "counterexample" {
         "counterexample"
     } else if !audit["first_survivor"].is_null() {
         "survivor"
@@ -179,7 +202,7 @@ fn summary(value: &serde_json::Value, reason: &str, digest: String) -> serde_jso
         out["clause"] = obs["ensures_index"].clone();
         out["witness"] = obs["reduced"].clone();
     }
-    if reason == "deferred" {
+    if matches!(reason, "deferred" | "timed_out") {
         out["reason"] = obs["reason"].clone();
     }
     if reason == "runtime_failure" {

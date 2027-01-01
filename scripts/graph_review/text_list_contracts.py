@@ -1,4 +1,8 @@
-"""Exact equality, prefix and substring partitions for bounded text vectors."""
+"""Exact equality, prefix and substring partitions for text vectors.
+
+A leading literal bound of at most eight enumerates lengths. Any other target
+must fit the element-local fragment of text_list_elements.
+"""
 
 from collections import deque
 from itertools import chain, islice
@@ -6,7 +10,7 @@ from itertools import chain, islice
 import z3
 
 from list_contracts import BOUND, COMPARE, entry_row, place, solve
-from list_replay import TEXT_VECTOR, replay
+from list_replay import ReplayBudget, TEXT_VECTOR, replay
 import range_shape
 from regression import require
 
@@ -124,6 +128,7 @@ def substring_words(literals, needles):
 
 
 def profile(node):
+    """Return a small leading length bound, or None for element induction."""
     param, body = node["params"][0], node["body"]
     need(
         param["ownership_mode"] == "borrow"
@@ -131,22 +136,52 @@ def profile(node):
         and node["return_type_id"] == "bool"
         and body["kind"] == "block"
         and not body["statements"]
-        and node["requires_graph"]
         and node["ensures_graph"]
     )
-    first = node["requires_graph"][0]
+    for first in node["requires_graph"][:1]:
+        if (
+            first["kind"] == "binary"
+            and first["op"] == "<="
+            and first["left"]["kind"] == "call"
+            and first["left"]["callee"] == "core.vec.len"
+            and len(first["left"]["args"]) == 1
+            and place(first["left"]["args"][0]) == param["id"]
+            and first["right"]["kind"] == "usize"
+        ):
+            limit = int(first["right"]["value"])
+            need(limit >= 0)
+            return limit if limit <= BOUND else None
+    return None
+
+
+def quantifier(nodes, target, phase, expr):
+    """Authenticate a generated loop from a literal start through the length."""
+    key, args = expr["callee"], expr["args"]
+    need(key.rsplit("#", 1)[0] == f"quantifier:{phase}:{target['id']}")
+    mode, at = range_shape.inspect_loop(nodes, key, phase, text_lists=True)
     need(
-        first["kind"] == "binary"
-        and first["op"] == "<="
-        and first["left"]["kind"] == "call"
-        and first["left"]["callee"] == "core.vec.len"
-        and len(first["left"]["args"]) == 1
-        and place(first["left"]["args"][0]) == param["id"]
-        and first["right"]["kind"] == "usize"
+        len(args) == 3
+        and len(at["params"]) == 2
+        and [p["type_id"] for p in at["params"]] == ["usize", TEXT_VECTOR]
+        and expr["kind"] == "call"
+        and args[0]["kind"] == "usize"
+        and args[1]["kind"] == "call"
+        and args[2]["type_id"] == TEXT_VECTOR
+        and args[1].get("callee") == "core.vec.len"
+        and len(args[1]["args"]) == 1
+        and place(args[1]["args"][0]) == place(args[2]) == target["params"][0]["id"]
     )
-    limit = int(first["right"]["value"])
-    require(0 <= limit <= BOUND, "unsupported text list length bound")
-    return limit
+    return mode, at, int(args[0]["value"])
+
+
+def fault_status(domain, category):
+    return dict(
+        schema="semaprax.status.v1",
+        domain_id=f"semaprax.{domain}.v1",
+        code=2,
+        retryable=False,
+        **{"class": category},
+    )
 
 
 class Case:
@@ -242,14 +277,7 @@ class Case:
         return passed
 
     def failure(self, condition, site, outer, index, domain, category):
-        status = dict(
-            schema="semaprax.status.v1",
-            domain_id=f"semaprax.{domain}.v1",
-            code=2,
-            retryable=False,
-            **{"class": category},
-        )
-        failure = dict(site, status=status)
+        failure = dict(site, status=fault_status(domain, category))
         if index is not None:
             failure["index"] = index
         # The interpreter only emits events for contract clauses. A body
@@ -285,22 +313,7 @@ class Case:
         if not key.startswith("quantifier:"):
             self.evaluate(expr, env, site)
             return
-        need(key.rsplit("#", 1)[0] == f"quantifier:{phase}:{target['id']}")
-        mode, at = range_shape.inspect_loop(nodes, key, phase, text_lists=True)
-        args = expr["args"]
-        need(
-            len(args) == 3
-            and len(at["params"]) == 2
-            and [p["type_id"] for p in at["params"]] == ["usize", TEXT_VECTOR]
-            and expr["kind"] == "call"
-            and args[0]["kind"] == "usize"
-            and args[1]["kind"] == "call"
-            and args[2]["type_id"] == TEXT_VECTOR
-            and args[1].get("callee") == "core.vec.len"
-            and len(args[1]["args"]) == 1
-            and place(args[1]["args"][0]) == place(args[2]) == target["params"][0]["id"]
-        )
-        start = int(args[0]["value"])
+        mode, at, start = quantifier(nodes, target, phase, expr)
         need(0 <= start <= BOUND)
         used.update((key, at["id"]))
         checked = mode == "checked"
@@ -399,12 +412,19 @@ def analyze(compiler, data, binary, graph, declarations):
             entry = nodes[graph["entrypoint"]]
             rows.append(entry_row(entry))
             used.add(entry["id"])
-        obligations = []
-        for length in range(limit + 1):
-            status, witness = Case(words, length).run(nodes, target, used)
-            obligations.append(dict(length=length, status=status))
-            if witness is not None:
-                break
+        if limit is None:
+            # Imported here because the element checker shares Case.
+            import text_list_elements
+
+            obligations, witness = text_list_elements.prove(nodes, target, words, used)
+            lengths = text_list_elements.scope()
+        else:
+            obligations, lengths = [], dict(max_length=limit)
+            for length in range(limit + 1):
+                status, witness = Case(words, length).run(nodes, target, used)
+                obligations.append(dict(length=length, status=status))
+                if witness is not None:
+                    break
         need(set(nodes) == used)
         require(
             witness or any(o["status"] == "proved" for o in obligations), "empty_domain"
@@ -413,14 +433,19 @@ def analyze(compiler, data, binary, graph, declarations):
         if not str(error).startswith("unsupported ") and str(error) not in (
             "solver_unknown",
             "empty_domain",
+            "empty_element_domain",
         ):
             raise
         return dict(report, reason=str(error))
     status = "refuted" if witness else "proved"
     if witness:
-        obligations[-1]["replay"] = replay(
-            compiler, binary, data, nodes, target, *witness, text=True
-        )
+        try:
+            obligations[-1]["replay"] = replay(
+                compiler, binary, data, nodes, target, *witness, text=True
+            )
+        except ReplayBudget:
+            # Only exhaustion is incomplete. Every mismatch still refuses.
+            return dict(report, reason="unsupported text list replay budget")
     rows.insert(0, dict(id=target["id"], status=status, obligations=obligations))
     return dict(
         report,
@@ -429,8 +454,8 @@ def analyze(compiler, data, binary, graph, declarations):
         expanded=sorted(used.difference(r["id"] for r in rows)),
         scope=dict(
             input="Vec<string>",
-            max_length=limit,
             model=model,
             representatives=len(words),
+            **lengths,
         ),
     )

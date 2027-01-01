@@ -1299,3 +1299,6 @@ mod mutations;
 
 #[path = "property_tests_v1/bool_vectors.rs"]
 mod bool_vectors;
+
+#[path = "property_tests_v1/case_timeout.rs"]
+mod case_timeout;

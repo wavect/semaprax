@@ -10,6 +10,9 @@ use semaprax::properties::{sample_laws, LawSample};
 #[path = "declared_tests/boundary.rs"]
 pub(crate) mod boundary;
 
+#[path = "declared_tests/case_timeout.rs"]
+pub(super) mod case_timeout;
+
 #[path = "declared_tests/examples.rs"]
 pub(super) mod examples;
 
@@ -21,7 +24,9 @@ type Mode = fn(&[String]) -> Result<(), u8>;
 /// The run that an option of `semaprax test` selects in place of the tests'
 /// own. Each one reads its other options itself.
 pub(super) fn mode(args: &[String]) -> Option<Mode> {
-    let modes: [(&str, Mode); 7] = [
+    let modes: [(&str, Mode); 8] = [
+        // First, so that it refuses every other mode beside it.
+        (case_timeout::OPTION, case_timeout::run),
         ("--private-files", private_project::run),
         ("--only", edit_scope::run),
         ("--only-file", edit_scope::run),

@@ -98,6 +98,7 @@ const MODULES: &[(&str, &str)] = modules![
     "scalar_unique.py",
     "strength.py",
     "text_list_contracts.py",
+    "text_list_elements.py",
     "tuple_float.py",
     "variant_calls.py",
     "variant_terms.py",

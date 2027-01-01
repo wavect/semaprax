@@ -1,3 +1,12 @@
+## Bound individual tests and verify element policies across list lengths
+
+- Apply [cooperative deadlines](docs/TEST-CASE-TIMEOUT-V1.md) to interpreted
+  tests, laws, property generation and shrinking. Report which case exceeded
+  its limit and which cases never ran (#4025).
+- Prove [element-local text policies](scripts/graph_review/VERIFY-CONTRACTS.md#prove-an-element-policy-at-every-length)
+  over all representable vector lengths. Replay concrete failures up to
+  24 elements and report exhausted witness budgets as incomplete (#4027).
+
 ## Batch contract checks and recover interrupted benchmark campaigns
 
 - Verify 2 to 64 independent files in one [compiler invocation](scripts/graph_review/VERIFY-CONTRACTS.md#verify-independent-files-together)

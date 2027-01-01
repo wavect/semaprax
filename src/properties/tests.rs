@@ -93,7 +93,7 @@ fn drift_after_parse_fails_closed() {
         current.push('\n');
         std::fs::write(canonical, current)
     };
-    let outcome = generate_with_hook(&path, &PropertyTestOptions::default(), &mut mutate);
+    let outcome = generate_with_hook(&path, &PropertyTestOptions::default(), None, &mut mutate);
     assert!(outcome.is_err(), "drift after parse must reject the report");
 }
 
@@ -101,7 +101,7 @@ fn drift_after_parse_fails_closed() {
 fn clean_hooks_preserve_success() {
     let path = write_temp(VALID_SOURCE);
     let mut noop = |_phase, _canonical: &Path| Ok(());
-    let outcome = generate_with_hook(&path, &PropertyTestOptions::default(), &mut noop);
+    let outcome = generate_with_hook(&path, &PropertyTestOptions::default(), None, &mut noop);
     let report = outcome.expect("clean hooks must not interfere");
     assert!(report.contains(SCHEMA));
 }

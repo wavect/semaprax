@@ -325,6 +325,7 @@ const SCHEMA_V32: &str = "semaprax.finite-source-overlay-page.v32";
 const SCHEMA_V33: &str = "semaprax.finite-source-overlay-page.v33";
 const SCHEMA_V34: &str = "semaprax.finite-source-overlay-page.v34";
 const SCHEMA_V35: &str = "semaprax.finite-source-overlay-page.v35";
+const SCHEMA_V36: &str = "semaprax.finite-source-overlay-page.v36";
 const V21_OUTPUT_CAP: usize = 524_288;
 
 fn is_compressed(page: &Value) -> bool {
@@ -346,6 +347,7 @@ fn is_compressed(page: &Value) -> bool {
                 | SCHEMA_V33
                 | SCHEMA_V34
                 | SCHEMA_V35
+                | SCHEMA_V36
         )
     )
 }
@@ -825,7 +827,7 @@ pub(super) fn decoded20(page: &Value) -> Result<(Cow<'_, Value>, usize), &'stati
         decode_base85(encoded)?
     } else if matches!(
         page["schema"].as_str(),
-        Some(SCHEMA_V32 | SCHEMA_V33 | SCHEMA_V34 | SCHEMA_V35)
+        Some(SCHEMA_V32 | SCHEMA_V33 | SCHEMA_V34 | SCHEMA_V35 | SCHEMA_V36)
     ) {
         quoted::decode_base93(encoded)?
     } else if page["schema"] != SCHEMA_V21 {
@@ -850,7 +852,7 @@ pub(super) fn decoded20(page: &Value) -> Result<(Cow<'_, Value>, usize), &'stati
         "v21 complete single stream"
     );
     let schema = match page["schema"].as_str() {
-        Some(SCHEMA_V32 | SCHEMA_V33 | SCHEMA_V34 | SCHEMA_V35) => SCHEMA_V31,
+        Some(SCHEMA_V32 | SCHEMA_V33 | SCHEMA_V34 | SCHEMA_V35 | SCHEMA_V36) => SCHEMA_V31,
         Some(schema) => schema,
         None => return Err("v21 schema"),
     };
@@ -860,10 +862,15 @@ pub(super) fn decoded20(page: &Value) -> Result<(Cow<'_, Value>, usize), &'stati
     ) {
         raw.truncate(decoder.total_out() as usize);
         if schema == SCHEMA_V31 {
-            if page["schema"] == SCHEMA_V35 {
+            if page["schema"] == SCHEMA_V36 {
+                raw = quoted::expand_extended(&raw, length)?;
+            } else if page["schema"] == SCHEMA_V35 {
                 raw = quoted::expand_words(&raw, length)?;
             }
-            if matches!(page["schema"].as_str(), Some(SCHEMA_V34 | SCHEMA_V35)) {
+            if matches!(
+                page["schema"].as_str(),
+                Some(SCHEMA_V34 | SCHEMA_V35 | SCHEMA_V36)
+            ) {
                 raw = quoted::restore_string_order(&raw, length)?;
             }
             raw = expand_quoted_columns(&raw, length)?;
@@ -872,7 +879,7 @@ pub(super) fn decoded20(page: &Value) -> Result<(Cow<'_, Value>, usize), &'stati
             raw = expand_ordinals(&raw, length)?;
             if matches!(
                 page["schema"].as_str(),
-                Some(SCHEMA_V33 | SCHEMA_V34 | SCHEMA_V35)
+                Some(SCHEMA_V33 | SCHEMA_V34 | SCHEMA_V35 | SCHEMA_V36)
             ) {
                 raw = quoted::expand_delta_columns(&raw, length)?;
             }

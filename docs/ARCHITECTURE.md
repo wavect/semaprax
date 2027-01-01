@@ -5679,6 +5679,11 @@ These areas are deliberately outside the public compiler contract:
   source-interpreter Future adapter for one checked scalar yield. It retains
   only an in-memory suspension binding and caller-owned host Future. It has
   no Project lock admission, native SDK emission, journal or effect authority;
+- [Bounded Rust workflows](PROJECT-SOURCE-LOCAL-FUTURE-V1.md#chain-checked-calls-from-rust)
+  in `src/resumable_effects/source_local_future/workflow.rs` retain the
+  admitted revision and one suspended scalar invocation at a time. The
+  caller owns the grant, executor, cancellation signal and provider.
+  Rust auto traits control transfer across threads.
 - `src/project/admission/source_local_future.rs` owns the opt-in Project
   Phase-A signature check for one manifest-selected Rust-only async export.
   `ProjectRevision` retains the admitted signature and the local Future

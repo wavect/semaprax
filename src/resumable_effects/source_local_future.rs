@@ -5,6 +5,8 @@
 //! this future drops the pending host future; it does not undo host effects.
 //! No waker or Rust future enters a source checkpoint or durable journal.
 
+pub mod workflow;
+
 use crate::conformance::NormalizedStatus;
 use crate::diagnostic::Diagnostic;
 use crate::hir::{self, ResolvedType};

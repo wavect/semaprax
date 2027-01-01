@@ -710,11 +710,11 @@ class OverlayV24Tests(unittest.TestCase):
                 subject = self.page
                 if schema == self.codec['V25_SCHEMA']:
                     subject = subject | {'alias': self.digests[0].hex()}
-                if schema in (self.codec['V26_SCHEMA'], self.codec['V27_SCHEMA'], self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA'], self.codec['V31_SCHEMA'], self.codec['V32_SCHEMA'], self.codec['V33_SCHEMA'], self.codec['V34_SCHEMA'], self.codec['V35_SCHEMA']):
+                if schema in (self.codec['V26_SCHEMA'], self.codec['V27_SCHEMA'], self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA'], self.codec['V31_SCHEMA'], self.codec['V32_SCHEMA'], self.codec['V33_SCHEMA'], self.codec['V34_SCHEMA'], self.codec['V35_SCHEMA'], self.codec['V36_SCHEMA']):
                     subject = subject | {'filename': base64.urlsafe_b64encode(self.digests[0]).decode()[:-1] + '.txt'}
-                if schema in (self.codec['V27_SCHEMA'], self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA'], self.codec['V31_SCHEMA'], self.codec['V32_SCHEMA'], self.codec['V33_SCHEMA'], self.codec['V34_SCHEMA'], self.codec['V35_SCHEMA']):
+                if schema in (self.codec['V27_SCHEMA'], self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA'], self.codec['V31_SCHEMA'], self.codec['V32_SCHEMA'], self.codec['V33_SCHEMA'], self.codec['V34_SCHEMA'], self.codec['V35_SCHEMA'], self.codec['V36_SCHEMA']):
                     subject['sources'] = ['src/owner.rs'] * 2
-                if schema in (self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA'], self.codec['V31_SCHEMA'], self.codec['V32_SCHEMA'], self.codec['V33_SCHEMA'], self.codec['V34_SCHEMA'], self.codec['V35_SCHEMA']):
+                if schema in (self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA'], self.codec['V31_SCHEMA'], self.codec['V32_SCHEMA'], self.codec['V33_SCHEMA'], self.codec['V34_SCHEMA'], self.codec['V35_SCHEMA'], self.codec['V36_SCHEMA']):
                     subject['numbers'] = [123]
                 wire = self.codec['encode_compressed_page'](subject, schema)
                 self.assertEqual(wire['schema'], schema)
@@ -891,6 +891,28 @@ class OverlayV24Tests(unittest.TestCase):
         ):
             with self.subTest(data=invalid), self.assertRaises(AssertionError):
                 unpack(invalid + (trailer if b"\0" in invalid else b""), 1024)
+
+    def test_dense_v36_retries_only_after_page_overflow(self):
+        self.check_dense_retries("V36_SCHEMA")
+
+    def test_v36_word_column_bounds_and_rust_table(self):
+        transform = self.codec["_v35_words"]
+        words = self.codec["_V36_WORDS"]
+        self.assertEqual(len(set(words)), len(words))
+        root = Path(__file__).resolve().parents[1]
+        rust = (root / "src/source_reflows_merge/main_e177_overlay_compiled_successor_v19/quoted.rs").read_bytes()
+        table = rust.split(b'const EXTENDED: &str = "', 1)[1].split(b'";', 1)[0]
+        self.assertEqual(table.replace(b'\\\n', b'').split(), words)
+        frame, tail = b'"\v', b'"\0\x0c\xff'
+        source = frame + b'-'.join(words) + tail
+        packed = transform(source, len(source), extended=True)
+        self.assertLess(len(packed), len(source))
+        self.assertEqual(transform(packed, len(source), restore=True, extended=True), source)
+        with self.assertRaises(AssertionError):
+            transform(packed, len(source)-1, restore=True, extended=True)
+        for bad in (b'\x0c', b'\x0e"', b'\x0f\xff', b'\x0d?'):
+            with self.assertRaises(AssertionError):
+                transform(frame+bad+tail, 1024, restore=True, extended=True)
 
     def test_dense_v35_retries_only_after_page_overflow(self):
         self.check_dense_retries("V35_SCHEMA")

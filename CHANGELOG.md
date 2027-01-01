@@ -1,3 +1,8 @@
+## Async Rust workflows
+
+- [Chain checked calls from Rust](docs/PROJECT-SOURCE-LOCAL-FUTURE-V1.md#chain-checked-calls-from-rust)
+  with a revocable provider grant and caller-owned executor (#4148).
+
 ## Web application identity
 
 - Declare [verified Web routes](docs/WEBAPP-VERIFIED-ROUTES-V1.md) for an

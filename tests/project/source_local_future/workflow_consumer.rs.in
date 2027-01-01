@@ -1,0 +1,618 @@
+//! Independent consumer of one generated source-local-future SDK module.
+//! Usage: `consumer <semaprax.toml> [expect-stale]`, built with edition 2021.
+#![forbid(unsafe_code)]
+
+#[allow(dead_code)]
+mod sdk {
+    include!("sdk.rs");
+}
+
+use sdk::{Failure, Grant, Stop};
+use semaprax::project::{with_authenticated_project, ProjectRevision};
+use std::cell::RefCell;
+use std::future::{pending, ready, Future};
+use std::path::Path;
+use std::pin::{pin, Pin};
+use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
+use std::sync::mpsc::{channel, Receiver, Sender};
+use std::sync::{Arc, Condvar, Mutex};
+use std::task::{Context, Poll, Wake, Waker};
+use std::thread::{self, Thread};
+use std::time::{Duration, Instant};
+
+const LIMIT: Duration = Duration::from_secs(10);
+const GENERATION: u64 = 7;
+const SEED: i64 = 41;
+const STAGES: u8 = 4;
+const FUEL: usize = 10_000;
+// Source stage: request = seed + 1, result = answer + seed. Provider: request + 1.
+const REQUESTS: [i64; STAGES as usize] = [42, 85, 171, 343];
+const RESULT: i64 = 686;
+const SAMPLES: usize = 101;
+
+#[derive(Debug)]
+enum HostError {
+    Status(u16),
+}
+type Reply = Result<i64, HostError>;
+type Outcome = Result<i64, Failure<HostError>>;
+type SendWorkflow = Pin<Box<dyn Future<Output = Outcome> + Send>>;
+
+/// Thread-parking waker. `wait` fails instead of hanging on a missed wake.
+struct Signal {
+    thread: Thread,
+    woken: AtomicBool,
+}
+
+impl Signal {
+    fn new() -> Arc<Self> {
+        Arc::new(Self {
+            thread: thread::current(),
+            woken: AtomicBool::new(false),
+        })
+    }
+
+    fn wait(&self) {
+        let deadline = Instant::now() + LIMIT;
+        while !self.woken.swap(false, SeqCst) {
+            let left = deadline.saturating_duration_since(Instant::now());
+            assert!(!left.is_zero(), "missed wake");
+            thread::park_timeout(left);
+        }
+    }
+}
+
+impl Wake for Signal {
+    fn wake(self: Arc<Self>) {
+        self.wake_by_ref();
+    }
+
+    fn wake_by_ref(self: &Arc<Self>) {
+        self.woken.store(true, SeqCst);
+        self.thread.unpark();
+    }
+}
+
+fn block_on<F: Future>(future: F) -> F::Output {
+    let mut future = pin!(future);
+    let signal = Signal::new();
+    let waker = Waker::from(Arc::clone(&signal));
+    loop {
+        if let Poll::Ready(output) = future.as_mut().poll(&mut Context::from_waker(&waker)) {
+            return output;
+        }
+        signal.wait();
+    }
+}
+
+/// Counts live handlers, provider futures and stop futures.
+struct Live(Arc<AtomicUsize>);
+
+impl Live {
+    fn new(count: &Arc<AtomicUsize>) -> Self {
+        count.fetch_add(1, SeqCst);
+        Self(Arc::clone(count))
+    }
+}
+
+impl Drop for Live {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, SeqCst);
+    }
+}
+
+struct Slot<T> {
+    value: Option<T>,
+    waker: Option<Waker>,
+}
+
+/// Externally completed operation. Completion deliberately wakes twice.
+struct Gate<T>(Arc<(Mutex<Slot<T>>, Condvar)>);
+
+impl<T> Clone for Gate<T> {
+    fn clone(&self) -> Self {
+        Self(Arc::clone(&self.0))
+    }
+}
+
+impl<T> Gate<T> {
+    fn new() -> Self {
+        let slot = Slot {
+            value: None,
+            waker: None,
+        };
+        Self(Arc::new((Mutex::new(slot), Condvar::new())))
+    }
+
+    fn complete(&self, value: T) {
+        let waker = {
+            let mut slot = self.0 .0.lock().unwrap();
+            slot.value = Some(value);
+            slot.waker.take()
+        };
+        if let Some(waker) = waker {
+            waker.wake_by_ref();
+            waker.wake();
+        }
+    }
+
+    /// Wait for a real suspension and return its registered waker.
+    fn parked(&self) -> Waker {
+        let (slot, polled) = &*self.0;
+        let (slot, _) = polled
+            .wait_timeout_while(slot.lock().unwrap(), LIMIT, |slot| slot.waker.is_none())
+            .unwrap();
+        slot.waker.clone().expect("provider was never polled")
+    }
+}
+
+struct Wait<T> {
+    gate: Gate<T>,
+    _live: Live,
+}
+
+impl<T> Future for Wait<T> {
+    type Output = T;
+
+    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<T> {
+        let (slot, polled) = &*self.gate.0;
+        let mut slot = slot.lock().unwrap();
+        match slot.value.take() {
+            Some(value) => Poll::Ready(value),
+            None => {
+                slot.waker = Some(cx.waker().clone());
+                polled.notify_all();
+                Poll::Pending
+            }
+        }
+    }
+}
+
+struct Flow {
+    future: SendWorkflow,
+    signal: Arc<Signal>,
+    requests: Receiver<(i64, Gate<Reply>)>,
+    calls: Arc<Mutex<Vec<i64>>>,
+    live: Arc<AtomicUsize>,
+    stop: Gate<Stop>,
+}
+
+impl Flow {
+    fn new(revision: &Arc<ProjectRevision>, grant: &Grant) -> Self {
+        let live = Arc::new(AtomicUsize::new(0));
+        let calls = Arc::new(Mutex::new(Vec::new()));
+        let stop = Gate::new();
+        let (sender, requests) = channel();
+        let (token, log) = (Live::new(&live), Arc::clone(&calls));
+        let handler = move |request: i64| {
+            log.lock().unwrap().push(request);
+            let gate = Gate::<Reply>::new();
+            sender.send((request, gate.clone())).unwrap();
+            Wait {
+                gate,
+                _live: Live::new(&token.0),
+            }
+        };
+        let stopped = Wait {
+            gate: stop.clone(),
+            _live: Live::new(&live),
+        };
+        // This coercion is also the compile-time proof that the workflow is Send.
+        let future: SendWorkflow = Box::pin(
+            sdk::run_workflow(
+                Arc::clone(revision),
+                grant.clone(),
+                GENERATION,
+                SEED,
+                STAGES,
+                FUEL,
+                handler,
+                stopped,
+            )
+            .unwrap(),
+        );
+        assert!(calls.lock().unwrap().is_empty(), "construction is inert");
+        Self {
+            future,
+            signal: Signal::new(),
+            requests,
+            calls,
+            live,
+            stop,
+        }
+    }
+
+    /// Poll until ready or idle, following only wakes that really happened.
+    fn drive(&mut self) -> Poll<Outcome> {
+        let waker = Waker::from(Arc::clone(&self.signal));
+        for _ in 0..1_000 {
+            self.signal.woken.store(false, SeqCst);
+            let polled = self.future.as_mut().poll(&mut Context::from_waker(&waker));
+            if polled.is_ready() || !self.signal.woken.load(SeqCst) {
+                return polled;
+            }
+        }
+        panic!("workflow keeps waking itself without progress");
+    }
+
+    fn drive_woken(&mut self) -> Poll<Outcome> {
+        assert!(
+            self.signal.woken.load(SeqCst),
+            "event did not wake workflow"
+        );
+        self.drive()
+    }
+
+    /// Suspend inside the zero-based `stage`, with all earlier stages answered.
+    fn suspended_at(
+        revision: &Arc<ProjectRevision>,
+        grant: &Grant,
+        stage: usize,
+    ) -> (Self, Gate<Reply>) {
+        let mut flow = Self::new(revision, grant);
+        assert!(flow.drive().is_pending());
+        for _ in 0..stage {
+            let (request, gate) = flow.requests.try_recv().unwrap();
+            gate.complete(Ok(request + 1));
+            assert!(flow.drive_woken().is_pending());
+        }
+        let (_, gate) = flow.requests.try_recv().unwrap();
+        (flow, gate)
+    }
+
+    fn assert_calls(&self, count: usize) {
+        assert_eq!(*self.calls.lock().unwrap(), REQUESTS[..count]);
+    }
+
+    /// Check settlement, then that a late completion does no work or leak.
+    fn close(mut self, late: Option<&Gate<Reply>>, calls: usize) {
+        assert!(matches!(self.drive(), Poll::Ready(Err(Failure::Settled))));
+        if let Some(gate) = late {
+            gate.complete(Ok(0));
+        }
+        assert!(matches!(self.drive(), Poll::Ready(Err(Failure::Settled))));
+        self.assert_calls(calls);
+        drop(self.future);
+        assert_eq!(self.live.load(SeqCst), 0, "leaked workflow resource");
+    }
+}
+
+fn grant() -> Grant {
+    let grant = Grant::new(GENERATION).unwrap();
+    assert_eq!(grant.generation(), GENERATION);
+    grant
+}
+
+fn refusals(revision: &Arc<ProjectRevision>) {
+    assert!(Grant::new(0).is_none());
+    for (generation, stages, fuel) in [
+        (GENERATION + 1, STAGES, FUEL),
+        (GENERATION, 0, FUEL),
+        (GENERATION, 33, FUEL),
+        (GENERATION, STAGES, 0),
+    ] {
+        let refused = sdk::run_workflow(
+            Arc::clone(revision),
+            grant(),
+            generation,
+            SEED,
+            stages,
+            fuel,
+            |_request: i64| -> std::future::Ready<Reply> { panic!("refused call reached host") },
+            pending::<Stop>(),
+        );
+        assert!(refused.is_err());
+    }
+}
+
+fn settlement_at_every_suspension(revision: &Arc<ProjectRevision>) {
+    let shared = grant();
+    let mut flow = Flow::new(revision, &shared);
+    flow.stop.complete(Stop::Cancelled);
+    assert!(matches!(flow.drive(), Poll::Ready(Err(Failure::Cancelled))));
+    flow.close(None, 0);
+
+    let mut flow = Flow::new(revision, &shared);
+    shared.revoke();
+    assert!(matches!(flow.drive(), Poll::Ready(Err(Failure::Revoked))));
+    flow.close(None, 0);
+
+    for stage in 0..usize::from(STAGES) {
+        let shared = grant();
+
+        let (mut flow, gate) = Flow::suspended_at(revision, &shared, stage);
+        flow.stop.complete(Stop::TimedOut);
+        assert!(matches!(
+            flow.drive_woken(),
+            Poll::Ready(Err(Failure::TimedOut))
+        ));
+        flow.close(Some(&gate), stage + 1);
+
+        // Both are ready in the same poll: stop wins.
+        let (mut flow, gate) = Flow::suspended_at(revision, &shared, stage);
+        gate.complete(Ok(0));
+        flow.stop.complete(Stop::Cancelled);
+        assert!(matches!(
+            flow.drive_woken(),
+            Poll::Ready(Err(Failure::Cancelled))
+        ));
+        flow.close(None, stage + 1);
+
+        let (mut flow, gate) = Flow::suspended_at(revision, &shared, stage);
+        gate.complete(Err(HostError::Status(503)));
+        assert!(matches!(
+            flow.drive_woken(),
+            Poll::Ready(Err(Failure::Host(HostError::Status(503))))
+        ));
+        flow.close(None, stage + 1);
+
+        // Dropping the receiver releases everything before the late completion.
+        let (flow, gate) = Flow::suspended_at(revision, &shared, stage);
+        drop(flow.future);
+        assert_eq!(flow.live.load(SeqCst), 0);
+        gate.complete(Ok(0));
+        assert_eq!(*flow.calls.lock().unwrap(), REQUESTS[..=stage]);
+
+        // One revocation wakes every waiter on the shared grant.
+        let waiters = [
+            Flow::suspended_at(revision, &shared, stage),
+            Flow::suspended_at(revision, &shared, stage),
+        ];
+        shared.revoke();
+        for (mut flow, gate) in waiters {
+            assert!(matches!(
+                flow.drive_woken(),
+                Poll::Ready(Err(Failure::Revoked))
+            ));
+            flow.close(Some(&gate), stage + 1);
+        }
+    }
+
+    let (mut flow, gate) = Flow::suspended_at(revision, &grant(), usize::from(STAGES) - 1);
+    gate.complete(Ok(REQUESTS[usize::from(STAGES) - 1] + 1));
+    assert!(matches!(flow.drive_woken(), Poll::Ready(Ok(RESULT))));
+    flow.close(None, usize::from(STAGES));
+}
+
+fn provider_panics(revision: &Arc<ProjectRevision>) {
+    for stage in 0..REQUESTS.len() {
+        for during_poll in [false, true] {
+            let live = Arc::new(AtomicUsize::new(0));
+            let calls = Arc::new(AtomicUsize::new(0));
+            let (token, count) = (Live::new(&live), Arc::clone(&calls));
+            let workflow = sdk::run_workflow(
+                Arc::clone(revision),
+                grant(),
+                GENERATION,
+                SEED,
+                STAGES,
+                FUEL,
+                move |request: i64| {
+                    let fails = count.fetch_add(1, SeqCst) == stage;
+                    let held = Live::new(&token.0);
+                    assert!(!fails || during_poll, "expected handler panic");
+                    async move {
+                        let _held = held;
+                        assert!(!fails, "expected poll panic");
+                        Ok::<i64, HostError>(request + 1)
+                    }
+                },
+                pending::<Stop>(),
+            )
+            .unwrap();
+            assert!(matches!(block_on(workflow), Err(Failure::Panicked)));
+            assert_eq!(calls.load(SeqCst), stage + 1);
+            assert_eq!(live.load(SeqCst), 0);
+        }
+    }
+}
+
+/// Poll once per visit, then hand the suspended workflow to the other worker.
+fn worker(
+    inbox: Receiver<Option<SendWorkflow>>,
+    peer: Sender<Option<SendWorkflow>>,
+    done: Sender<Outcome>,
+) -> usize {
+    let signal = Signal::new();
+    let waker = Waker::from(Arc::clone(&signal));
+    let mut polls = 0;
+    while let Some(mut workflow) = inbox.recv_timeout(LIMIT).expect("worker starved") {
+        polls += 1;
+        signal.woken.store(false, SeqCst);
+        match workflow.as_mut().poll(&mut Context::from_waker(&waker)) {
+            Poll::Ready(outcome) => {
+                drop(workflow);
+                done.send(outcome).unwrap();
+                peer.send(None).unwrap();
+                break;
+            }
+            Poll::Pending => {
+                signal.wait();
+                peer.send(Some(workflow)).unwrap();
+            }
+        }
+    }
+    polls
+}
+
+fn migrates_between_workers(revision: &Arc<ProjectRevision>) -> [usize; 2] {
+    let Flow {
+        future,
+        requests,
+        calls,
+        live,
+        ..
+    } = Flow::new(revision, &grant());
+    let provider = thread::spawn(move || {
+        let mut late = Vec::new();
+        for _ in 0..STAGES {
+            let (request, gate) = requests.recv_timeout(LIMIT).unwrap();
+            let waker = gate.parked();
+            waker.wake_by_ref(); // Spurious: no answer exists yet.
+            gate.complete(Ok(request + 1));
+            late.push(waker);
+        }
+        late
+    });
+    let (left_tx, left_rx) = channel();
+    let (right_tx, right_rx) = channel();
+    let (done_tx, done_rx) = channel();
+    left_tx.send(Some(future)).unwrap();
+    let right_done = done_tx.clone();
+    let left = thread::spawn(move || worker(left_rx, right_tx, done_tx));
+    let right = thread::spawn(move || worker(right_rx, left_tx, right_done));
+    assert!(matches!(done_rx.recv_timeout(LIMIT), Ok(Ok(RESULT))));
+    let polls = [left.join().unwrap(), right.join().unwrap()];
+    for waker in provider.join().unwrap() {
+        waker.wake();
+    }
+    // Every stage suspends at least once and every suspension changes worker.
+    assert!(polls.iter().all(|&count| count >= 2), "{polls:?}");
+    assert_eq!(*calls.lock().unwrap(), REQUESTS);
+    assert_eq!(live.load(SeqCst), 0);
+    polls
+}
+
+struct YieldOnce(bool);
+
+impl Future for YieldOnce {
+    type Output = ();
+
+    fn poll(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
+        if std::mem::replace(&mut self.0, true) {
+            return Poll::Ready(());
+        }
+        cx.waker().wake_by_ref();
+        Poll::Pending
+    }
+}
+
+fn local_only_handler(revision: &Arc<ProjectRevision>) {
+    let log = Rc::new(RefCell::new(Vec::new()));
+    let captured = Rc::clone(&log);
+    let workflow = sdk::run_workflow(
+        Arc::clone(revision),
+        grant(),
+        GENERATION,
+        SEED,
+        STAGES,
+        FUEL,
+        move |request: i64| {
+            let log = Rc::clone(&captured);
+            async move {
+                YieldOnce(false).await;
+                log.borrow_mut().push(request);
+                Ok::<i64, HostError>(request + 1)
+            }
+        },
+        pending::<Stop>(),
+    )
+    .unwrap();
+    assert!(matches!(block_on(workflow), Ok(RESULT)));
+    assert_eq!(*log.borrow(), REQUESTS);
+    assert_eq!(Rc::strong_count(&log), 1);
+}
+
+fn median(samples: &mut [u128]) -> u128 {
+    samples.sort_unstable();
+    samples[samples.len() / 2]
+}
+
+/// Observation only: same executor, source, ready provider and stage count.
+fn observe_overhead(revision: &Arc<ProjectRevision>) {
+    let provider = |request: i64| ready(Ok::<i64, HostError>(request + 1));
+    let grant = grant();
+    let manual = || {
+        let start = Instant::now();
+        let result = block_on(async {
+            let mut value = SEED;
+            for _ in 0..STAGES {
+                value = sdk::register(Arc::clone(revision), provider)
+                    .unwrap()
+                    .call_typed(value, FUEL)
+                    .unwrap()
+                    .await
+                    .unwrap();
+            }
+            value
+        });
+        let elapsed = start.elapsed().as_nanos();
+        assert_eq!(result, RESULT);
+        elapsed
+    };
+    let mut workflow_bytes = 0;
+    let mut chained = || {
+        let start = Instant::now();
+        let workflow = sdk::run_workflow(
+            Arc::clone(revision),
+            grant.clone(),
+            GENERATION,
+            SEED,
+            STAGES,
+            FUEL,
+            provider,
+            pending::<Stop>(),
+        )
+        .unwrap();
+        workflow_bytes = std::mem::size_of_val(&workflow);
+        let result = block_on(workflow);
+        let elapsed = start.elapsed().as_nanos();
+        assert!(matches!(result, Ok(RESULT)));
+        elapsed
+    };
+    let (mut manual_ns, mut workflow_ns) = (Vec::new(), Vec::new());
+    for sample in 0..SAMPLES {
+        // Alternate order so neither side always runs on a warmer cache.
+        if sample % 2 == 0 {
+            manual_ns.push(manual());
+            workflow_ns.push(chained());
+        } else {
+            workflow_ns.push(chained());
+            manual_ns.push(manual());
+        }
+    }
+    println!(
+        "workflow-overhead stages={STAGES} samples={SAMPLES} manual_median_ns={} \
+         workflow_median_ns={} workflow_future_bytes={workflow_bytes} payload=i64-by-value \
+         consumer_debug_assertions={}",
+        median(&mut manual_ns),
+        median(&mut workflow_ns),
+        cfg!(debug_assertions),
+    );
+}
+
+fn main() {
+    let mut args = std::env::args().skip(1);
+    let manifest = args.next().expect("Project manifest");
+    let expect_stale = args.next().as_deref() == Some("expect-stale");
+    let revision = with_authenticated_project(Path::new(&manifest), |snapshot| {
+        snapshot.check()?;
+        Ok(snapshot.retain_revision())
+    })
+    .unwrap();
+    if expect_stale {
+        let refused = sdk::run_workflow(
+            revision,
+            grant(),
+            GENERATION,
+            SEED,
+            STAGES,
+            FUEL,
+            |_request: i64| -> std::future::Ready<Reply> { panic!("stale call reached host") },
+            pending::<Stop>(),
+        );
+        assert_eq!(refused.err().unwrap()[0].code, "SPX-H006");
+        println!("workflow-stale-refused");
+        return;
+    }
+    refusals(&revision);
+    settlement_at_every_suspension(&revision);
+    provider_panics(&revision);
+    local_only_handler(&revision);
+    let [left, right] = migrates_between_workers(&revision);
+    println!("workflow-migration worker_polls={left},{right}");
+    observe_overhead(&revision);
+    assert_eq!(Arc::strong_count(&revision), 1, "leaked Project revision");
+    println!("workflow-consumer-ok");
+}

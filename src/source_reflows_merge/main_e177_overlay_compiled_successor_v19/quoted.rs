@@ -233,11 +233,92 @@ const WORDS: &str = "\
     typed primitives byte empty selected string merged lookup singleton signature \
     inverse prelude capacity scratch record loaded loan";
 
+// V36 extends the frozen V35 table with two-byte tokens. Only the
+// grouped JSON string column reserves 12..=15 as prefix bytes.
+const EXTENDED: &str = "\
+    accba accepted account accounting acquisition active actual adbe additions admission \
+    advance advisory agent ailangcore allocation allocator alternatives ancestor application \
+    applicators archive argv array assets atomic audio audits auth authentication authority \
+    backend backing baec base baseline bbca bbcfda bdada bdeb bdef behavior bformat bind \
+    binding bindings blobs block blockers blocks body borrow borrows boundaries boundary \
+    bounded branch broker budget build builder bulk bumps bundle bursts bytes cache caecc \
+    calculator callback callbacks caller callers calls candidate capture carrier case cast \
+    catalog cbaed cdab cdae ceebb certificate cfde cfgpath chain change changelog checked \
+    checker checkpoints children choices classifier classifiers clippy clone closed closure \
+    codec coherent cold collected collection collections combined command compaction \
+    competitive compiled compiler completed completion composer composition computed concat \
+    concurrency conditions construct contains content context continuation contract \
+    contracts control controller controls copy core corpus corrections cost countdown \
+    counted counts coupled coverage crates cross crossover daea daef dafc dashboard data \
+    deadline debits deca decabbb decimal decl declaration declared decode deedb default \
+    defaults deferred deff dense dependency descriptor devdotbo dfcc dfdf diagnostic \
+    diagnostics digest digests discovery dispatch division document documentation domain \
+    domains download drift earlier early eccc edfb edfcb edge edit editor eebd effect \
+    effects emission emit entries entry enumerated enumeration envelope epoch epochs \
+    equality equation equations error eval event exact exclusive executable exercise exit \
+    exits expansion explicit expr extension extensions facade facf fact failure failures \
+    fallback fanout fast faults fbeda fdefe feedback field fields filename filenames finish \
+    finite first fitting fixed fixes fixture fixtures flag flags float floor flow focused \
+    followup followups forecast fork formatter forward fragments frame frames front fronts \
+    function funding fused fusion gate gates generation generic genuine grouped groups \
+    growth guard guards guides handoff harness help helper helpers heterogeneous hirpath \
+    hist histories identities ieee immediate impact implementation import imported \
+    incremental independent index indexed induction inference ingress initial input \
+    insertion insertions inspect inspection installed instance instances integration intent \
+    interactions interface interop into intrinsic introduced invariant inventory inverses \
+    invoice invoices isolated iterative iterator join joined joint keys label labels last \
+    latch late later laws layout leaf lean ledger legacy length library lifetime linear link \
+    lint lints linux list literal live loader lock locked logical loop lowering macos macros \
+    mailbox manifest markers marks match matched matching materialize materialized \
+    mechanical media memo message metered methods mode model modes module moved msrv name \
+    named names namespace native nativeentry nested neutral nextbig nine nominal \
+    normalization numbers numerics objects observation observer offset only operand operands \
+    operation operations operator option oracles order ordered ordinal output overflow \
+    overlap owned owners ownership package packages packed packet page pages paid pairing \
+    pairs parallel parameter parity partial pass patch path payload payments peak peaks \
+    peers pending phase platform policy pool positive prebound predecessor predecessors \
+    prefitting prefixes preflight prefunding premerge prepends presence preserve prev \
+    pricing prior private probe producer producers production profile profiles profiling \
+    program progress project projected projector proofs property protocol provider public \
+    publication python qualification qualified qualify quality queries query queue random \
+    range ranks rattle reachability reached reacquire reacquired reacquisition read readable \
+    readers readset ready rebind receipt receipts receiver receivers recomposition records \
+    recovery recursive reference references refresh refs refusal refusals regen regex region \
+    registration registry remaining render renewal renewals reopen repairs repeat \
+    replacements report reporting request requests required reruns reservation resident \
+    residual resolution resolve resolver resources response restore results retain retention \
+    retrieval reuse reused review reviewed root roots route routes rows runs runtime rust \
+    rustfmt same scalar scale scan schedule schema scopes sealed search seed seeded segment \
+    selection selector semaprax sequence serde service services session sessions setup \
+    shallow shape shard share shipping short signatures signing single sink site sites size \
+    sizing skeleton skill slice slices slot slots small snapshot sources split splits stack \
+    stages stale standalone starter startup state states static status stdin steps strategy \
+    stream streaming strict strings structural structure stub style subject subjects \
+    successor successors support syntax table tails targets task template terminal test text \
+    thera three through timeout total trace traces trailer trailing transfer transition \
+    transport tring tuple type typefix types uncached unique unit unpaid unpublished \
+    unqualified unwind update useful valid validate validator values variant vector verified \
+    verify views visit visited walk warm wasm weighted windows wire wires witness word work \
+    worker workers workflow workflows wrappers writer";
+
+pub(super) fn expand_extended(raw: &[u8], length: usize) -> Result<Vec<u8>, &'static str> {
+    expand_dictionary(raw, length, true)
+}
+
 // V35 abbreviates words inside the V34 grouped strings only. Byte 255
 // escapes one literal high byte. The frame and the columns after the last
 // grouped string are copied without interpretation.
 pub(super) fn expand_words(raw: &[u8], length: usize) -> Result<Vec<u8>, &'static str> {
+    expand_dictionary(raw, length, false)
+}
+
+fn expand_dictionary(raw: &[u8], length: usize, extended: bool) -> Result<Vec<u8>, &'static str> {
     const INVALID: &str = "v35 word column";
+    let extra: Vec<_> = if extended {
+        EXTENDED.split(' ').map(str::as_bytes).collect()
+    } else {
+        Vec::new()
+    };
     let split = raw.iter().position(|&b| b == 11).ok_or(INVALID)?;
     let frame = &raw[..split];
     require!(!frame.contains(&0), "v35 frame");
@@ -252,6 +333,12 @@ pub(super) fn expand_words(raw: &[u8], length: usize) -> Result<Vec<u8>, &'stati
         let byte = *raw.get(at).ok_or(INVALID)?;
         let piece = match byte {
             0 | 11 => return Err(INVALID),
+            12..=15 if extended => {
+                at += 1;
+                let digit = raw.get(at).and_then(|b| b.checked_sub(64)).ok_or(INVALID)?;
+                let index = usize::from(byte - 12) * 192 + usize::from(digit);
+                *extra.get(index).ok_or("v36 invalid word")?
+            }
             128..=254 => *words.get(usize::from(byte - 128)).ok_or(INVALID)?,
             255 => {
                 at += 1;
@@ -438,5 +525,28 @@ mod tests {
         let token = corrupt.iter().position(|&b| b == 128).unwrap();
         corrupt[token] = 129;
         assert!(decoded20(&make(SCHEMA_V35, &corrupt)).is_err());
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn extended_words_preserve_boundaries() {
+    let mut packed = b"\"\x0b".to_vec();
+    let mut plain = packed.clone();
+    for (i, word) in EXTENDED.split(' ').enumerate() {
+        packed.extend_from_slice(&[12 + (i / 192) as u8, 64 + (i % 192) as u8]);
+        plain.extend_from_slice(word.as_bytes());
+    }
+    let tail = b"\"\x00\x0c\xff";
+    packed.extend_from_slice(tail);
+    plain.extend_from_slice(tail);
+    assert_eq!(expand_extended(&packed, plain.len()).unwrap(), plain);
+    assert!(expand_extended(&packed, plain.len() - 1).is_err());
+    for bad in [
+        b"\"\x0b\x0c".as_slice(),
+        b"\"\x0b\x0d\"\"",
+        b"\"\x0b\x0f\xff\"",
+    ] {
+        assert!(expand_extended(bad, 1024).is_err());
     }
 }

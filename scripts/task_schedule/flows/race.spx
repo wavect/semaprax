@@ -1,0 +1,35 @@
+module flow.race;
+
+@id("flow.alice")
+session protocol "alice" {
+    states { Init, Sent, Done, Cancelled }
+    initial Init;
+    terminal Done cleanup {}
+    terminal Cancelled cleanup {}
+    on Init push: send Q_ab_1 -> Sent;
+    on Init finish: send Close_ab -> Done;
+    on Init abort: cancel Unit -> Cancelled;
+    on Sent finish: send Close_ab -> Done;
+    on Sent abort: cancel Unit -> Cancelled;
+}
+
+@id("flow.bob")
+session protocol "bob" {
+    states { Init, Got, Closed, Done, Cancelled }
+    initial Init;
+    terminal Done cleanup {}
+    terminal Cancelled cleanup {}
+    on Init pull: receive Q_ab_1 -> Got;
+    on Init ended: receive Eof_ab -> Closed;
+    on Init abort: cancel Unit -> Cancelled;
+    on Got ended: receive Eof_ab -> Closed;
+    on Got abort: cancel Unit -> Cancelled;
+    on Closed joined: receive Join_alice -> Done;
+    on Closed abort: cancel Unit -> Cancelled;
+}
+
+@id("flow.main")
+fn main() -> i64
+{
+    0
+}

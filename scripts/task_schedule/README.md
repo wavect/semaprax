@@ -1,5 +1,8 @@
 # Record and replay native task decisions
 
+For a finite set of declared sessions, [check for deadlock and replay a witness](flows/README.md)
+without executing tasks. That profile uses its own receipt.
+
 Use this developer tool with a trusted local SEMAPRAX compiler, Clang,
 Python 3.11 or newer and a private scratch directory on a POSIX host.
 It handles one [checked task scope](../../docs/TASK-SCOPES-V1.md)

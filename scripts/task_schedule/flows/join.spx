@@ -1,0 +1,43 @@
+module flow.join;
+
+@id("flow.alice")
+session protocol "alice" {
+    states { Init, SentOne, SentTwo, SentThree, Done, Cancelled }
+    initial Init;
+    terminal Done cleanup {}
+    terminal Cancelled cleanup {}
+    on Init push: send Q_ab_1 -> SentOne;
+    on Init abort: cancel Unit -> Cancelled;
+    on SentOne push: send Q_ab_1 -> SentTwo;
+    on SentOne abort: cancel Unit -> Cancelled;
+    on SentTwo push: send Q_ab_1 -> SentThree;
+    on SentTwo abort: cancel Unit -> Cancelled;
+    on SentThree finish: send Close_ab -> Done;
+    on SentThree abort: cancel Unit -> Cancelled;
+}
+
+@id("flow.bob")
+session protocol "bob" {
+    states { Init, Done, Cancelled }
+    initial Init;
+    terminal Done cleanup {}
+    terminal Cancelled cleanup {}
+    on Init pull: receive Q_ab_1 -> Done;
+    on Init abort: cancel Unit -> Cancelled;
+}
+
+@id("flow.carol")
+session protocol "carol" {
+    states { Init, Done, Cancelled }
+    initial Init;
+    terminal Done cleanup {}
+    terminal Cancelled cleanup {}
+    on Init joined: receive Join_alice -> Done;
+    on Init abort: cancel Unit -> Cancelled;
+}
+
+@id("flow.main")
+fn main() -> i64
+{
+    0
+}

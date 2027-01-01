@@ -1,0 +1,18 @@
+module flow.cycle;
+
+@id("flow.spinner")
+session protocol "spinner" {
+    states { Init, Done, Cancelled }
+    initial Init;
+    terminal Done cleanup {}
+    terminal Cancelled cleanup {}
+    on Init spin: send Tick -> Init;
+    on Init finish: send Tick -> Done;
+    on Init abort: cancel Unit -> Cancelled;
+}
+
+@id("flow.main")
+fn main() -> i64
+{
+    0
+}

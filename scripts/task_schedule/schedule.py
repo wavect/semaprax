@@ -134,6 +134,9 @@ def capture(root, metadata, reverse=False):
 
 
 def execute(options):
+    if options.mode in ("flow-check", "flow-replay"):
+        import flow
+        return flow.execute(options)
     if options.mode == "compare":
         return compare(load(options.trace), load(options.other))
     if options.mode == "explore":
@@ -160,6 +163,12 @@ def execute(options):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_subparsers(dest="mode", required=True)
+    for mode in ("flow-check", "flow-replay"):
+        sub = modes.add_parser(mode)
+        for name in ("source", "compiler", "scratch", "trace"):
+            sub.add_argument("--" + name, type=Path, required=True)
+        sub.add_argument("--max-states", type=int, default=4096)
+        sub.add_argument("--max-steps", type=int, default=65536)
     for mode in ("record", "replay", "compare", "explore"):
         sub = modes.add_parser(mode)
         sub.add_argument("--trace", type=Path, required=True)

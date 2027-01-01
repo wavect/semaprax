@@ -1,0 +1,17 @@
+module flow.external;
+
+@id("flow.waiter")
+session protocol "waiter" {
+    states { Init, Done, Cancelled }
+    initial Init;
+    terminal Done cleanup {}
+    terminal Cancelled cleanup {}
+    on Init wake: receive Host_clock -> Done;
+    on Init abort: cancel Unit -> Cancelled;
+}
+
+@id("flow.main")
+fn main() -> i64
+{
+    0
+}

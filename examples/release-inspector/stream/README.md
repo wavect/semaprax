@@ -40,6 +40,10 @@ does not replace the inspector's other checks.
 
 ## Use
 
+For a host-granted HTTPS download to a new file, see the
+[download adapter](../download/README.md). The `download` command emits a
+checked request. The adapter verifies the staged file before publication.
+
 ```sh
 cd examples/release-inspector/stream
 semaprax build --manifest-path semaprax.toml --target native --output "$SSD_TMP/release-stream-verifier"

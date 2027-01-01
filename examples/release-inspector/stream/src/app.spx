@@ -91,7 +91,7 @@ fn publish(digest: Sha, length: i64) -> i64
 fn usage() -> i64
     uses { process.stderr.write }
 {
-    let message = "usage: release-stream-verifier [SHA256 SIZE | MANIFEST_SHA256 MANIFEST_TEXT SUMS_TEXT NAME] < ARCHIVE\n";
+    let message = "usage: release-stream-verifier [download LIMIT SHA256_OR_DASH | SHA256 SIZE | MANIFEST_SHA256 MANIFEST_TEXT SUMS_TEXT NAME] < ARCHIVE\n";
     let view = string_as_str(message);
     let written = stderr_write(str_as_bytes(view));
     2
@@ -201,6 +201,20 @@ fn release() -> i64
     if fault == 0 { verify() } else { refuse(fault) }
 }
 
+// Ask the host for one bounded download by role. Only the host can supply
+// the TLS endpoint and the directory. No URL or local path enters the request.
+@id("release_stream.download")
+fn download_request() -> i64
+    uses { process.args.read, process.stderr.write, process.stdout.write }
+{
+    let mode = arg_utf8(0usize);
+    let bound = arg_utf8(1usize);
+    let pin = arg_utf8(2usize);
+    let limit = parse_size(str_as_bytes(bound));
+    let unpinned = str_len_bytes(pin) == 1 && str_starts_with(pin, str"-");
+    if str_len_bytes(mode) != 8 || !str_starts_with(mode, str"download") || limit < 1 || limit > 1073741824 || !unpinned && !digest_shape(str_as_bytes(pin)) { usage() } else { let head = "{\"schema\":\"semaprax.download.v1\",\"source\":\"release\",\"destination\":\"new-archive\",\"limit\":"; let size = string_concat(head, string_from_i64(limit)); let suffix = if unpinned { ",\"pinned\":false}\n" } else { ",\"pinned\":true}\n" }; let request = string_concat(size, suffix); let view = string_as_str(request); let written = stdout_write(str_as_bytes(view)); 0 }
+}
+
 // Pins, the manifest and the sums are checked before any input is read.
 @id("release_stream.command")
 fn command() -> i64
@@ -208,7 +222,7 @@ fn command() -> i64
 {
     let count = args_len();
     let accepted = if count == 2usize { pin_ok() } else { count == 0usize };
-    if count == 4usize { release() } else { if accepted { verify() } else { usage() } }
+    if count == 3usize { download_request() } else { if count == 4usize { release() } else { if accepted { verify() } else { usage() } } }
 }
 
 @id("release_stream.app.main")

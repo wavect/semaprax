@@ -1,3 +1,9 @@
+## Release downloads
+
+- [Download an archive](examples/release-inspector/download/README.md) under
+  separate HTTPS and directory grants. The checked release inspector measures
+  the staged bytes before the POSIX host publishes a new file (#4112).
+
 ## Source evidence
 
 - Group strings with the same structural prefix in the V34 source overlay.

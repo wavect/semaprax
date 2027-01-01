@@ -1,3 +1,11 @@
+## Browser agents and streaming responses
+
+- [Build a browser agent](examples/browser-agent/README.md) with checked
+  Wasm decisions and a revocable host grant. Inspect its contract with
+  `semaprax agent client` (#4132).
+- [Fold binary HTTPS responses](examples/https-fold/README.md) under a
+  separate GET grant with backpressure and bounded buffering (#4135).
+
 ## Interactive expressions
 
 - [Edit, inspect, undo and export](docs/EVAL-SESSION-V1.md#try-a-session)

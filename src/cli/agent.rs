@@ -1,5 +1,5 @@
-//! `semaprax agent inspect|run|replay|skill`: the admitted agent lifecycle
-//! verbs plus the version-matched Agent Skill bundle.
+//! `semaprax agent inspect|run|replay|client|skill`: the admitted agent
+//! lifecycle verbs plus the version-matched Agent Skill bundle.
 //!
 //! `inspect` compiles a canonical AgentDefinition v1 and prints its
 //! deterministic AgentGraph v1, or the Agent Runtime Profile v1 projection with
@@ -9,7 +9,11 @@
 //! evidence to equal a supplied capsule byte for byte. `skill` prints the
 //! `semaprax.agent-skill.v1` bundle (`docs/AGENT-SKILL-BUNDLE-V1.md`): the
 //! installed compiler's version-matched capability inventory and small public
-//! semantic workflow. Every verb is a pure function of its input documents
+//! semantic workflow. `client` authenticates one Project and prints the
+//! `semaprax.browser-agent-contract.v1` data a trusted browser host consumes:
+//! the Agent's definition, its compiled Proposal schema and the matching
+//! structured-output schema, optionally after decoding one proposal with the
+//! compiler's own decoder. Every verb is a pure function of its input documents
 //! (`skill` takes none): no provider, tool, filesystem, process, network,
 //! approval, or publication authority is granted, and `resume` and
 //! `reconcile` stay unadmitted because the runtime claims no durable memory.
@@ -19,9 +23,15 @@ use std::path::{Path, PathBuf};
 use semaprax::agent_definition;
 use semaprax::agent_skill_bundle;
 use semaprax::agent_transcript;
-use semaprax::diagnostic::Diagnostic;
+use semaprax::diagnostic::{quote_json, Diagnostic};
+use semaprax::project;
 
-const USAGE: &str = "agent accepts exactly `inspect <definition.json> [--profile]`, `run <definition.json> <task.json> <transcript.json> [--evidence|--trace]`, `replay <definition.json> <task.json> <transcript.json> <evidence.json>`, or `skill [--require-schema <schema>]`; `resume` and `reconcile` are not admitted";
+const BROWSER_AGENT_CONTRACT_SCHEMA: &str = "semaprax.browser-agent-contract.v1";
+/// The `max_proposal_bytes` every Proposal Schema v1 document states. The
+/// decoder enforces it again; this bound only limits what is read from disk.
+const MAX_PROPOSAL_INPUT_BYTES: usize = 65_536;
+
+const USAGE: &str = "agent accepts exactly `inspect <definition.json> [--profile]`, `run <definition.json> <task.json> <transcript.json> [--evidence|--trace]`, `replay <definition.json> <task.json> <transcript.json> <evidence.json>`, `client <semaprax.toml> --agent <stable-id> [--proposal <file>]`, or `skill [--require-schema <schema>]`; `resume` and `reconcile` are not admitted";
 
 pub(crate) enum RunOutput {
     Receipt,
@@ -45,6 +55,11 @@ pub(crate) enum AgentCommand {
         task: PathBuf,
         transcript: PathBuf,
         evidence: PathBuf,
+    },
+    Client {
+        manifest: PathBuf,
+        agent: String,
+        proposal: Option<PathBuf>,
     },
     Skill {
         require_schema: Option<String>,
@@ -122,6 +137,7 @@ pub(crate) fn parse(args: &[String]) -> Result<AgentCommand, u8> {
             }),
             _ => Err(usage()),
         },
+        "client" => parse_client(rest),
         "skill" => match rest {
             [] => Ok(AgentCommand::Skill {
                 require_schema: None,
@@ -138,6 +154,112 @@ pub(crate) fn parse(args: &[String]) -> Result<AgentCommand, u8> {
             Err(2)
         }
     }
+}
+
+fn parse_client(rest: &[String]) -> Result<AgentCommand, u8> {
+    let mut manifest = None;
+    let mut agent = None;
+    let mut proposal = None;
+    let mut arguments = rest.iter();
+    while let Some(argument) = arguments.next() {
+        match argument.as_str() {
+            option @ ("--agent" | "--proposal") => {
+                let value = operand(arguments.next().ok_or_else(usage)?)?;
+                let slot = if option == "--agent" {
+                    &mut agent
+                } else {
+                    &mut proposal
+                };
+                if slot.replace(value).is_some() {
+                    eprintln!("duplicate agent client option {option}");
+                    return Err(2);
+                }
+            }
+            option if option.starts_with('-') => {
+                eprintln!("unknown agent client option `{option}`");
+                return Err(2);
+            }
+            path if manifest.is_none() => manifest = Some(operand(path)?),
+            _ => return Err(usage()),
+        }
+    }
+    Ok(AgentCommand::Client {
+        manifest: manifest.ok_or_else(usage)?,
+        agent: agent
+            .ok_or_else(usage)?
+            .into_os_string()
+            .into_string()
+            .map_err(|_| usage())?,
+        proposal,
+    })
+}
+
+/// Derive the browser contract from one authenticated Project. The output is
+/// returned only after the Project authority's final source recheck.
+fn client(
+    manifest: &Path,
+    agent_id: &str,
+    proposal: Option<&Path>,
+) -> Result<String, Vec<Diagnostic>> {
+    project::with_authenticated_project(manifest, |snapshot| {
+        let revision = snapshot.retain_revision();
+        let missing = || {
+            vec![Diagnostic::io(
+                "SPX-G582",
+                "browser Agent identity is not declared by the Project",
+            )]
+        };
+        let definition = revision
+            .agent_definitions()
+            .iter()
+            .find(|compiled| compiled.definition().agent_id() == agent_id)
+            .ok_or_else(missing)?
+            .definition();
+        let mut source_path = None;
+        for source in revision.sources() {
+            let program =
+                semaprax::parse(source.source(), source.path()).map_err(|error| vec![error])?;
+            if program
+                .agents
+                .iter()
+                .any(|declared| declared.stable_id == agent_id)
+            {
+                source_path = Some(source.path());
+                break;
+            }
+        }
+        let compiled =
+            revision.linked_agent_proposal_schema(source_path.ok_or_else(missing)?, agent_id)?;
+        if compiled.definition_digest() != definition.digest() {
+            return Err(vec![Diagnostic::io(
+                "SPX-G582",
+                "browser Agent Proposal schema differs from the retained Project definition",
+            )]);
+        }
+        let clients = compiled.generate_clients()?;
+        if let Some(path) = proposal {
+            let bytes = super::project_image::read_bounded(path, MAX_PROPOSAL_INPUT_BYTES)
+                .map_err(|error| vec![error])?;
+            let text = std::str::from_utf8(&bytes).map_err(|_| {
+                vec![Diagnostic::io(
+                    "SPX-G550",
+                    "AgentProposal input is not UTF-8",
+                )]
+            })?;
+            // The decoder admits only the exact canonical bytes. Its value is
+            // data, so a successful decode adds nothing to the contract.
+            compiled.decode(text)?;
+        }
+        // Each document is already canonical JSON with one terminal LF. Embed
+        // the bytes unchanged instead of reparsing and reordering their keys.
+        Ok(format!(
+            "{{\"schema\":{},\"definition\":{},\"proposal\":{},\"structured\":{}}}\n",
+            quote_json(BROWSER_AGENT_CONTRACT_SCHEMA),
+            definition.canonical_source().trim_end_matches('\n'),
+            compiled.schema().canonical_json().trim_end_matches('\n'),
+            clients.structured_output_schema().trim_end_matches('\n'),
+        ))
+    })
 }
 
 fn read(path: &Path) -> Result<String, Vec<Diagnostic>> {
@@ -187,6 +309,11 @@ pub(crate) fn run(command: &AgentCommand) -> Result<String, Vec<Diagnostic>> {
             &read(transcript)?,
             &read(evidence)?,
         ),
+        AgentCommand::Client {
+            manifest,
+            agent,
+            proposal,
+        } => client(manifest, agent, proposal.as_deref()),
         AgentCommand::Skill { require_schema } => {
             if let Some(requested) = require_schema {
                 agent_skill_bundle::negotiate_agent_skill_schema(requested)
@@ -288,6 +415,71 @@ mod tests {
         ] {
             assert!(parse(&strings(malformed)).is_err(), "{malformed:?}");
         }
+    }
+
+    #[test]
+    fn client_grammar_is_closed() {
+        let AgentCommand::Client {
+            manifest,
+            agent,
+            proposal,
+        } = parse(&strings(&[
+            "client",
+            "--proposal",
+            "p.json",
+            "semaprax.toml",
+            "--agent",
+            "fixture.agent",
+        ]))
+        .unwrap()
+        else {
+            panic!("client")
+        };
+        assert_eq!(manifest, PathBuf::from("semaprax.toml"));
+        assert_eq!(agent, "fixture.agent");
+        assert_eq!(proposal, Some(PathBuf::from("p.json")));
+        for malformed in [
+            &["client"][..],
+            &["client", "semaprax.toml"][..],
+            &["client", "--agent", "a"][..],
+            &["client", "semaprax.toml", "--agent"][..],
+            &["client", "semaprax.toml", "--agent", ""][..],
+            &["client", "semaprax.toml", "--agent", "--proposal"][..],
+            &["client", "semaprax.toml", "--agent", "a", "--agent", "a"][..],
+            &["client", "semaprax.toml", "--agent", "a", "--proposal"][..],
+            &["client", "semaprax.toml", "--agent", "a", "--json"][..],
+            &["client", "semaprax.toml", "extra", "--agent", "a"][..],
+        ] {
+            assert!(parse(&strings(malformed)).is_err(), "{malformed:?}");
+        }
+    }
+
+    #[test]
+    fn client_contract_is_deterministic_and_refuses_an_undeclared_agent() {
+        let manifest = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("examples/everyday-agent-v2-project/semaprax.toml");
+        let output = client(&manifest, "everyday.v2.agent", None).unwrap();
+        assert_eq!(
+            output,
+            client(&manifest, "everyday.v2.agent", None).unwrap()
+        );
+        assert_eq!(output.matches('\n').count(), 1);
+        let value: serde_json::Value = serde_json::from_str(&output).unwrap();
+        assert_eq!(value["schema"], BROWSER_AGENT_CONTRACT_SCHEMA);
+        assert_eq!(value["definition"]["agent_id"], "everyday.v2.agent");
+        assert_eq!(
+            value["proposal"]["wire"]["max_proposal_bytes"],
+            MAX_PROPOSAL_INPUT_BYTES
+        );
+        assert_eq!(
+            value["structured"]["properties"]["agent_id"]["const"],
+            "everyday.v2.agent"
+        );
+        let errors = client(&manifest, "everyday.v2.absent", None).unwrap_err();
+        assert_eq!(errors[0].code, "SPX-G582");
+        // A regular file that is not a canonical proposal reaches the decoder.
+        let errors = client(&manifest, "everyday.v2.agent", Some(&manifest)).unwrap_err();
+        assert_eq!(errors[0].code, "SPX-G550");
     }
 
     #[test]

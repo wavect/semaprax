@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use super::{Deadline, NetworkFailure, NetworkProvider, ProviderConnection, WaitState};
 
+pub mod body;
 mod decode;
 
 /// Largest request body of a POST grant.
@@ -23,6 +24,7 @@ pub const MAX_SSE_LAST_ID_BYTES: usize = 256;
 /// Request and response bytes in one invocation.
 pub const MAX_SSE_WIRE_BYTES: usize = 2_097_152;
 
+const EVENT_STREAM: &str = "text/event-stream";
 const MAX_URL_BYTES: usize = 2_048;
 /// Largest read, and so the most undecoded input ever held.
 const READ_BYTES: usize = 4_096;
@@ -37,6 +39,18 @@ pub struct SseGrant {
     port: u16,
     last_id: String,
     request: Vec<u8>,
+    /// Request and response bytes admitted in one invocation.
+    wire_limit: usize,
+    /// Set only by the binary body client in [`body`].
+    binary: Option<Binary>,
+}
+
+/// What differs when the shared state machine delivers a binary body.
+#[derive(Clone, Copy)]
+struct Binary {
+    body_limit: u64,
+    /// Longest total wait on the transport between two reads.
+    idle: Duration,
 }
 
 impl SseGrant {
@@ -57,7 +71,7 @@ impl SseGrant {
         } else {
             format!("Last-Event-ID: {last_id}\r\n")
         };
-        Self::build("GET", url, last_id, &resume, &[])
+        Self::build("GET", url, EVENT_STREAM, last_id, &resume, &[])
     }
 
     /// Grant one POST of 1 to 8,192 body bytes as `application/octet-stream`.
@@ -69,12 +83,13 @@ impl SseGrant {
             "Content-Type: application/octet-stream\r\nContent-Length: {}\r\n",
             body.len()
         );
-        Self::build("POST", url, "", &headers, body)
+        Self::build("POST", url, EVENT_STREAM, "", &headers, body)
     }
 
     fn build(
         method: &str,
         url: &str,
+        accept: &str,
         last_id: &str,
         headers: &str,
         body: &[u8],
@@ -107,7 +122,7 @@ impl SseGrant {
             format!("{host}:{port}")
         };
         let mut request = format!(
-            "{method} {target} HTTP/1.1\r\nHost: {authority}\r\nAccept: text/event-stream\r\nAccept-Encoding: identity\r\nCache-Control: no-store\r\nConnection: close\r\n{headers}\r\n"
+            "{method} {target} HTTP/1.1\r\nHost: {authority}\r\nAccept: {accept}\r\nAccept-Encoding: identity\r\nCache-Control: no-store\r\nConnection: close\r\n{headers}\r\n"
         )
         .into_bytes();
         request.extend_from_slice(body);
@@ -116,6 +131,8 @@ impl SseGrant {
             port,
             last_id: last_id.to_owned(),
             request,
+            wire_limit: MAX_SSE_WIRE_BYTES,
+            binary: None,
         })
     }
 }
@@ -130,11 +147,14 @@ struct Stream {
     /// The single decoded event waiting for the program.
     ready: Option<Vec<u8>>,
     ended: bool,
+    /// Time spent waiting on the transport since its last bytes. Kept only
+    /// for a binary body, so a slow program never counts as an idle peer.
+    waited: Duration,
 }
 
 impl Stream {
-    /// Decode buffered input up to one event. True means an event or the end
-    /// of the response is available.
+    /// Decode buffered input up to one event, or up to binary body bytes. True
+    /// means either of those or the end of the response is available.
     fn pump(&mut self) -> Result<bool, NetworkFailure> {
         loop {
             if self.ready.is_some() {
@@ -144,6 +164,9 @@ impl Stream {
                 self.ended = true;
                 self.input.clear();
                 return Ok(true);
+            }
+            if self.decoder.at_body() {
+                return Ok(!self.input.is_empty());
             }
             let Some(byte) = self.input.pop_front() else {
                 return Ok(false);
@@ -166,6 +189,8 @@ pub struct SseProvider<P> {
     stream: Option<Stream>,
     opened: bool,
     wire: usize,
+    /// Most undecoded input plus head or trailer bytes held at once.
+    peak: usize,
 }
 
 impl<P: NetworkProvider> SseProvider<P> {
@@ -180,6 +205,7 @@ impl<P: NetworkProvider> SseProvider<P> {
             stream: None,
             opened: false,
             wire: 0,
+            peak: 0,
         }
     }
 
@@ -199,7 +225,7 @@ impl<P: NetworkProvider> SseProvider<P> {
         self.wire = self
             .wire
             .checked_add(count)
-            .filter(|total| *total <= MAX_SSE_WIRE_BYTES)
+            .filter(|total| *total <= self.grant.wire_limit)
             .ok_or(NetworkFailure::CapacityExceeded)?;
         Ok(())
     }
@@ -237,7 +263,35 @@ impl<P: NetworkProvider> SseProvider<P> {
             stream.ended = true;
         }
         stream.input = bytes.into();
+        stream.waited = Duration::ZERO;
+        // Decoding only moves these bytes or drops them, so the sum peaks here.
+        let held = stream.input.len() + stream.decoder.held();
+        self.peak = self.peak.max(held);
         Ok(())
+    }
+
+    /// Wait on the transport for at most `slice`. A binary body also fails
+    /// once its waits since the last bytes reach the idle limit.
+    fn wait_transport(
+        &mut self,
+        connection: ProviderConnection,
+        slice: Duration,
+    ) -> Result<WaitState, NetworkFailure> {
+        let Some(Binary { idle, .. }) = self.grant.binary else {
+            return self.transport.wait(connection, millis(slice));
+        };
+        let before = self.remaining()?;
+        let left = idle.saturating_sub(self.stream(connection)?.waited);
+        let state = self.transport.wait(connection, millis(slice.min(left)))?;
+        let spent = before.saturating_sub(self.remaining()?);
+        if state == WaitState::Timeout {
+            let stream = self.stream(connection)?;
+            stream.waited = stream.waited.saturating_add(spent);
+            if stream.waited >= idle {
+                return Err(NetworkFailure::TransferFailed);
+            }
+        }
+        Ok(state)
     }
 
     fn receive(
@@ -252,13 +306,16 @@ impl<P: NetworkProvider> SseProvider<P> {
                 return Err(NetworkFailure::AuthorityDenied);
             }
             if stream.pump()? {
+                if stream.decoder.at_body() {
+                    return Ok(stream.decoder.take_body(&mut stream.input, max));
+                }
                 let event = stream.ready.take().unwrap_or_default();
                 if event.len() > max {
                     return Err(NetworkFailure::CapacityExceeded);
                 }
                 return Ok(event);
             }
-            if self.transport.wait(connection, millis(slice))? != WaitState::Timeout {
+            if self.wait_transport(connection, slice)? != WaitState::Timeout {
                 self.fill(connection)?;
             }
         }
@@ -278,7 +335,7 @@ impl<P: NetworkProvider> SseProvider<P> {
                 return Err(NetworkFailure::AuthorityDenied);
             }
             if stream.pump()? {
-                return Ok(if stream.ready.is_some() {
+                return Ok(if stream.ready.is_some() || stream.decoder.at_body() {
                     WaitState::Readable
                 } else {
                     WaitState::Closed
@@ -287,7 +344,7 @@ impl<P: NetworkProvider> SseProvider<P> {
             if read && left.is_zero() {
                 return Ok(WaitState::Timeout);
             }
-            if self.transport.wait(connection, millis(left.min(POLL)))? == WaitState::Timeout {
+            if self.wait_transport(connection, left.min(POLL))? == WaitState::Timeout {
                 if left <= POLL {
                     return Ok(WaitState::Timeout);
                 }
@@ -317,6 +374,7 @@ impl<P: NetworkProvider> NetworkProvider for SseProvider<P> {
         self.stream = None;
         self.opened = false;
         self.wire = 0;
+        self.peak = 0;
         self.deadline = self.transport.start_invocation();
         self.deadline.clone()
     }
@@ -343,11 +401,15 @@ impl<P: NetworkProvider> NetworkProvider for SseProvider<P> {
         }
         self.stream = Some(Stream {
             connection,
-            decoder: decode::Decoder::new(&self.grant.last_id),
+            decoder: match self.grant.binary {
+                Some(binary) => decode::Decoder::binary(binary.body_limit),
+                None => decode::Decoder::new(&self.grant.last_id),
+            },
             input: VecDeque::new(),
             dispatched: false,
             ready: None,
             ended: false,
+            waited: Duration::ZERO,
         });
         Ok(connection)
     }

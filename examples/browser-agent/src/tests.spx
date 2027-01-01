@@ -1,0 +1,19 @@
+module everyday.v2.agent.tests;
+use function @id("chat.authorize") from everyday.v2.agent.lifecycle as authorize;
+use function @id("chat.initialize") from everyday.v2.agent.lifecycle as initialize;
+use function @id("chat.observe") from everyday.v2.agent.lifecycle as observe;
+use function @id("chat.reduce") from everyday.v2.agent.lifecycle as reduce;
+
+@id("everyday.v2.agent.tests.main")
+fn main() -> i64
+{
+    let text = [104u8, 105u8];
+    let started = initialize(array_as_slice(text), 10) == 1 && observe(array_as_slice(text), 10, 2) == 2;
+    let granted = authorize(array_as_slice(text), 10, 1, 10, false, 1) == 10 && authorize(array_as_slice(text), 10, 1, 0, true, 1) == 0;
+    let over = authorize(array_as_slice(text), 10, 1, 11, false, 1) == -1;
+    let negative = authorize(array_as_slice(text), 10, 1, -1, false, 1) == -1;
+    let unselected = authorize(array_as_slice(text), 10, 1, 5, false, 2) == -1;
+    let turns = reduce(array_as_slice(text), 10, 1, 5, false, 1, array_as_slice(text), 0) == 2 && reduce(array_as_slice(text), 10, 2, 5, false, 1, array_as_slice(text), 0) == 0;
+    let stopped = reduce(array_as_slice(text), 10, 3, 5, false, 1, array_as_slice(text), 0) == -1;
+    if started && granted && over && negative && unselected && turns && stopped { 0 } else { 1 }
+}

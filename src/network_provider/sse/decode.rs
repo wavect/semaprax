@@ -3,6 +3,11 @@
 //! It takes one byte at a time, so the provider can stop at the byte that
 //! completes an event and keep the rest unread. Every buffer is bounded, and
 //! the first failure is permanent. It performs no I/O and never reconnects.
+//!
+//! The same framing also serves binary bodies. In that mode the caller takes
+//! body bytes directly from its input and no event grammar applies.
+
+use std::collections::VecDeque;
 
 use super::super::NetworkFailure;
 
@@ -46,6 +51,8 @@ pub(super) struct Decoder {
     /// The response head or trailer section being collected.
     block: Vec<u8>,
     events: EventStream,
+    /// Body bytes still admitted in binary mode. `None` decodes events.
+    body_left: Option<u64>,
     failed: Option<NetworkFailure>,
 }
 
@@ -61,7 +68,63 @@ impl Decoder {
             framing: Framing::Head,
             block: Vec::new(),
             events: EventStream::new(if valid { initial_id } else { "" }),
+            body_left: None,
             failed: (!valid).then_some(NetworkFailure::TransferFailed),
+        }
+    }
+
+    /// Decode framing only, for a binary body of at most `limit` bytes.
+    pub(super) fn binary(limit: u64) -> Self {
+        Self {
+            body_left: Some(limit),
+            ..Self::new("")
+        }
+    }
+
+    /// Whether the next wire byte is binary body data, which must be taken
+    /// with [`Decoder::take_body`] instead of pushed.
+    pub(super) fn at_body(&self) -> bool {
+        self.failed.is_none()
+            && self.body_left.is_some()
+            && matches!(self.framing, Framing::Length(_) | Framing::ChunkData(_))
+    }
+
+    /// Take at most `max` body bytes from the front of `input`, without
+    /// crossing the end of the body or of the current chunk.
+    pub(super) fn take_body(&mut self, input: &mut VecDeque<u8>, max: usize) -> Vec<u8> {
+        let (Framing::Length(left) | Framing::ChunkData(left)) = self.framing else {
+            return Vec::new();
+        };
+        let count = input
+            .len()
+            .min(max)
+            .min(usize::try_from(left).unwrap_or(usize::MAX));
+        let bytes: Vec<u8> = input.drain(..count).collect();
+        let taken = count as u64;
+        self.body_left = self.body_left.map(|body| body.saturating_sub(taken));
+        self.framing = match (self.framing, left - taken) {
+            (Framing::Length(_), 0) => Framing::Ended,
+            (Framing::Length(_), left) => Framing::Length(left),
+            (_, 0) => Framing::ChunkDataCr,
+            (_, left) => Framing::ChunkData(left),
+        };
+        bytes
+    }
+
+    /// Head or trailer bytes currently held.
+    pub(super) fn held(&self) -> usize {
+        self.block.len()
+    }
+
+    /// In binary mode, refuse a declared size over the limit before any of its
+    /// bytes, and a close-delimited body, whose truncation cannot be detected.
+    fn admit(&self, framing: Framing) -> Result<Framing, NetworkFailure> {
+        match (self.body_left, framing) {
+            (Some(_), Framing::UntilEof) => Err(NetworkFailure::TransferFailed),
+            (Some(left), Framing::Length(size) | Framing::ChunkData(size)) if size > left => {
+                Err(NetworkFailure::CapacityExceeded)
+            }
+            _ => Ok(framing),
         }
     }
 
@@ -117,7 +180,7 @@ impl Decoder {
                     return Ok(None);
                 }
                 let block = std::mem::take(&mut self.block);
-                response_framing(&block)?
+                self.admit(response_framing(&block, self.body_left.is_some())?)?
             }
             Framing::Length(left) => {
                 let event = self.events.push(byte)?;
@@ -161,7 +224,7 @@ impl Decoder {
                     self.block.extend_from_slice(b"\r\n");
                     Framing::Trailers
                 }
-                (b'\n', size) => Framing::ChunkData(size),
+                (b'\n', size) => self.admit(Framing::ChunkData(size))?,
                 _ => return Err(malformed),
             },
             Framing::ChunkData(left) => {
@@ -237,8 +300,9 @@ fn has_control(text: &str) -> bool {
         .any(|byte| byte.is_ascii_control() && byte != b'\t')
 }
 
-/// Admit only an unencoded 200 `text/event-stream` with unambiguous framing.
-fn response_framing(block: &[u8]) -> Result<Framing, NetworkFailure> {
+/// Admit only an unencoded 200 with unambiguous framing. It must be a
+/// `text/event-stream` unless `binary`, which admits any media type.
+fn response_framing(block: &[u8], binary: bool) -> Result<Framing, NetworkFailure> {
     let malformed = NetworkFailure::TransferFailed;
     let (status, fields) = section(block)?;
     let reason = status.strip_prefix("HTTP/1.1 200").ok_or(malformed)?;
@@ -248,6 +312,7 @@ fn response_framing(block: &[u8]) -> Result<Framing, NetworkFailure> {
     let (mut media, mut length, mut chunked) = (false, None, false);
     for (name, value) in fields {
         match name.as_str() {
+            "content-type" if binary => {}
             "content-type" if !media && is_event_stream(value) => media = true,
             "content-length"
                 if length.is_none()
@@ -268,7 +333,7 @@ fn response_framing(block: &[u8]) -> Result<Framing, NetworkFailure> {
             _ => {}
         }
     }
-    if !media {
+    if !media && !binary {
         return Err(malformed);
     }
     match (chunked, length) {

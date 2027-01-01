@@ -203,13 +203,21 @@ covers only the checked module and the listed obligations.
 
 ```sh
 semaprax agent inspect <definition.json> [--profile]
+semaprax agent client <semaprax.toml> --agent <stable-id> [--proposal <file>]
 semaprax agent run <definition.json> <task.json> <transcript.json> [--evidence|--trace]
 semaprax agent replay <definition.json> <task.json> <transcript.json> <evidence.json>
 ```
 
-`agent` is the 1.0 verb for the agent lifecycle. Three subcommands are
-admitted, each a pure function of its input documents that grants no provider,
-tool, filesystem, process, network, clock, approval, or publication authority.
+These commands inspect supplied documents or a selected Project. They
+grant no provider, tool, process, network, clock, approval or publication
+authority to the program.
+
+`client` reads an authenticated Project revision, finds the declared agent
+and derives its Proposal schema from the linked program. The JSON result
+contains the definition, Proposal schema and structured output schema.
+The optional `--proposal` validates the exact bytes with the native decoder
+before emitting the same result. Decoding gives no tool authority. See
+the [browser agent](../examples/browser-agent/README.md).
 
 `inspect` compiles a canonical AgentDefinition v1 document through
 `agent_definition::compile_agent_definition` and prints the deterministic

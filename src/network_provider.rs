@@ -40,6 +40,9 @@ pub use deadline::{
 };
 pub use fixture::{FixtureNetworkProvider, FIXTURE_SCHEMA_V3, MAX_NETWORK_FIXTURE_BYTES};
 pub use resolver::{NameResolver, ResolveFailure, ScriptedResolver, SystemResolver};
+/// Bounded pulls of one granted binary HTTPS body.
+#[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+pub use sse::body as https_body;
 #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
 pub use tcp::{
     client_tls_config_trusting, server_tls_config_from_der, ClientTlsConfigFailure,

@@ -1,0 +1,46 @@
+module https_fold.app;
+
+permit { process.args.read, process.stderr.write, process.stdin.read, process.stdout.write }
+
+@id("https_fold.width")
+fn next_width(width: i64, item: i64) -> i64
+{
+    if item == 10 { 0 } else { width + 1 }
+}
+
+// Only the host opens the granted endpoint. It must discard the result on
+// incomplete transfer. State spans both transport and stdin chunk boundaries.
+@id("https_fold.command")
+fn command() -> i64
+    uses { process.args.read, process.stderr.write, process.stdin.read, process.stdout.write }
+{
+    let mut reader = stdin_stream_open();
+    let mut length = 0;
+    let mut sum = 0;
+    let mut lines = 0;
+    let mut width = 0;
+    let mut longest = 0;
+    while !stdin_stream_eof(reader) && length <= 16777216 {
+        let chunk = stdin_stream_chunk(reader);
+        let mut i = 0usize;
+        while i < byte_len(chunk) {
+            let item = match byte_get(chunk, i) { Option::Some { value: byte } => i64_from_u8(byte), Option::None {} => 0, };
+            sum = sum + item;
+            lines = if item == 10 { lines + 1 } else { lines };
+            width = next_width(width, item);
+            longest = if width > longest { width } else { longest };
+            i = i + 1usize;
+            0
+        }
+        length = length + i64_from_usize(byte_len(chunk));
+        reader = stdin_stream_next(reader);
+        0
+    }
+    if length > 16777216 { 2 } else { let message = string_concat(string_concat(string_concat(string_concat(string_concat(string_concat(string_concat(string_from_i64(length), " "), string_from_i64(sum)), " "), string_from_i64(lines)), " "), string_from_i64(longest)), "\n"); let view = string_as_str(message); let written = stdout_write(str_as_bytes(view)); 0 }
+}
+
+@id("https_fold.main")
+fn main() -> i64
+{
+    0
+}

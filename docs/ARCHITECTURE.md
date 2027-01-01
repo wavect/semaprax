@@ -3315,6 +3315,11 @@ framing and delivers one event at a time. A host pins the entire request,
 and only a checked write can start it. Both adapters share the TCP provider's
 TLS readiness checks, which inspect decrypted input before waiting for
 additional records.
+The [body provider](../examples/https-fold/README.md) shares that HTTPS
+framing state machine. A separate GET grant selects binary mode. The
+provider enforces the declared and observed size, wire limit and idle
+deadline. The host owns delivery of provisional bytes and releases a
+consumer result only after complete framing.
 The POST destination policy remains host-owned;
 fixture v4 binds exact request bodies without granting physical network authority.
 `src/outbound_host_adapter/` owns the higher-level issue-#193 host boundary for
@@ -5097,6 +5102,11 @@ evidence byte for byte on replay. It owns no transport, process, filesystem,
 network, or credential authority, and it neither persists nor resumes a run.
 See [Unified CLI v1](UNIFIED-CLI-V1.md).
 
+For the [browser agent](../examples/browser-agent/README.md),
+`src/cli/agent.rs` derives a client contract from a retained Project.
+The owned-data npm package supplies checked Wasm decisions. The trusted
+host in `platform-tests/browser-agent-v1/host.mjs` owns grants, fetch,
+stream settlement, Proposal decoding and tool dispatch.
 `src/agent_proposal/runtime_v1.rs` owns the authority-free generated bridge
 from one exact compiler-derived Proposal Schema v1 shape to the frozen Runtime
 v1 final-action grammar. `compile_agent_proposal_runtime_v1_compatibility`

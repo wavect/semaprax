@@ -39,6 +39,12 @@ ticket 2 and then finish ticket 1. The old reply must leave ticket 2 waiting.
   complete** on the Android emulator or iOS Simulator. Physical device
   installation and distribution signing are separate steps.
 
+- **Browser agent.** [Run two checked turns](browser-agent/README.md)
+  from `examples/browser-agent` with an explicit browser host grant.
+- **Large downloads.** [Fold arbitrary HTTPS bytes](https-fold/README.md)
+  in `examples/https-fold` without staging a file. For event streams use
+  `examples/sse-client` and the [SSE provider](../docs/SSE-CLIENT-V1.md).
+
 ## How to read the tables
 
 `semaprax` below means the standalone CLI. From a checkout you can substitute

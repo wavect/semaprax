@@ -1,0 +1,8 @@
+module https_fold.tests;
+use function @id("https_fold.width") from https_fold.app as next_width;
+
+@id("https_fold.tests.main")
+fn main() -> i64
+{
+    if next_width(4096, 10) == 0 && next_width(4096, 0) == 4097 && next_width(4096, 255) == 4097 { 0 } else { 1 }
+}

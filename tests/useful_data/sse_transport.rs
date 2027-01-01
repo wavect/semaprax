@@ -9,8 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
-#[path = "../support/tls_loopback.rs"]
-mod tls_loopback;
+use crate::tls_loopback;
 
 use semaprax::hosted_interpreter::{
     execute_network_command, HostedCommandInput, HostedCommandResult,

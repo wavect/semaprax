@@ -213,6 +213,7 @@ Inspect an agent definition without running it:
 ```sh
 semaprax agent inspect agent.json
 semaprax agent inspect agent.json --profile
+semaprax agent client examples/browser-agent/semaprax.toml --agent everyday.v2.agent
 ```
 
 [Unified CLI v1](UNIFIED-CLI-V1.md) lists the admitted capsule schemas and

@@ -12,8 +12,7 @@ use std::time::Duration;
 
 #[path = "../../src/network_provider/websocket/accept.rs"]
 mod accept;
-#[path = "../support/tls_loopback.rs"]
-mod tls_loopback;
+use crate::tls_loopback;
 use accept::accept_key;
 use semaprax::hosted_interpreter::{
     execute_network_command, HostedCommandInput, HostedCommandResult,

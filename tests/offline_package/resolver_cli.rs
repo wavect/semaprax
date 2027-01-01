@@ -80,6 +80,7 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
         ("semaprax verify <definition.json> <profile.json> <graph.json>\n", ""),
         ("semaprax verify <manifest> <image.json>\n", ""),
         ("semaprax agent inspect <definition.json> [--profile]\n", ""),
+        ("semaprax agent client <semaprax.toml> --agent <stable-id> [--proposal <file>]\n", ""),
         (
             "semaprax lock [<dir>|semaprax.toml] [--write|--verify|--compare <baseline.lock>|--emit-interface|--compare-interface <baseline.json>]\n",
             "",

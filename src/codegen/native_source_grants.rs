@@ -31,6 +31,18 @@ thread_local! {
     static WITH_FLAGS: Cell<bool> = const { Cell::new(false) };
 }
 
+/// The C that a native build of `program` publishes: its permits select the
+/// runtime with flags, the command runtime or [`super::emit_c`].
+pub fn emit_c_for_build(program: &Program) -> Result<String, Diagnostic> {
+    if grants::selects(&program.permits) {
+        emit_c_with_source_grants(program)
+    } else if crate::source_command::runs_as_command(&program.permits) {
+        plain::emit_c_with_source_command(program)
+    } else {
+        super::emit_c(program)
+    }
+}
+
 /// Resolve source and emit a single-file command-line program that takes the
 /// flags that grant.
 pub fn emit_c_with_source_grants(program: &Program) -> Result<String, Diagnostic> {

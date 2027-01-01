@@ -130,6 +130,141 @@ fn targets_follow_checked_revisions_and_matrix_without_building() {
     assert!(out.contains("SPX-") && !out.contains("semaprax.project-targets.v1"));
 }
 
+/// `ask` is behind the recursive `cycle` on both branches, `other` behind one.
+/// The vector helper selects the joined linker. A scalar-only Project
+/// checks its Web exports before emission and rejects `yield` at check time.
+/// Nothing reaches `stray`. A Web build starts from `work`, a native one from
+/// `main`.
+const BLOCKED: &str = r#"module calculator.app;
+
+@id("app.size") fn size(v: borrow Vec<i64>) -> usize { vec_len<i64>(v) }
+@id("app.ask") fn ask(seed: i64) -> i64 yields i64 -> i64 { let answer = yield seed; answer }
+@id("app.other") fn other(seed: i64) -> i64 yields i64 -> i64 { let answer = yield seed; answer }
+@id("app.stray") fn stray(seed: i64) -> i64 yields i64 -> i64 { let answer = yield seed; answer }
+@id("app.cycle") fn cycle(n: i64) -> i64 { if n == 0 { ask(0) } else { cycle(n - 1) } }
+@id("app.left") fn left(n: i64) -> i64 { cycle(n) }
+@id("app.right") fn right(n: i64) -> i64 { cycle(n) + other(n) }
+@id("app.work") fn work(n: i64) -> i64 { left(n) + right(n) }
+@id("app.main") fn main() -> i64 { left(1) + right(1) }
+"#;
+
+fn names(root: &Path) -> Vec<std::ffi::OsString> {
+    let entries = std::fs::read_dir(root).unwrap();
+    let mut names = entries
+        .map(|entry| entry.unwrap().file_name())
+        .collect::<Vec<_>>();
+    names.sort();
+    names
+}
+
+#[test]
+fn explained_blockers_match_real_builds_before_and_after_their_calls_go() {
+    let root = calculator("target-explanation");
+    let manifest = TABLES.replace(
+        r#"["calculator.add", "calculator.divide", "calculator.is-negative", "calculator.multiply", "calculator.not", "calculator.subtract"]"#,
+        r#"["app.work"]"#,
+    );
+    std::fs::write(root.join("semaprax.toml"), &manifest).unwrap();
+    let app = root.join("src/app.spx");
+    let write = |source: &str| {
+        let program = semaprax::parse(source, "app.spx").unwrap();
+        std::fs::write(&app, semaprax::format::canonical(&program)).unwrap();
+    };
+    let explain = |target, status| {
+        let args = ["check", ".", "--targets", "--target", target, "--explain"];
+        invoke(&root, &args, status)
+    };
+    let build = |target, output, status| {
+        let args = ["build", ".", "--target", target, "-o", output, "--json"];
+        invoke(&root, &args, status)
+    };
+
+    write(BLOCKED);
+    let before = names(&root);
+    let revision = invoke(&root, &["check", ".", "--json"], 0)["revision"].clone();
+    for (target, entry) in [("native", "app.main"), ("web", "app.work")] {
+        let report = explain(target, 1);
+        assert_eq!(report["revision"], revision);
+        assert_eq!(report["entry"], entry);
+        assert_eq!(report["decision"], "blocked");
+        assert_eq!(report["manifest"]["admitted"], true);
+        assert_eq!(report["external_tools"]["status"], "unobserved");
+        let source = &report["source"];
+        assert_eq!(source["routes_complete"], true);
+        assert_eq!(
+            source["detach"],
+            serde_json::json!([["app.cycle", "app.ask"], ["app.right", "app.other"]])
+        );
+        // Every route, spelled out from the shared segments.
+        let segments = source["segments"].as_array().unwrap();
+        let spelled = |end: &Value| {
+            let mut path = Vec::new();
+            let mut step = end.as_u64();
+            while let Some(at) = step {
+                let segment = &segments[at as usize];
+                path.insert(0, segment[1].as_str().unwrap().to_owned());
+                step = segment[0].as_u64();
+            }
+            path.join(" ")
+        };
+        let rows = source["blockers"].as_array().unwrap();
+        let routes = |id: &str| {
+            let row = rows.iter().find(|row| row["id"] == id).unwrap();
+            assert_eq!(row["location"]["file"], "src/app.spx");
+            let ends = row["routes"].as_array().unwrap();
+            ends.iter().map(spelled).collect::<Vec<_>>()
+        };
+        assert_eq!(
+            routes("app.ask"),
+            [
+                format!("{entry} app.left app.cycle app.ask"),
+                format!("{entry} app.right app.cycle app.ask"),
+            ]
+        );
+        assert_eq!(
+            routes("app.other"),
+            [format!("{entry} app.right app.other")]
+        );
+        let refusal = build(target, "refused", 1);
+        assert!(rows.iter().any(|row| row["code"] == refusal["code"]));
+        assert_eq!(explain(target, 1), report);
+    }
+    assert_eq!(names(&root), before);
+
+    // Without one of the two calls the build is still blocked.
+    write(&BLOCKED.replace("ask(0)", "0"));
+    for target in ["native", "web"] {
+        let report = explain(target, 1);
+        assert_eq!(
+            report["source"]["detach"],
+            serde_json::json!([["app.right", "app.other"]])
+        );
+        build(target, "refused", 1);
+    }
+    write(
+        &BLOCKED
+            .replace("ask(0)", "0")
+            .replace(" + other(n)", " + n"),
+    );
+    for target in ["native", "web"] {
+        let report = explain(target, 0);
+        assert_eq!(report["decision"], "admitted");
+        assert_ne!(report["revision"], revision);
+        assert_eq!(report["host"]["imports"].is_array(), target == "web");
+        assert_eq!(names(&root), before);
+    }
+    for (target, output) in [("native", "program"), ("web", "package")] {
+        build(target, output, 0);
+    }
+
+    // The matrix and the source are separate answers.
+    let restricted = format!("{manifest}\n[targets]\nmatrix = [\"native64\"]\n");
+    std::fs::write(root.join("semaprax.toml"), restricted).unwrap();
+    let report = explain("web", 1);
+    assert_eq!(report["manifest"]["code"], "SPX-J122");
+    assert_eq!(report["source"]["admitted"], true);
+}
+
 #[test]
 fn target_usage_cannot_select_a_private_target_or_source() {
     let root = calculator("target-usage");
@@ -139,6 +274,18 @@ fn target_usage_cannot_select_a_private_target_or_source() {
         vec!["check", ".", "--targets", "--target"],
         vec!["check", ".", "--targets", "--target", "unknown\noption"],
         vec!["check", ".", "--targets", "--target", "rust"],
+        vec!["check", ".", "--targets", "--explain"],
+        vec!["check", ".", "--targets", "--target", "oci", "--explain"],
+        vec![
+            "check",
+            ".",
+            "--targets",
+            "--target",
+            "web",
+            "--explain",
+            "--max-bytes",
+            "0",
+        ],
         vec![
             "check",
             ".",

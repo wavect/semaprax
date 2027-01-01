@@ -100,6 +100,7 @@ pub(crate) use aggregate::semantic_work::{
     SEMANTIC_FUEL_STATUS,
 };
 pub(crate) use vec_ops::program_uses_vec;
+pub(crate) use web_import_inventory::names as import_names;
 mod box_ops;
 pub(crate) use box_ops::program_uses_box;
 #[cfg(any(test, feature = "unstable-wit-component-harness"))]
@@ -2190,10 +2191,7 @@ pub fn build_web_part(program: &Program, whole: &Program, output: &Path) -> Resu
             .unwrap_or_else(|| Diagnostic::io("SPX-W100", "HIR resolution failed"))
     })?;
     let writes_output = aggregate::text_output::writes(&resolved);
-    if let Some(calls) = writes_output
-        .then(|| print_calls::prepare(&resolved))
-        .flatten()
-    {
+    if let Some(calls) = printed_module(&resolved) {
         let runtime = numeric_conversions::runtime(&calls.program);
         let runtime = live_entries::raise(runtime, &calls.program, false);
         let limit = aggregate::text_output::limit(false);
@@ -2201,43 +2199,14 @@ pub fn build_web_part(program: &Program, whole: &Program, output: &Path) -> Resu
         let page = printing_web::page(browser_html());
         return publish_web(whole, output, &calls.module, runtime, &page, "", "");
     }
-    let owned_plans = owned::plan(&resolved)?;
-    let hosted = aggregate::text_output::web_admits(&resolved);
-    if writes_output && !hosted {
-        return Err(aggregate::text_output::refusal(&resolved).expect("the program writes output"));
-    }
+    let PageModule {
+        owned_plans,
+        rest,
+        wasm_bytes,
+        uses_owned_vec,
+    } = page_module(&resolved)?;
     let needs = aggregate::web_input::Needs::of(&resolved);
-    let reads_input = needs.has_imports();
-    if reads_input && !hosted {
-        return Err(needs.refusal());
-    }
-    let only_text = !writes_output && !reads_input && uses_scalar_strings(&resolved)?;
-    let resources = resolved
-        .types
-        .iter()
-        .any(|item| matches!(item.kind, ResolvedTypeDeclarationKind::Resource { .. }));
-    // A program that the scalar lowering has with its adapters keeps that module.
-    let rest = if resources
-        && (writes_output
-            || reads_input
-            || needs.files
-            || only_text
-            || reads_borrowed_text(&resolved)
-            || needs_aggregate_lowering(&resolved)?)
-    {
-        owned::without_resources(&resolved, &owned_plans)
-    } else {
-        None
-    };
     let lowered = rest.as_ref().unwrap_or(&resolved);
-    let wasm_bytes = if rest.is_some() {
-        aggregate::text_output::emit_web_beside(&resolved, lowered, &owned_plans)?
-    } else if writes_output || reads_input || only_text {
-        aggregate::text_output::emit_web(&resolved)?
-    } else {
-        emit_for_runtime(&resolved, &[], &[], true, None)?
-    };
-    let uses_owned_vec = web_import_inventory::admit(&wasm_bytes, !owned_plans.is_empty())?;
     let joined = rest.is_some() && !owned_plans.is_empty();
     let runtime = web_runtime(
         &resolved,
@@ -2273,6 +2242,104 @@ pub fn build_web_part(program: &Program, whole: &Program, output: &Path) -> Resu
         &runtime_exports,
         &owned_manifest,
     )
+}
+
+/// The module of a program that prints without texts, where it has one.
+fn printed_module(program: &ResolvedProgram) -> Option<print_calls::PrintCalls> {
+    aggregate::text_output::writes(program)
+        .then(|| print_calls::prepare(program))
+        .flatten()
+}
+
+/// The module of any other default Web package, with what its loader needs.
+struct PageModule {
+    owned_plans: Vec<owned::OwnedPlan>,
+    /// The program without its resources, where the module was emitted from that.
+    rest: Option<ResolvedProgram>,
+    wasm_bytes: Vec<u8>,
+    uses_owned_vec: bool,
+}
+
+fn page_module(resolved: &ResolvedProgram) -> Result<PageModule, Diagnostic> {
+    let writes_output = aggregate::text_output::writes(resolved);
+    let owned_plans = owned::plan(resolved)?;
+    let hosted = aggregate::text_output::web_admits(resolved);
+    if writes_output && !hosted {
+        return Err(aggregate::text_output::refusal(resolved).expect("the program writes output"));
+    }
+    let needs = aggregate::web_input::Needs::of(resolved);
+    let reads_input = needs.has_imports();
+    if reads_input && !hosted {
+        return Err(needs.refusal());
+    }
+    let only_text = !writes_output && !reads_input && uses_scalar_strings(resolved)?;
+    let resources = resolved
+        .types
+        .iter()
+        .any(|item| matches!(item.kind, ResolvedTypeDeclarationKind::Resource { .. }));
+    // A program that the scalar lowering has with its adapters keeps that module.
+    let rest = if resources
+        && (writes_output
+            || reads_input
+            || needs.files
+            || only_text
+            || reads_borrowed_text(resolved)
+            || needs_aggregate_lowering(resolved)?)
+    {
+        owned::without_resources(resolved, &owned_plans)
+    } else {
+        None
+    };
+    let wasm_bytes = if let Some(rest) = &rest {
+        aggregate::text_output::emit_web_beside(resolved, rest, &owned_plans)?
+    } else if writes_output || reads_input || only_text {
+        aggregate::text_output::emit_web(resolved)?
+    } else {
+        emit_for_runtime(resolved, &[], &[], true, None)?
+    };
+    let uses_owned_vec = web_import_inventory::admit(&wasm_bytes, !owned_plans.is_empty())?;
+    Ok(PageModule {
+        owned_plans,
+        rest,
+        wasm_bytes,
+        uses_owned_vec,
+    })
+}
+
+/// The module that [`build_web_part`], or with `exports`
+/// [`build_web_part_with_scalar_exports`], would publish. Nothing is written.
+pub(crate) fn web_package_module(
+    program: &Program,
+    exports: &[String],
+) -> Result<Vec<u8>, Diagnostic> {
+    reject_native_rust_imports(program)?;
+    let resolved = hir::resolve(program).map_err(|diagnostics| {
+        diagnostics
+            .into_iter()
+            .find(|item| item.severity.is_error())
+            .unwrap_or_else(|| Diagnostic::io("SPX-W100", "HIR resolution failed"))
+    })?;
+    if !exports.is_empty() {
+        return scalar_export_module(&resolved, exports).map(|(_, bytes)| bytes);
+    }
+    if let Some(calls) = printed_module(&resolved) {
+        return Ok(calls.module);
+    }
+    // The refusals of that attempt do not stop the package.
+    crate::backend_blockers::restart();
+    page_module(&resolved).map(|module| module.wasm_bytes)
+}
+
+fn scalar_export_module(
+    resolved: &ResolvedProgram,
+    export_ids: &[String],
+) -> Result<(Vec<scalar_exports::ScalarExportPlan>, Vec<u8>), Diagnostic> {
+    scalar_exports::prepare(resolved, export_ids)
+        .and_then(|plans| {
+            let bytes = emit_resolved_module_internal(resolved, &plans, &[])?;
+            Ok((plans, bytes))
+        })
+        .map_err(|error| aggregate::text_output::refusal(resolved).unwrap_or(error))
 }
 
 /// The loader text of a default Web module whose imports `web_import_inventory`
@@ -2417,12 +2484,7 @@ pub fn build_web_part_with_scalar_exports(
             .find(|item| item.severity.is_error())
             .unwrap_or_else(|| Diagnostic::io("SPX-W100", "HIR resolution failed"))
     })?;
-    let emitted = scalar_exports::prepare(&resolved, export_ids).and_then(|plans| {
-        let bytes = emit_resolved_module_internal(&resolved, &plans, &[])?;
-        Ok((plans, bytes))
-    });
-    let (plans, wasm_bytes) =
-        emitted.map_err(|error| aggregate::text_output::refusal(&resolved).unwrap_or(error))?;
+    let (plans, wasm_bytes) = scalar_export_module(&resolved, export_ids)?;
     let wasm_sha256 = format!(
         "{:x}",
         crate::digest_hex::LowerHex(Sha256::digest(&wasm_bytes))

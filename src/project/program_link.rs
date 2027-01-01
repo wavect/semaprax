@@ -61,6 +61,8 @@ const PERMITS_HELP: &str = "a Project without a `profile` runs as one program wh
 
 /// The checked program of a Project, with the places its reports need.
 pub struct ProjectProgram {
+    checked_revision: Option<String>,
+    manifest: ProjectManifest,
     name: String,
     root: PathBuf,
     revision: String,
@@ -154,6 +156,34 @@ impl ProjectProgram {
         }
     }
 
+    /// Join exactly the sources held by a checked snapshot, including its
+    /// resolved dependencies. A second load by pathname could bind a different
+    /// set of inputs to the revision of the first load.
+    pub fn join_checked(
+        snapshot: &super::ProjectSnapshot,
+        unjoined: impl FnOnce() -> Diagnostic,
+    ) -> Result<Self, Vec<Diagnostic>> {
+        let manifest = snapshot.manifest();
+        if !joinable(manifest) {
+            return Err(vec![unjoined()]);
+        }
+        let sources = snapshot
+            .sources()
+            .iter()
+            .map(|source| SemanticWorkspaceSource {
+                path: source.path().to_owned(),
+                source: source.source().to_owned(),
+            })
+            .collect::<Vec<_>>();
+        let mut linked = link_sources(manifest, &sources, snapshot.root().to_owned())?;
+        linked.checked_revision = Some(snapshot.project_revision().to_owned());
+        Ok(linked)
+    }
+
+    pub(crate) fn report_revision(&self) -> &str {
+        self.checked_revision.as_deref().unwrap_or(&self.revision)
+    }
+
     /// The Project as one program, after the ordinary link gave `errors`. They
     /// are returned where they are no refusal of the scalar profile, and where
     /// the modules cannot be joined.
@@ -193,6 +223,16 @@ impl ProjectProgram {
     /// The revision of all modules of the Project, joined.
     pub fn revision(&self) -> &str {
         &self.revision
+    }
+
+    /// The manifest that was read with the sources.
+    pub fn manifest(&self) -> &ProjectManifest {
+        &self.manifest
+    }
+
+    /// The file of `span`, which points into [`Self::text`], and its place there.
+    pub(crate) fn place_span(&self, span: Span) -> Option<(String, Span)> {
+        self.layout.placed(span)
     }
 
     /// The entry module and the modules it reaches, verified.
@@ -491,6 +531,8 @@ fn link_sources(
         return Err(layout.locate_calls(selected, &names));
     }
     Ok(ProjectProgram {
+        checked_revision: None,
+        manifest: manifest.clone(),
         name: manifest.name().to_owned(),
         root,
         revision: crate::graph::revision(&whole),

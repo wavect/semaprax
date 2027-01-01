@@ -131,6 +131,7 @@ For development builds, choose the smallest response that answers your question.
 | How do I retrieve repeated errors with their locations? | `semaprax check examples/meaning.spx --diagnostics runs` | [Expand runs](DIAGNOSTIC-WRITER-V1.md#single-source-diagnostic-runs) and follow `next` until null. |
 | Which errors share this code? | `semaprax check examples/meaning.spx --diagnostics 4 --code SPX-T202` | [Check the global counts](DIAGNOSTIC-WRITER-V1.md#single-source-check-pages) even on an empty page. |
 | Does the manifest allow OCI? | `semaprax check examples/source-command-project --targets --target oci` | [Expect SPX-J122](RATTLE-SEVENTH-REVIEW.md) for this native-only project. |
+| What in the source blocks a target? | `semaprax check examples/calculator-project --targets --target native --explain` | [Source only](BACKEND-BLOCKERS-V1.md#limits): tools and hosts stay `unobserved`. |
 
 Use `fmt <file> --check` to report formatting changes without writing, or
 `fmt <file>` to write canonical source. Both accept a project directory or

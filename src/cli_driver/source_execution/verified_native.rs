@@ -55,13 +55,7 @@ pub(super) fn native_source(
 /// The C of a program that carries no verified status, so its emitter verifies
 /// it: a joined Project, or the part of a refused program that `main` reaches.
 pub(super) fn native_source_of(program: &semaprax::ast::Program) -> Result<String, Diagnostic> {
-    if semaprax::source_grants::selects(&program.permits) {
-        codegen::emit_c_with_source_grants(program)
-    } else if semaprax::source_command::runs_as_command(&program.permits) {
-        codegen::emit_c_with_source_command(program)
-    } else {
-        codegen::emit_c(program)
-    }
+    codegen::emit_c_for_build(program)
 }
 
 pub(super) fn product_name(dev: bool) -> &'static str {

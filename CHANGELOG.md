@@ -1,3 +1,12 @@
+## Explain a blocked build or contract trace
+
+- Use [`check --targets --explain`](docs/BACKEND-BLOCKERS-V1.md) to trace
+  a checked entry to backend refusals before building. The report shares
+  common paths and flags omissions under the output limit (#4066).
+- An ordinary trace refused for an owned string now suggests the exact
+  [internal-strings trace command](docs/INTERPRETER-INTERNAL-STRINGS-V1.md#contract-trace)
+  when that interpreter admits the entire call (#4068).
+
 ## Stop a fold early and export a ZIP archive
 
 - Use `std.list.fold_until` to stop after the first matching accumulator.

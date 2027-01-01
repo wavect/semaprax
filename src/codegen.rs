@@ -68,7 +68,7 @@ pub use native_source_command::{
 mod native_source_https;
 pub use native_source_https::emit_c_with_source_https;
 mod native_source_grants;
-pub use native_source_grants::emit_c_with_source_grants;
+pub use native_source_grants::{emit_c_for_build, emit_c_with_source_grants};
 mod native_source_resource_command;
 #[cfg_attr(
     not(test),

@@ -60,6 +60,8 @@ fn build(program: &Program, target: Target) -> Result<(), Diagnostic> {
     match target {
         Target::Native => codegen::emit_c(program).map(drop),
         Target::CoreWasm => wasm::emit_module(program).map(drop),
+        // `tests/projections/build_matrix.rs` compares real packages.
+        Target::Web => unreachable!("no Web package here"),
     }
 }
 
@@ -109,6 +111,35 @@ fn every_blocked_declaration_has_its_shortest_path_on_each_emitter() {
             assert!(rows.iter().all(|row| row["code"] == code));
             assert_eq!(rows[4]["reach"], "unreached");
 
+            // Both branches reach `last`, and the recursion adds no path.
+            let source = &report["source"];
+            assert_eq!(
+                source["segments"],
+                json!([
+                    [null, "app.main"],
+                    [0, "app.left"],
+                    [0, "app.right"],
+                    [1, "app.first"],
+                    [1, "app.shared"],
+                    [2, "app.second"],
+                    [2, "app.shared"],
+                    [3, "app.inner"],
+                    [4, "app.last"],
+                    [6, "app.last"],
+                ])
+            );
+            let routes = rows.iter().map(|row| row["routes"].clone());
+            assert_eq!(
+                routes.collect::<Value>(),
+                json!([[3], [5], [7], [8, 9], []])
+            );
+            assert_eq!(source["routes_complete"], true);
+            assert_eq!(
+                source["detach"],
+                json!([["app.main", "app.left"], ["app.main", "app.right"]])
+            );
+            assert_eq!(report["host"]["imports"], Value::Null);
+
             // The ordinary build stops at the first of them, `inner`.
             let refusal = build(&program, target).unwrap_err();
             let span = refusal.span.unwrap();
@@ -132,6 +163,9 @@ fn a_repaired_program_is_admitted_as_its_build_is() {
             let (result, report) = explained(&whole, target, 1 << 16);
             assert_eq!(result.decision, Decision::Admitted);
             assert!(blockers(&report).is_empty());
+            assert_eq!(report["source"]["detach"], Value::Null);
+            let imports = &report["host"]["imports"];
+            assert_eq!(imports.is_array(), target == Target::CoreWasm);
 
             // `build` leaves the unreached `stray` out, and the report says so.
             let stray = program(&[record, &fixed, STRAY, MAIN]);
@@ -196,11 +230,54 @@ fn omitted_blockers_are_counted_and_stay_blocking() {
     let program = program(&[SOURCE, STRAY, MAIN]);
     let (full, _) = explained(&program, Target::Native, 1 << 16);
     assert_eq!(full.omitted, 0);
+    // Routes go before blockers do.
     let (cut, report) = explained(&program, Target::Native, full.report.len() - 1);
+    assert_eq!(cut.omitted, 0);
+    assert_eq!(report["source"]["routes_complete"], false);
+    let (cut, report) = explained(&program, Target::Native, full.report.len() / 2);
     assert_eq!(cut.decision, Decision::Blocked);
     assert!(cut.omitted > 0);
     assert_eq!(report["source"]["omitted"], cut.omitted);
     assert_eq!(blockers(&report).len() + cut.omitted, 5);
+    assert_eq!(report["source"]["routes_complete"], false);
+    let mut minimal = report.clone();
+    minimal["source"]["blockers"] = json!([]);
+    minimal["source"]["omitted"] = json!(5);
+    minimal["source"]["segments"] = json!([]);
+    let (_, empty) = explained(&program, Target::Native, minimal.to_string().len());
+    assert!(blockers(&empty).is_empty());
+    assert_eq!(empty["source"]["routes_complete"], false);
+}
+
+#[test]
+fn exponentially_many_routes_are_cut_and_marked() {
+    use std::fmt::Write as _;
+    let mut source = String::from(
+        "@id(\"app.s16\") fn s16(n: i64) -> i64 yields i64 -> i64 { let a = yield n; a }\n",
+    );
+    for level in (0..16).rev() {
+        let next = level + 1;
+        for side in ["l", "r"] {
+            writeln!(
+                source,
+                "@id(\"app.{side}{level}\") fn {side}{level}(n: i64) -> i64 {{ s{next}(n) }}"
+            )
+            .unwrap();
+        }
+        writeln!(
+            source,
+            "@id(\"app.s{level}\") fn s{level}(n: i64) -> i64 {{ l{level}(n) + r{level}(n) }}"
+        )
+        .unwrap();
+    }
+    source.push_str("@id(\"app.main\") fn main() -> i64 { s0(1) }\n");
+    let (result, report) = explained(&program(&[&source]), Target::Native, 1 << 16);
+    assert_eq!((result.decision, result.omitted), (Decision::Blocked, 0));
+    assert_eq!(report["source"]["routes_complete"], false);
+    let row = &blockers(&report)[0];
+    assert_eq!(row["id"], "app.s16");
+    assert_eq!(row["path"].as_array().unwrap().len(), 34);
+    assert_eq!(report["source"]["detach"].as_array().unwrap().len(), 1);
 }
 
 #[test]
@@ -242,4 +319,27 @@ matrix = ["native64"]
         };
         assert_eq!(report["manifest"]["code"], code);
     }
+}
+
+#[test]
+fn web_exports_report_the_overriding_output_refusal() {
+    let program = program(&[
+        "permit { process.stdout.write }\n",
+        SOURCE,
+        r#"@id("app.main") fn main() -> i64 uses { process.stdout.write } {
+            let line = [65u8];
+            let written = stdout_write(array_as_slice(line));
+            left(1) + right(2)
+        }"#,
+    ]);
+    let revision = graph::revision(&program);
+    let explained = explain(&program, &revision, "app.right", Target::Web, None, 1 << 16).unwrap();
+    let report: Value = serde_json::from_str(&explained.report).unwrap();
+    let output = std::env::temp_dir().join(format!("spx-refused-export-{}", std::process::id()));
+    let error = wasm::build_web_with_scalar_exports(&program, &output, &["app.right".to_owned()])
+        .unwrap_err();
+    assert_eq!(error.code, "SPX-W116");
+    assert_eq!(blockers(&report)[0]["scope"], "module");
+    assert_eq!(blockers(&report)[0]["code"], error.code);
+    assert!(!output.exists());
 }

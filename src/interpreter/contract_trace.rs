@@ -116,7 +116,13 @@ fn run_profile(
         4096,
         options.max_bytes.saturating_sub(4096),
         profile,
-    )?;
+    )
+    .map_err(|errors| match profile {
+        super::SourceProfile::Legacy => {
+            suggest_internal_strings(errors, &resolved, path, function, options)
+        }
+        super::SourceProfile::InternalStrings => errors,
+    })?;
     crate::patch::validate_source_unchanged_bounded(&canonical, &snapshot, 1024 * 1024)?;
     let returned = matches!(
         result.outcome,
@@ -139,7 +145,7 @@ fn run_profile(
     };
     let schema = match profile {
         super::SourceProfile::Legacy => "semaprax.contract-trace.v1",
-        super::SourceProfile::InternalStrings => "semaprax.contract-trace.internal-strings.v1",
+        super::SourceProfile::InternalStrings => INTERNAL_STRINGS_SCHEMA,
     };
     let report = serde_json::json!({"schema":schema, "revision":revision,
         "source":super::source_digest(snapshot.source()), "function":function,
@@ -151,6 +157,96 @@ fn run_profile(
         )]);
     }
     Ok((envelope, returned))
+}
+
+const INTERNAL_STRINGS_SCHEMA: &str = "semaprax.contract-trace.internal-strings.v1";
+
+/// Replace the help of an ordinary trace refusal when the internal-strings
+/// trace admits the same selection. Nothing is evaluated here, and the code and
+/// message stay those of the ordinary route.
+fn suggest_internal_strings(
+    mut errors: Vec<crate::diagnostic::Diagnostic>,
+    program: &crate::hir::ResolvedProgram,
+    path: &std::path::Path,
+    function: &str,
+    options: &super::InterpreterOptions,
+) -> Vec<crate::diagnostic::Diagnostic> {
+    let [error] = errors.as_mut_slice() else {
+        return errors;
+    };
+    if error.code != "SPX-F102" {
+        return errors;
+    }
+    let Some(name) = owned_string_blocker(program, function) else {
+        return errors;
+    };
+    let (Some(file), Some(selection)) = (path.to_str().and_then(shell_word), shell_word(function))
+    else {
+        return errors;
+    };
+    let mut command =
+        format!("semaprax interpret-strings {file} --function {selection} --contract-trace");
+    if options.max_bytes != super::InterpreterOptions::default().max_bytes {
+        command.push_str(&format!(" --max-bytes {}", options.max_bytes));
+    }
+    error.help = Some(format!(
+        "function `{name}` takes or returns an owned `string`, which this trace does not admit; \
+         run `{command}`, which reports the separate schema `{INTERNAL_STRINGS_SCHEMA}`"
+    ));
+    errors
+}
+
+/// The reachable function with an owned `string` signature that only the
+/// internal-strings profile admits, provided that profile admits the whole
+/// selection.
+fn owned_string_blocker<'a>(
+    program: &'a crate::hir::ResolvedProgram,
+    selection: &str,
+) -> Option<&'a str> {
+    use crate::hir::ResolvedType;
+
+    let widened = super::admitted_resolved_functions_with_profile(
+        program,
+        super::SourceProfile::InternalStrings,
+    );
+    let entry = widened.get(selection)?;
+    if !entry.params.is_empty() || entry.return_type != ResolvedType::I64 {
+        return None;
+    }
+    let closure = super::scan_closure(selection, &widened, program).ok()?;
+    crate::hir::validate(program).ok()?;
+    let ordinary = super::admitted_resolved_functions(program);
+    closure
+        .iter()
+        .filter(|id| !ordinary.contains_key(id.as_str()))
+        .filter_map(|id| widened.get(id.as_str()).copied())
+        .find(|callee| {
+            callee.return_type == ResolvedType::String
+                || callee
+                    .params
+                    .iter()
+                    .any(|parameter| parameter.ty == ResolvedType::String)
+        })
+        .map(|callee| callee.name.as_str())
+}
+
+/// One POSIX shell word, or `None` for text a terminal would not print as is.
+fn shell_word(text: &str) -> Option<String> {
+    if text.chars().any(|character| {
+        character.is_control()
+            || matches!(character, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{2028}'..='\u{202e}' | '\u{2066}'..='\u{2069}')
+    }) {
+        return None;
+    }
+    let plain = !text.is_empty()
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"/._-+:@,".contains(&byte));
+    Some(if plain {
+        text.to_owned()
+    } else {
+        format!("'{}'", text.replace('\'', "'\\''"))
+    })
 }
 
 #[cfg(test)]

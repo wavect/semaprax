@@ -1,21 +1,48 @@
 # Backend Blockers v1
 
-Audience: compiler integrators and reviewers.
+Audience: agents that select a build target, compiler integrators and reviewers.
 
-Status: read-only library API for ordinary native C and Core Wasm. No command
-selects it. The focused gate is `tests/wasm/backend_blockers.rs`.
+Status: read-only command for Projects without a `profile`, and a library API.
+The focused gates are `tests/projections/build_matrix.rs` for the command and
+`tests/wasm/backend_blockers.rs` for the library. Focused local checks passed for the command, the `Web` target,
+routes and `detach`.
 
-An ordinary build stops at its first refusal. `semaprax::backend_blockers::explain`
-runs the same emitter past a refused declaration and reports each one, with a
-call path from the selected entry. It takes a parsed program, the expected
-`graph::revision`, an entry ID, a target, an optional Project manifest and a
-byte limit. It drops all emitted bytes, writes nothing and starts no process.
+An ordinary build stops at its first refusal. This report runs the same emitter
+past a refused declaration and shows each one, with the call paths from the
+selected entry. It drops all emitted bytes, writes nothing, grants no effect and
+starts no process.
+
+## Command
+
+```sh
+semaprax check examples/calculator-project --targets --target native --explain
+semaprax check examples/calculator-project --targets --target web --explain --entry calculator.add
+```
+
+`--target` is `native`, `web` or `wasm`. The last two build the same package, and
+the report says `web`. Choose an entry by its stable ID. Use
+`main` for `native`, and for `web` a function that the manifest exports, or `main`
+where it exports only that. It may be left out where there is one. A selected
+export is judged together with the other exports, because they share one package.
+`--max-bytes` is 1 to 1048576 and 65536 by default.
+
+The output is one JSON object and LF. Exit 0 means `admitted`, 1 `blocked` or
+a diagnostic, and 2 a usage error. `revision` is the one that
+`check <project> --json` prints. Without `--explain`, `check --targets` still
+answers from the manifest alone.
+
+## Library
+
+`semaprax::backend_blockers::explain` takes a parsed program, the expected
+`graph::revision`, an entry ID, a target, an optional manifest and a byte limit.
+`explain_project` takes a joined Project.
 
 | Target | Entry | Emitter |
 | --- | --- | --- |
-| `Native` | `main` | `codegen::emit_c` |
+| `Native` | `main` | `codegen::emit_c_for_build`, which the CLI build also calls |
 | `CoreWasm` | `main` | `wasm::emit_module` |
 | `CoreWasm` | another function | `wasm::emit_module_with_scalar_exports` |
+| `Web` | `main` or exports | the module that `wasm::build_web_part` or its scalar-export form publishes |
 
 As in `build`, a refused program is tried again without the unreached `yields`
 functions, Rust imports and `StdinReader` uses. `source.compiled` is then
@@ -37,19 +64,38 @@ The report is one `semaprax.backend-blockers.v1` JSON object.
   an unreached one can refuse the module too.
 - A `module` blocker is a refusal of the whole program, such as a resource
   type. It has no path and `reach` is `unknown`.
+- `source.segments` is a tree of `[caller position or null, ID]`. Paths with the
+  same beginning share it. `routes` of a blocker lists the positions where its
+  paths end; follow the caller positions back to the entry to read one. Every
+  path that repeats no function is there, so a diamond has one route for each
+  side and a cycle adds none.
+- `source.routes_complete` is false when routes were left out. At most 4096
+  segments are searched, and routes take only the bytes that the blockers leave.
+  `path` is always present for a reached blocker.
+- `source.detach` is a smallest set of `[caller, callee]` calls without which the
+  entry reaches no blocker of this report, including omitted ones. It counts
+  caller-callee pairs. One pair may represent several call sites. It is null
+  without a reached blocker, where the entry itself is blocked and above 64
+  calls. Repairing the blocked declarations is the alternative.
 - `source.omitted` counts blockers beyond the byte limit, and
   `source.unobserved` names the checks that did not run.
+- `host.effects` has the effects that the reached functions declare.
+  `host.imports` has the `[module, name]` imports of an admitted Wasm module, and
+  is null for native C and a refused module. `host.status` is always
+  `unobserved`: whether a host supplies them is known only when it runs.
 - `external_tools` is always `unobserved`. It lists what a native executable
   needs after emission.
 
-A path is a shortest one in the persistent call graph, which includes contracts
-and every function that a function value can hold. Equal lengths are decided by
-the order of the IDs. Blockers are in order of path length, then ID.
+Paths are those of the persistent call graph, which includes contracts
+and every function that a function value can hold. `path` is a shortest one.
+Equal lengths are decided by the order of the IDs. Blockers are in order of path
+length, then ID. In a Project, positions name the source file and count in it.
 
 ## Errors
 
 No explanation exists for a stale revision (`SPX-G527`), an unknown or generic
-entry (`SPX-G404`), a native entry other than `main` (`SPX-B103`), or a limit
+entry or one that the Project build does not start from (`SPX-G404`), a Project
+that does not join into one program (`SPX-G172`), a native entry other than `main` (`SPX-B103`), or a limit
 below the report without blockers (`SPX-G004`). A program that does not check
 returns its ordinary diagnostics. Reports never exceed 1 MiB.
 
@@ -63,15 +109,29 @@ returns its ordinary diagnostics. Reports never exceed 1 MiB.
   Some refusals of one function come from such an early stage, for example the
   native prototypes, and have no path.
 - A refused closure body has `reach` `unknown` and no path.
-- Command, text, data and component profiles, the Web package and the npm, OCI
-  and Rust targets have other emitters or further checks. `admitted` says
-  nothing about them, nor about a C compiler, linker or host.
-- The revision binds the program only. The caller must take the manifest and
-  the program from the same authenticated Project.
-- In a linked Project program a position has no file name.
-- The gate covers `yields` functions, a resource type and the manifest matrix on
-  the native, scalar Wasm and aggregate Wasm emitters. It compares with emitted
-  C and Wasm, and does not run a C compiler.
+- Command, text, data and component profiles and the npm, OCI and Rust targets
+  have other emitters or further checks. `admitted` says nothing about them, nor
+  about a C compiler, linker or host. The command refuses these targets, and a
+  Project with a `profile`, law sources or test packages.
+- The command always explains the Project joined into one program. `build` first
+  tries the scalar Project linker and joins only after some of its refusals, so a
+  limit of that linker alone is not in the report. If ordinary checking
+  rejects a scalar Web export with `SPX-W115`, the command returns that
+  diagnostic before emission. The comparison fixture uses a vector helper
+  to exercise the joined path.
+- Calls in `detach` clear only the blockers shown or counted here. A declaration
+  that is then unreached still refuses the module unless it is one of the forms
+  that `build` leaves out; delete it otherwise. Ask again after each change.
+- In `explain`, the revision binds the program only. The caller must take the
+  manifest and program from the same authenticated Project. The command
+  joins the sources held in one authenticated snapshot or uses the revision
+  of the join.
+- The command gate compares two `yields` blockers, a diamond, a cycle, an
+  unreached function and the repaired Project with real `native` and `web`
+  builds, so it needs a C compiler. The library gate adds a resource type, the
+  manifest matrix, the aggregate Wasm emitter and a Web export whose
+  output restriction overrides a declaration refusal. Browser execution
+  and host availability remain outside this check.
 
 ## Local build comparison
 

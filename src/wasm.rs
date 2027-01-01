@@ -1913,12 +1913,14 @@ fn emit_scalar_module(
             text_intrinsics,
             prints,
         };
-        for contract in &function.requires {
-            collect_locals(contract, function.params.len() as u32, &mut layout)?;
-        }
-        collect_locals(&function.body, function.params.len() as u32, &mut layout)?;
-        for contract in &function.ensures {
-            collect_locals(contract, function.params.len() as u32, &mut layout)?;
+        let collected = function
+            .requires
+            .iter()
+            .chain(std::iter::once(&function.body))
+            .chain(&function.ensures)
+            .try_for_each(|root| collect_locals(root, result_local, &mut layout));
+        if crate::backend_blockers::observe(function, collected)?.is_none() {
+            continue;
         }
         if function
             .requires
@@ -1985,17 +1987,18 @@ fn emit_scalar_module(
             body.extend_bytes(&[0x03, 0x40]); // loop: self tail calls restart here
         }
         for contract in &function.requires {
-            emit_expr(
+            let emitted = emit_expr(
                 &mut body,
                 contract,
                 &value_indexes,
                 &function_indexes,
                 &layout,
                 None,
-            )?;
+            );
+            crate::backend_blockers::observe(function, emitted)?;
             emit_contract_guard(&mut body, Some(1));
         }
-        scalar_control::emit_body(
+        let emitted = scalar_control::emit_body(
             &mut body,
             function,
             &value_indexes,
@@ -2003,19 +2006,21 @@ fn emit_scalar_module(
             &layout,
             result_local,
             &self_tail,
-        )?;
+        );
+        crate::backend_blockers::observe(function, emitted)?;
         if !self_tail.is_empty() {
             body.push(0x0b);
         }
         for contract in &function.ensures {
-            emit_expr(
+            let emitted = emit_expr(
                 &mut body,
                 contract,
                 &value_indexes,
                 &function_indexes,
                 &layout,
                 None,
-            )?;
+            );
+            crate::backend_blockers::observe(function, emitted)?;
             emit_contract_guard(&mut body, Some(2));
         }
         // This function's one normal-return path; see `emit_decrement`.
@@ -2026,6 +2031,7 @@ fn emit_scalar_module(
         write_u32(&mut code, body.len() as u32);
         code.extend_from_slice(&body);
     }
+    crate::backend_blockers::settle()?;
     for plan in &owned_plans {
         let mut body = crate::bounded_output::CappedVec::new();
         plan.emit_body_into(&mut body, SCALAR_IMPORT_COUNT);

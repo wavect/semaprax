@@ -977,3 +977,61 @@ fn library_find_rejects_malformed_and_out_of_range_selectors() {
         ));
     }
 }
+
+#[test]
+fn run_explains_misplaced_program_arguments_and_consumes_one_separator() {
+    let directory = empty_working_directory();
+    std::fs::write(
+        directory.join("app.spx"),
+        r#"module cli.arguments;
+permit { process.args.read, process.stdout.write }
+@id("app.main")
+fn main() -> i64 {
+    println(string_from_str(arg_utf8(0usize)));
+    println(string_from_str(arg_utf8(1usize)));
+    println(string_from_str(arg_utf8(2usize)));
+    println(string_from_str(arg_utf8(3usize)));
+    if args_len() == 4usize { 0 } else { 1 }
+}
+"#,
+    )
+    .unwrap();
+    let run = |args: &[&str]| {
+        Command::new(CLI_BINARY)
+            .current_dir(&directory)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let example = "semaprax run app.spx -- --help";
+    for operand in ["--application-flag", "input.txt"] {
+        let out = run(&["run", "app.spx", operand]);
+        assert_eq!(out.status.code(), Some(2));
+        assert!(out.stdout.is_empty());
+        let error = String::from_utf8(out.stderr).unwrap();
+        assert!(
+            error.contains(example) && error.contains("without the first"),
+            "{error}"
+        );
+    }
+    for args in [
+        ["test", "app.spx", "--unknown"],
+        ["run", "semaprax.toml", "--unknown"],
+    ] {
+        let out = run(&args);
+        assert_eq!(out.status.code(), Some(2));
+        assert!(!String::from_utf8_lossy(&out.stderr).contains(example));
+    }
+    let help = run(&["run", "--help"]);
+    assert!(help.status.success());
+    assert!(String::from_utf8_lossy(&help.stdout).contains("[-- <arg>...]"));
+    let out = run(&["run", "app.spx", "--", "--help", "--json", "--", ""]);
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    assert_eq!(out.stdout, b"--help\n--json\n--\n\n");
+    assert!(out.stderr.is_empty());
+    std::fs::remove_dir_all(directory).unwrap();
+}

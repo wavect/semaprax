@@ -1,3 +1,13 @@
+## Explain backend refusals and forward application arguments
+
+- Inspect the [shortest call paths to blocked declarations](docs/BACKEND-BLOCKERS-V1.md)
+  from a selected native or Core Wasm entry through a read-only Rust API.
+  The report distinguishes module and manifest restrictions from checks
+  that still require external tools (#4032).
+- When `run` rejects a misplaced flag or second input after a source file,
+  it now shows how to pass application arguments. For example,
+  `semaprax run app.spx -- --help` passes only `--help` to the program (#4041).
+
 ## Bound individual tests and verify element policies across list lengths
 
 - Apply [cooperative deadlines](docs/TEST-CASE-TIMEOUT-V1.md) to interpreted

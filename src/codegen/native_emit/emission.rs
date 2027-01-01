@@ -553,37 +553,42 @@ fn emit_hir_c_with_validated_kind(
         if selected_root {
             output.push_str("#define spx_string_drop spx_final_utf8_owned_drop\n");
         }
-        emit_function_with_limits(
+        let emitted = emit_function_with_limits(
             &mut output,
             function,
             &FunctionExecutionId::Monomorphic(function.id.clone()),
             &function_emission,
             line_frames.and_then(|budget| budget.functions.get(function.id.as_str())),
-        )?;
+        );
+        crate::backend_blockers::observe(function, emitted)?;
         if selected_root {
             output.push_str("#undef spx_string_drop\n");
         }
     }
     for instance in &program.function_instances {
-        emit_function_with_limits(
+        let emitted = emit_function_with_limits(
             &mut output,
             &instance.function,
             &FunctionExecutionId::Generic(instance.id.clone()),
             &emission,
             line_frames.and_then(|budget| budget.functions.get(instance.id.as_str())),
-        )?;
+        );
+        crate::backend_blockers::observe(&instance.function, emitted)?;
     }
     if closure::enabled(program) {
         for function in closure::closure_functions(program)? {
-            emit_function(
+            let emitted = emit_function(
                 &mut output,
                 &function,
                 &FunctionExecutionId::Monomorphic(function.id.clone()),
                 &emission,
-            )?;
+            );
+            crate::backend_blockers::observe(&function, emitted)?;
         }
+        crate::backend_blockers::settle()?;
         closure::emit_thunks(&mut output, program, &emission)?;
     }
+    crate::backend_blockers::settle()?;
     if let Some(projection) = allocation {
         projection.emit_entry(&mut output, &functions, &resource_abi)?;
         return Ok(output.into_string());

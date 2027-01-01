@@ -3038,7 +3038,7 @@ fn emit_profile_with_scalar_exports(
     );
     str_helpers::append_bodies(text_helper_count, &mut code);
     for (function, _) in &executable_functions {
-        let body = emit_function(
+        let emitted = emit_function(
             program,
             function,
             &function_indexes,
@@ -3053,10 +3053,14 @@ fn emit_profile_with_scalar_exports(
         )
         .map_err(|refusal| {
             crate::build_refusal::emitted(refusal, "a Web build", program, function)
-        })?;
+        });
+        let Some(body) = crate::backend_blockers::observe(function, emitted)? else {
+            continue;
+        };
         write_u32(&mut code, body.len() as u32);
         code.extend(body);
     }
+    crate::backend_blockers::settle()?;
     let wrapper = emit_wrapper(
         *function_indexes
             .get(&FunctionExecutionId::Monomorphic(main.id.clone()))

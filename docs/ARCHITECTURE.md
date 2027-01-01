@@ -683,7 +683,9 @@ expression and operands of [other faults](INTERPRETER-V1.md#locate-a-run-time-fa
 `src/cli_driver/source_execution/native_fault.rs` replays an effect-free
 native failure for them. `src/depth_site.rs` owns the opt-in
 [call-depth sites](CALL-DEPTH-SITES-V1.md) of native C and both Core Wasm
-emitters. [Suite coverage](../scripts/verification_audit/SUITE.md)
+emitters. `src/backend_blockers.rs` records the refusals of those emitters for
+[backend blockers](BACKEND-BLOCKERS-V1.md).
+[Suite coverage](../scripts/verification_audit/SUITE.md)
 counts complete, passing observations per root and computes the smallest
 subset preserving those counts up to the requested threshold.
 

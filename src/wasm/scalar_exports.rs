@@ -426,10 +426,11 @@ fn validate_program_profile(program: &ResolvedProgram) -> Result<(), Diagnostic>
     let has_generics =
         !program.function_templates.is_empty() || !program.function_instances.is_empty();
     if has_authored_types && !has_generics && internal_copy_record::selected(program) {
-        return program
-            .functions
-            .iter()
-            .try_for_each(|function| internal_copy_record::validate_function(program, function));
+        for function in &program.functions {
+            let validated = internal_copy_record::validate_function(program, function);
+            crate::backend_blockers::observe(function, validated)?;
+        }
+        return crate::backend_blockers::settle();
     }
     if has_authored_types {
         internal_owned_record::validate_program(program)?;
@@ -449,14 +450,16 @@ fn validate_program_profile(program: &ResolvedProgram) -> Result<(), Diagnostic>
             .with_help(AUTHOR_ID)
             .placed(function.span));
         }
-        validate_function_profile(program, function, has_authored_types)?;
+        let validated = validate_function_profile(program, function, has_authored_types);
+        crate::backend_blockers::observe(function, validated)?;
     }
     if has_authored_types {
         for instance in &program.function_instances {
-            internal_owned_record::validate_instance(program, instance)?;
+            let validated = internal_owned_record::validate_instance(program, instance);
+            crate::backend_blockers::observe(&instance.function, validated)?;
         }
     }
-    Ok(())
+    crate::backend_blockers::settle()
 }
 
 /// A generic function may stay inside the module: each instance has to be an

@@ -193,6 +193,18 @@ pub(crate) fn parse_test(args: &[String]) -> Result<ExecutionOptions, u8> {
     parse(args, "test", false)
 }
 
+fn suggest_program_arguments(command: &str, input: Option<&std::path::Path>, manifest: bool) {
+    if command == "run"
+        && !manifest
+        && input.is_some_and(|p| p.extension().is_some_and(|ext| ext == "spx"))
+    {
+        eprintln!(
+            "hint: pass program arguments after `--`, for example `semaprax run app.spx -- --help`"
+        );
+        eprintln!("the program receives `--help` without the first `--`");
+    }
+}
+
 fn parse(args: &[String], command: &str, allow_source: bool) -> Result<ExecutionOptions, u8> {
     let mut positional = None::<PathBuf>;
     let mut manifest = None::<PathBuf>;
@@ -489,6 +501,7 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
             }
             option if option.starts_with('-') => {
                 eprintln!("unknown {command} option `{option}`");
+                suggest_program_arguments(command, positional.as_deref(), manifest.is_some());
                 return Err(2);
             }
             path if positional.is_none() => {
@@ -497,6 +510,7 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
             }
             _ => {
                 eprintln!("{command} accepts at most one input selector");
+                suggest_program_arguments(command, positional.as_deref(), manifest.is_some());
                 return Err(2);
             }
         }

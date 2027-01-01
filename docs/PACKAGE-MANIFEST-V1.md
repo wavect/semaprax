@@ -272,7 +272,8 @@ and scope before interpreting the status. Never combine observations
 across revisions or toolchain classes.
 
 Profile-specific backend checks, platform restrictions, tool availability
-and publication rules remain in force during an actual build. The matrix
+and publication rules remain in force during an actual build.
+[Backend blockers](BACKEND-BLOCKERS-V1.md) explain source refusals. The matrix
 does not specify a CPU instruction level. The [separate ELF metadata
 reader](ELF-ISA-V1.md) inspects a supplied x86-64 artifact after a build.
 

@@ -96,6 +96,7 @@ pub mod audit_capsule;
     reason = "REF-24 (#543) inventoried pre-existing findings in this module; fix forward, never extend"
 )]
 pub mod authentication;
+pub mod backend_blockers;
 pub(crate) mod bounded_output;
 pub(crate) mod box_ops;
 pub(crate) mod build_refusal;

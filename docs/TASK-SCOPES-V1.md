@@ -31,12 +31,12 @@ A scope is an expression with 1 to 32 immutable, unannotated bindings
 and one final `join name`. Each initializer is a direct, monomorphic
 call with 0 to 8 arguments. An argument is a scalar literal, a variable
 in scope or an earlier task result. Bind negative values, nested calls
-and other computations before the scope. Multiple reads of one result
+and other computations before the scope. For scalar scopes, multiple reads of one result
 are allowed. A result becomes available only after its call succeeds.
 The joined name must belong to this scope. No task handle is exposed.
 
 The verifier uses the resolved function signature, including imports
-from a locked package. Calls must be pure and take and return by-value
+from a locked package. Scalar calls must be pure and take and return by-value
 Copy scalars. Ordinary type, contract, ownership and effect checks still
 apply. Functions with a suspension or session clause are excluded.
 The contextual expression leaves calls to functions named `tasks`,
@@ -169,6 +169,84 @@ splits above the cutoff once it sees the failure. Started work drains,
 and the caller selects left failure before right failure before combine.
 No external cancellation, timer or I/O authority is introduced.
 See the [measurements and forced interleavings](../benchmarks/native-split-v1/README.md).
+
+## Owned byte pipelines
+
+[The pipeline example](../examples/task-pipeline.spx) declares this second
+form of task scope. An owned input passes through exactly three pure calls.
+Each argument names the complete owner. No stage can project, borrow, duplicate
+or retain a previous result. The first two calls return owned `Bytes` and
+the third returns the `i64` selected by the join.
+
+```spx
+tasks {
+    let a = produce(input);
+    let b = transform(a);
+    let c = consume(b);
+    join c
+}
+```
+
+The interpreter, native and Web backends execute a single chain in source
+order. Ownership commits at each ordinary call. Graph and context tasks
+include a `transfer` with `mode: "own"`, the source value ID, `commit: "call"`
+and the argument span. The parser rejects cycles and forward references
+(`SPX-P199`). The verifier refuses other channel topologies (`SPX-T398`)
+and the HIR validator checks each edge again. With no backward edge,
+no empty-capacity channel and no user-controlled endpoint, a closed chain
+cannot wait permanently on another endpoint in the chain.
+
+### Running a batch from Rust
+
+```rust
+use semaprax::structured_tasks::pipeline::{Cancellation, Config, End, Pipeline};
+let pipeline = Pipeline::prepare(&program, "pipeline.process").unwrap();
+let config = Config { workers: 2, capacity: 1, byte_limit: 64, max_steps: 100_000 };
+let report = pipeline.run(config, vec![vec![4, 2, 7], vec![]],
+    &Cancellation::new(), |index, value| {
+        println!("{index} returned {value}");
+        true
+    }).unwrap();
+assert_eq!(report.end, End::Complete);
+assert_eq!(report.values, [4, 0]);
+```
+
+Here `program` is the resolved example. The interpreter adapter accepts
+an explicitly identified wrapper whose whole body is that chain on its
+only parameter. It rejects wrapper contracts and extra work (`SPX-H009`).
+Each stage must pass retained-call admission with an explicit identity
+and a pure, non-suspending call tree. Stage contracts, checked failure and
+cleanup apply on each invocation. The interpreter copies payloads into
+and out of a fresh evaluation. Only owned buffers cross channel boundaries.
+Native and Web batch execution is unsupported.
+
+One producer sends to one through four workers in rotation. Each worker
+reads a private input lane and writes a private output lane. The consumer
+on the calling thread selects ready output lanes in rotation, skips empty
+ones and buffers out-of-order results by input index. Each endpoint stays
+inside the call. A full sender or empty receiver sleeps on a condition
+variable. Closing ends sends and permits draining to EOF. A send commits
+under the queue lock at insertion. A refused sender still owns its value
+and drops it. Cancellation wakes all waiters and drops queued messages
+outside locks. Active evaluations drain and all threads join before return.
+
+- A batch contains at most 256 items. Each buffer is bounded by the smaller
+  of 65,536 bytes and the lane byte limit. Oversized inputs and invalid
+  configurations fail before dispatch. Oversized stage results fail the item.
+- Each lane holds 1 to 64 messages and 1 to 1,048,576 payload bytes at most,
+  as configured. Zero-length and failure messages still cost a slot. Peaks
+  in each report are per lane. Inputs, active calls and the reorder buffer
+  are separate from queued bytes. The reorder buffer has at most 256 entries
+  and at most 16 MiB of payload. Each stage gets 1 to 1,000,000 steps.
+- The consumer visits the contiguous prefix in order. A failed stage skips
+  downstream work on that item. The earliest failed index stops publication.
+  Returning false or panicking ends delivery after the value offered to the
+  observer. Cancellation is cooperative at message and publication boundaries.
+  A host callback that never returns can delay shutdown indefinitely. Use a
+  fresh token per run. No retry or rollback of observer effects is implied.
+
+Run the `printing_web::pipeline::` language tests and the
+`structured_tasks::pipeline::queue::` library tests for this profile.
 
 ## Inspection
 

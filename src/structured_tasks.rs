@@ -8,6 +8,7 @@
 #![forbid(unsafe_code)]
 
 pub mod mailbox;
+pub mod pipeline;
 
 use std::collections::BTreeSet;
 use std::fmt;

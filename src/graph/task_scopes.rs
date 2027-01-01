@@ -68,7 +68,16 @@ pub(super) fn append(
                         }
                     }
                 }
-                output.write_str("]}").unwrap();
+                output.write_char(']').unwrap();
+                if let [argument] = args.as_slice() {
+                    if let ResolvedExprKind::Place(place) = &argument.kind {
+                        if argument.ty == hir::ResolvedType::Bytes {
+                            write!(output, ",\"transfer\":{{\"mode\":\"own\",\"source\":{},\"commit\":\"call\",\"span\":[{},{}]}}",
+                                quote_json(place.root.as_str()),argument.span.start,argument.span.end).unwrap();
+                        }
+                    }
+                }
+                output.write_char('}').unwrap();
                 earlier.insert(&binding.id);
             }
             output.write_str("]}").unwrap();

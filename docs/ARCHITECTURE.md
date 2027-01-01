@@ -3365,6 +3365,12 @@ in `src/structured_tasks/mailbox.rs` serializes accepted messages and
 commits only a successful checked reducer result. Its handler module
 selects a pure export from a retained Project revision.
 
+The [owned byte pipeline](TASK-SCOPES-V1.md#owned-byte-pipelines) in
+`src/structured_tasks/pipeline.rs` bounds interpreter concurrency and
+orders observer delivery. Its `stages.rs` authenticates a closed chain
+before any dispatch. Its `queue.rs` owns admission, transfer, wakeup,
+fair selection and cancellation of queued messages.
+
 For HTTPS, a provider moves into one lexical task,
 settles exactly once on every exit path, and publishes a typed result only
 after settlement. Pre-start cancellation prevents transport; started blocking

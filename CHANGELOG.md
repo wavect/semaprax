@@ -1,3 +1,8 @@
+## Owned task pipelines
+
+- [Pass owned byte buffers through checked tasks](docs/TASK-SCOPES-V1.md#owned-byte-pipelines)
+  with bounded interpreter queues and ordered output from Rust (#4150).
+
 ## Scoped mailboxes
 
 - [Supervise a checked Project reducer](docs/SCOPED-MAILBOX-V1.md)

@@ -64,6 +64,88 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
             }
         }
     }
+    /// The one task scope that moves an owner: `let a = f(x); let b = g(a);
+    /// let c = h(b); join c`. `x` is an owned `Bytes` binding from outside the
+    /// scope, `f` and `g` are pure `fn(own Bytes) -> Bytes`, and `h` is a pure
+    /// `fn(own Bytes) -> i64` whose result is the only value that leaves. Each
+    /// stage consumes exactly the result before it, so nothing is borrowed,
+    /// read twice or joined while it still owns storage. The answer depends on
+    /// the whole scope, so every statement of it agrees.
+    fn owned_task_chain(&self, statements: &[Statement], tail: &Expr, scope: usize) -> bool {
+        use crate::ast::{ExprKind, LetSyntax};
+        let bindings = &self.scopes[scope].bindings;
+        let mut stages = Vec::with_capacity(3);
+        for statement in statements {
+            let Statement::Let {
+                syntax: LetSyntax::Task,
+                name,
+                mutable: false,
+                declared: None,
+                value,
+                ..
+            } = statement
+            else {
+                return false;
+            };
+            let ExprKind::Call {
+                name: callee,
+                type_arguments,
+                args,
+            } = &value.kind
+            else {
+                return false;
+            };
+            let [Expr {
+                kind: ExprKind::Var(argument),
+                ..
+            }] = args.as_slice()
+            else {
+                return false;
+            };
+            if !type_arguments.is_empty() {
+                return false;
+            }
+            stages.push((name, callee, argument));
+        }
+        if stages.len() != 3 {
+            return false;
+        }
+        let last = stages.len() - 1;
+        let is_task = |word: &String| stages.iter().any(|(task, _, _)| *task == word);
+        matches!(&tail.kind, ExprKind::Var(joined) if joined == stages[last].0)
+            && stages
+                .iter()
+                .enumerate()
+                .all(|(index, (_, callee, argument))| {
+                    let transferred = if index == 0 {
+                        !is_task(*argument)
+                            && bindings.get(argument.as_str()).is_some_and(|owner| {
+                                owner.ty == Type::Bytes && owner.mode == ParamMode::Own
+                            })
+                    } else {
+                        *argument == stages[index - 1].0
+                    };
+                    let result = if index == last {
+                        Type::I64
+                    } else {
+                        Type::Bytes
+                    };
+                    transferred
+                        && !is_task(*callee)
+                        && !bindings.contains_key(callee.as_str())
+                        && self.functions.get(callee.as_str()).is_some_and(|target| {
+                            let f = target.payload();
+                            f.type_parameters.is_empty()
+                                && f.effects.is_empty()
+                                && f.yields.is_none()
+                                && f.session_follows().is_none()
+                                && f.return_type == result
+                                && matches!(f.params.as_slice(), [p]
+                                    if p.mode == ParamMode::Own && p.ty == Type::Bytes)
+                        })
+                })
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn frame_resume_block_statement(
         &mut self,
@@ -130,11 +212,11 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         }
                         _ => false,
                     };
-                    if !allowed {
+                    if !allowed && !self.owned_task_chain(statements, tail, block_scope) {
                         self.diagnostics.push(error(
                             self.program,
                             "SPX-T398",
-                            "a task requires a pure, monomorphic function with by-value scalar inputs and result",
+                            "a task requires a pure monomorphic scalar call or a stage of a linear three-call owned Bytes pipeline",
                             value.span,
                         ));
                     }

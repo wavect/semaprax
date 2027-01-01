@@ -2,6 +2,7 @@
 mod boundaries;
 mod carrier;
 mod data;
+pub mod fixtures;
 mod instances;
 mod laws;
 mod optional;

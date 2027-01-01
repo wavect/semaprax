@@ -111,6 +111,74 @@ report. Invalid requests, unreadable receipts and reports over 64 KiB
 exit 2. The [focused regression](../scripts/test-property-instances.py)
 takes absolute `SPX` and `TMPDIR` environment variables.
 
+## Scripted filesystem properties
+
+Use this opt-in profile when a generated input decides whether to perform
+file operations. It runs one explicitly identified function in a checked
+single-file program on the interpreter. The ordinary bulk profile continues
+to defer functions with effects.
+
+```sh
+semaprax properties demo.spx --fixtures request.json --strict > report.json
+semaprax properties demo.spx --fixtures request.json --verify report.json
+```
+
+For example, the [executable fixture](../scripts/test-property-fixtures.py)
+calls `demo.run` with both Boolean values. One path skips file access.
+The other creates `out` with byte 65 and reads it back.
+
+```json
+{
+  "schema": "semaprax.property-fixtures.v1",
+  "function": "demo.run",
+  "seed": 42,
+  "cases": 8,
+  "max_steps": 20000,
+  "script": [
+    {"op": "write", "path": "out", "bytes": [65]},
+    {"op": "read", "path": "out", "bytes": [65]}
+  ]
+}
+```
+
+The function takes one by-value `i64` or `bool`, returns `bool`, and declares
+`fs.read`, `fs.write` or both. The file must fit the hosted filesystem v1
+interpreter profile. A generic function, a different effect or a file with
+`decreases` clauses is unsupported. Native C and Wasm do not run this profile.
+
+Each sample, reduction candidate and confirming replay starts at the beginning
+of the script with fresh in-memory state. A run can consume any prefix,
+including zero steps. A read receives the given bytes. A create-new write
+must match the path and bytes exactly. Later reads must agree with it.
+A different operation or answer reports `unexpected_operation`. An operation
+after the last step reports `script_exhausted`. Neither can pass. The
+script grants no access to the machine's files. Reports include the complete
+request, so keep secrets out of the input.
+
+A request is at most 64 KiB, with up to 32 ordered operations, 256 bytes per
+relative path, 16 KiB per answer and 32 KiB of answers in total. Unknown
+or repeated fields are invalid. The seed is an unsigned 64-bit integer.
+Choose 1 to 64 samples and 1 to 1,000,000 interpreter steps per attempt.
+The precondition check and the function share that allowance. Sampling and
+up to 256 reduction probes share one million steps. A final confirmation
+has its own per-attempt limit. Wall-clock timeouts are unavailable here.
+
+The `semaprax.property-fixtures-report.v1` receipt records the original
+source and request digests, revision, inputs, limits, outcomes and observed
+operations. A false result or execution failure starts reduction. Each
+successful reduction preserves the failure kind and status. A local minimum
+is relative to the tested simplifications. Inspect `failure.reduction` for
+a budget stop and `failure.replay` for the confirmed input. An exhausted
+step budget or an entirely filtered sample is incomplete. Passing samples
+establish only the observed cases.
+
+`--verify` regenerates the report from source and request and compares every
+byte, including the final newline. It never interprets report contents as
+instructions. A mismatch exits 1 with no report. `--strict` exits 1 after
+printing any non-passing report. Invalid inputs and reports over 1 MiB exit 2.
+Run the focused regression with absolute `SPX` and `TMPDIR` environment
+variables and `python3 -B scripts/test-property-fixtures.py`.
+
 ## Admission and evaluation model
 
 The bulk command admits a function only when it is monomorphic, declares no effects, has

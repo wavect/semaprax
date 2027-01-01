@@ -217,6 +217,7 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
         ("semaprax interpret <file|project> --function <name|stable-id> --explain-admission [--revision <revision>] [--max-bytes N] [--json]\n", ""),
         ("semaprax interpret --session-json\n", ""),
         ("semaprax interpret --session-json --project <semaprax.toml> --source <listed-path>\n", ""),
+        ("semaprax properties <file> --fixtures <request.json> [--strict] [--verify <receipt>]\n", ""),
         ("semaprax properties <file> --instance <template-id> <type[,type...]> [--instance <template-id> <type[,type...]>]... [--max-cases N] [--seed N] [--case-timeout-ms N] [--strict] [--verify <receipt>]\n", ""),
         ("semaprax properties <file> --guided <stable-id> [--mutate-results] [--max-cases N] [--seed N] [--max-probes N] [--case-timeout-ms N] [--strict] [--verify <receipt>] [--brief|--expand <sha256>]\n", ""),
         ("semaprax properties <file> [--max-cases N] [--max-functions N] [--max-bytes N] [--seed N] [--case-timeout-ms N] [--strict] [--brief]\n", "semaprax properties <file> [--max-cases N] [--max-functions N] [--max-bytes N] [--seed N]\n"),

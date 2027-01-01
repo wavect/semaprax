@@ -466,6 +466,60 @@ tests a condition, or an arm that leaves with `return` in a function whose
 The rules 015 to 021 and 024 read neither generic functions nor class methods.
 The rules 015 to 022 propose no edit and there is no way to accept one finding.
 
+## Self calls that keep a frame
+
+A recursion that makes progress can still run out of the 256 call frames.
+`--frames` lists the direct self calls that do not
+[reuse the frame of their caller](SELF-TAIL-CALLS-V1.md):
+
+```sh
+semaprax check example.spx --lint --frames
+semaprax check my-project --lint --frames --json
+```
+
+```text
+example.spx:4:32: advice[after_call]: `sum` keeps its frame here, because this call is not its whole result
+```
+
+This is a separate report. It contains no lint findings or compiler warnings,
+and no other command shows its advice. Advice does not change the exit status.
+Errors are reported as by `--lint`, with exit status 1. Nothing runs.
+
+The classification is the one that the interpreter and the code generators use.
+`after_call` means that the function qualifies and only this call does not.
+Every other reason holds wherever the call stands:
+
+| Reason | The function |
+| --- | --- |
+| `after_call` | qualifies, but does more work after this call, or uses it as an argument |
+| `postcondition` | has an `ensures`, which runs after the call returns |
+| `effects`, `yields` | declares effects or `yields` |
+| `owned_value` | has an owned value to clean up |
+| `signature` | has a parameter or result outside the Copy scalar profile |
+| `expression` | uses another value or form outside the scalar profile |
+| `generic` | is an instance of a generic function |
+
+Where several reasons of a function apply, the first in the order
+`generic`, `postcondition`, `effects`, `yields`, `owned_value`, `signature`,
+`expression` is given. Removing it can uncover the next, or `after_call`.
+
+**Actual depth depends on the input.** For example, in a tail position
+`f(n - 1, f(0, acc))` can keep a frame for the inner call alone. If zero
+is the base case, that call ends immediately. A large function can consume
+[several frame units](SELF-TAIL-CALLS-V1.md#functions-with-a-large-frame).
+[`SPX-LINT018`](#a-loop-or-recursion-without-progress) separately checks
+for missing progress. The advice offers no automatic edits. Preserve the
+contract and the order in which the program evaluates its arguments.
+
+Calls through another function, through a function value, in the body of a
+closure and in a generic function without instances are not listed.
+
+With `--json` the report is one `semaprax.frame-advice.v1` object with
+`frame_limit`, `total`, `shown`, `omitted` and `calls`. Each call has the stable
+`function` identity, `name`, `path`, `location`, `reason`, `message` and `help`.
+At most 64 calls are shown, sorted by path and place. A Project and a file with
+imports are read [as below](#projects-and-files-with-imports).
+
 ## In an editor
 
 The [language server](LANGUAGE-SERVER-V1.md) shows the same warnings while you

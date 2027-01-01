@@ -678,6 +678,11 @@ The [verification audit](../scripts/verification_audit/README.md) joins
 fresh check, graph and optional concrete interpreter observations.
 `src/interpreter/call_frame.rs` records actual clause outcomes on the
 opt-in [contract trace](INTERPRETER-V1.md#optional-contract-trace) worker.
+`src/interpreter/observation.rs` records a [bounded prefix of calls](INTERPRETER-V1.md#call-trace)
+during an ordinary single-file interpretation. Its events include restarts
+of a reused frame. For static [frame advice](LINT-V1.md#self-calls-that-keep-a-frame),
+`src/cli_driver/lint/frames.rs` uses the same `src/hir/self_tail.rs`
+classification as the engines.
 [Failure locations](INTERPRETER-V1.md#locate-a-failed-contract) use that
 same evaluator. `src/interpreter/failure_site.rs` checks the failing frame
 against the observed status and converts the retained span to byte and

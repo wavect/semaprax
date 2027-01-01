@@ -210,6 +210,7 @@ impl Sources {
                 read(repository, "src/cli_driver/lint/effects.rs"),
                 read(repository, "src/cli_driver/lint/endless.rs"),
                 read(repository, "src/cli_driver/lint/fallbacks.rs"),
+                read(repository, "src/cli_driver/lint/frames.rs"),
                 read(repository, "src/cli_driver/lint/measure.rs"),
                 read(repository, "src/cli_driver/lint/project.rs"),
                 read(repository, "src/cli_driver/lint/repair.rs"),
@@ -296,6 +297,10 @@ impl Sources {
                     read(
                         repository,
                         "src/cli_driver/source_execution/native_profile.rs",
+                    ),
+                    read(
+                        repository,
+                        "src/cli_driver/source_execution/observed_run.rs",
                     ),
                     read(
                         repository,

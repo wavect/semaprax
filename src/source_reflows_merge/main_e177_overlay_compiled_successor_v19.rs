@@ -322,6 +322,7 @@ const SCHEMA_V29: &str = "semaprax.finite-source-overlay-page.v29";
 const SCHEMA_V30: &str = "semaprax.finite-source-overlay-page.v30";
 const SCHEMA_V31: &str = "semaprax.finite-source-overlay-page.v31";
 const SCHEMA_V32: &str = "semaprax.finite-source-overlay-page.v32";
+const SCHEMA_V33: &str = "semaprax.finite-source-overlay-page.v33";
 const V21_OUTPUT_CAP: usize = 524_288;
 
 fn is_compressed(page: &Value) -> bool {
@@ -340,6 +341,7 @@ fn is_compressed(page: &Value) -> bool {
                 | SCHEMA_V30
                 | SCHEMA_V31
                 | SCHEMA_V32
+                | SCHEMA_V33
         )
     )
 }
@@ -451,6 +453,7 @@ pub(super) fn is_successor20(page: &Value) -> bool {
                 | SCHEMA_V30
                 | SCHEMA_V31
                 | SCHEMA_V32
+                | SCHEMA_V33
         )
     )
 }
@@ -834,7 +837,7 @@ pub(super) fn decoded20(page: &Value) -> Result<(Cow<'_, Value>, usize), &'stati
     let encoded = page["payload"].as_str().ok_or("v21 payload type")?;
     let compressed = if page["schema"] == SCHEMA_V22 {
         decode_base85(encoded)?
-    } else if page["schema"] == SCHEMA_V32 {
+    } else if page["schema"] == SCHEMA_V32 || page["schema"] == SCHEMA_V33 {
         quoted::decode_base93(encoded)?
     } else if page["schema"] != SCHEMA_V21 {
         // is_compressed above admits only the enumerated wire formats.
@@ -857,9 +860,9 @@ pub(super) fn decoded20(page: &Value) -> Result<(Cow<'_, Value>, usize), &'stati
         status == Status::StreamEnd && decoder.total_in() == compressed.len() as u64,
         "v21 complete single stream"
     );
-    // V32 changes only the wire alphabet. Its inflated frame is V31.
+    // V32 and V33 share the alphabet. V33 also transposes delta bytes.
     let schema = match page["schema"].as_str() {
-        Some(SCHEMA_V32) => SCHEMA_V31,
+        Some(SCHEMA_V32 | SCHEMA_V33) => SCHEMA_V31,
         Some(schema) => schema,
         None => return Err("v21 schema"),
     };
@@ -873,6 +876,9 @@ pub(super) fn decoded20(page: &Value) -> Result<(Cow<'_, Value>, usize), &'stati
         }
         if matches!(schema, SCHEMA_V30 | SCHEMA_V31) {
             raw = expand_ordinals(&raw, length)?;
+            if page["schema"] == SCHEMA_V33 {
+                raw = quoted::expand_delta_columns(&raw, length)?;
+            }
         }
         if matches!(schema, SCHEMA_V29 | SCHEMA_V30 | SCHEMA_V31) {
             raw = expand_deltas(&raw, length)?;

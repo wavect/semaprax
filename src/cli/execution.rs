@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use super::project::{
     is_project_manifest, normalize_project_path, resolve_positional, DEFAULT_MANIFEST,
 };
+use semaprax::interpreter::observation::MAX_CALL_EVENTS;
 
 /// Row bound of `run --step-profile`.
 const MAX_PROFILE_ROWS: usize = 1000;
@@ -42,6 +43,8 @@ pub(crate) struct ExecutionOptions {
     pub(crate) coverage: bool,
     /// Print this many functions by interpreter steps after a run.
     pub(crate) step_profile: Option<usize>,
+    /// Print the order of at most this many call events after a run.
+    pub(crate) call_trace: Option<usize>,
     pub(crate) max_steps: Option<usize>,
     pub(crate) max_bytes: Option<usize>,
     pub(crate) native: bool,
@@ -213,6 +216,7 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
     let mut fail_undecided = false;
     let mut coverage = false;
     let mut step_profile = None;
+    let mut call_trace = None;
     let mut max_steps = None;
     let mut max_bytes = None;
     let mut native = false;
@@ -340,6 +344,19 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
                     return Err(2);
                 }
                 step_profile = Some(rows);
+                index += 2;
+            }
+            "--call-trace" if allow_source && call_trace.is_none() => {
+                let events = positive_number(
+                    command,
+                    argument,
+                    number_option_value(args, index, command, argument)?,
+                )?;
+                if events > MAX_CALL_EVENTS {
+                    eprintln!("run option `--call-trace` accepts at most {MAX_CALL_EVENTS} events");
+                    return Err(2);
+                }
+                call_trace = Some(events);
                 index += 2;
             }
             "--coverage" if command == "test" && !coverage => {
@@ -675,6 +692,16 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
         eprintln!("run --step-profile counts ordinary interpreter steps; it cannot combine with --native, --caps or --profile");
         return Err(2);
     }
+    if call_trace.is_some()
+        && (!matches!(input, ExecutionInput::Source(_))
+            || native
+            || command_policy.is_some()
+            || profile.is_some()
+            || step_profile.is_some())
+    {
+        eprintln!("run --call-trace records the interpreter calls of one source file; it cannot combine with a project, --native, --caps, --policy, --profile or --step-profile");
+        return Err(2);
+    }
     if coverage
         && (json
             || lines
@@ -775,6 +802,7 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
         fail_undecided,
         coverage,
         step_profile,
+        call_trace,
         max_steps,
         max_bytes,
         native,
@@ -857,6 +885,7 @@ mod tests {
                 fail_undecided: false,
                 coverage: false,
                 step_profile: None,
+                call_trace: None,
                 max_steps: None,
                 max_bytes: None,
                 native: false,
@@ -879,6 +908,7 @@ mod tests {
                 fail_undecided: false,
                 coverage: false,
                 step_profile: None,
+                call_trace: None,
                 max_steps: None,
                 max_bytes: None,
                 native: false,
@@ -912,6 +942,7 @@ mod tests {
                 fail_undecided: false,
                 coverage: false,
                 step_profile: None,
+                call_trace: None,
                 max_steps: Some(4096),
                 max_bytes: Some(65536),
                 native: false,
@@ -942,6 +973,7 @@ mod tests {
                 fail_undecided: false,
                 coverage: false,
                 step_profile: None,
+                call_trace: None,
                 max_steps: Some(4096),
                 max_bytes: Some(65536),
                 native: false,
@@ -997,6 +1029,7 @@ mod tests {
                 fail_undecided: false,
                 coverage: false,
                 step_profile: None,
+                call_trace: None,
                 max_steps: Some(1),
                 native: false,
                 fused_account: None,
@@ -1247,5 +1280,28 @@ mod tests {
             assert!(parse_run(&strings(refused)).is_err(), "{refused:?}");
         }
         assert!(parse_test(&strings(&["--step-profile", "5"])).is_err());
+    }
+
+    #[test]
+    fn call_trace_selects_an_ordinary_interpreted_source_file() {
+        let options = parse_run(&strings(&["a.spx", "--call-trace", "4096", "--json"])).unwrap();
+        assert_eq!(options.call_trace, Some(4096));
+        for refused in [
+            "a.spx --call-trace",
+            "a.spx --call-trace 0",
+            "a.spx --call-trace 4097",
+            "a.spx --call-trace 5 --call-trace 5",
+            "a.spx --call-trace 5 --native",
+            "a.spx --call-trace 5 --step-profile 5",
+            "a.spx --call-trace 5 --caps none --policy p.json",
+            "a.spx --call-trace 5 --profile fused-construction-v1 --managed-bytes 9",
+            "a.spx --call-trace 5 --profile byte-partition-v1 --managed-bytes 9",
+            "--call-trace 5",
+            "--manifest-path semaprax.toml --call-trace 5",
+        ] {
+            let words: Vec<&str> = refused.split(' ').collect();
+            assert_eq!(parse_run(&strings(&words)).unwrap_err(), 2, "{refused}");
+        }
+        assert!(parse_test(&strings(&["a.spx", "--call-trace", "5"])).is_err());
     }
 }

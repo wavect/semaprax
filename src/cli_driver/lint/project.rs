@@ -26,7 +26,7 @@ pub(in super::super) fn manifest_of(path: &Path) -> Option<PathBuf> {
 
 /// The sources whose findings belong to the Project: those that the manifest
 /// lists, without its native laws.
-fn listed(manifest: &ProjectManifest, path: &str) -> bool {
+pub(super) fn listed(manifest: &ProjectManifest, path: &str) -> bool {
     let named = |paths: &[String]| paths.iter().any(|listed| listed == path);
     named(manifest.sources()) && !named(manifest.law_sources())
 }
@@ -726,7 +726,7 @@ pub(super) fn run(manifest: &Path, only: Option<&Path>, json: bool, fatal: bool)
 }
 
 /// Refuse a file that belongs to no Project, so its imports have no meaning.
-fn unlisted(path: &Path, json: bool) -> u8 {
+pub(super) fn unlisted(path: &Path, json: bool) -> u8 {
     match load(path) {
         Ok(program) => report(&semaprax::verify::analyze(&program).diagnostics, json),
         Err(errors) => report(&errors, json),

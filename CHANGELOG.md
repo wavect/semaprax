@@ -1,3 +1,13 @@
+## Interpreter calls and recursion
+
+- Inspect the order of interpreted calls with [`run --call-trace N`](docs/INTERPRETER-V1.md#call-trace).
+  The bounded trace omits argument and result values (#4096).
+- Find direct recursive calls that keep a stack frame with
+  [`check --lint --frames`](docs/LINT-V1.md#self-calls-that-keep-a-frame)
+  before running a program on a deep input (#4097).
+- Pack source evidence by decimal width and byte position within the existing
+  page limit. Both readers reconstruct the same logical page (#4098).
+
 ## JSON field results and diagnostic delivery
 
 - Return an owned [JSON field](docs/JSON-VALUE-V1.md#reading) from a match or

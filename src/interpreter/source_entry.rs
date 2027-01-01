@@ -146,6 +146,7 @@ pub fn interpret_checked(
             let held = super::HeldSource::read(source_path, profile, mode)?;
             let budget = super::Utf8MaterializationBudget::UnlimitedLegacy;
             if held.snapshot.source() != checked.text {
+                super::observation::bind_source(held.snapshot.source());
                 return super::interpret_source_on_current_thread(
                     source_path,
                     held.snapshot.source(),

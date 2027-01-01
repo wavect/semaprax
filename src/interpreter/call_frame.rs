@@ -68,6 +68,7 @@ impl Evaluator<'_> {
         loop {
             match self.call_frame_iteration(function, values, depth, entry, sites) {
                 Err(Flow::Lexical(lexical_control::ExitFlow::SelfTail(next))) => {
+                    self.observe_tail_call(function.id.as_str());
                     values = next;
                     entry = false;
                 }

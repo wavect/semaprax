@@ -144,6 +144,7 @@ use std::sync::Arc;
 use crate::diagnostic::Diagnostic;
 use crate::semantic_workspace::SemanticWorkspaceSource;
 
+pub use crate::hir::self_tail::{retained_self_calls, RetainedFrame};
 pub use crate::interpreter::{
     FlatOwnedRecordEvaluation, FlatOwnedRecordEvaluationOutcome, FlatOwnedRecordMember,
     FlatOwnedRecordMemberValue, FlatOwnedRecordValue, OwnedUtf8ApiEvaluation,

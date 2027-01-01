@@ -8,6 +8,8 @@ mod failure_site;
 mod https;
 #[path = "source_execution/native_fault.rs"]
 mod native_fault;
+#[path = "source_execution/observed_run.rs"]
+mod observed_run;
 #[path = "source_execution/status_meaning.rs"]
 mod status_meaning;
 #[path = "source_execution/web_refusal.rs"]
@@ -470,8 +472,7 @@ fn compile_native(c_source: &str) -> Result<native_scratch::Scratch, u8> {
     Ok(scratch)
 }
 
-/// Run the selected input. A step profile goes to stderr after the program's
-/// own output, so stdout and the exit status stay those of an ordinary run.
+/// Run the selected input, with the report that [`observed_run`] adds.
 pub(super) fn run_selected_input(options: &cli::execution::ExecutionOptions) -> Result<(), u8> {
     use cli::execution::ExecutionInput;
     let run = || match &options.input {
@@ -494,14 +495,7 @@ pub(super) fn run_selected_input(options: &cli::execution::ExecutionOptions) -> 
             cli::project_runtime::execute_held("run", manifest_path, options)
         }
     };
-    let Some(limit) = options.step_profile else {
-        return run();
-    };
-    let (result, observed) = interpreter::observation::observe(false, run);
-    if let Some(profile) = observed.step_profile(limit) {
-        eprint!("{profile}");
-    }
-    result
+    observed_run::run(options, run)
 }
 
 /// How one run names its program: a single file, or the modules of a Project
@@ -644,6 +638,7 @@ pub(super) fn run_interpreted_source(
     // Preliminary loading and verification publish through the requested
     // diagnostic mode so that `run --json` never falls back to human text.
     let (program, text) = checked_with_text(path, options.json)?;
+    interpreter::observation::bind_source(&text);
     https::admit(&program, !options.https.hosts.is_empty(), options.json)?;
     let run = ProgramRun {
         subject: "single-file",
@@ -997,6 +992,7 @@ fn run_source_command(
     let hosted = run_streaming(options.json, |output| {
         execute(steps, output).map_err(run.locate)
     })?;
+    observed_run::end_line(options, &hosted.stderr);
     // Measuring fuel must never repeat file writes, GET requests or draws of
     // host randomness, which would also give the second run other values.
     let writes = (program.permits.iter()).any(|permit| permit == "fs.write");

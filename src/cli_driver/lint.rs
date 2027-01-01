@@ -32,6 +32,8 @@ mod endless;
 mod fallbacks;
 #[path = "lint/flow.rs"]
 mod flow;
+#[path = "lint/frames.rs"]
+mod frames;
 #[path = "lint/measure.rs"]
 mod measure;
 #[path = "lint/names.rs"]
@@ -120,6 +122,7 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
         flags = &flags[..flags.len() - 1];
     }
     let fatal = match flags {
+        [flag] if flag == "--frames" => return frames::run(path, manifest, json),
         [] if manifest => return project::run(path, None, json, false),
         [flag] if manifest && flag == "--fatal-warnings" => {
             return project::run(path, None, json, true)

@@ -304,6 +304,73 @@ the option. A run that fails or exhausts its budget still prints the profile of
 the steps it used; a program that never starts prints none. Steps are not time
 on any backend. `--native`, `--caps` and `--profile` are refused.
 
+## Call trace
+
+```sh
+semaprax run <file> --call-trace N
+```
+
+Use this to tell which of two helpers ran first or which invocation failed.
+After the program finishes, the interpreter writes one JSON line to stderr
+with the first `N` events (1 through 4096). This example adds line breaks for
+readability.
+
+```text
+{"schema":"semaprax.call-trace.v1","source":"sha256:…",
+ "limits":{"events":4096,"bytes":262144},
+ "events":[
+  {"event":"enter","call":1,"depth":0,"function":"app.main"},
+  {"event":"enter","call":2,"depth":1,"function":"app.leaf"},
+  {"event":"fail","call":2,"depth":1,"function":"app.leaf",
+   "reason":"language_failure","domain_id":"semaprax.contract.v1","code":1},
+  {"event":"fail","call":1,"depth":0,"function":"app.main",
+   "reason":"language_failure","domain_id":"semaprax.contract.v1","code":1}],
+ "omitted":0}
+```
+
+- `call` numbers the calls of the evaluation from 1 in order of entry, so two
+  calls of one function differ. `depth` counts the calls around it.
+- `enter` comes after the arguments and before `requires`. `return` comes after
+  `ensures`. A call inside a contract clause is a call like any other.
+- `fail` ends a call without a result. Its `reason` is `language_failure` with
+  the status, `fuel_exhausted`, `call_depth_exceeded`, `cancelled`,
+  `text_limit_exceeded` or `refused`. The first `fail` is the innermost call;
+  its callers follow with the same reason. A call refused by the depth limit
+  never started and has no event.
+- `tail_call` is a [self tail call](SELF-TAIL-CALLS-V1.md). It restarts the
+  running call with the same `call` and `depth`, and that call ends once.
+- `source` is the digest of the evaluated text, in the domain of `interpret`.
+  Program arguments and other inputs are not named, not even by a digest.
+
+Events omit arguments, results, input values and messages. The order and
+number of calls can still reveal information about sensitive inputs. Functions
+without `@id` have an automatic identity, which holds only for that `source`.
+Instances of one generic function share an identity. Identities are written in
+ASCII with JSON escapes.
+
+The report reserves 512 of its 262,144 bytes for the envelope. At the first
+event that would exceed the remaining bytes or the event count, it stops
+recording and counts that event and all later events in `omitted`. A truncated
+trace can end in the middle of a call. The same source, inputs, options and host
+answers give the same bytes.
+
+Nothing runs for the trace alone, and no file is written. Stdout, the exit
+status, `--json` output, `--max-steps` accounting and the first failure are those
+of a run without the option. As with a step profile, every function runs from
+its source, so the one difference of [scalar functions](#scalar-functions), a
+machine stack that ends before 256 frames, applies. Provided text functions
+therefore show as calls; `f64_shortest_text` and `string_to_f64`, whose charge is
+fixed, show without the calls inside them. A program that never starts has no
+trace. If a program leaves its last line on stderr open, a line feed precedes
+the trace. Losing the optional report leaves the program's exit status intact
+and never causes the interpreter to run the program again.
+
+Only an interpreted run of one source file has this trace. Projects, `--native`,
+`--caps`, `--policy`, `--profile` and `--step-profile` are refused with status 2,
+and `test` and `interpret` do not know the option. It has no replay or export
+and is no evidence about another backend.
+[Tests](../tests/interpreter_v1/call_trace.rs) cover the route.
+
 ## Provided text functions
 
 `string_split`, `string_lines`, `string_words`, `string_chars`, `string_count`,
@@ -318,7 +385,7 @@ The source stays the authority. A call that would fail, or that the remaining
 step budget or stage work does not cover, runs the source from its first step,
 so the status, its position and `steps_used` are those of the source. So does
 every call while something watches single steps: a trace, a contract trace, a
-step profile, cancellation, or a materialization budget. Before the first use in
+call trace, a step profile, cancellation, or a materialization budget. Before the first use in
 an evaluation, the operation and the source run on fixed arguments, uncounted;
 if value, steps or work differ, that function keeps its source.
 
@@ -357,7 +424,7 @@ answers only calls that succeed. Where the source would fail, find a clause
 false, or pass the step budget, the stage work or the call-depth limit, the form
 gives up and the source runs from the first step of that call; such a function
 has no effect, so nothing has to be undone. Every status, position and operand is
-therefore that of the source. A trace, a contract trace, a step profile,
+therefore that of the source. A trace, a contract trace, a call trace, a step profile,
 cancellation, a `decreases` check, a decision of a test, or a metered command
 keeps every function on its source.
 

@@ -112,6 +112,8 @@ reference interpreter, not a generated executable. Set `--max-steps` and
 `--max-bytes` to control limits and `--json` for machine-readable results.
 `--step-profile N` prints the `N` functions with the most interpreter steps to
 stderr ([step profile](INTERPRETER-V1.md#step-profile)).
+`--call-trace N` prints the first `N` function entries and exits of one source
+file in order, without values ([call trace](INTERPRETER-V1.md#call-trace)).
 When the step budget runs out, the message names the `--max-steps` value the
 program needs, if a few seconds suffice to measure it. The largest value is
 160,000,000; a program that needs more runs with `--native`, which has no step

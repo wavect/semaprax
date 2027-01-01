@@ -710,11 +710,11 @@ class OverlayV24Tests(unittest.TestCase):
                 subject = self.page
                 if schema == self.codec['V25_SCHEMA']:
                     subject = subject | {'alias': self.digests[0].hex()}
-                if schema in (self.codec['V26_SCHEMA'], self.codec['V27_SCHEMA'], self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA'], self.codec['V31_SCHEMA'], self.codec['V32_SCHEMA']):
+                if schema in (self.codec['V26_SCHEMA'], self.codec['V27_SCHEMA'], self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA'], self.codec['V31_SCHEMA'], self.codec['V32_SCHEMA'], self.codec['V33_SCHEMA']):
                     subject = subject | {'filename': base64.urlsafe_b64encode(self.digests[0]).decode()[:-1] + '.txt'}
-                if schema in (self.codec['V27_SCHEMA'], self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA'], self.codec['V31_SCHEMA'], self.codec['V32_SCHEMA']):
+                if schema in (self.codec['V27_SCHEMA'], self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA'], self.codec['V31_SCHEMA'], self.codec['V32_SCHEMA'], self.codec['V33_SCHEMA']):
                     subject['sources'] = ['src/owner.rs'] * 2
-                if schema in (self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA'], self.codec['V31_SCHEMA'], self.codec['V32_SCHEMA']):
+                if schema in (self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA'], self.codec['V31_SCHEMA'], self.codec['V32_SCHEMA'], self.codec['V33_SCHEMA']):
                     subject['numbers'] = [123]
                 wire = self.codec['encode_compressed_page'](subject, schema)
                 self.assertEqual(wire['schema'], schema)
@@ -891,6 +891,24 @@ class OverlayV24Tests(unittest.TestCase):
         ):
             with self.subTest(data=invalid), self.assertRaises(AssertionError):
                 unpack(invalid + (trailer if b"\0" in invalid else b""), 1024)
+
+    def test_dense_v33_retries_only_after_page_overflow(self):
+        self.check_dense_retries("V33_SCHEMA")
+
+    def test_v33_width_columns_and_opaque_trailer(self):
+        pack, expand = self.codec["_pack_v33_columns"], self.codec["_expand_v33_columns"]
+        frame = b"[\x06,\x05,\x08,\x05,\x07]\v"
+        plain = frame + b"\x80\x01\x02\xff\x80\x01\x81\x03\x04"
+        columns = frame + b"\x02\x81\x03\x80\x01\x04\xff\x80\x01"
+        trailer = b"\0\x05\v\xff\0"
+        self.assertEqual(pack(plain), columns)
+        self.assertEqual(expand(columns + trailer, len(columns + trailer)), plain + trailer)
+        with self.assertRaises(AssertionError):
+            expand(columns + trailer, len(columns + trailer) - 1)
+        for bad in (b"", b"[]\v\0", frame + b"\x01\0", columns[:-1],
+                    columns[:-1] + b"\x80\0", columns + b"\x01\0", b"[\x05]\v\x81\x81\x81\0"):
+            with self.subTest(bad=bad), self.assertRaises(AssertionError):
+                expand(bad, 1024)
 
     def test_v32_canonical_blocks(self):
         encode, decode = self.codec["encode_base93"], self.codec["decode_base93"]

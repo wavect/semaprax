@@ -256,7 +256,7 @@ impl ProjectProgram {
     }
 
     /// The file of `span`, which points into [`Self::text`], and its place there.
-    pub(crate) fn place_span(&self, span: Span) -> Option<(String, Span)> {
+    pub fn place_span(&self, span: Span) -> Option<(String, Span)> {
         self.layout.placed(span)
     }
 

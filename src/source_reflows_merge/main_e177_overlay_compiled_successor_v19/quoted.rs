@@ -98,3 +98,69 @@ fn v32_requires_exact_blocks_and_zero_padding() {
         assert!(decode_base93(invalid).is_err());
     }
 }
+
+// V33 groups the V29 variable-length integers by decimal width and then
+// by byte position. The continuation bits select the next column's rows.
+pub(super) fn expand_delta_columns(raw: &[u8], length: usize) -> Result<Vec<u8>, &'static str> {
+    const INVALID: &str = "v33 delta column";
+    require!(raw.len() <= length, "v33 packed bound");
+    let split = raw.iter().position(|&b| b == 11).ok_or(INVALID)?;
+    let frame = &raw[..split];
+    require!(!frame.contains(&0), "v33 frame");
+    let widths: Vec<_> = frame
+        .iter()
+        .copied()
+        .filter(|b| (5..=8).contains(b))
+        .collect();
+    let mut at = split + 1;
+    require!(
+        !widths.is_empty() && widths.len() < raw.len() - at,
+        "v33 delta count"
+    );
+    let mut values = vec![[0u8; 3]; widths.len()];
+    for width in 5..=8 {
+        for part in 0..3 {
+            for (&marker, value) in widths.iter().zip(&mut values) {
+                if marker != width || (part > 0 && value[part - 1] < 128) {
+                    continue;
+                }
+                let byte = *raw.get(at).ok_or(INVALID)?;
+                require!(part != 2 || byte < 128, "v33 long delta");
+                value[part] = byte;
+                at += 1;
+            }
+        }
+    }
+    require!(raw.get(at) == Some(&0), "v33 trailer boundary");
+    let mut output = Vec::with_capacity(raw.len());
+    output.extend_from_slice(&raw[..=split]);
+    for value in values {
+        for byte in value {
+            output.push(byte);
+            if byte < 128 {
+                break;
+            }
+        }
+    }
+    output.extend_from_slice(&raw[at..]);
+    Ok(output)
+}
+
+#[test]
+fn v33_restores_width_columns_without_reading_the_digest_trailer() {
+    let columns =
+        b"[\x06,\x05,\x08,\x05,\x07]\x0b\x02\x81\x03\x80\x01\x04\xff\x80\x01\0\x05\x0b\xff\0";
+    let plain =
+        b"[\x06,\x05,\x08,\x05,\x07]\x0b\x80\x01\x02\xff\x80\x01\x81\x03\x04\0\x05\x0b\xff\0";
+    assert_eq!(expand_delta_columns(columns, plain.len()).unwrap(), plain);
+    assert!(expand_delta_columns(columns, plain.len() - 1).is_err());
+    for bad in [
+        &b""[..],
+        b"[]\x0b\0",
+        b"[\x05]\x0b\x81\x81\x81\0",
+        b"[\x05]\x0b\x81\0",
+        b"[\x05]\x0b\x01\x01\0",
+    ] {
+        assert!(expand_delta_columns(bad, 1024).is_err());
+    }
+}

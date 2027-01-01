@@ -1264,6 +1264,8 @@ mod lint_endless;
 mod lint_fallbacks;
 #[path = "cli_check_routing_v1/lint_flow.rs"]
 mod lint_flow;
+#[path = "cli_check_routing_v1/lint_frames.rs"]
+mod lint_frames;
 #[path = "cli_check_routing_v1/lint_generated.rs"]
 mod lint_generated;
 #[path = "cli_check_routing_v1/lint_hostile.rs"]

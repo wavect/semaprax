@@ -38,3 +38,24 @@ separate fixtures. Synthetic control processes demonstrate a wrong value,
 crash and timeout. The deliberate unavailable target stays unmeasured.
 Controls do not indicate actual compiler bugs. A failed measurement exits
 one. Invalid inputs and harness errors exit two. No cross-release check runs.
+
+## Local bundled pipeline observation
+
+On macOS arm64, the implementation in `753fcd57a5fcc61972dee104236b566eb0f3a84f`
+returned 262668 on each target. The local debug compiler was built before
+the final documentation, harness and source binding refresh. Its SHA-256
+was `7614f7db6eec79341088dc41299a55d0eba032916b638431a474246e7b9d3a0b`.
+This first-party sample leaves the independent application corpus in #3985
+unmeasured.
+
+| Command | Elapsed ms | Cumulative child peak KiB |
+| --- | ---: | ---: |
+| Interpreter | 108.06 | 67952 |
+| Native | 840.86 | 68304 |
+| Wasm build | 141.99 | 68752 |
+| Node execution | 67.88 | 68752 |
+
+Canonical formatting converged. The invalid program produced SPX-T103
+and the stale edit produced SPX-G409. The harness distinguished the
+wrong value, signal exit, timeout and unmeasured target in one run.
+These single observations include process startup.

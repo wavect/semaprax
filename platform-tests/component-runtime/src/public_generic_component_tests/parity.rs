@@ -46,21 +46,21 @@ mod native;
 // These pins include the bounded Bytes and iterator provider runtime. The
 // descriptor pins bind the checked source and public endpoint independently.
 const EXPECTED_PARITY_COMPONENT_DIGEST: &str =
-    "sha256:b7d49b78550668cf6d75ba8efb72047f50814f1120da3653240c2ac73f6bad27";
+    "sha256:cd7145e20fcbe25a06ae080ec2630feb8f1ee70c89c9eaff684a130b697c9073";
 const EXPECTED_PARITY_DESCRIPTOR_DIGEST: &str =
     "sha256:a4c32697da4d273ce3883bdb485d1a449741bd157eee1ada2e92732efee2ec0c";
 const EXPECTED_PARITY_PROVIDER_DIGEST: &str =
-    "sha256:5ab84eb7eaa112616c70d386cd9f621aa75148afdabb6e7d4cb4351440cbbbf5";
+    "sha256:e1c65797e38bd7eef9276508fa83d322d7fcaac1ba42a57f7d944f310adeffc7";
 const EXPECTED_PARITY_COMPONENT_SHA256: &str =
-    "3b4dcba9efea9c4b9a03b0df2fd2fd609ae336fb43434a26b73f33f97104a710";
+    "81d026326cc4e5cbc3aa879cb52d870cff244beaadb015754e90284666eb2dd7";
 const EXPECTED_PARITY_FAILURE_COMPONENT_DIGEST: &str =
-    "sha256:2050119f53175526dc69dc7a1cfca00e1772f0e4830654ea7edba2732973bcb1";
+    "sha256:fc7a53396419f3fa54113399444dc810b9c4b23418c9e2c2284096be7dbd253f";
 const EXPECTED_PARITY_FAILURE_DESCRIPTOR_DIGEST: &str =
     "sha256:3cdecabf943da6c44e762c17c3555fb05dd079e0dca0066ecf9cb1e7ad5a5a86";
 const EXPECTED_PARITY_FAILURE_PROVIDER_DIGEST: &str =
-    "sha256:396d4817eba53ae97957f6cf9a740ef84f26eda476a8bddf69ad0d68fd6a4d07";
+    "sha256:53a400be343ceed087c5290ae65a59fd95d505d326fe8839f6b00bf7f058511c";
 const EXPECTED_PARITY_FAILURE_COMPONENT_SHA256: &str =
-    "b3d18a5eda726c8d4e95badc8c0dc0b9ea0f8b252f9fd52da07fd9e585621d93";
+    "8ca2769052e1c64f9d61466de5cd20129e197c1c26c4a6b48a0f3ca95ebbb1ec";
 
 const PARITY_MANIFEST: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),

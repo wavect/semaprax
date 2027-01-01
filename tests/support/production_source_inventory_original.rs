@@ -587,7 +587,8 @@ fn current1042_named_native_path(path: &str) -> std::path::PathBuf {
 fn current_manifest_source(row: &serde_json::Value) -> String {
     const SOURCE: &str = "Cargo.toml";
     const ACTUAL: &str = include_str!("../../Cargo.toml");
-    const ACTUAL_SHA: &str = "c17c86fd34bd6175a70ebe8e587b9f64966f20b7fb8ac583231e409c8348408a";
+    const ACTUAL_SHA: &str = "cf846d5495a35e5859e01f78159eefd21505494c845e4940cc9212f877f1d3ac";
+    const PRE_016_SHA: &str = "c17c86fd34bd6175a70ebe8e587b9f64966f20b7fb8ac583231e409c8348408a";
     const PRE_015_SHA: &str = "58847aa1f403306694c0051ef0873ed7c53a3669540c79c399caf7d2fa59380f";
     const PRE_PLAYGROUND_SHA: &str = "058b1f93a3483214a70ee90257f8ff2131ec7623ca0b72675f28796eb422006d";
     const PRE_014_SHA: &str = "50f31eaa718b1c79562e88144dd00d01056a74613482627b33aee9f3f0d43a20";
@@ -624,12 +625,15 @@ fn current_manifest_source(row: &serde_json::Value) -> String {
     let serde_after = r#"serde_json = "=1.0.157""#;
     let serde_before = r#"serde_json = "=1.0.154""#;
     let version = r#"version = "0.11.0""#;
-    let release_version = r#"version = "0.15.0""#;
+    let release_version = r#"version = "0.16.0""#;
+    let v015 = r#"version = "0.15.0""#;
     let current_version = r#"version = "0.14.0""#;
     let v013 = r#"version = "0.13.0""#;
     let v012 = r#"version = "0.12.0""#;
     assert_eq!(ACTUAL.matches(release_version).count(), 1);
-    let pre_015 = ACTUAL.replacen(release_version, current_version, 1);
+    let pre_016 = ACTUAL.replacen(release_version, v015, 1);
+    assert_eq!(format!("{:x}", semaprax::digest_hex::LowerHex(Sha256::digest(pre_016.as_bytes()))), PRE_016_SHA);
+    let pre_015 = pre_016.replacen(v015, current_version, 1);
     assert_eq!(format!("{:x}", semaprax::digest_hex::LowerHex(Sha256::digest(pre_015.as_bytes()))), PRE_015_SHA);
     // Reverse the native-only dependency move in original declaration order.
     // The full physical manifest is authenticated on both sides of this replay.
@@ -704,6 +708,7 @@ fn current_manifest_source(row: &serde_json::Value) -> String {
     assert_eq!(restored, PRIOR);
     let known = [
         (ACTUAL, ACTUAL_SHA),
+        (pre_016.as_str(), PRE_016_SHA),
         (pre_015.as_str(), PRE_015_SHA),
         (pre_playground.as_str(), PRE_PLAYGROUND_SHA),
         (pre_014.as_str(), PRE_014_SHA),

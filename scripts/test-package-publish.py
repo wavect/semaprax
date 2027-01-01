@@ -19,6 +19,7 @@ import unittest
 
 SPX = os.environ.get("SPX", "")
 TMPDIR = os.environ.get("TMPDIR", "")
+NODE = shutil.which("node")
 SCRIPT = Path(__file__).resolve().with_name("package-publish.py")
 PROVIDER = """module vendor.math;
 @id("vendor.math.value") fn value()->i64 ensures result == 42 { 42 }
@@ -157,10 +158,10 @@ class PackagePublish(unittest.TestCase):
             "--issued", "1000", "--expires", "2000", **kw,
         )  # fmt: skip
 
-    def project(self, text):
+    def project(self, text, manifest=MANIFEST):
         app = self.consumer / "app"
         (app / "src").mkdir(parents=True)
-        (app / "semaprax.toml").write_text(MANIFEST)
+        (app / "semaprax.toml").write_text(manifest)
         (app / "src/app.spx").write_text(text)
         (app / "src/tests.spx").write_text(TESTS)
         self.spx("fmt", app / "src/app.spx")
@@ -237,8 +238,7 @@ class PackagePublish(unittest.TestCase):
 
     def test_quality_check_refuses_then_publishes_a_corrected_package(self):
         prepends = self.source("prepends.spx", PREPENDS)
-        # No consumer needs the text. Compute its length directly so the
-        # linked scalar export also needs no internal string owner (#4108).
+        # No consumer needs the text, so compute its length without copying.
         direct = PREPENDS[:PREPENDS.index("    let mut text")] + (
             "    if count > 0 { count } else { 0 }\n}\n"
         ) + PREPENDS[PREPENDS.index('@id("vendor.math.test_repeat_length")'):]
@@ -266,6 +266,165 @@ class PackagePublish(unittest.TestCase):
         self.install("1.1.0", "installed", "catalog", pin)
         self.spx("lock", "installed", "--verify")
         self.assertEqual(self.spx("run", "installed").stdout, b"3\n")
+
+    @unittest.skipUnless(NODE, "Node required")
+    def test_scalar_consumer_runs_a_local_string_builder_on_all_engines(self):
+        # string_len counts UTF-8 bytes, so three passes of "é" give six.
+        text = APPENDS.replace('"x"', '"é"').replace(
+            "repeat_length(3) == 3", "repeat_length(3) == 6"
+        )
+        builder = self.source("builder.spx", text)
+        self.assertEqual(self.publish(builder)["status"], "published")
+        newer = self.spx("package", "subject", builder, "--version", "1.0.1").stdout
+        pin = self.snapshot("catalog")["pin"]
+        shutil.copytree(self.producer / "catalog", self.consumer / "catalog")
+        shutil.rmtree(self.producer)
+        self.project(
+            APP.replace("vendor.math.value", "vendor.math.repeat_length")
+            .replace("as value;", "as repeat_length;")
+            .replace("value()", "repeat_length(3)")
+        )
+        self.install("1.0.0", "installed", "catalog", pin)
+        shutil.rmtree(self.consumer / "catalog")
+        lock = self.consumer / "installed/semaprax.lock"
+        locked = lock.read_bytes()
+        self.spx("lock", "installed", "--verify")
+
+        self.assertEqual(self.spx("run", "installed").stdout, b"6\n")
+        self.assertEqual(self.spx("run", "installed", "--native").stdout, b"6\n")
+        self.spx("build", "installed", "--target", "web", "-o", "site")
+        descriptor = json.loads(
+            (self.consumer / "site/semaprax.scalar-exports.json").read_bytes()
+        )
+        [function] = descriptor["scalar_abi"]["functions"]
+        self.assertEqual(
+            (function["stable_id"], function["parameters"], function["result"]),
+            ("consumer.main", [], "i64"),
+        )
+        # Repeated calls on one instance must not depend on earlier text.
+        probe = self.consumer / "probe.mjs"
+        probe.write_text("""import { readFileSync } from "node:fs";
+import { instantiateBytes } from "./site/semaprax.bindings.js";
+const api = await instantiateBytes(readFileSync("site/app.wasm"));
+for (let call = 0; call < 3; call += 1) {
+  const result = api.call("consumer.main");
+  if (!result.ok) throw Error("Wasm call failed");
+  console.log(String(result.value));
+}
+""")
+        out = subprocess.run(
+            [NODE, probe], cwd=self.consumer, capture_output=True, timeout=60
+        )
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertEqual(out.stdout, b"6\n6\n6\n")
+
+        # A valid subject for another version is stale against the lock.
+        [subject] = (self.consumer / "installed/vendor").rglob("*.json")
+        original = subject.read_bytes()
+        subject.write_bytes(newer)
+        stale = self.spx("lock", "installed", "--verify", success=False)
+        self.assertIn(b"SPX-J123", stale.stderr)
+        # Build does not read the lock, but it replays the subject's digest.
+        changed = original.replace(b"repeat_length", b"repeat_longer")
+        self.assertNotEqual(changed, original)
+        subject.write_bytes(changed)
+        denied = self.spx(
+            "build", "installed", "--target", "web", "-o", "denied", success=False
+        )
+        self.assertIn(b"SPX-J123", denied.stderr)
+        self.assertFalse((self.consumer / "denied").exists())
+        subject.write_bytes(original)
+        self.spx("lock", "installed", "--verify")
+        self.assertEqual(lock.read_bytes(), locked)
+
+    @unittest.skipUnless(NODE, "Node required")
+    def test_local_string_builder_releases_owners_before_the_next_web_call(self):
+        manifest = MANIFEST.split("\n[dependencies]")[0].replace(
+            'web = ["consumer.main"]', 'web = ["consumer.build", "consumer.main"]'
+        )
+        # The 1 KiB UTF-8 literal reaches the 16 MiB text limit in 16,384
+        # iterations. Division fails while the accumulator is still live.
+        source = """module consumer.app;
+@id("consumer.build") fn build(n: i64, divisor: i64) -> i64 {
+    let mut text = "";
+    let mut left = n;
+    while left > 0 {
+        text = string_concat(text, "PIECE");
+        left = left - 1;
+        0
+    }
+    string_len(text) / divisor
+}
+@id("consumer.main") fn main() -> i64 { build(3, 1) }
+""".replace("PIECE", "é" * 512)
+        self.project(source, manifest)
+        self.spx("check", "app")
+        self.assertEqual(self.spx("run", "app").stdout, b"3072\n")
+        self.spx("build", "app", "--target", "web", "-o", "site")
+        declarations = (self.consumer / "site/semaprax.bindings.d.ts").read_text()
+        self.assertIn('domain_id: "semaprax.runtime.v1"', declarations)
+        self.assertIn('domain_id: "semaprax.allocation.v1"', declarations)
+        probe = self.consumer / "exercise.mjs"
+        probe.write_text("""import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { instantiateBytes } from "./site/semaprax.bindings.js";
+const bytes = readFileSync("site/app.wasm");
+const module = new WebAssembly.Module(bytes);
+for (const {name} of WebAssembly.Module.imports(module)) {
+  assert(!/^spx_string_(new|eq|clone|len|concat)$/.test(name), name);
+}
+const api = await instantiateBytes(bytes);
+const invoke = (n, d) => api.call("consumer.build", n, d);
+const failure = (domain_id, code) => ({
+  ok: false, status: {schema: "semaprax.status.v1", domain_id, code}
+});
+for (let i = 0; i < 128; i++) {
+  assert.deepEqual(invoke(3n, 0n), failure("semaprax.arithmetic.v1", 4));
+  assert.deepEqual(invoke(3n, 1n), {ok: true, value: 3072n});
+}
+assert.deepEqual(invoke(16384n, 1n), {ok: true, value: 16777216n});
+assert.deepEqual(invoke(16385n, 1n), failure("semaprax.runtime.v1", 3));
+assert.deepEqual(invoke(1n, 1n), {ok: true, value: 1024n});
+""")
+        out = subprocess.run(
+            [NODE, probe], cwd=self.consumer, capture_output=True, timeout=60
+        )
+        self.assertEqual(out.returncode, 0, out.stderr)
+
+    def test_text_still_cannot_cross_the_scalar_export_boundary(self):
+        for name, function, code in [
+            ("owner", 'fn leak() -> string { let s = "x"; s }', "SPX-W115"),
+            ("parameter", 'fn leak(s: string) -> i64 { string_len(s) }', "SPX-W115"),
+            ("borrow", 'fn leak(s: borrow str) -> i64 { 0 }', "SPX-W115"),
+        ]:
+            path = self.source(name + ".spx", f"""module vendor.refusal;
+@id("refusal.leak") {function}
+@id("refusal.main") fn main() -> i64 {{ 0 }}
+""")
+            result = self.spx(
+                "build", path, "--target", "web", "--export", "refusal.leak", "-o", name,
+                success=False,
+            )
+            self.assertIn(code.encode(), result.stderr)
+            self.assertIn(b"no text crosses", result.stderr)
+            self.assertFalse((self.consumer / name).exists())
+
+        effect = self.source("effect.spx", """module vendor.refusal;
+permit { process.stdout.write }
+@id("refusal.leak") fn leak() -> i64 uses { process.stdout.write } {
+    let text = "secret";
+    print(text);
+    0
+}
+@id("refusal.main") fn main() -> i64 { 0 }
+""")
+        denied = self.spx(
+            "build", effect, "--target", "web", "--export", "refusal.leak", "-o", "effect",
+            success=False,
+        )
+        self.assertIn(b"SPX-W116", denied.stderr)
+        self.assertIn(b"process.stdout.write", denied.stderr)
+        self.assertFalse((self.consumer / "effect").exists())
 
     def test_refusals_leave_the_store_unchanged(self):
         empty = inventory(self.store)

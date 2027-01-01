@@ -55,6 +55,13 @@ workspace revisions change when any selected envelope changes.
 The admitted package consumers in v1 are the scalar Project profile and
 `language-command-io.owned-data.v1`.
 
+A package's backend report describes the provider in isolation. Check the
+linked project against its own export profile and verify the installed
+subjects with `semaprax lock PROJECT --verify` before building. Scalar
+consumers can call pure helpers that [build text locally](WASM-SCALAR-EXPORTS-V1.md#local-text-builders)
+and return a scalar. The installed subject and the same project-local body
+go through the same admission checks.
+
 The additive ScalarV1 internal-body profile is not selected from dependency
 provenance. Any exact reachable body may contain the admitted flat concrete
 generic owned-byte record composition under

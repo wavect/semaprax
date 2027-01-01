@@ -1212,6 +1212,16 @@ fn emit_for_runtime(
     if static_utf8 && has_public_profile {
         return Err(crate::build_refusal::no_fixed_text(program));
     }
+    // A scalar signature can hide an owned text accumulator. Use the same
+    // shadow-stack cleanup and bounded byte arena as other Web text bodies.
+    // The legacy core String imports have no implementation in this loader.
+    if !scalar_exports.is_empty() && program.functions.iter().any(scalar_exports::builds_text) {
+        return aggregate::emit_scalar_exports_with_static_text(
+            program,
+            scalar_exports,
+            static_utf8,
+        );
+    }
     if hir::closure::requires_runtime_closures(program) {
         if !text_exports.is_empty() {
             return Err(Diagnostic::io(
@@ -2491,7 +2501,7 @@ pub fn build_web_part_with_scalar_exports(
     );
     let runtime = scalar_profile_runtime(&wasm_sha256, &resolved);
     let bindings = scalar_bindings(&plans, &wasm_sha256);
-    let declarations = numeric_conversions::declarations(scalar_declarations(&plans), &resolved);
+    let declarations = scalar_declarations(&plans, &resolved);
     let package = "{\"private\":true,\"type\":\"module\",\"exports\":\"./semaprax.bindings.js\",\"types\":\"./semaprax.bindings.d.ts\"}\n";
     let index = scalar_browser_html();
     let manifest_artifacts: [(&str, &[u8]); 5] = [
@@ -3293,7 +3303,7 @@ pub(crate) fn prepare_project_web_with_scalar_exports(
     );
     let runtime = scalar_profile_runtime(&wasm_sha256, program);
     let bindings = scalar_bindings(&plans, &wasm_sha256);
-    let declarations = numeric_conversions::declarations(scalar_declarations(&plans), program);
+    let declarations = scalar_declarations(&plans, program);
     let package = "{\"private\":true,\"type\":\"module\",\"exports\":\"./semaprax.bindings.js\",\"types\":\"./semaprax.bindings.d.ts\"}\n";
     let index = scalar_browser_html();
     let manifest_artifacts: [(&str, &[u8]); 5] = [
@@ -3765,7 +3775,10 @@ export const exportIds = EXPORT_IDS;
     )
 }
 
-fn scalar_declarations(plans: &[scalar_exports::ScalarExportPlan]) -> String {
+fn scalar_declarations(
+    plans: &[scalar_exports::ScalarExportPlan],
+    program: &ResolvedProgram,
+) -> String {
     let properties = plans
         .iter()
         .map(|plan| {
@@ -3784,9 +3797,24 @@ fn scalar_declarations(plans: &[scalar_exports::ScalarExportPlan]) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n");
-    format!(
+    let declarations = format!(
         "export type ScalarStatus = Readonly<{{ schema: \"semaprax.status.v1\"; domain_id: \"semaprax.arithmetic.v1\"; code: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 }}> | Readonly<{{ schema: \"semaprax.status.v1\"; domain_id: \"semaprax.contract.v1\"; code: 1 | 2 }}>;\nexport type ScalarResult<T> = Readonly<{{ ok: true; value: T }}> | Readonly<{{ ok: false; status: ScalarStatus }}>;\nexport interface ScalarFunctions {{\n{properties}\n}}\nexport interface ScalarRuntime {{ readonly functions: Readonly<ScalarFunctions>; call<I extends keyof ScalarFunctions>(id: I, ...args: Parameters<ScalarFunctions[I]>): ReturnType<ScalarFunctions[I]>; }}\nexport declare function instantiateBytes(bytes: ArrayBuffer | ArrayBufferView): Promise<ScalarRuntime>;\nexport declare function instantiate(url?: URL | string): Promise<ScalarRuntime>;\nexport declare const exportIds: readonly (keyof ScalarFunctions)[];\n"
-    )
+    );
+    let text = if program.functions.iter().any(scalar_exports::builds_text)
+        && !aggregate::map_collections::uses(program)
+    {
+        declarations.replace(
+            "export type ScalarStatus =",
+            concat!(
+                "export type ScalarStatus = ",
+                r#"Readonly<{ schema: "semaprax.status.v1"; domain_id: "semaprax.runtime.v1"; code: 1 | 3 }> | "#,
+                r#"Readonly<{ schema: "semaprax.status.v1"; domain_id: "semaprax.allocation.v1"; code: 1 }> |"#,
+            ),
+        )
+    } else {
+        declarations
+    };
+    numeric_conversions::declarations(text, program)
 }
 
 fn scalar_manifest(

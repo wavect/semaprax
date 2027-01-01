@@ -360,7 +360,7 @@ fn explain_web(mut error: Diagnostic, exports: bool) -> Diagnostic {
     if !exports || !effect && error.code != "SPX-W115" {
         return error;
     }
-    let page = "a function under `web` and what it calls take no effects and no texts; with \
+    let page = "keep functions under `web` and their helpers pure. Build text locally and pass only scalars. With \
          only the identity of `main` there, the web package runs the whole program";
     let help = match error.help.take() {
         Some(help) if !effect => format!("{help}; {page}"),

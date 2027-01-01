@@ -56,8 +56,10 @@ The [package projection](PACKAGE-REPORT-V2.md) and
 [emitter explanation](BACKEND-BLOCKERS-V1.md) are separate observations.
 `native` requests C11 and `wasm` requests Core Wasm. Neither inspects the final
 consumer's Web export restrictions, host imports, linker or deployment.
-For example, a consumer exposing a scalar Web function can still refuse a
-local string builder in an imported body ([#4108](https://github.com/wavect/semaprax/issues/4108)).
+For example, a scalar Web consumer can call a helper that
+[builds text locally](WASM-SCALAR-EXPORTS-V1.md#local-text-builders) and returns
+its length. A helper taking or returning text still fails with `SPX-W115`.
+Check the linked project to see which signatures its consumer can use.
 The report grants no capabilities and runs no package test or entry point.
 
 `groups` counts reported refusals by diagnostic code. `blockers` preserves

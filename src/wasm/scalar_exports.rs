@@ -2,7 +2,8 @@
 //!
 //! The profile is intentionally stricter than the ordinary core-Wasm path:
 //! every executable function, an instance of a generic function included, is
-//! direct, effect-free scalar HIR, while only explicitly selected stable identities receive public wrappers.
+//! direct, effect-free HIR with a scalar signature, while only explicitly selected stable identities
+//! receive public wrappers. A body may own a local text or map, which no signature transports.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
@@ -534,6 +535,11 @@ fn validate_function_profile(
         .with_help(crossing_help(program, &function.return_type, false))
         .placed(function.span));
     }
+    let owners = if collections {
+        Some(internal_collections::Profile::Collections)
+    } else {
+        builds_text(function).then_some(internal_collections::Profile::Text)
+    };
     for expression in function
         .requires
         .iter()
@@ -542,13 +548,20 @@ fn validate_function_profile(
     {
         if has_internal_owned_records {
             internal_owned_record::validate_expression(program, expression, &function.id)?;
-        } else if collections {
-            internal_collections::validate_expression(program, expression, &function.id)?;
+        } else if let Some(owners) = owners {
+            internal_collections::validate_expression(program, expression, &function.id, owners)?;
         } else {
             validate_expression_profile(program, expression, &function.id)?;
         }
     }
     Ok(())
+}
+
+/// Whether a function owns a local text. Admission and the choice of the module
+/// lowering share this fact: such a body needs the aggregate text runtime, also
+/// where every signature is scalar.
+pub(super) fn builds_text(function: &ResolvedFunction) -> bool {
+    internal_collections::binds_text(function)
 }
 
 fn validate_expression_profile(
@@ -749,8 +762,10 @@ const MANY_PARAMETERS: &str = "take fewer parameters, for example a record of sc
 fn body_help(ty: &ResolvedType) -> &'static str {
     match ty {
         ResolvedType::String | ResolvedType::Str => {
-            "build texts with `--profile text-toolkit-v1`, or the whole program from `main` \
-             without `--export`"
+            "bind the text to a local `let` in a function of scalars, as in \
+             `let mut text = \"\";`, and return a scalar such as `string_len(text)`; build other \
+             texts with `--profile text-toolkit-v1`, or the whole program from `main` without \
+             `--export`"
         }
         _ => {
             "behind `--export` a body uses scalars, `Option` and `Result` of scalars, and \
@@ -791,9 +806,10 @@ fn crossing_help(program: &ResolvedProgram, ty: &ResolvedType, parameter: bool) 
              with `n as usize` and `n as i64`"
         }
         ResolvedType::String | ResolvedType::Str => {
-            "no text crosses this boundary: export a function of scalars, whose body may use \
-             texts with `--profile text-toolkit-v1`; a program that prints is built without \
-             `--export`"
+            "no text crosses this boundary, and no function behind it takes or returns one: take \
+             and return scalars, and build the text in a local `let mut` of the same body; \
+             `--profile text-toolkit-v1` takes more text operations, and a program that prints \
+             is built without `--export`"
         }
         _ if authored_copy_variant(program, ty) => {
             if parameter {

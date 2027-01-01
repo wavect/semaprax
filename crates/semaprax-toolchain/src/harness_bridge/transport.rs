@@ -47,6 +47,7 @@ pub struct LoopbackTransport {
     target: Target,
     secret: Option<Secret>,
     idle_timeout: Duration,
+    json_reply: bool,
 }
 
 impl LoopbackTransport {
@@ -56,6 +57,7 @@ impl LoopbackTransport {
             target: Target::parse(url)?,
             secret,
             idle_timeout: Duration::from_secs(120),
+            json_reply: false,
         })
     }
 
@@ -63,6 +65,17 @@ impl LoopbackTransport {
     pub fn with_idle_timeout(mut self, idle_timeout: Duration) -> Self {
         self.idle_timeout = idle_timeout;
         self
+    }
+
+    /// Non-streaming local chat is a separate, explicitly selected media type.
+    /// The public adapter transport continues to require SSE.
+    pub(crate) fn for_json(target: Target, timeout: Duration) -> Self {
+        Self {
+            target,
+            secret: None,
+            idle_timeout: timeout,
+            json_reply: true,
+        }
     }
 
     fn connect(&self) -> Result<TcpStream, TransportFailure> {
@@ -135,6 +148,7 @@ impl HostHttpStreamTransport for LoopbackTransport {
             max: request.max_response_bytes,
             last_progress: Instant::now(),
             idle: self.idle_timeout,
+            json_reply: self.json_reply,
         }))
     }
 }
@@ -159,6 +173,7 @@ struct LoopbackStream {
     max: usize,
     last_progress: Instant,
     idle: Duration,
+    json_reply: bool,
 }
 
 impl LoopbackStream {
@@ -226,20 +241,43 @@ impl LoopbackStream {
                 _ => TransportFailureKind::UncertainAfterDispatch,
             });
         }
-        let (mut chunked, mut length, mut sse) = (false, None, false);
+        if self.json_reply && (status != 200 || end > MAX_HEAD_BYTES) {
+            return Err(TransportFailureKind::MalformedResponse);
+        }
+        let (mut chunked, mut length, mut media) = (false, None, false);
+        let mut seen = std::collections::BTreeSet::new();
         for line in lines {
             let Some((k, v)) = line.split_once(':') else {
                 continue;
             };
             let (k, v) = (k.trim().to_ascii_lowercase(), v.trim().to_ascii_lowercase());
+            if self.json_reply
+                && matches!(
+                    k.as_str(),
+                    "content-type" | "transfer-encoding" | "content-length"
+                )
+            {
+                if !seen.insert(k.clone())
+                    || (k == "content-length" && v.parse::<usize>().is_err())
+                    || (k == "transfer-encoding" && v != "chunked")
+                {
+                    return Err(TransportFailureKind::MalformedResponse);
+                }
+            }
             match k.as_str() {
                 "transfer-encoding" => chunked = v.contains("chunked"),
                 "content-length" => length = v.parse::<usize>().ok(),
-                "content-type" => sse = v.starts_with("text/event-stream"),
+                "content-type" if self.json_reply => {
+                    media = v
+                        .split(';')
+                        .next()
+                        .is_some_and(|s| s.trim() == "application/json")
+                }
+                "content-type" => media = v.starts_with("text/event-stream"),
                 _ => {}
             }
         }
-        if !sse {
+        if !media || (self.json_reply && chunked && length.is_some()) {
             return Err(TransportFailureKind::MalformedResponse);
         }
         self.phase = Phase::Body(if chunked {

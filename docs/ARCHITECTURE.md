@@ -1864,6 +1864,12 @@ one attempt, acknowledges intent before transport and settlement before exposing
 response text, and records optional usage in the same journal. The private `source_live_cli`
 host composes that adapter with an explicit filesystem checkpoint store for
 run, resume and checked migration. An in-memory receipt is not a checkpoint.
+For [local model execution](SOURCE-LIVE-CLI-V1.md#run-a-checked-agent-with-an-adopted-local-model),
+the Unix host's `source_live_cli/local` validates an operator-selected
+harness catalog and checks the live model identity. The host selects a
+JSON response mode of its loopback transport. It shares the durable
+intent and proposal path with OpenCode and has no process fallback.
+The local server and its claims about inference location are trusted.
 Pre-dispatch host cancellation returns a `Cancelled` source-live failure with
 no attempt intent or provider dispatch. Adapter-local cancellation, deadline
 or budget classification without a receipt is accepted only when the journal

@@ -18,13 +18,13 @@ use semaprax::live_invocation::{
 
 use super::super::OpenCodeUsage;
 use super::{
-    prepare_source_request, OpenCodeGrammar, OpenCodeModelHandler, OpenCodeProposalSource,
-    OpenCodeRunner, OpenCodeSourceAccounting,
+    prepare_source_request, LocalProposalHandler, OpenCodeGrammar, OpenCodeModelHandler,
+    OpenCodeProposalSource, OpenCodeRunner, OpenCodeSourceAccounting, SourceHandler,
 };
 
 /// A host source that accepts only the driver's journaled proposal route.
 pub struct OpenCodeDurableProposalSource<'a, R> {
-    handler: &'a mut OpenCodeModelHandler<R>,
+    handler: SourceHandler<'a, R>,
     capability: &'a semaprax::live_invocation::ModelInvokeCapability,
     deployment_binding: String,
     grammar: OpenCodeGrammar,
@@ -33,6 +33,28 @@ pub struct OpenCodeDurableProposalSource<'a, R> {
 }
 
 impl<'a, R> OpenCodeDurableProposalSource<'a, R> {
+    /// Binds one explicitly selected local transport to the same journaled
+    /// route. The runner parameter only names a concrete type: no OpenCode
+    /// process, receipt, or cancellation token exists on this route.
+    #[allow(clippy::result_large_err)]
+    pub(crate) fn new_local(
+        handler: &'a mut dyn LocalProposalHandler,
+        capability: &'a semaprax::live_invocation::ModelInvokeCapability,
+        deployment_binding: String,
+        grammar: OpenCodeGrammar,
+        response_limit: usize,
+        reservation_units: i64,
+    ) -> Result<Self, Diagnostic> {
+        Self::from_handler(
+            SourceHandler::Local(handler),
+            capability,
+            deployment_binding,
+            grammar,
+            response_limit,
+            reservation_units,
+        )
+    }
+
     #[allow(clippy::result_large_err)]
     pub fn new(
         handler: &'a mut OpenCodeModelHandler<R>,
@@ -42,11 +64,30 @@ impl<'a, R> OpenCodeDurableProposalSource<'a, R> {
         response_limit: usize,
         reservation_units: i64,
     ) -> Result<Self, Diagnostic> {
+        Self::from_handler(
+            SourceHandler::OpenCode(handler),
+            capability,
+            deployment_binding,
+            grammar,
+            response_limit,
+            reservation_units,
+        )
+    }
+
+    #[allow(clippy::result_large_err)]
+    fn from_handler(
+        handler: SourceHandler<'a, R>,
+        capability: &'a semaprax::live_invocation::ModelInvokeCapability,
+        deployment_binding: String,
+        grammar: OpenCodeGrammar,
+        response_limit: usize,
+        reservation_units: i64,
+    ) -> Result<Self, Diagnostic> {
         if response_limit == 0 || reservation_units <= 0 {
-            return Err(Diagnostic::io(
+            return Err(handler.attribute(Diagnostic::io(
                 "SPX-I239",
                 "OpenCode durable source limits must be positive",
-            ));
+            )));
         }
         Ok(Self {
             handler,
@@ -82,7 +123,7 @@ impl<R: OpenCodeRunner> ProposalSource for OpenCodeDurableProposalSource<'_, R> 
             self.reservation_units,
             request,
         )
-        .map_err(|error| vec![*error])?;
+        .map_err(|error| vec![self.handler.attribute(*error)])?;
         Ok(
             semaprax::agent_lifecycle::iterative::source_live::SourceAttemptIdentity {
                 request_digest: model_request.digest(),
@@ -101,13 +142,39 @@ impl<R: OpenCodeRunner> ProposalSource for OpenCodeDurableProposalSource<'_, R> 
         ledger: &mut CumulativeBudgetLedger<'_>,
         clock: &dyn SourceInvocationClock,
     ) -> SourceProposalOutcome {
+        let mut outcome = self.propose_journaled(request, sink, ledger, clock);
+        outcome.result = outcome.result.map_err(|errors| {
+            errors
+                .into_iter()
+                .map(|error| self.handler.attribute(error))
+                .collect()
+        });
+        outcome
+    }
+
+    fn propose(&mut self, _: ProposalRequest<'_>) -> Result<String, Vec<Diagnostic>> {
+        Err(vec![self.handler.attribute(Diagnostic::io(
+            "SPX-I239",
+            "OpenCode durable source requires the checkpointed live driver",
+        ))])
+    }
+}
+
+impl<R: OpenCodeRunner> OpenCodeDurableProposalSource<'_, R> {
+    fn propose_journaled(
+        &mut self,
+        request: ProposalRequest<'_>,
+        sink: &mut SourceCheckpointSink<'_>,
+        ledger: &mut CumulativeBudgetLedger<'_>,
+        clock: &dyn SourceInvocationClock,
+    ) -> SourceProposalOutcome {
         // This is the host cancellation boundary for a source model attempt.
         // There is no intent or receipt to replay because no provider call was
         // approached.  Carry the closed terminal status to the checked source
         // session so it can durably record the outer cancellation outcome
         // without treating this pre-dispatch refusal as a failed provider
         // attempt.
-        if self.handler.runner.cancelled(&self.handler.config) {
+        if self.handler.cancelled() {
             return SourceProposalOutcome {
                 terminal_failure: Some(SourceTerminalStatus::Cancelled),
                 result: Err(vec![Diagnostic::io(
@@ -130,8 +197,8 @@ impl<R: OpenCodeRunner> ProposalSource for OpenCodeDurableProposalSource<'_, R> 
             Ok(accounting) => accounting,
             Err(_) => return closed_outcome("OpenCode durable source accounting refused"),
         };
-        let mut bridge = match OpenCodeProposalSource::new(
-            &mut *self.handler,
+        let mut bridge = match OpenCodeProposalSource::from_handler(
+            self.handler.reborrow(),
             self.capability,
             self.deployment_binding.clone(),
             self.grammar.clone(),
@@ -190,7 +257,7 @@ impl<R: OpenCodeRunner> ProposalSource for OpenCodeDurableProposalSource<'_, R> 
         // driver records its terminal path rather than treating it as an
         // unclassified adapter error.
         if terminal_failure.is_none() && settled_or_failed {
-            if self.handler.runner.cancelled(&self.handler.config) {
+            if self.handler.cancelled() {
                 terminal_failure = Some(SourceTerminalStatus::Cancelled);
             } else if let Err(refusal) = ledger.check_deadline() {
                 if refusal.0 == "deadline_exceeded" {
@@ -199,7 +266,7 @@ impl<R: OpenCodeRunner> ProposalSource for OpenCodeDurableProposalSource<'_, R> 
             }
         }
         if result.is_ok() {
-            if self.handler.runner.cancelled(&self.handler.config) {
+            if self.handler.cancelled() {
                 terminal_failure = Some(SourceTerminalStatus::Cancelled);
                 result = Err(vec![Diagnostic::io(
                     "SPX-I239",
@@ -220,13 +287,6 @@ impl<R: OpenCodeRunner> ProposalSource for OpenCodeDurableProposalSource<'_, R> 
             result,
             model_dispatches,
         }
-    }
-
-    fn propose(&mut self, _: ProposalRequest<'_>) -> Result<String, Vec<Diagnostic>> {
-        Err(vec![Diagnostic::io(
-            "SPX-I239",
-            "OpenCode durable source requires the checkpointed live driver",
-        )])
     }
 }
 

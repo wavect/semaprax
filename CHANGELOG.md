@@ -1,3 +1,9 @@
+## Local agent execution
+
+- Select an [adopted local model](docs/SOURCE-LIVE-CLI-V1.md#run-a-checked-agent-with-an-adopted-local-model)
+  for a checked source-live run or resume in the private Unix toolchain.
+  The journal binds the endpoint catalog and model selection (#4026).
+
 ## Generated web application contracts
 
 - Generate [OpenAPI 3.1](scripts/webapp_openapi/README.md) from the checked

@@ -621,6 +621,65 @@ fn execute_run<R: OpenCodeRunner>(
     runner: R,
 ) -> Result<String, CliError> {
     let endpoint = Endpoint::load(SessionConfig::load(&config)?)?;
+    run_selected(
+        endpoint,
+        checkpoint,
+        fresh,
+        Selection::OpenCode(executable, scratch, runner),
+    )
+}
+
+enum Selection<R> {
+    OpenCode(PathBuf, PathBuf, R),
+    #[cfg(unix)]
+    Local(super::local::LocalModel),
+}
+
+#[cfg(unix)]
+pub(super) fn execute_local(args: &[String], fresh: bool) -> Result<String, CliError> {
+    let [config, checkpoint, flag, catalog, logical, grant] = args else {
+        return Err(CliError::usage(
+            "expected CONFIG CHECKPOINT --local-model CATALOG LOGICAL_ID --allow-loopback",
+        ));
+    };
+    if flag != "--local-model"
+        || grant != "--allow-loopback"
+        || ![config, checkpoint, catalog]
+            .iter()
+            .all(|p| std::path::Path::new(p).is_absolute())
+    {
+        return Err(CliError::usage(
+            "local model requires absolute paths and --allow-loopback",
+        ));
+    }
+    let config = SessionConfig::load(config.as_ref())?;
+    if config.pricing.is_some() {
+        return Err(CliError::refused(
+            "local model has no bound pricing profile",
+        ));
+    }
+    let mut endpoint = Endpoint::load(config)?;
+    let (model, binding) = super::local::LocalModel::load(
+        catalog.as_ref(),
+        logical,
+        &endpoint.read,
+        endpoint.policy.deadline_millis,
+    )?;
+    endpoint.policy.deployment_binding = binding;
+    run_selected::<ProcessOpenCodeRunner>(
+        endpoint,
+        checkpoint.into(),
+        fresh,
+        Selection::Local(model),
+    )
+}
+
+fn run_selected<R: OpenCodeRunner>(
+    endpoint: Endpoint,
+    checkpoint: PathBuf,
+    fresh: bool,
+    selected: Selection<R>,
+) -> Result<String, CliError> {
     let binding = endpoint.binding()?;
     let mut store = if fresh {
         CheckpointDir::fresh(&checkpoint, &endpoint.project_root)?
@@ -648,17 +707,40 @@ fn execute_run<R: OpenCodeRunner>(
         }
     }
     let clock = UnixClock;
-    let (mut handler, grammar, capability) =
-        provider(&endpoint, executable, scratch, runner, &clock)?;
-    let mut source = OpenCodeDurableProposalSource::new(
-        &mut handler,
-        &capability,
-        endpoint.policy.deployment_binding.clone(),
-        grammar,
-        endpoint.policy.response_limit,
-        endpoint.policy.reservation_units,
-    )
-    .map_err(|_| CliError::refused("durable OpenCode source refused"))?;
+    let (mut handler, capability);
+    #[cfg(unix)]
+    let mut local;
+    let mut source = match selected {
+        Selection::OpenCode(executable, scratch, runner) => {
+            let grammar;
+            (handler, grammar, capability) =
+                provider(&endpoint, executable, scratch, runner, &clock)?;
+            OpenCodeDurableProposalSource::new(
+                &mut handler,
+                &capability,
+                endpoint.policy.deployment_binding.clone(),
+                grammar,
+                endpoint.policy.response_limit,
+                endpoint.policy.reservation_units,
+            )
+        }
+        #[cfg(unix)]
+        Selection::Local(model) => {
+            local = model;
+            let grammar = OpenCodeGrammar::from_proposal(endpoint.compiled.proposal_schema())
+                .map_err(|_| CliError::refused("local proposal grammar refused"))?;
+            capability = ModelInvokeCapability::grant("operator-selected local model");
+            OpenCodeDurableProposalSource::<R>::new_local(
+                &mut local,
+                &capability,
+                endpoint.policy.deployment_binding.clone(),
+                grammar,
+                endpoint.policy.response_limit,
+                endpoint.policy.reservation_units,
+            )
+        }
+    }
+    .map_err(|_| CliError::refused("durable proposal source refused"))?;
     let mut read = ReadSnapshot(endpoint.read.clone());
     let cancellation = AgentCancellation::new();
     let request = SourceLiveRequest {

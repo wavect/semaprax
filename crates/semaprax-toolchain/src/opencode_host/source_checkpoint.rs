@@ -58,7 +58,7 @@ impl<R: OpenCodeRunner> OpenCodeProposalSource<'_, R> {
         if now >= deadline_millis {
             return Err(vec![checkpoint_diagnostic("deadline_exceeded")]);
         }
-        if self.handler.runner.cancelled(&self.handler.config) {
+        if self.handler.cancelled() {
             return Err(vec![checkpoint_diagnostic("cancelled_before_dispatch")]);
         }
         let attempt = u32::try_from(context.attempt)
@@ -108,13 +108,18 @@ impl<R: OpenCodeRunner> OpenCodeProposalSource<'_, R> {
         let _capability_reason = self.capability.reason();
         self.last_checkpoint_dispatches = 1;
         let outcome = self.handler.invoke_prompt(&prompt, self.max_response_bytes);
-        let reported_usage = self
-            .handler
-            .last_receipt
-            .as_ref()
-            .and_then(|receipt| receipt.usage.clone());
+        let reported_usage = self.reported_usage();
         let (settled_at, late_guard) = self.checkpoint_guard(clock, after_ack, deadline_millis);
         let finish = self.accounting.finish(&outcome, reported_usage);
+        // Preserve the durable intent alone when the local server may have
+        // executed a request but its response never arrived. The checked
+        // recovery path refuses to retry such an attempt.
+        if matches!(&self.handler, super::SourceHandler::Local(local) if local.uncertain()) {
+            return Err(vec![Diagnostic::io(
+                "SPX-I239",
+                "Local model outcome uncertain",
+            )]);
+        }
         let selected_guard = late_guard.or_else(|| {
             finish
                 .as_ref()
@@ -180,7 +185,7 @@ impl<R: OpenCodeRunner> OpenCodeProposalSource<'_, R> {
         deadline: i64,
     ) -> (i64, Option<CheckpointGuard>) {
         let now = clock.now_millis();
-        let refusal = if self.handler.runner.cancelled(&self.handler.config) {
+        let refusal = if self.handler.cancelled() {
             Some(CheckpointGuard::Cancelled)
         } else if now < floor {
             Some(CheckpointGuard::ClockRegressed)

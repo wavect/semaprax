@@ -193,11 +193,43 @@ cannot limit files per function.
 The allowlist decides by name: a hard link or a mount below an allowed
 directory belongs to that directory. Keep untrusted writers out of it.
 
-The interpreter is the only backend with this grant. `--native` and `--wasm`
-refuse it before running anything, because their command profiles have no file
-budget. The host also needs directory-relative opens that do not follow links.
-They exist on Unix hosts. On any other host, such as Windows, every run with
-`fs.read` is refused rather than checked by pathname.
+The host needs directory-relative opens that do not follow links. They exist on
+Unix hosts. On any other host, such as Windows, every run with `fs.read` is
+refused on every engine rather than checked by pathname.
+
+#### File reads on native and Wasm
+
+`--native` and `--wasm` accept the same `files` object for a command of the
+[Filesystem I/O v1](FILESYSTEM-IO-V1.md) profile. The compiled program never
+opens a file. Its host sends each `file_read` over a private pipe to the CLI,
+which answers from the held directories and keeps both counts. Allowed paths,
+limits, refusals and their messages are therefore those of the interpreter,
+without a second run on it. After a refusal the run exits 2, whatever the
+program reports. A language failure such as a missing file also prints its
+`semaprax.filesystem.v1` status.
+
+The profile is narrower than the interpreter's. These are refused before any
+directory is opened:
+
+- a module that permits anything besides `fs.read`, so a compiled command cannot
+  combine file reads with arguments, stdin, output or a clock. Its exit status
+  is its only result;
+- program arguments, a nonempty `calls` list, and a positive `min`;
+- `file_read_text` and `file_status`, which have no callback in this profile.
+
+Recording, replay and `--json` remain on the interpreter. The Wasm host supplies
+only the scalar, byte-buffer and read imports. A module that needs another
+import, such as a string operation of the host, fails without a result. The
+generated program is trusted to use only its pipes: this is no sandbox for
+arbitrary native code. The
+[compiled regressions](../tests/useful_data/command_policy_compiled_files.rs)
+compare the engines at each limit, try links and other escapes, and replace an
+allowed directory after it is held. The gate requires both Clang and Node; it
+does not silently skip a compiled engine. Run it with both installed:
+`cargo test --locked --test useful_data command_policy_compiled_files::`.
+The broker closes its input after the final result before waiting for child
+output EOF. Without `--deadline-ms` a run has no wall-time guarantee; use the
+supervisor when an unresponsive compiled guest must be cancelled.
 
 The hosted Rust route is `execute_language_command_with_access` with a
 `FileReadAllowlist`. The [file regressions](../tests/useful_data/command_policy_files.rs)

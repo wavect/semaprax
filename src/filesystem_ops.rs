@@ -217,6 +217,17 @@ pub(crate) fn encode_metadata(
     }
 }
 
+pub(crate) const NO_FILE_TEXT_CALLBACK: &str =
+    "Filesystem I/O v1 has no callback for file_read_text or file_status; use file_read";
+
+/// Whether a program reads files through the Text Toolkit, which the callbacks
+/// of the compiled Filesystem I/O v1 profile do not serve.
+pub(crate) fn reads_file_text(program: &crate::hir::ResolvedProgram) -> bool {
+    use crate::string_ops::{program_uses_op, StringOp};
+    program_uses_op(program, StringOp::FileReadText)
+        || program_uses_op(program, StringOp::FileStatus)
+}
+
 /// Validate a provider's canonical packed directory result before publishing it.
 pub(crate) fn validate_listing(
     bytes: &[u8],

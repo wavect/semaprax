@@ -22,7 +22,7 @@ Confirm the digest with a source you trust. On macOS arm64 with CPython
 3.13.13, an initial development binary installed this wheel in 1.39 seconds
 (93,770,071 bytes) and verified the first proof in 0.39 seconds. All eight
 [setup checks](../scripts/test-solver-setup.py) passed, including refutation
-and drift. A release archive remains untested.
+and drift. The [published v0.15.0 route](SOLVER-RELEASE-015.md) passed separately.
 
 ## Install and check
 

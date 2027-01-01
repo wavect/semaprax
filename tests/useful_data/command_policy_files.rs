@@ -285,10 +285,10 @@ fn command_policy_files_admission_is_explicit() {
     assert_eq!(out.status.code(), Some(1), "{out:?}");
     assert!(out.stdout.is_empty(), "{out:?}");
     assert!(String::from_utf8_lossy(&out.stderr).contains("SPX-F102"));
-    // The compiled profiles have no file budget to enforce.
+    // No compiled profile combines file reads with arguments or output.
     for mode in ["--native", "--wasm"] {
         for flags in [&[mode][..], &[mode, "--policy-preview"]] {
-            assert!(refused(&policy(), CAPS, flags).contains("requires the interpreter"));
+            assert!(refused(&policy(), CAPS, flags).contains("compiled file reads take no"));
         }
     }
     for files in [

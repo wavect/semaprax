@@ -1,0 +1,785 @@
+module release.inspector;
+
+permit { fs.read, fs.write, process.args.read, process.stderr.write, process.stdin.read, process.stdout.write }
+
+// Offline release inspection. Exit codes: 0 report published, 1 run-time
+// failure, 2 usage or unreadable input, 3 integrity refusal. Validation precedes
+// publication. Printing can still fail after replacement.
+// SHA-256 follows std/crypto/src/crypto.spx; a single file cannot import it.
+@id("inspector.digest")
+record Digest {
+    @id("inspector.digest.h0")
+    h0: i64,
+    @id("inspector.digest.h1")
+    h1: i64,
+    @id("inspector.digest.h2")
+    h2: i64,
+    @id("inspector.digest.h3")
+    h3: i64,
+    @id("inspector.digest.h4")
+    h4: i64,
+    @id("inspector.digest.h5")
+    h5: i64,
+    @id("inspector.digest.h6")
+    h6: i64,
+    @id("inspector.digest.h7")
+    h7: i64,
+}
+
+@id("inspector.sha.round_constant")
+fn round_constant(round: i64) -> i64
+{
+    match round { 0 => 1116352408, 1 => 1899447441, 2 => 3049323471, 3 => 3921009573, 4 => 961987163, 5 => 1508970993, 6 => 2453635748, 7 => 2870763221, 8 => 3624381080, 9 => 310598401, 10 => 607225278, 11 => 1426881987, 12 => 1925078388, 13 => 2162078206, 14 => 2614888103, 15 => 3248222580, 16 => 3835390401, 17 => 4022224774, 18 => 264347078, 19 => 604807628, 20 => 770255983, 21 => 1249150122, 22 => 1555081692, 23 => 1996064986, 24 => 2554220882, 25 => 2821834349, 26 => 2952996808, 27 => 3210313671, 28 => 3336571891, 29 => 3584528711, 30 => 113926993, 31 => 338241895, 32 => 666307205, 33 => 773529912, 34 => 1294757372, 35 => 1396182291, 36 => 1695183700, 37 => 1986661051, 38 => 2177026350, 39 => 2456956037, 40 => 2730485921, 41 => 2820302411, 42 => 3259730800, 43 => 3345764771, 44 => 3516065817, 45 => 3600352804, 46 => 4094571909, 47 => 275423344, 48 => 430227734, 49 => 506948616, 50 => 659060556, 51 => 883997877, 52 => 958139571, 53 => 1322822218, 54 => 1537002063, 55 => 1747873779, 56 => 1955562222, 57 => 2024104815, 58 => 2227730452, 59 => 2361852424, 60 => 2428436474, 61 => 2756734187, 62 => 3204031479, _ => 3329325298, }
+}
+
+@id("inspector.sha.step")
+fn step(v: Digest, input: i64) -> Digest
+{
+    let a = v.h0;
+    let e = v.h4;
+    let da = i64_bit_or(a, i64_shl(a, 32));
+    let de = i64_bit_or(e, i64_shl(e, 32));
+    let big1 = i64_bit_and(i64_bit_xor(i64_ushr(de, 6), i64_bit_xor(i64_ushr(de, 11), i64_ushr(de, 25))), 4294967295);
+    let choose = i64_bit_xor(v.h6, i64_bit_and(e, i64_bit_xor(v.h5, v.h6)));
+    let first = v.h7 + big1 + choose + input;
+    let big0 = i64_bit_and(i64_bit_xor(i64_ushr(da, 2), i64_bit_xor(i64_ushr(da, 13), i64_ushr(da, 22))), 4294967295);
+    let majority = i64_bit_or(i64_bit_and(a, v.h1), i64_bit_and(v.h2, i64_bit_or(a, v.h1)));
+    Digest { h0: i64_bit_and(first + big0 + majority, 4294967295), h1: a, h2: v.h1, h3: v.h2, h4: i64_bit_and(v.h3 + first, 4294967295), h5: e, h6: v.h5, h7: v.h6 }
+}
+
+@id("inspector.sha.extend")
+fn extend(low: Digest, high: Digest) -> i64
+{
+    let early = low.h1;
+    let late = high.h6;
+    let de = i64_bit_or(early, i64_shl(early, 32));
+    let dl = i64_bit_or(late, i64_shl(late, 32));
+    let small0 = i64_bit_xor(i64_ushr(de, 7), i64_bit_xor(i64_ushr(de, 18), i64_ushr(early, 3)));
+    let small1 = i64_bit_xor(i64_ushr(dl, 17), i64_bit_xor(i64_ushr(dl, 19), i64_ushr(late, 10)));
+    i64_bit_and(low.h0 + i64_bit_and(small0, 4294967295) + high.h1 + i64_bit_and(small1, 4294967295), 4294967295)
+}
+
+@id("inspector.sha.add")
+fn add(left: Digest, right: Digest) -> Digest
+{
+    Digest { h0: i64_bit_and(left.h0 + right.h0, 4294967295), h1: i64_bit_and(left.h1 + right.h1, 4294967295), h2: i64_bit_and(left.h2 + right.h2, 4294967295), h3: i64_bit_and(left.h3 + right.h3, 4294967295), h4: i64_bit_and(left.h4 + right.h4, 4294967295), h5: i64_bit_and(left.h5 + right.h5, 4294967295), h6: i64_bit_and(left.h6 + right.h6, 4294967295), h7: i64_bit_and(left.h7 + right.h7, 4294967295) }
+}
+
+@id("inspector.sha.compress")
+fn compress(state: Digest, low: Digest, high: Digest) -> Digest
+{
+    let mut v = state;
+    let mut front = low;
+    let mut back = high;
+    let mut round = 0;
+    while round < 64 {
+        v = step(v, round_constant(round) + front.h0);
+        let word = extend(front, back);
+        let shifted = Digest { h0: front.h1, h1: front.h2, h2: front.h3, h3: front.h4, h4: front.h5, h5: front.h6, h6: front.h7, h7: back.h0 };
+        back = Digest { h0: back.h1, h1: back.h2, h2: back.h3, h3: back.h4, h4: back.h5, h5: back.h6, h6: back.h7, h7: word };
+        front = shifted;
+        round = round + 1;
+        0
+    }
+    add(state, v)
+}
+
+// The byte at `index`, or zero past the end.
+@id("inspector.byte")
+fn byte_or_zero(data: borrow Slice<u8>, index: i64) -> i64
+{
+    match byte_get(data, usize_from_i64(index)) { Option::Some { value: byte } => i64_from_u8(byte), Option::None {} => 0, }
+}
+
+@id("inspector.sha.padded_byte")
+fn padded_byte(data: borrow Slice<u8>, index: i64, end: i64, bits: i64) -> i64
+{
+    let length = i64_from_usize(byte_len(data));
+    if index < length { byte_or_zero(data, index) } else { if index == length { 128 } else { if index >= end - 8 { i64_bit_and(i64_ushr(bits, 8 * (end - 1 - index)), 255) } else { 0 } } }
+}
+
+@id("inspector.sha.padded_word")
+fn padded_word(data: borrow Slice<u8>, at: i64, end: i64, bits: i64) -> i64
+{
+    let b0 = padded_byte(data, at, end, bits);
+    let b1 = padded_byte(data, at + 1, end, bits);
+    let b2 = padded_byte(data, at + 2, end, bits);
+    let b3 = padded_byte(data, at + 3, end, bits);
+    b0 * 16777216 + b1 * 65536 + b2 * 256 + b3
+}
+
+@id("inspector.sha.padded_half")
+fn padded_half(data: borrow Slice<u8>, at: i64, end: i64, bits: i64) -> Digest
+{
+    Digest { h0: padded_word(data, at + 0, end, bits), h1: padded_word(data, at + 4, end, bits), h2: padded_word(data, at + 8, end, bits), h3: padded_word(data, at + 12, end, bits), h4: padded_word(data, at + 16, end, bits), h5: padded_word(data, at + 20, end, bits), h6: padded_word(data, at + 24, end, bits), h7: padded_word(data, at + 28, end, bits) }
+}
+
+@id("inspector.sha256")
+fn sha256(data: borrow Slice<u8>) -> Digest
+{
+    let length = i64_from_usize(byte_len(data));
+    let end = (length + 72) / 64 * 64;
+    let bits = length * 8;
+    let mut hash = Digest { h0: 1779033703, h1: 3144134277, h2: 1013904242, h3: 2773480762, h4: 1359893119, h5: 2600822924, h6: 528734635, h7: 1541459225 };
+    let mut at = 0;
+    while at < end {
+        let low = padded_half(data, at, end, bits);
+        let high = padded_half(data, at + 32, end, bits);
+        hash = compress(hash, low, high);
+        at = at + 64;
+        0
+    }
+    hash
+}
+
+@id("inspector.hex.byte")
+fn hex_byte(digest: Digest, index: i64) -> string
+    requires index >= 0 && index < 32
+{
+    let slot = index / 4;
+    let word = match slot { 0 => digest.h0, 1 => digest.h1, 2 => digest.h2, 3 => digest.h3, 4 => digest.h4, 5 => digest.h5, 6 => digest.h6, _ => digest.h7, };
+    let byte = i64_bit_and(i64_ushr(word, 8 * (3 - index % 4)), 255);
+    let digits = "0123456789abcdef";
+    let high = string_slice(digits, byte / 16, byte / 16 + 1);
+    let low = string_slice(digits, byte % 16, byte % 16 + 1);
+    string_concat(high, low)
+}
+
+@id("inspector.hex.range")
+fn hex_range(digest: Digest, start: i64, end: i64) -> string
+    requires start >= 0 && start < end && end <= 32
+{
+    if end - start == 1 { hex_byte(digest, start) } else { let middle = start + (end - start) / 2; string_concat(hex_range(digest, start, middle), hex_range(digest, middle, end)) }
+}
+
+@id("inspector.hex")
+fn to_hex(digest: Digest) -> string
+{
+    hex_range(digest, 0, 32)
+}
+
+// Little-endian fields. Bytes past the end read as zero.
+@id("inspector.le16")
+fn le16(data: borrow Slice<u8>, at: i64) -> i64
+{
+    byte_or_zero(data, at) + byte_or_zero(data, at + 1) * 256
+}
+
+@id("inspector.le32")
+fn le32(data: borrow Slice<u8>, at: i64) -> i64
+{
+    le16(data, at) + le16(data, at + 2) * 65536
+}
+
+// Relative ASCII paths without `.`, `..` or empty parts, `\`, `:` or controls.
+// One trailing slash marks a directory.
+@id("inspector.safe_name")
+fn safe_name(data: borrow Slice<u8>, start: i64, length: i64) -> bool
+{
+    let mut index = 0;
+    let mut segment = 0;
+    let mut dots = 0;
+    let mut valid = length > 0;
+    while index < length && valid {
+        let byte = byte_or_zero(data, start + index);
+        valid = if byte == 47 { segment > 0 && (segment != dots || dots > 2) } else { byte >= 32 && byte < 127 && byte != 92 && byte != 58 };
+        segment = if byte == 47 { 0 } else { segment + 1 };
+        dots = if byte == 47 { 0 } else { if byte == 46 { dots + 1 } else { dots } };
+        index = index + 1;
+        0
+    }
+    valid && (segment == 0 || segment != dots || dots > 2)
+}
+
+@id("inspector.same_bytes")
+fn same_bytes(data: borrow Slice<u8>, left: i64, right: i64, length: i64) -> bool
+{
+    let mut index = 0;
+    let mut same = true;
+    while index < length && same {
+        same = byte_or_zero(data, left + index) == byte_or_zero(data, right + index);
+        index = index + 1;
+        0
+    }
+    same
+}
+
+// Archive faults: 0 none, 1 size, 2 digest, 3 malformed, 4 unsafe entry name,
+// 5 expansion above 536870912 declared bytes, 6 more than 4096 entries.
+@id("inspector.zip_entry_fault")
+fn zip_entry_fault(data: borrow Slice<u8>, at: i64, directory: i64, end: i64) -> i64
+{
+    if at + 46 > end || le32(data, at) != 33639248 { return 3; }
+    let length = le16(data, at + 28);
+    if at + 46 + length > end { return 3; }
+    if !safe_name(data, at + 46, length) { return 4; }
+    let local = le32(data, at + 42);
+    if local + 30 + length > directory || le32(data, local) != 67324752 { return 3; }
+    if le16(data, local + 26) != length || !same_bytes(data, at + 46, local + 30, length) { return 3; }
+    if le16(data, local + 6) != le16(data, at + 8) || le16(data, local + 8) != le16(data, at + 10) { return 3; }
+    let body = local + 30 + length + le16(data, local + 28);
+    if body > directory || le32(data, at + 20) > directory - body { return 3; }
+    0
+}
+
+@id("inspector.zip_fault")
+fn zip_fault(data: borrow Slice<u8>) -> i64
+{
+    let length = i64_from_usize(byte_len(data));
+    if length < 22 { return 3; }
+    let end = length - 22;
+    let count = le16(data, end + 10);
+    let directory = le32(data, end + 16);
+    if le32(data, end) != 101010256 || le32(data, end + 4) != 0 || le16(data, end + 20) != 0 { return 3; }
+    if le16(data, end + 8) != count || directory + le32(data, end + 12) != end { return 3; }
+    if count > 4096 { return 6; }
+    let mut at = directory;
+    let mut index = 0;
+    let mut total = 0;
+    let mut fault = 0;
+    while index < count && fault == 0 {
+        fault = zip_entry_fault(data, at, directory, end);
+        total = total + le32(data, at + 24);
+        if fault == 0 && total > 536870912 { fault = 5; }
+        at = at + 46 + le16(data, at + 28) + le16(data, at + 30) + le16(data, at + 32);
+        index = index + 1;
+        0
+    }
+    if fault == 0 && at != end { 3 } else { fault }
+}
+
+// The header and the declared size in the trailer. Nothing is decompressed.
+@id("inspector.gzip_fault")
+fn gzip_fault(data: borrow Slice<u8>) -> i64
+{
+    let length = i64_from_usize(byte_len(data));
+    if length < 18 { return 3; }
+    if le16(data, 0) != 35615 || byte_or_zero(data, 2) != 8 || byte_or_zero(data, 3) > 31 { return 3; }
+    if le32(data, length - 4) > 536870912 { 5 } else { 0 }
+}
+
+// The archive arrives on standard input. Its bytes are authenticated before
+// its structure is read.
+@id("inspector.archive_fault")
+fn archive_fault(expected: borrow str, size: i64, zip: bool) -> i64
+{
+    let input = stdin_read();
+    let data = bytes_as_slice(input);
+    if i64_from_usize(byte_len(data)) != size { return 1; }
+    let wanted = string_from_str(expected);
+    let found = "sha256:" + to_hex(sha256(data));
+    if found != wanted { return 2; }
+    if zip { zip_fault(data) } else { gzip_fault(data) }
+}
+
+@id("inspector.fault_text")
+fn fault_text(fault: i64) -> string
+{
+    match fault { 1 => "archive size differs from the manifest", 2 => "archive digest differs from the manifest", 3 => "archive is malformed", 4 => "archive has an unsafe entry name", 5 => "archive declares excessive expansion", _ => "archive has too many entries", }
+}
+
+// Printable ASCII without `"` and `\`, so reports need no escaping. A document
+// may also hold line ends and quotes.
+@id("inspector.clean")
+fn clean(text: borrow str, document: bool) -> bool
+{
+    let mut valid = true;
+    for ch in text {
+        let code = i64_from_char(ch);
+        let plain = code >= 32 && code <= 126 && code != 34 && code != 92;
+        let allowed = document && (code == 10 || code == 13 || code == 34);
+        if !plain && !allowed { valid = false; }
+    }
+    valid
+}
+
+@id("inspector.member")
+fn member(m: borrow Json, key: borrow str) -> string
+{
+    if !m.has(key) { return ""; }
+    m[key].as_string().unwrap_or("")
+}
+
+@id("inspector.item_text")
+fn item_text(m: borrow Json, i: i64, key: borrow str) -> string
+{
+    if !m["artifacts"][i].has(key) { return ""; }
+    m["artifacts"][i][key].as_string().unwrap_or("")
+}
+
+@id("inspector.item_size")
+fn item_size(m: borrow Json, i: i64) -> i64
+{
+    if !m["artifacts"][i].has("size") { return -1; }
+    m["artifacts"][i]["size"].as_i64().unwrap_or(-1)
+}
+
+// The first artifact at or after `i` whose `key` is `wanted`, or -1.
+@id("inspector.find_item")
+fn find_item(m: borrow Json, key: borrow str, wanted: borrow str, i: i64) -> i64
+{
+    if i >= m["artifacts"].len() { return -1; }
+    let found = item_text(m, i, key);
+    let text = string_from_str(wanted);
+    if found == text { return i; }
+    find_item(m, key, wanted, i + 1)
+}
+
+@id("inspector.hex_shape")
+fn hex_shape(text: borrow str) -> bool
+{
+    let mut valid = true;
+    for ch in text {
+        let code = i64_from_char(ch);
+        if !(code >= 48 && code <= 57 || code >= 97 && code <= 102) { valid = false; }
+    }
+    valid
+}
+
+@id("inspector.digest_shape")
+fn digest_shape(text: borrow str) -> bool
+{
+    if str_len_bytes(text) != 71 || !str_starts_with(text, str"sha256:") { return false; }
+    let whole = string_from_str(text);
+    let digits = string_slice(whole, 7, 71);
+    hex_shape(string_as_str(digits))
+}
+
+@id("inspector.item_ok")
+fn item_ok(m: borrow Json, i: i64) -> bool
+{
+    let name = item_text(m, i, str"name");
+    let platform = item_text(m, i, str"platform");
+    let digest = item_text(m, i, str"digest");
+    if string_len(name) == 0 || string_len(platform) == 0 || item_size(m, i) < 1 { return false; }
+    if !clean(string_as_str(name), false) || !clean(string_as_str(platform), false) { return false; }
+    if !digest_shape(string_as_str(digest)) { return false; }
+    find_item(m, str"name", string_as_str(name), 0) == i && find_item(m, str"platform", string_as_str(platform), 0) == i
+}
+
+@id("inspector.items_ok")
+fn items_ok(m: borrow Json, i: i64) -> bool
+{
+    if i >= m["artifacts"].len() { return true; }
+    if !item_ok(m, i) { return false; }
+    items_ok(m, i + 1)
+}
+
+@id("inspector.checks_ok")
+fn checks_ok(m: borrow Json, i: i64) -> bool
+{
+    if m["required_checks"].len() < 1 || m["required_checks"].len() > 64 { return false; }
+    if i >= m["required_checks"].len() { return true; }
+    let check = m["required_checks"][i].as_string().unwrap_or("");
+    if string_len(check) == 0 || !clean(string_as_str(check), false) { return false; }
+    checks_ok(m, i + 1)
+}
+
+@id("inspector.version_shape")
+fn version_shape(text: borrow str) -> bool
+{
+    let mut dots = 0;
+    let mut digits = 0;
+    let mut zero = false;
+    let mut valid = true;
+    for ch in text {
+        let code = i64_from_char(ch);
+        if code == 46 {
+            if digits == 0 { valid = false; }
+            dots = dots + 1;
+            digits = 0;
+            zero = false;
+        } else {
+            if code < 48 || code > 57 || (zero && digits > 0) { valid = false; }
+            if digits == 0 && code == 48 { zero = true; }
+            digits = digits + 1;
+        }
+    }
+    valid && dots == 2 && digits > 0 && str_len_bytes(text) <= 128
+}
+
+@id("inspector.manifest_ok")
+fn manifest_ok(m: borrow Json) -> bool
+{
+    let schema = member(m, str"schema");
+    if schema != "semaprax.release-manifest.v1" { return false; }
+    let version = member(m, str"version");
+    let commit = member(m, str"commit");
+    let changelog = member(m, str"changelog_section_digest");
+    let tag = member(m, str"tag");
+    if !clean(string_as_str(version), false) || !clean(string_as_str(commit), false) { return false; }
+    if !version_shape(string_as_str(version)) || string_len(commit) != 40 || !hex_shape(string_as_str(commit)) { return false; }
+    if !digest_shape(string_as_str(changelog)) { return false; }
+    let expected = "v" + string_from_str(string_as_str(version));
+    if tag != expected { return false; }
+    if !m.has("required_checks") || !m.has("artifacts") || !m.has("prerelease") { return false; }
+    if m["required_checks"].kind() != "array" || m["prerelease"].kind() != "bool" { return false; }
+    if !checks_ok(m, 0) { return false; }
+    let kind = m["artifacts"].kind();
+    if kind != "array" { return false; }
+    let count = m["artifacts"].len();
+    if count < 1 || count > 64 { return false; }
+    items_ok(m, 0)
+}
+
+@id("inspector.parse_manifest")
+fn parse_manifest(text: string) -> Json
+{
+    let parsed = match json_parse(text) { Ok(parsed) => parsed, Err(error) => {
+        return json_null();
+    } };
+    parsed
+}
+
+// `sums` starts with a line end. The name must stand in exactly one line of the
+// form `<64 hex digits>  <name>`.
+@id("inspector.sum_matches")
+fn sum_matches(sums: string, name: borrow str, digest: borrow str) -> bool
+{
+    let needle = "  " + name + "\n";
+    let first = string_find(sums, needle, 0);
+    if first < 65 { return false; }
+    if string_find(sums, needle, first + 1) >= 0 { return false; }
+    if string_byte_at(sums, first - 65) != 10 { return false; }
+    let found = "sha256:" + string_slice(sums, first - 64, first);
+    let wanted = string_from_str(digest);
+    found == wanted
+}
+
+@id("inspector.sums_agree")
+fn sums_agree(m: borrow Json, sums: borrow str, i: i64) -> bool
+{
+    if i >= m["artifacts"].len() { return true; }
+    let name = item_text(m, i, str"name");
+    let digest = item_text(m, i, str"digest");
+    let text = "\n" + sums;
+    if !sum_matches(text, string_as_str(name), string_as_str(digest)) { return false; }
+    sums_agree(m, sums, i + 1)
+}
+
+@id("inspector.change")
+fn change(key: borrow str, before: borrow str, after: borrow str, machine: bool) -> string
+{
+    if machine { return "\"" + key + "\":{\"from\":\"" + before + "\",\"to\":\"" + after + "\"},"; }
+    "" + key + ": " + before + " -> " + after + "\n"
+}
+
+@id("inspector.row")
+fn row(kind: borrow str, name: borrow str, status: borrow str, machine: bool) -> string
+{
+    if machine { return "{\"" + kind + "\":\"" + name + "\",\"status\":\"" + status + "\"},"; }
+    "" + kind + " " + name + ": " + status + "\n"
+}
+
+// One row for each platform of the candidate, in its order.
+@id("inspector.current_rows")
+fn current_rows(base: borrow Json, next: borrow Json, i: i64, machine: bool) -> string
+{
+    if i >= next["artifacts"].len() { return ""; }
+    let platform = item_text(next, i, str"platform");
+    let at = find_item(base, str"platform", string_as_str(platform), 0);
+    let after = item_text(next, i, str"digest");
+    let before = if at < 0 { "" } else { item_text(base, at, str"digest") };
+    let status = if at < 0 { "added" } else { if before == after { "unchanged" } else { "changed" } };
+    let line = row(str"platform", string_as_str(platform), string_as_str(status), machine);
+    line + current_rows(base, next, i + 1, machine)
+}
+
+@id("inspector.removed_rows")
+fn removed_rows(base: borrow Json, next: borrow Json, i: i64, machine: bool) -> string
+{
+    if i >= base["artifacts"].len() { return ""; }
+    let platform = item_text(base, i, str"platform");
+    let at = find_item(next, str"platform", string_as_str(platform), 0);
+    let line = if at < 0 { row(str"platform", string_as_str(platform), str"removed", machine) } else { "" };
+    line + removed_rows(base, next, i + 1, machine)
+}
+
+// Every JSON row ends with a comma; the last one goes.
+@id("inspector.without_last")
+fn without_last(text: string) -> string
+{
+    let size = string_len(text);
+    if size == 0 { "" } else { string_slice(text, 0, size - 1) }
+}
+
+@id("inspector.member_change")
+fn member_change(base: borrow Json, next: borrow Json, key: borrow str, machine: bool) -> string
+{
+    let before = member(base, key);
+    let after = member(next, key);
+    change(key, string_as_str(before), string_as_str(after), machine)
+}
+
+@id("inspector.release_text")
+fn release_text(base: borrow Json, next: borrow Json, name: borrow str, zip: bool, machine: bool) -> string
+{
+    let version = member_change(base, next, str"version", machine);
+    let commit = member_change(base, next, str"commit", machine);
+    let changelog = member_change(base, next, str"changelog_section_digest", machine);
+    let old_checks = base["required_checks"].to_string();
+    let new_checks = next["required_checks"].to_string();
+    let checks = if old_checks == new_checks { "false" } else { "true" };
+    let names = if zip { "true" } else { "false" };
+    let rows = current_rows(base, next, 0, machine) + removed_rows(base, next, 0, machine);
+    if machine {
+        return "{\"schema\":\"semaprax.release-inspection.v1\"," + version + commit + changelog + "\"required_checks_changed\":" + checks + ",\"archive\":{\"name\":\"" + name + "\",\"integrity\":\"verified\",\"entry_names_checked\":" + names + "},\"artifacts\":[" + without_last(rows) + "]}\n";
+    }
+    "release inspection\n" + version + commit + changelog + "required checks changed: " + checks + "\narchive " + name + ": verified\nentry names checked: " + names + "\n" + rows
+}
+
+// Validation precedes replacement; output follows it. A later output failure
+// does not roll back a published report.
+@id("inspector.publish")
+fn publish(target: borrow str, report: borrow str) -> i64
+{
+    if str_len_bytes(report) > 65536 {
+        eprintln("refused: report is larger than 65536 bytes");
+        return 2;
+    }
+    let path = str_as_bytes(target);
+    let data = str_as_bytes(report);
+    let written = file_write_atomic(path, byte_len(path), data, byte_len(data));
+    print(string_from_str(report));
+    0
+}
+
+@id("inspector.is_zip")
+fn is_zip(name: borrow str) -> bool
+{
+    let text = string_from_str(name);
+    let from = string_len(text) - 4;
+    if from < 1 { return false; }
+    string_find(text, ".zip", from) == from
+}
+
+@id("inspector.inspect")
+fn inspect(base: borrow Json, next: borrow Json, sums: borrow str, name: borrow str, machine: bool, target: borrow str) -> i64
+{
+    let at = find_item(next, str"name", name, 0);
+    if at < 0 {
+        eprintln("refused: the manifest does not list this archive");
+        return 3;
+    }
+    if !sums_agree(next, sums, 0) {
+        eprintln("refused: SHA256SUMS and the manifest disagree");
+        return 3;
+    }
+    let digest = item_text(next, at, str"digest");
+    let zip = is_zip(name);
+    let fault = archive_fault(string_as_str(digest), item_size(next, at), zip);
+    if fault != 0 {
+        eprintln("refused: " + fault_text(fault));
+        return 3;
+    }
+    let report = release_text(base, next, name, zip, machine);
+    publish(target, string_as_str(report))
+}
+
+@id("inspector.readable")
+fn readable(path: borrow str) -> bool
+{
+    if file_status(path) == 0 { return true; }
+    eprintln("cannot read an input file");
+    false
+}
+
+@id("inspector.usage")
+fn usage() -> i64
+{
+    eprintln("usage: release BASE_MANIFEST MANIFEST SHA256SUMS MANIFEST_SHA256 ARCHIVE_NAME json|human REPORT < ARCHIVE");
+    eprintln("       locks BASE_LOCK LOCK json|human REPORT");
+    2
+}
+
+@id("inspector.format_ok")
+fn format_ok(index: usize) -> bool
+{
+    let format = string_from_str(arg_utf8(index));
+    format == "json" || format == "human"
+}
+
+@id("inspector.machine")
+fn machine_format(index: usize) -> bool
+{
+    let format = string_from_str(arg_utf8(index));
+    format == "json"
+}
+
+// The trust provider is the caller's pin, obtained apart from the release. The
+// candidate manifest is not parsed until its bytes match.
+@id("inspector.pinned")
+fn pinned(text: borrow str, pin: borrow str) -> bool
+{
+    if str_len_bytes(text) > 131072 { return false; }
+    let found = to_hex(sha256(str_as_bytes(text)));
+    let wanted = string_from_str(pin);
+    found == wanted
+}
+
+@id("inspector.release")
+fn release() -> i64
+{
+    if !format_ok(6usize) { return usage(); }
+    let base_path = arg_utf8(1usize);
+    let next_path = arg_utf8(2usize);
+    let sums_path = arg_utf8(3usize);
+    let pin = arg_utf8(4usize);
+    let name = arg_utf8(5usize);
+    let target = arg_utf8(7usize);
+    if !readable(base_path) || !readable(next_path) || !readable(sums_path) { return 2; }
+    let candidate = file_read_text(next_path);
+    if !pinned(string_as_str(candidate), pin) {
+        eprintln("refused: the candidate manifest does not match its trust pin");
+        return 3;
+    }
+    let baseline = file_read_text(base_path);
+    let sums = file_read_text(sums_path);
+    if str_len_bytes(string_as_str(baseline)) > 131072 || str_len_bytes(string_as_str(sums)) > 131072 {
+        eprintln("a release input is too large");
+        return 2;
+    }
+    let base: Json = parse_manifest(baseline);
+    let next: Json = parse_manifest(candidate);
+    if !manifest_ok(base) || !manifest_ok(next) {
+        eprintln("a release manifest is malformed or unsupported");
+        return 2;
+    }
+    inspect(base, next, string_as_str(sums), name, machine_format(6usize), target)
+}
+
+// Guard every quoted line that the bounded lock scanner slices. This is a
+// restricted inventory reader, not a TOML parser or an integrity verifier.
+@id("inspector.lock_shape")
+fn lock_shape(text: borrow str) -> bool
+{
+    let lines: Vec<string> = string_lines(text);
+    let mut valid = true;
+    let mut packages = 0;
+    let mut named = false;
+    let mut versioned = false;
+    for line in lines {
+        let entry = string_from_str(line);
+        if entry == "[[package]]" {
+            if packages > 0 && (!named || !versioned) { valid = false; }
+            packages = packages + 1;
+            named = false;
+            versioned = false;
+        }
+        if string_starts_with(entry, "name = ") {
+            if packages == 0 || named || !string_starts_with(entry, "name = \"") || string_find(entry, "\"", 8) <= 8 { valid = false; }
+            named = true;
+        }
+        if string_starts_with(entry, "version = \"") {
+            if packages == 0 || versioned || string_find(entry, "\"", 11) <= 11 { valid = false; }
+            versioned = true;
+        }
+        if string_starts_with(entry, " \"") && string_find(entry, "\"", 2) <= 2 { valid = false; }
+    }
+    valid && packages > 0 && packages <= 4096 && named && versioned
+}
+
+// Counts for each `name` and each `name version` of a Cargo.lock.
+@id("inspector.lock_index")
+fn lock_index(text: borrow str) -> Map<string, i64>
+{
+    let lines: Vec<string> = string_lines(text);
+    let mut seen: Map<string, i64> = map_new(8192usize);
+    let mut name = "";
+    for line in lines {
+        let entry = string_from_str(line);
+        if string_starts_with(entry, "name = \"") {
+            name = string_slice(entry, 8, string_find(entry, "\"", 8));
+            seen = map_add(seen, name, 1);
+        }
+        if string_starts_with(entry, "version = \"") {
+            let version = string_slice(entry, 11, string_find(entry, "\"", 11));
+            let key = string_from_str(string_as_str(name)) + " " + version;
+            seen = map_add(seen, key, 1);
+        }
+    }
+    seen
+}
+
+// Dependency lines that do not name exactly one locked package.
+@id("inspector.unresolved")
+fn unresolved(text: borrow str, seen: borrow Map<string, i64>) -> i64
+{
+    let lines: Vec<string> = string_lines(text);
+    let mut count = 0;
+    for line in lines {
+        let entry = string_from_str(line);
+        if string_starts_with(entry, " \"") {
+            let full = string_slice(entry, 2, string_find(entry, "\"", 2));
+            let source = string_find(full, " (", 0);
+            let stop = if source < 0 { string_len(full) } else { source };
+            let key = string_slice(full, 0, stop);
+            if map_get_or(seen, key, 0) != 1 { count = count + 1; }
+        }
+    }
+    count
+}
+
+// `name version` keys of `left` that `right` lacks, in key order.
+@id("inspector.lock_rows")
+fn lock_rows(left: borrow Map<string, i64>, right: borrow Map<string, i64>, status: borrow str, machine: bool) -> string
+{
+    let mut out = "";
+    for i in 0usize..map_len(left) {
+        let key = map_key_at(left, i);
+        if string_find(key, " ", 0) > 0 && !map_has(right, key) {
+            let line = row(str"package", string_as_str(key), status, machine);
+            out = out + line;
+        }
+    }
+    out
+}
+
+@id("inspector.locks")
+fn locks() -> i64
+{
+    if !format_ok(3usize) { return usage(); }
+    let base_path = arg_utf8(1usize);
+    let next_path = arg_utf8(2usize);
+    let target = arg_utf8(4usize);
+    if !readable(base_path) || !readable(next_path) { return 2; }
+    let baseline = file_read_text(base_path);
+    let candidate = file_read_text(next_path);
+    if str_len_bytes(string_as_str(baseline)) > 131072 || str_len_bytes(string_as_str(candidate)) > 131072 {
+        eprintln("a dependency lock is too large");
+        return 2;
+    }
+    if !clean(string_as_str(baseline), true) || !clean(string_as_str(candidate), true) {
+        eprintln("a dependency lock has unsupported characters");
+        return 2;
+    }
+    if !lock_shape(string_as_str(baseline)) || !lock_shape(string_as_str(candidate)) {
+        eprintln("a dependency lock is malformed or has no packages");
+        return 2;
+    }
+    let base: Map<string, i64> = lock_index(string_as_str(baseline));
+    let next: Map<string, i64> = lock_index(string_as_str(candidate));
+    if map_len(base) == 0usize || map_len(next) == 0usize {
+        eprintln("a dependency lock lists no packages");
+        return 2;
+    }
+    let missing = unresolved(string_as_str(baseline), base) + unresolved(string_as_str(candidate), next);
+    if missing > 0 {
+        eprintln("refused: unresolved locked dependencies: " + string_from_i64(missing));
+        return 3;
+    }
+    let machine = machine_format(3usize);
+    let rows = lock_rows(base, next, str"removed", machine) + lock_rows(next, base, str"added", machine);
+    let report = if machine { "{\"schema\":\"semaprax.lock-inspection.v1\",\"changes\":[" + without_last(rows) + "]}\n" } else { "lock inspection\n" + rows };
+    publish(target, string_as_str(report))
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    if args_len() == 0usize { return usage(); }
+    let mode = string_from_str(arg_utf8(0usize));
+    if mode == "release" && args_len() == 8usize { return release(); }
+    if mode == "locks" && args_len() == 5usize { return locks(); }
+    usage()
+}

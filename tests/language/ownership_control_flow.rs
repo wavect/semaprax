@@ -182,7 +182,131 @@ fn borrowed_parameter_cannot_be_transferred_as_owned() {
     assert!(codes(&source).iter().any(|code| code == "SPX-O102"));
 }
 
-/// The refusal of a use after a move names the use before it (#3036).
+const RECORDS: &str = r#"
+@id("inner.type")
+record Inner { @id("inner.payload") payload: Buffer, @id("inner.code") code: i64, }
+@id("outer.type")
+record Outer { @id("outer.left") left: Inner, @id("outer.right") right: Inner, }
+@id("outer.inspect")
+fn inspect_outer(value: borrow Outer) -> i64 { 1 }
+"#;
+
+/// The one refusal with `code` in a function with this signature and body, as
+/// the source text at the refused use and at each related location.
+fn located(code: &str, signature: &str, body: &str) -> (String, Vec<(String, String)>) {
+    let source = format!(
+        "{HEADER}{RECORDS}\n@id(\"flow.located\")\nfn located{signature}\n{{\n{body}\n}}\n{MAIN}"
+    );
+    let found = diagnostics(&source);
+    let errors: Vec<_> = found
+        .iter()
+        .filter(|item| item.severity.is_error())
+        .collect();
+    assert_eq!(errors.len(), 1, "{found:?}");
+    assert_eq!(errors[0].code, code, "{found:?}");
+    let line = |line: usize| source.lines().nth(line - 1).unwrap().trim().to_owned();
+    let related = errors[0]
+        .shown_related()
+        .map(|location| (line(location.span.line), location.label))
+        .collect();
+    (line(errors[0].span.unwrap().line), related)
+}
+
+fn rows(expected: &[(&str, &str)]) -> Vec<(String, String)> {
+    expected
+        .iter()
+        .map(|(line, label)| ((*line).to_owned(), (*label).to_owned()))
+        .collect()
+}
+
+/// #3986: a read of a Copy field and a borrow are not the transfer.
+#[test]
+fn a_nested_partial_move_names_the_field_transfer() {
+    let (refused, related) = located(
+        "SPX-O109",
+        "(value: own Outer) -> i64",
+        "let code = value.left.code;\nlet seen = inspect_outer(value);\n\
+         let first = consume(value.left.payload);\nlet other = consume(value.right.payload);\n\
+         let last = inspect_outer(value);\ncode + seen + first + other + last",
+    );
+    assert_eq!(refused, "let last = inspect_outer(value);");
+    assert_eq!(
+        related,
+        rows(&[(
+            "let first = consume(value.left.payload);",
+            "`value.left.payload` was moved here"
+        )])
+    );
+}
+
+#[test]
+fn a_join_names_the_transfer_of_each_alternative() {
+    let (refused, related) = located(
+        "SPX-O109",
+        "(flag: bool, value: own Outer) -> i64",
+        "let moved = if flag {\nconsume(value.left.payload)\n} else {\n\
+         consume(value.right.payload)\n};\nmoved + inspect_outer(value)",
+    );
+    assert_eq!(refused, "moved + inspect_outer(value)");
+    assert_eq!(
+        related,
+        rows(&[
+            (
+                "consume(value.left.payload)",
+                "`value.left.payload` was moved here"
+            ),
+            (
+                "consume(value.right.payload)",
+                "`value.right.payload` was moved here"
+            ),
+        ])
+    );
+}
+
+#[test]
+fn conditional_moves_name_the_path_that_transfers() {
+    let (_, field) = located(
+        "SPX-O110",
+        "(flag: bool, value: own Outer) -> i64",
+        "let moved = if flag {\nconsume(value.left.payload)\n} else { 0 };\n\
+         moved + consume(value.left.payload)",
+    );
+    assert_eq!(
+        field,
+        rows(&[(
+            "consume(value.left.payload)",
+            "`value.left.payload` is moved here on one path"
+        )])
+    );
+    let (_, whole) = located(
+        "SPX-O107",
+        "(flag: bool, buffer: own Buffer) -> i64",
+        "let moved = if flag {\nconsume(buffer)\n} else {\ninspect(buffer)\n};\n\
+         moved + inspect(buffer)",
+    );
+    assert_eq!(
+        whole,
+        rows(&[("consume(buffer)", "`buffer` is moved here on one path")])
+    );
+}
+
+/// The borrow after the move is refused, and it is not what took the value.
+#[test]
+fn a_whole_move_names_the_transfer_and_not_an_earlier_borrow() {
+    let (refused, related) = located(
+        "SPX-O101",
+        "(buffer: own Buffer) -> i64",
+        "let taken = buffer;\nlet size = inspect(taken);\nlet late = inspect(buffer);\n\
+         size + late",
+    );
+    assert_eq!(refused, "let late = inspect(buffer);");
+    assert_eq!(
+        related,
+        rows(&[("let taken = buffer;", "`buffer` was moved here")])
+    );
+}
+
+/// The refusal of a use after a move names the transfer before it (#3036).
 #[test]
 fn a_use_after_a_move_names_the_use_before_it() {
     let source = format!(
@@ -200,7 +324,7 @@ fn a_use_after_a_move_names_the_use_before_it() {
     assert_eq!(related.len(), 1, "{moved}");
     assert_eq!(related[0].span.line + 1, refused, "{moved}");
     assert!(
-        related[0].label.contains("`buffer` was last used here"),
+        related[0].label.contains("`buffer` was moved here"),
         "{moved}"
     );
 }

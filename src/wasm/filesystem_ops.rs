@@ -34,6 +34,12 @@ pub(super) fn prepare(
     program: &ResolvedProgram,
     command_id: &str,
 ) -> Result<super::command_io::CommandPlan, Diagnostic> {
+    if crate::filesystem_ops::reads_file_text(program) {
+        return Err(Diagnostic::io(
+            "SPX-W114",
+            crate::filesystem_ops::NO_FILE_TEXT_CALLBACK,
+        ));
+    }
     super::command_io::prepare(
         program,
         command_id,

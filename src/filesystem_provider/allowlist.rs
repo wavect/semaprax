@@ -125,8 +125,9 @@ impl FileReadAllowlist {
         self.denial
     }
 
-    /// Record a path that the evaluator refused before calling the provider.
-    pub(crate) fn deny_path(&mut self) {
+    /// Record a path that the evaluator or a compiled guest refused before
+    /// calling the provider.
+    pub fn deny_path(&mut self) {
         self.note_denial(FileReadDenial::Scope);
     }
 

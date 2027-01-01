@@ -8,6 +8,7 @@ use crate::ast::Program;
 use crate::diagnostic::Diagnostic;
 
 mod handoff;
+mod transfers;
 pub use handoff::VerifiedSource;
 
 /// Verify parsed source while preserving the established diagnostic contract.
@@ -85,28 +86,55 @@ fn without_main_warning(program: &Program, mut found: Vec<Diagnostic>) -> Vec<Di
     if let Some(main) = main {
         found.retain(|item| item.code != "SPX-S103" || item.span != Some(main.name_span));
     }
+    let mut transfer_budget = 32usize;
     found
         .into_iter()
-        .map(|item| with_earlier_use(program, item))
+        .map(|item| {
+            let explain = transfer_budget > 0
+                && matches!(item.code, "SPX-O101" | "SPX-O107" | "SPX-O109" | "SPX-O110");
+            if explain {
+                transfer_budget -= 1;
+            }
+            with_earlier_use(program, item, explain)
+        })
         .collect()
 }
 
-/// `SPX-O101` with the use of the name before the refused one: the statement
-/// that took the value, where the function has one before it (#3036).
-fn with_earlier_use(program: &Program, item: Diagnostic) -> Diagnostic {
-    let name = item
-        .message
-        .strip_prefix("use of resource `")
-        .and_then(|rest| rest.strip_suffix("` after ownership was moved"));
-    let (Some(name), Some(refused), "SPX-O101") = (name, item.span, item.code) else {
+/// A refused use of a moved place with the transfers that took it (#3986). An
+/// `SPX-O101` without a proven transfer names the use before it (#3036).
+fn with_earlier_use(program: &Program, mut item: Diagnostic, explain: bool) -> Diagnostic {
+    let (Some(refused), "SPX-O101" | "SPX-O107" | "SPX-O109" | "SPX-O110") = (item.span, item.code)
+    else {
         return item;
     };
     let function = program
         .functions
         .iter()
         .find(|function| function.span.start <= refused.start && refused.end <= function.span.end);
-    let mut earlier: Option<crate::ast::Span> = None;
-    if let Some(function) = function {
+    let moved = function
+        .filter(|_| explain)
+        .map_or_else(Vec::new, |function| {
+            transfers::before(program, function, &item)
+        });
+    let mut earlier = moved.first().map(|transfer| transfer.span);
+    let proven = earlier.is_some();
+    for transfer in moved {
+        item = item.with_related(crate::diagnostic::RelatedLocation {
+            path: None,
+            span: transfer.span,
+            label: transfer.label,
+            owner: None,
+        });
+    }
+    let name = item
+        .message
+        .strip_prefix("use of resource `")
+        .and_then(|rest| rest.strip_suffix("` after ownership was moved"))
+        .map(str::to_owned);
+    let (Some(name), "SPX-O101") = (name.as_deref(), item.code) else {
+        return item;
+    };
+    if let Some(function) = function.filter(|_| !proven) {
         function.body.visit_all_nodes(&mut |expression| {
             let named = matches!(&expression.kind, crate::ast::ExprKind::Var(used) if used == name);
             let before = expression.span.start < refused.start;
@@ -118,15 +146,15 @@ fn with_earlier_use(program: &Program, item: Diagnostic) -> Diagnostic {
     let Some(span) = earlier else {
         return item;
     };
-    let label = format!("`{name}` was last used here, before this use");
-    let location = crate::diagnostic::RelatedLocation {
-        path: None,
-        span,
-        label,
-        owner: None,
-    };
     let why = function.and_then(|function| why_taken(program, function, name, span));
-    let item = item.with_related(location);
+    if !proven {
+        item = item.with_related(crate::diagnostic::RelatedLocation {
+            path: None,
+            span,
+            label: format!("`{name}` was last used here, before this use"),
+            owner: None,
+        });
+    }
     match why {
         Some(why) => {
             let help = match &item.help {

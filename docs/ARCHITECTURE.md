@@ -2895,8 +2895,11 @@ selects `src/cli_driver/source_execution/command_policy/deadline.rs`.
 It runs the ordinary CLI in a dedicated process group, drains both output
 pipes under a shared deadline and withholds output until settlement.
 The worker owns the only policy and program input reads.
-The bundled Node host supplies only the command imports. For compiled
-commands with per-call limits, the CLI additionally requires a successful
+The bundled Node host supplies only the command imports. For
+[compiled file reads](HOSTED-COMMAND-BUDGETS-V1.md#file-reads-on-native-and-wasm)
+`command_policy/policy_files.rs` holds the directories and counts in the CLI
+process and answers the read callbacks of its native or Node child over pipes.
+For compiled commands with per-call limits, the CLI additionally requires a successful
 metered interpreter run and identical observable results.
 The [frame emitters](HOSTED-COMMAND-BUDGETS-V1.md#compiled-per-call-frames)
 share hosted policy admission. Native C maintains a linked stack in command

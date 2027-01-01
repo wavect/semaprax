@@ -22,6 +22,8 @@ use std::io::{Read, Write};
 #[cfg(unix)]
 #[path = "command_policy/deadline.rs"]
 mod deadline;
+#[path = "command_policy/policy_files.rs"]
+mod policy_files;
 #[path = "command_policy/policy_wasm.rs"]
 mod policy_wasm;
 #[path = "command_policy/recording.rs"]
@@ -454,10 +456,9 @@ pub(crate) fn run_with_policy(
         return Err(refuse("argument snapshot exceeds profile"));
     }
     let grants_stdin = limits.stdin_read.maximum != Some(0);
-    // The compiled command profiles carry no file budget, so they refuse here
-    // instead of running with a weaker rule.
-    if plan.files.is_some() && (options.native || policy.wasm) {
-        return Err(refuse("fs.read requires the interpreter"));
+    let compiled_files = plan.files.is_some() && (options.native || policy.wasm);
+    if compiled_files {
+        policy_files::admit(&plan, &arguments)?;
     }
     if policy.preview && !path.is_file() {
         return Err(refuse("expected a regular source file for preview"));
@@ -484,10 +485,12 @@ pub(crate) fn run_with_policy(
     check_entry(&program, &plan.entry)?;
     let authored = program.permits.clone();
     let reads_stdin = authored.iter().any(|permit| permit == EFFECTS[1]);
-    if options.native || policy.wasm {
+    if !compiled_files && (options.native || policy.wasm) {
         permit_every_command_effect(&mut program)?;
     }
-    let compiled = if options.native {
+    let compiled = if compiled_files {
+        Some(policy_files::emit(&program, &plan.entry, options.native)?)
+    } else if options.native {
         Some(Artifact::Native(
             codegen::emit_hir_c_with_line_command_frames(
                 &program,
@@ -577,6 +580,10 @@ pub(crate) fn run_with_policy(
             .map_err(|_| refuse("cannot hold the allowed directories"))?,
         ),
     };
+    // This profile reads no stdin and has no transcript to stage.
+    if let (Some(artifact), Some(files), Some(limits)) = (&compiled, &mut files, &plan.files) {
+        return policy_files::run(artifact, &plan.entry, files, limits);
+    }
     let mut updates = if plan.updates.is_empty() {
         None
     } else {
@@ -1005,7 +1012,11 @@ fn denial(
         let limit = limit.map_or_else(String::new, |limit| format!(": limit {limit} bytes"));
         return Some(format!("denied publication of {what}{limit}"));
     }
-    let failure = &receipt["failure"];
+    describe(&receipt["failure"])
+}
+
+/// The `failure` of a receipt as that line.
+fn describe(failure: &Value) -> Option<String> {
     let effect = failure["effect"].as_str()?;
     let place = failure["function"]
         .as_str()

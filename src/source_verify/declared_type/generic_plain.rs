@@ -5,6 +5,8 @@ use super::*;
 use crate::ast::program_source::{FunctionCell, FunctionRef};
 use std::cell::{Cell, RefCell};
 
+mod returned_view;
+
 /// The resolver refuses a program with more instances.
 const MAX_INSTANCES: usize = 256;
 
@@ -238,7 +240,8 @@ pub(in crate::source_verify) fn substitutions(
     }
 }
 
-/// Say for which type arguments a body that is valid for scalars is refused.
+/// Say for which type arguments a body that is valid for scalars is refused, and
+/// what a refused returned view borrows.
 pub(in crate::source_verify) fn explain(
     program: &dyn ProgramSource,
     function: &FunctionRef<'_>,
@@ -246,6 +249,7 @@ pub(in crate::source_verify) fn explain(
     types: &TypeTable<'_>,
     diagnostics: &mut [Diagnostic],
 ) {
+    returned_view::explain(function.payload(), diagnostics);
     let Some(arguments) = requested else {
         return;
     };

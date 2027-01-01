@@ -999,6 +999,7 @@ Audience: all documentation readers.
 ## Implementation checkpoints and private evidence
 
 - [Borrowed Str Equality v1](BORROWED-STR-EQUALITY-V1.md)
+- [Returned View Diagnostics v1](RETURNED-VIEW-DIAGNOSTICS-V1.md)
 - [Bounded NDJSON framing v1](BOUNDED-NDJSON-FRAMING-V1.md)
 - [Declaration identity backing v1](DECLARATION-IDENTITY-BACKING-V1.md)
 - [Embedding API v3](EMBEDDING-API-V3.md)

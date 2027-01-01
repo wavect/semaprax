@@ -1,3 +1,17 @@
+## Inspect releases, packages and scoped files
+
+- [Audit locked packages](docs/PACKAGE-ADVISORIES-V1.md) using signed
+  advisories and review the checkpoint before installing an update (#3994).
+- Broker [scoped reads](docs/HOSTED-COMMAND-BUDGETS-V1.md#file-reads-on-native-and-wasm)
+  from compiled native and Wasm commands through held directories (#3822).
+- Find [where a move occurred](docs/MOVE-DIAGNOSTIC-LOCATIONS-V1.md) and
+  [which owner a refused view borrows](docs/RETURNED-VIEW-DIAGNOSTICS-V1.md)
+  when source analysis can identify them (#3986, #3987).
+- Inspect small offline release archives and changes to a dependency lock
+  with the [native example](examples/release-inspector/README.md) (#3991).
+- [Verify contracts with the published macOS arm64 compiler](docs/SOLVER-RELEASE-015.md)
+  and its separately supplied v0.15.0 verifier (#3996).
+
 ## Build and check application code
 
 - Capture a [runtime-selected callable](docs/CLOSURES-V1.md#captured-callables)

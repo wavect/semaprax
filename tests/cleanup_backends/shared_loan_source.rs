@@ -367,6 +367,142 @@ module test.shared_loan_projected_deeper;
     assert!(diagnostics(deeper).is_empty());
 }
 
+/// The refusal of a function that returns a view: its code, and the line text
+/// and label of each location it shows.
+fn returned_view_refusal(function: &str) -> (&'static str, Vec<(String, String)>) {
+    let source = format!(
+        "module test.returned_view;\n@id(\"view.f\")\n{function}\n@id(\"app.main\") fn main() -> i64 {{ 0 }}\n"
+    );
+    let found = diagnostics(&source);
+    let refusals = found
+        .iter()
+        .filter(|row| row.message.contains("cannot return borrowed"))
+        .collect::<Vec<_>>();
+    let [refusal] = refusals[..] else {
+        panic!("{function}: {found:?}");
+    };
+    let shown = refusal
+        .shown_related()
+        .map(|location| {
+            let line = source.lines().nth(location.span.line - 1).unwrap().trim();
+            (line.to_owned(), location.label)
+        })
+        .collect();
+    (refusal.code, shown)
+}
+
+fn located(line: &str, label: &str) -> (String, String) {
+    (line.to_owned(), label.to_owned())
+}
+
+#[test]
+fn a_returned_view_names_the_owner_that_ends_with_the_function() {
+    // Through two reborrows, to the local that owns the bytes.
+    assert_eq!(
+        returned_view_refusal(
+            "fn f(input: borrow Slice<u8>) -> Slice<u8> {\nlet copy = bytes_copy(input);\nlet view = bytes_as_slice(copy);\nlet part = byte_range(view, 0usize, 1usize);\npart\n}"
+        ),
+        (
+            "SPX-T264",
+            vec![
+                located(
+                    "part",
+                    "this result borrows `copy`, which ends when the function returns"
+                ),
+                located("let copy = bytes_copy(input);", "`copy` is declared here"),
+            ]
+        )
+    );
+    // An owning parameter ends as a local does.
+    assert_eq!(
+        returned_view_refusal("fn f(\ntext: string\n) -> str {\nstring_as_str(text)\n}"),
+        (
+            "SPX-O116",
+            vec![
+                located(
+                    "string_as_str(text)",
+                    "this result borrows `text`, which ends when the function returns"
+                ),
+                located("text: string", "`text` is declared here"),
+            ]
+        )
+    );
+}
+
+#[test]
+fn a_returned_view_of_a_borrowed_parameter_is_told_from_a_dangling_one() {
+    let (code, shown) = returned_view_refusal(
+        "fn f(\ntext: borrow str\n) -> Slice<u8> {\nlet bytes = str_as_bytes(text);\nbytes\n}",
+    );
+    assert_eq!(code, "SPX-T264");
+    assert_eq!(
+        shown,
+        [
+            located(
+                "bytes",
+                "this result borrows parameter `text`, which outlives the call"
+            ),
+            located("text: borrow str", "`text` is declared here"),
+        ]
+    );
+}
+
+#[test]
+fn branches_of_a_returned_view_show_the_dangling_owner_first() {
+    let (code, shown) = returned_view_refusal(
+        "fn f(input: borrow Slice<u8>, pick: bool) -> Slice<u8> {\nlet copy = bytes_copy(input);\nif pick {\ninput\n} else {\nbytes_as_slice(copy)\n}\n}",
+    );
+    assert_eq!(code, "SPX-T264");
+    assert_eq!(
+        shown,
+        [
+            located(
+                "bytes_as_slice(copy)",
+                "this result borrows `copy`, which ends when the function returns"
+            ),
+            located(
+                "input",
+                "this result borrows parameter `input`, which outlives the call"
+            ),
+        ]
+    );
+}
+
+/// A literal has no owner in the program, so the refusal names none.
+#[test]
+fn a_returned_view_without_a_known_owner_adds_no_location() {
+    let source = "module test.returned_view;\n@id(\"view.f\")\nfn f() -> str {\nstr\"a\"\n}\n@id(\"app.main\") fn main() -> i64 { 0 }\n";
+    let found = diagnostics(source);
+    let refusal = found.iter().find(|row| row.code == "SPX-O116").unwrap();
+    assert_eq!(refusal.shown_related().count(), 0, "{refusal:?}");
+}
+
+#[test]
+fn returned_view_with_ambiguous_same_scope_shadow_has_no_attribution() {
+    let (code, shown) = returned_view_refusal(
+        "fn f(input: borrow Slice<u8>) -> Slice<u8> {\nlet view = input;\nlet view = input;\nview\n}",
+    );
+    assert_eq!(code, "SPX-T264");
+    assert!(shown.is_empty());
+}
+
+/// The admitted form: the view stays in the function and an owner is returned.
+#[test]
+fn returning_an_owned_copy_of_a_reborrowed_view_is_admitted() {
+    let source = r#"
+module test.returned_copy;
+@id("view.copied") fn copied(input: borrow Slice<u8>) -> Bytes {
+    let owned = bytes_copy(input);
+    let view = bytes_as_slice(owned);
+    let part = byte_range(view, 0usize, byte_len(view));
+    bytes_copy(part)
+}
+@id("app.main") fn main() -> i64 { 0 }
+"#;
+    let report = diagnostics(source);
+    assert!(report.is_empty(), "{report:?}");
+}
+
 #[test]
 fn legacy_owned_bytes_and_borrowed_slice_and_string_calls_remain_admitted() {
     let source = r#"

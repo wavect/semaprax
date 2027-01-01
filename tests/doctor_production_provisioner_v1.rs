@@ -251,6 +251,10 @@ impl Sources {
                     ),
                     read(
                         repository,
+                        "src/cli_driver/source_execution/command_policy/policy_files.rs",
+                    ),
+                    read(
+                        repository,
                         "src/cli_driver/source_execution/command_policy/policy_wasm.rs",
                     ),
                     read(

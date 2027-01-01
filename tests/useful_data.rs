@@ -60,6 +60,8 @@ mod command_frames;
 mod command_policy_cli;
 #[path = "useful_data/command_policy_clock.rs"]
 mod command_policy_clock;
+#[path = "useful_data/command_policy_compiled_files.rs"]
+mod command_policy_compiled_files;
 #[path = "useful_data/command_policy_files.rs"]
 mod command_policy_files;
 #[path = "useful_data/command_policy_replay.rs"]

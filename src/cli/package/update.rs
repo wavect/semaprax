@@ -12,7 +12,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 type Inputs = BTreeMap<String, String>;
-type Subjects = BTreeMap<(String, String), String>;
+pub(super) type Subjects = BTreeMap<(String, String), String>;
 
 pub(super) fn read_bound(
     root: &Path,

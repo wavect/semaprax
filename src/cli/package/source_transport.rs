@@ -11,7 +11,7 @@ use std::time::Duration;
 
 pub(super) enum Source {
     Directory(std::fs::File),
-    Https(MirrorNetworkAuthority, NativeHttpsMirrorTransport),
+    Https(MirrorNetworkAuthority, Box<NativeHttpsMirrorTransport>),
 }
 
 impl Source {
@@ -41,7 +41,7 @@ impl Source {
             }
         }
         .map_err(|_| "cannot initialize HTTPS transport".to_owned())?;
-        Ok(Self::Https(authority, transport))
+        Ok(Self::Https(authority, Box::new(transport)))
     }
 
     pub(super) fn fetch(
@@ -99,7 +99,7 @@ impl Source {
                     max_bytes,
                 };
                 let mut bytes = authority
-                    .acquire(transport, &MirrorRequest { objects: &[object] })
+                    .acquire(transport.as_mut(), &MirrorRequest { objects: &[object] })
                     .map_err(|_| "registry HTTPS acquisition refused".to_owned())?;
                 if bytes.len() != 1 {
                     return Err("registry HTTPS acquisition refused".to_owned());

@@ -1439,10 +1439,14 @@ These internal products do not remove the source or HIR admission guards.
 
 `src/interpreter/call_frame/byte_parameters.rs` selects a checked terminal
 exit for a scalar call with owned records. Selection uses the root commit
-or the failed expression and status lane in this frame. Only complete
-vectors of ordinary byte parameter actions are sent to the existing
-lexical action executor. Lexical certificates, live locals, temporaries,
-partitioned and fused owners are outside this path. The allocator probe
+or the failed expression and status lane in this frame. A root block
+can require a live byte local as well as parameter leaves when an
+operation fails or the body completes without postconditions.
+`evaluate_control.rs` asks the same executor to preflight and apply that
+complete vector before truncating the block. The function, body and frame
+must agree. Parameter-only exits settle at the call boundary. Lexical
+certificates, staged temporaries, partitioned and fused owners are outside
+this path. The allocator probe
 in `scripts/verification_audit/ownership/observe.rs` runs in a separate
 test executable and is never linked into the compiler.
 

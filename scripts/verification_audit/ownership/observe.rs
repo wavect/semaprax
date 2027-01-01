@@ -1,4 +1,5 @@
 //! Independent, single-invocation observer for the sized ownership fixture.
+//! `--local` adds a fourth size class for one owned block local per envelope.
 //! No allocator hook reads payload memory or offsets into an Arc.
 #![deny(unsafe_op_in_unsafe_fn)]
 use std::alloc::{GlobalAlloc, Layout, System};
@@ -6,14 +7,25 @@ use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::Arc;
 
+/// Size classes in allocation order: left, right, trailing, then the local.
+const LENGTHS: [usize; 4] = [4017, 4329, 4665, 4791];
+const LABELS: [u8; 4] = [7, 5, 1, 9];
+/// Three envelopes, each allocating and releasing every class once.
+const CAPACITY: usize = 3 * 2 * LENGTHS.len();
+/// `ACTIVE` values 1..=4 calibrate one class. This value records events.
+const RECORD: usize = LENGTHS.len() + 1;
+/// Release labels required per envelope with the local: early return,
+/// normal return, whole record discarded.
+const LOCAL_RELEASES: [u8; 12] = [7, 9, 1, 5, 7, 5, 9, 1, 9, 1, 5, 7];
+
 struct Watch;
 #[global_allocator]
 static WATCH: Watch = Watch;
 static ACTIVE: AtomicUsize = AtomicUsize::new(0);
-static SIZES: [AtomicUsize; 3] = [const { AtomicUsize::new(0) }; 3];
+static SIZES: [AtomicUsize; LENGTHS.len()] = [const { AtomicUsize::new(0) }; LENGTHS.len()];
 static COUNT: AtomicUsize = AtomicUsize::new(0);
-static ROWS: [AtomicUsize; 18] = [const { AtomicUsize::new(0) }; 18];
-static ADDRS: [AtomicUsize; 18] = [const { AtomicUsize::new(0) }; 18];
+static ROWS: [AtomicUsize; CAPACITY] = [const { AtomicUsize::new(0) }; CAPACITY];
+static ADDRS: [AtomicUsize; CAPACITY] = [const { AtomicUsize::new(0) }; CAPACITY];
 
 fn event(layout: Layout, pointer: *mut u8, released: bool) {
     if pointer.is_null() || layout.align() != std::mem::align_of::<usize>() {
@@ -23,7 +35,7 @@ fn event(layout: Layout, pointer: *mut u8, released: bool) {
     if mode == 0 {
         return;
     }
-    if mode <= 3 {
+    if mode < RECORD {
         if !released {
             if let Some(size) = SIZES.get(mode - 1) {
                 size.store(layout.size(), SeqCst);
@@ -33,7 +45,9 @@ fn event(layout: Layout, pointer: *mut u8, released: bool) {
         return;
     }
     for (i, size) in SIZES.iter().enumerate() {
-        if size.load(SeqCst) != layout.size() {
+        // An uncalibrated class holds zero and never matches a real request.
+        let size = size.load(SeqCst);
+        if size == 0 || size != layout.size() {
             continue;
         }
         let offset = COUNT.fetch_add(1, SeqCst);
@@ -62,8 +76,16 @@ unsafe impl GlobalAlloc for Watch {
 }
 
 fn main() {
+    let arguments: Vec<String> = std::env::args().skip(1).collect();
+    let local = match arguments.as_slice() {
+        [] => false,
+        [flag] if flag == "--local" => true,
+        other => panic!("unsupported arguments: {other:?}"),
+    };
+    // Sized mode calibrates three classes and leaves the fourth at zero.
+    let classes = if local { 4 } else { 3 };
     let bytes = [1u8; 5000];
-    for (index, n) in [4017, 4329, 4665].into_iter().enumerate() {
+    for (index, n) in LENGTHS.into_iter().take(classes).enumerate() {
         ACTIVE.store(index + 1, SeqCst);
         let sample = Arc::<[u8]>::from(&bytes[..n]);
         ACTIVE.store(0, SeqCst);
@@ -71,6 +93,12 @@ fn main() {
         assert_eq!(sample.len(), n);
         let size = SIZES[index].load(SeqCst);
         assert!(size >= n && size < n + 64);
+        for earlier in &SIZES[..index] {
+            assert_ne!(earlier.load(SeqCst), size, "size classes must be distinct");
+        }
+    }
+    for unused in &SIZES[classes..] {
+        assert_eq!(unused.load(SeqCst), 0);
     }
     use semaprax::interpreter::{self, source_entry as se};
     let path = Path::new("fixture.spx");
@@ -84,7 +112,7 @@ fn main() {
         interpreter::MAX_STEPS_LIMIT,
     )
     .unwrap();
-    ACTIVE.store(4, SeqCst);
+    ACTIVE.store(RECORD, SeqCst);
     let result = se::interpret_checked(
         path,
         se::CheckedSource {
@@ -100,22 +128,31 @@ fn main() {
     let count = COUNT.load(SeqCst);
     let events: Vec<_> = ROWS.iter().map(|r| r.load(SeqCst)).collect();
     eprintln!("events: {events:?}, total: {count}");
-    assert_eq!(count, if result.returned { 18 } else { 6 });
+    // One group per envelope: every class allocated in order, then released.
+    let group = 2 * classes;
+    assert_eq!(count, if result.returned { 3 * group } else { group });
+    let created: Vec<usize> = (1..=classes).collect();
     let mut drops = Vec::new();
-    for start in (0..count).step_by(6) {
-        assert_eq!(events[start..start + 3], [1, 2, 3]);
-        let mut live = [true; 3];
-        for i in start + 3..start + 6 {
+    for start in (0..count).step_by(group) {
+        assert_eq!(events[start..start + classes], created[..]);
+        let mut live = [true; LENGTHS.len()];
+        for i in start + classes..start + group {
             let tag = events[i];
-            assert!((11..=13).contains(&tag));
+            assert!((11..=10 + classes).contains(&tag));
             let slot = tag - 11;
             assert!(std::mem::replace(&mut live[slot], false));
             assert_eq!(ADDRS[i].load(SeqCst), ADDRS[start + slot].load(SeqCst));
-            drops.push([7, 5, 1][slot]);
+            drops.push(LABELS[slot]);
         }
+        assert!(live[..classes].iter().all(|remaining| !remaining));
     }
     println!(
         "{{\"report\":{},\"releases\":{:?}}}",
         result.envelope, drops
     );
+    if local {
+        // The selected exit applies its cleanup vector as planned: the local
+        // leaves before the remaining parameter leaves. Never sort `drops`.
+        assert_eq!(drops, LOCAL_RELEASES[..drops.len()], "local release order");
+    }
 }

@@ -11,21 +11,38 @@ struct allocation {
     int live;
 };
 
-static struct allocation allocations[9];
+#if defined(SPX_OBSERVE_LOCAL) && !defined(SPX_OBSERVE_SIZED)
+#error "SPX_OBSERVE_LOCAL requires SPX_OBSERVE_SIZED"
+#endif
+
+/* Each of the three records owns three buffers. Local mode allocates one more
+ * owned buffer directly after each record is constructed. */
+#ifdef SPX_OBSERVE_LOCAL
+#define GROUP_SIZE 4u
+#else
+#define GROUP_SIZE 3u
+#endif
+#define TOTAL_COUNT (3u * GROUP_SIZE)
+
+static struct allocation allocations[TOTAL_COUNT];
 static unsigned allocation_count;
 static unsigned release_count;
-static unsigned released[9];
+static unsigned released[TOTAL_COUNT];
 
-#ifdef SPX_OBSERVE_SIZED
+#if defined(SPX_OBSERVE_LOCAL)
+/* Distinct lengths identify left, right, trailing and the local. */
+static const size_t payload_sizes[GROUP_SIZE] = {4017, 4329, 4665, 4791};
+static const unsigned char payload_bytes[GROUP_SIZE] = {7, 5, 1, 9};
+#elif defined(SPX_OBSERVE_SIZED)
 /* Distinct lengths identify left, right and trailing; each payload is uniform. */
-static const size_t payload_sizes[3] = {4017, 4329, 4665};
-static const unsigned char payload_bytes[3] = {7, 5, 1};
+static const size_t payload_sizes[GROUP_SIZE] = {4017, 4329, 4665};
+static const unsigned char payload_bytes[GROUP_SIZE] = {7, 5, 1};
 #else
-static const size_t payload_sizes[3] = {1, 2, 3};
+static const size_t payload_sizes[GROUP_SIZE] = {1, 2, 3};
 #endif
 
 static int payload_matches(const void *pointer, const struct allocation *found) {
-    const unsigned slot = (unsigned)(found - allocations) % 3;
+    const unsigned slot = (unsigned)(found - allocations) % GROUP_SIZE;
 #ifdef SPX_OBSERVE_SIZED
     const unsigned char *bytes = pointer;
     for (size_t i = 0; i < found->size; ++i)
@@ -40,8 +57,11 @@ static int payload_matches(const void *pointer, const struct allocation *found) 
 static void *observed_malloc(size_t size, const char *caller) {
     void *pointer = malloc(size);
     if (pointer != NULL && strcmp(caller, "spx_bytes_copy") == 0) {
-        if (allocation_count >= 9 || size != payload_sizes[allocation_count % 3]) abort();
-        if (allocation_count % 3 == 0 && release_count != allocation_count) abort();
+        if (allocation_count >= TOTAL_COUNT ||
+            size != payload_sizes[allocation_count % GROUP_SIZE]) abort();
+        /* Earlier groups are fully released; this one has no releases until
+         * all of its buffers, including any local, have been allocated. */
+        if (release_count != allocation_count - allocation_count % GROUP_SIZE) abort();
         for (unsigned i = 0; i < allocation_count; ++i)
             if (allocations[i].live && allocations[i].pointer == pointer) abort();
         allocations[allocation_count++] = (struct allocation){pointer, size, 1};
@@ -55,7 +75,7 @@ static void observed_free(void *pointer, const char *caller) {
         for (unsigned i = 0; i < allocation_count; ++i)
             if (allocations[i].live && allocations[i].pointer == pointer) found = &allocations[i];
         if (strcmp(caller, "spx_bytes_drop") == 0) {
-            if (found == NULL || release_count >= 9) abort();
+            if (found == NULL || release_count >= TOTAL_COUNT) abort();
             if (!payload_matches(pointer, found)) abort();
             released[release_count++] = *(const unsigned char *)pointer;
             found->live = 0;
@@ -84,16 +104,21 @@ int main(void) {
     const struct spx_normalized_status *failure = spx_status_resolve(&context, status);
     if (!failure || strcmp(failure->domain_id, "semaprax.arithmetic.v1") ||
         failure->code != SPX_STATUS_ARITHMETIC_ADD_OVERFLOW || result != -1) return 2;
-    const unsigned count = 3;
+    const unsigned count = GROUP_SIZE;
 #else
     if (status != SPX_STATUS_SUCCESS || result != 82) return 2;
-    const unsigned count = 9;
+    const unsigned count = TOTAL_COUNT;
 #endif
     if (allocation_count != count || release_count != count) return 3;
     for (unsigned i = 0; i < allocation_count; ++i)
         if (allocations[i].live) return 4;
-    /* early return, normal return, and untouched record disposal */
-    const unsigned expected[9] = {7, 1, 5, 7, 5, 1, 1, 5, 7};
+    /* early return (also the overflow order), normal return, and untouched
+     * record disposal */
+#ifdef SPX_OBSERVE_LOCAL
+    const unsigned expected[TOTAL_COUNT] = {7, 9, 1, 5, 7, 5, 9, 1, 9, 1, 5, 7};
+#else
+    const unsigned expected[TOTAL_COUNT] = {7, 1, 5, 7, 5, 1, 1, 5, 7};
+#endif
     for (unsigned i = 0; i < count; ++i)
         if (released[i] != expected[i]) return 5;
     putchar('[');

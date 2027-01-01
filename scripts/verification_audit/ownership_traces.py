@@ -18,6 +18,14 @@ OVERFLOW = b"semaprax.status.v1/semaprax.arithmetic.v1/1"
 def check_case(tools, emitter, work, overflow, prefix=False):
     work.mkdir()
     source = (FIXTURES / ("sized.spx" if tools.sized else "flat_helper.spx")).read_bytes()
+    if tools.local:
+        # Keep the array and the owned copy in distinct allocation classes.
+        local = (b"    let data = [9u8; 5000];\n"
+                 b"    let view = array_as_slice(data);\n"
+                 b"    let extra = bytes_copy(byte_range(view, 0usize, 4791usize));\n")
+        for marker in (b"    let first = consume(", b"    0\n}"):
+            require(source.count(marker) == 1, "local insertion site changed")
+            source = source.replace(marker, local + marker)
     if prefix:
         # Move a whole subtree and make field-ID order differ from both
         # declaration order and destruction order. Only @id strings change.
@@ -55,6 +63,7 @@ def check_case(tools, emitter, work, overflow, prefix=False):
             tools.clang, "-std=c11", level, "-Wall", "-Wextra", "-Werror",
             *(["-DSPX_OBSERVE_OVERFLOW"] if overflow else []),
             *(["-DSPX_OBSERVE_SIZED"] if tools.sized else []),
+            *(["-DSPX_OBSERVE_LOCAL"] if tools.local else []),
             "-I", work, FIXTURES / "observe.c", "-o", executable,
         ], work)
         observed[level] = json.loads(command(level, [executable], work))
@@ -65,12 +74,19 @@ def check_case(tools, emitter, work, overflow, prefix=False):
         probe.append("--overflow")
     if tools.sized:
         probe.append("--sized")
+    if tools.local:
+        probe.append("--local")
     observed["wasm"] = json.loads(command("Node", probe, work))
     require(fixture.read_bytes() == source, "fixture changed during execution")
     expected = SUCCESS[:3] if overflow else SUCCESS
+    if tools.local:
+        expected = [7, 9, 1, 5] if overflow else [7, 9, 1, 5, 7, 5, 9, 1, 9, 1, 5, 7]
     require(all(order == expected for order in observed.values()), f"release mismatch: {observed}")
     if tools.sized:
-        traced = json.loads(command("interpreter observer", [emitter.parent / "observe"], work))
+        observer = [emitter.parent / "observe"]
+        if tools.local:
+            observer.append("--local")
+        traced = json.loads(command("interpreter observer", observer, work))
         outcome = traced["report"]["payload"]["outcome"]
         if overflow:
             require(outcome["kind"] == "failed" and outcome["status"]["code"] == 1 and
@@ -91,9 +107,12 @@ def main():
     for tool in ("compiler", "rlib", "rustc", "clang", "node", "scratch"):
         parser.add_argument("--" + tool, required=True, type=lambda s: Path(s).absolute())
     parser.add_argument("--sized", action="store_true")
+    parser.add_argument("--local", action="store_true", help="trace a fourth owner with --sized")
     tools = parser.parse_args()
+    if tools.local and not tools.sized:
+        parser.error("--local requires --sized")
     require(tools.scratch.is_dir() and not any(tools.scratch.iterdir()), "use empty scratch")
-    inputs = {k: v for k, v in vars(tools).items() if k not in ("scratch", "sized")}
+    inputs = {k: v for k, v in vars(tools).items() if k not in ("scratch", "sized", "local")}
     if tools.sized:
         for name in ("sized.spx", "observe.rs"):
             inputs[name] = FIXTURES / name

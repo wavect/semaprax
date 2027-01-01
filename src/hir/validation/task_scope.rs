@@ -94,6 +94,17 @@ pub(super) fn authenticate(
             let ResolvedExprKind::Place(place) = &argument.kind else {
                 return Err(invalid());
             };
+            // Only a move may name a leaf below its root, and only through
+            // record fields. The path grants nothing: ordinary place
+            // validation still derives the leaf type from the root binding
+            // and applies every move and loan rule to the exact path.
+            let projected = match mode {
+                Capture::Shared => place.projections.is_empty(),
+                Capture::Moved => place
+                    .projections
+                    .iter()
+                    .all(|step| matches!(step, PlaceProjection::Field(_))),
+            };
             if !type_arguments.is_empty()
                 || target.yields.is_some()
                 || *capture.get_or_insert(mode) != mode
@@ -103,9 +114,10 @@ pub(super) fn authenticate(
                 || binding.ownership != OwnershipMode::Value
                 || argument.ty != ty
                 || argument.ownership != ownership
-                || !place.projections.is_empty()
+                || !projected
                 || results.contains_key(&place.root)
-                || (mode == Capture::Moved && !moved.insert(&place.root))
+                || (mode == Capture::Moved
+                    && !moved.insert((&place.root, place.projections.as_slice())))
             {
                 return Err(invalid());
             }
@@ -167,6 +179,8 @@ enum Capture {
     /// `borrow Slice<u8>`: an immutable view. Tasks may repeat or overlap it.
     Shared,
     /// `own Bytes`: the ordinary call takes the owner, so one task names it.
+    /// The owner is a whole binding or one leaf under a record-field path,
+    /// and a scope names each exact `(root, path)` at most once.
     Moved,
 }
 

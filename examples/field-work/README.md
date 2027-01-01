@@ -26,6 +26,14 @@ capture, interrupted refresh, revocation and isolation checks on loopback.
 The earlier sync stage recorded 14 observations and synced eight entries
 in 166 ms. This run used synthetic device storage on macOS.
 
+The [signed-in assignment scenario](#run-the-browser-regression) passed
+in headless Chromium 151.0.7922.34 on macOS arm64 with Node 24.15.0.
+Development compiler `298a5e3e3f99` generated both the Wasm module
+(`a26bd2f10c16`) and dashboard server (`5773ed7af476`). These are
+SHA-256 prefixes of the local test artifacts. The server denied the
+deactivated account. The queued reading 82 survived and synced once
+after reauthorization. All users and data were synthetic (#4163).
+
 A worker records readings without a connection. A bounded outbox keeps
 them on the device until the server confirms each one. A supervisor then
 chooses between competing observations.
@@ -37,7 +45,8 @@ chooses between competing observations.
 | Domain tests | [src/tests.spx](src/tests.spx) |
 | Synthetic workload and test-only device scaffolding | [workload.mjs](workload.mjs), [test-device.mjs](test-device.mjs) |
 | Offline assignment scenario and its test-only host | [assignment-workload.mjs](assignment-workload.mjs), [test-assignments.mjs](test-assignments.mjs) |
-| Synthetic browser driver | [browser.mjs](browser.mjs) |
+| Synthetic browser driver | [browser.mjs](browser.mjs), [assignment assertions](browser-assignments-test.mjs) |
+| Browser snapshot transport and storage for the test | [bounded reads](browser-fetch.mjs), [local storage](browser-assignments.mjs) |
 
 The Wasm package, its JavaScript bindings, the Swift and Kotlin bindings
 and the dashboard site are generated. Keep them outside the checkout.
@@ -108,6 +117,24 @@ row to 85. After reload, an offline attempt and a stale choice leave the
 queue intact. Choosing to keep both moves 80 behind the pending 81.
 The next successful sync leaves 85, 81 and 80 on the server. The dashboard
 shows the corrected and original readings for review.
+
+The [assignment scenario](browser-assignments-test.mjs) reopens the signed-in
+worker's two team assignments and the outbox in local storage. With the
+network disabled, it selects **Read meter** by title and records 82. A
+different identity cannot reopen the record. An unknown assignment
+cannot be captured. An interrupted write leaves the snapshot unchanged.
+A supervisor deactivates the worker. HTTP 401 holds the snapshot across
+reload, hiding titles and blocking capture while preserving the queued reading. After an authorized
+refresh and a failed offline sync, reconnecting delivers sequence 3 once.
+The three earlier readings remain unchanged.
+
+This check runs with the generated Wasm domain and the loopback dashboard
+server. Three same-origin reads use the signed-in session and its pin.
+The browser host caps each response at 256 KiB and the snapshot at 64 KiB.
+Only the interrupted storage write is simulated in this scenario. The
+server ends the worker session. Reactivating the worker and signing in
+again leave the hold in place until the next successful refresh.
+Reloads happen online. Offline cold start remains untested.
 
 A separate scripted receiver checks a full offline queue, partial sync,
 reload and a damaged record. Both cases use synthetic data. Use freshly
@@ -254,8 +281,8 @@ supervisors and workers. Supervisors create assignments and devices.
   reads behind a refresh are not one server transaction.
 - If storing a hold is interrupted, a restart shows the earlier snapshot until
   the next contact. The stored titles are not encrypted or erased by a hold.
-- Only the Node workload uses the snapshot. The browser regression and mobile
-  recipe do not, and there is no screen for it.
+- The Node and Chromium tests use the snapshot. The mobile recipe does
+  not include it and there is no capture screen.
 - An observation carries a number and a condition, without text or photos.
 - There is no packaged client or capture UI that signs in and syncs. The
   JavaScript device code is synthetic test scaffolding, not an application.

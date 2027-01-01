@@ -17,15 +17,22 @@ struct Task {
 }
 
 impl Task {
-    /// The names this task reads, in argument order.
+    /// The names this task reads, in argument order. A field path reads its
+    /// base variable; the span covers the whole argument.
     fn reads(&self) -> impl Iterator<Item = (&str, Span)> {
         let args = match &self.call.kind {
             ExprKind::Call { args, .. } => args.as_slice(),
             _ => &[],
         };
-        args.iter().filter_map(|arg| match &arg.kind {
-            ExprKind::Var(name) => Some((name.as_str(), arg.span)),
-            _ => None,
+        args.iter().filter_map(|arg| {
+            let mut root = arg;
+            while let ExprKind::Project { base, .. } = &root.kind {
+                root = base;
+            }
+            match &root.kind {
+                ExprKind::Var(name) => Some((name.as_str(), arg.span)),
+                _ => None,
+            }
         })
     }
 }
@@ -189,10 +196,42 @@ impl Parser {
             _ => return Err(self.task_argument_error()),
         };
         self.bump();
-        Ok(Expr {
+        let argument = Expr {
             kind,
             span: token.span,
-        })
+        };
+        if matches!(argument.kind, ExprKind::Var(_)) && self.at_task_field_path() {
+            return self.task_field_path(argument);
+        }
+        Ok(argument)
+    }
+
+    /// Whether `.field` steps alone lead from the cursor to the end of the
+    /// argument. Anything else leaves the cursor at the first dot, where the
+    /// caller refuses the argument.
+    fn at_task_field_path(&self) -> bool {
+        let kind = |at: usize| self.tokens.get(at).map(|token| &token.kind);
+        let mut at = self.cursor;
+        while kind(at) == Some(&TokenKind::Dot)
+            && matches!(kind(at + 1), Some(TokenKind::Ident(field)) if field != "vec_of")
+        {
+            at += 2;
+        }
+        at > self.cursor && matches!(kind(at), Some(TokenKind::Comma | TokenKind::RParen))
+    }
+
+    /// The path `at_task_field_path` admitted. Each step nests one level, so it
+    /// counts toward the source nesting bound as an ordinary projection does.
+    fn task_field_path(&mut self, mut path: Expr) -> Result<Expr, Diagnostic> {
+        let outer = std::mem::take(&mut self.levels.height);
+        while self.at(&TokenKind::Dot) {
+            self.raise(1)?;
+            self.bump();
+            let (field, field_span) = self.ident("field name after `.`")?;
+            path = self.field_read(path, field, field_span);
+        }
+        self.levels.height = self.levels.height.max(outer);
+        Ok(path)
     }
 
     /// Every dependency on a task of this scope must name an earlier one. Any
@@ -221,8 +260,10 @@ impl Parser {
     }
 
     fn task_argument_error(&self) -> Diagnostic {
-        self.task_error_here("a task argument must be a scalar literal or a variable name")
-            .with_help("bind any other value with `let` before the tasks scope and pass its name")
+        self.task_error_here(
+            "a task argument must be a scalar literal, a variable name or an owned byte field path",
+        )
+        .with_help("bind any other value with `let` before the tasks scope and pass its name")
     }
 
     fn task_error_here(&self, message: impl Into<String>) -> Diagnostic {
@@ -334,6 +375,92 @@ mod tests {
             let error = parse(body).unwrap_err();
             assert_eq!(error.code, "SPX-P199", "{body}: {}", error.message);
             assert!(error.message.contains(message), "{body}: {}", error.message);
+        }
+    }
+
+    #[test]
+    fn field_paths_are_projections_of_a_name() {
+        let program = parse("tasks { let a = g(pair.left.size, 1); join a }").unwrap();
+        let ExprKind::Block { tail, .. } = &program.functions.last().unwrap().body.kind else {
+            panic!("body block")
+        };
+        let ExprKind::Block { statements, .. } = &tail.kind else {
+            panic!("tasks block")
+        };
+        let Statement::Let { value, .. } = &statements[0] else {
+            panic!("task")
+        };
+        let ExprKind::Call { args, .. } = &value.kind else {
+            panic!("call")
+        };
+        let ExprKind::Project { base, field, .. } = &args[0].kind else {
+            panic!("outer field")
+        };
+        assert_eq!(field, "size");
+        let ExprKind::Project { base, field, .. } = &base.kind else {
+            panic!("inner field")
+        };
+        assert_eq!(field, "left");
+        assert!(matches!(&base.kind, ExprKind::Var(name) if name == "pair"));
+        assert_eq!(
+            args[0].span.end - args[0].span.start,
+            "pair.left.size".len()
+        );
+    }
+
+    #[test]
+    fn field_paths_depend_on_their_base_task() {
+        assert!(parse("tasks { let a = f(1); let b = f(a.x.y); join b }").is_ok());
+        for (body, message) in [
+            ("tasks { let a = f(a.x); join a }", "depends on itself"),
+            (
+                "tasks { let a = f(b.x); let b = f(c.x.y); let c = f(a.x); join c }",
+                "dependency cycle",
+            ),
+            (
+                "tasks { let a = f(b.x.y); let b = f(1); join a }",
+                "before it is declared",
+            ),
+        ] {
+            let error = parse(body).unwrap_err();
+            assert_eq!(error.code, "SPX-P199", "{body}: {}", error.message);
+            assert!(error.message.contains(message), "{body}: {}", error.message);
+        }
+    }
+
+    #[test]
+    fn other_postfix_arguments_are_refused_where_they_leave_the_name() {
+        for (argument, offset) in [
+            ("x.y()", 1),
+            ("x.y.z(1)", 1),
+            ("x.y[0]", 1),
+            ("x.y + 1", 1),
+            ("x.y?", 1),
+            ("x.", 1),
+            ("x..y", 1),
+            ("x.vec_of", 1),
+            ("x[0]", 1),
+            ("true.y", 4),
+            ("(x).y", 0),
+        ] {
+            let error = parse(&format!("tasks {{ let a = f({argument}); join a }}")).unwrap_err();
+            let plain = parse("tasks { let a = f(+); join a }").unwrap_err();
+            assert_eq!(error.code, "SPX-P199", "{argument}: {}", error.message);
+            assert_eq!(error.message, plain.message, "{argument}");
+            let (at, start) = (error.span.unwrap().start, plain.span.unwrap().start);
+            assert_eq!(at, start + offset, "{argument}");
+        }
+    }
+
+    #[test]
+    fn field_path_depth_is_bounded() {
+        let scope = |fields: usize| {
+            let path = ".x".repeat(fields);
+            format!("tasks {{ let a = f(row{path}); join a }}")
+        };
+        assert!(parse(&scope(100)).is_ok());
+        for fields in [128, 300, 5_000] {
+            assert_eq!(parse(&scope(fields)).unwrap_err().code, "SPX-P207");
         }
     }
 

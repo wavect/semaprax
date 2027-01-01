@@ -124,13 +124,41 @@ formatting, including three distinct array roots, exact range bounds,
 status sources and cleanup paths. They reject changed wire data, stale
 input, forged loans and reversed cleanup actions.
 
+## Failure with a live local
+
+Add `--sized --local` to the trace command. The driver inserts a local
+copy of 4791 bytes with label 9 in both `settle` and `discard`. The
+observer can now distinguish that allocation from all three parameter
+leaves. The copy uses a range of a larger array to keep their allocation
+sizes distinct. A 13-byte zeroed local first exposed the defect. With
+compiler `73425dce98c4` the interpreter released the parameter leaves in
+order 7, 5, 1 after the failed call. The same small control now gives
+7, 1, 5 and retains arithmetic status 1.
+
+The [four-buffer trace](ownership-local-macos.json) with development
+compiler `298a5e3e3f99` records these orders for the interpreter,
+Clang at both optimization levels and Node Wasm on macOS arm64. Moving
+the entire left subtree gives the same labels.
+
+| Path | Release order | Outcome |
+| --- | --- | --- |
+| Early return | 7, 9, 1, 5 | 7 |
+| Normal return | 7, 5, 9, 1 | 75 |
+| Whole discard | 9, 1, 5, 7 | 0 |
+| Overflow in the first callee | 7, 9, 1, 5 | Arithmetic status 1 |
+
+The main result is the sum of the three successful calls, 82. The
+failure run stops at the first call. The ordinary local must still be
+live when its block's plan runs. This check covers root blocks without
+postconditions. Nested block locals and staged temporaries are untested.
+
 ## Limits
 
 - The graph gives planned cleanup order. The original workload checks
   results and bounds on live Wasm entries. The separate trace above
   observes individual native and Wasm releases. The sized observer covers
-  ordinary parameter leaves. A live owned local at failure is a separate
-  case tracked in #4162.
+  ordinary parameter leaves and the separate local mode covers one
+  additional root-block buffer (#4162).
 - The fixtures use `Bytes` because reading a `string` field copies it and
   native and Wasm builds refuse `resource` values.
 - Variants, generic collections, loops, reinitialization and cross-package

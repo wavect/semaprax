@@ -152,6 +152,9 @@ impl Evaluator<'_> {
         let mut frame = Environment::from(values);
         frame.slot_function = Some(function as *const ResolvedFunction as usize);
         frame.control = lexical_control::frame_control(function)?;
+        if byte_parameters::eligible(function) {
+            frame.byte_cleanup_owner = Some(function.id.clone());
+        }
         frame.self_tail.clone_from(sites);
         if let Err(failure) = self.semantic_charge() {
             self.settle_execution_boundary(

@@ -3962,6 +3962,7 @@ fn normalize_byte_range(code: u32) -> NormalizedStatus {
 struct Environment {
     // Innermost failing operation of this frame, before parent expressions unwind.
     failed_operation: Option<hir::ExpressionId>,
+    byte_cleanup_owner: Option<hir::DeclarationId>,
     self_tail: call_frame::SelfTailSites,
     slot_function: Option<usize>,
     slot_views: bool,
@@ -3975,6 +3976,7 @@ impl From<Vec<(ValueId, Value)>> for Environment {
         let slots = binding_slots::BindingSlots::new(&bindings);
         Self {
             failed_operation: None,
+            byte_cleanup_owner: None,
             self_tail: None,
             slot_function: None,
             slot_views: false,

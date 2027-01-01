@@ -74,7 +74,16 @@ pub(super) fn append(
                         // An outer input with an i64 result is a capture. Stages
                         // of the owned chain keep their `transfer` fact: the
                         // first two return Bytes, the last reads a sibling.
-                        let outer = place.projections.is_empty()
+                        // A projected capture is an owned leaf reached
+                        // through record fields only; a view is never
+                        // projected.
+                        let admitted = place.projections.is_empty()
+                            || (argument.ty == hir::ResolvedType::Bytes
+                                && place
+                                    .projections
+                                    .iter()
+                                    .all(|step| matches!(step, hir::PlaceProjection::Field(_))));
+                        let outer = admitted
                             && value.ty == hir::ResolvedType::I64
                             && !earlier.contains(&place.root);
                         if outer
@@ -118,11 +127,29 @@ fn append_capture(
     let owned = argument.ty == hir::ResolvedType::Bytes;
     write!(
         output,
-        ",\"capture\":{{\"mode\":{},\"source\":{},\"argument\":0,\"span\":[{},{}]",
+        ",\"capture\":{{\"mode\":{},\"source\":{}",
         quote_json(if owned { "own" } else { "borrow" }),
         quote_json(place.root.as_str()),
-        argument.span.start,
-        argument.span.end
+    )
+    .unwrap();
+    // Only a projected move carries the path: the stable field declaration
+    // IDs from `source` to the moved leaf, in order. A whole capture keeps
+    // its earlier bytes.
+    if !place.projections.is_empty() {
+        output.write_str(",\"projections\":[").unwrap();
+        let mut separator = "";
+        for step in &place.projections {
+            if let hir::PlaceProjection::Field(field) = step {
+                write!(output, "{separator}{}", quote_json(field.as_str())).unwrap();
+                separator = ",";
+            }
+        }
+        output.write_char(']').unwrap();
+    }
+    write!(
+        output,
+        ",\"argument\":0,\"span\":[{},{}]",
+        argument.span.start, argument.span.end
     )
     .unwrap();
     let call = quote_json(call.id.as_str());

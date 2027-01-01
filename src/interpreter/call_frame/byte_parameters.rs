@@ -1,6 +1,6 @@
 //! Nonlexical terminal cleanup of ordinary byte-owning record parameters.
-//! The body has already released its block locals. Only a complete action
-//! vector that still lives in this frame can be executed at this point.
+//! Execute a complete vector while its values are still available, either
+//! before root block truncation or at the parameter-only call boundary.
 use super::*;
 use crate::cleanup_plan::{ExitContinuation, FinalizeAction, StatusLane, StorageId};
 
@@ -10,23 +10,70 @@ pub(super) enum Exit<'a> {
     Contract(&'a hir::ExpressionId),
 }
 
+pub(super) fn eligible(function: &ResolvedFunction) -> bool {
+    let plan = &function.cleanup_plan;
+    plan.lexical_control.is_none()
+        && !plan.entry_state.live_owned_parameters.is_empty()
+        && hir::is_scalar_resolved_type(&function.return_type)
+        && function.yields.is_none()
+        && function.params.iter().any(|p| {
+            p.ownership == hir::OwnershipMode::Own && matches!(p.ty, ResolvedType::Nominal { .. })
+        })
+}
+
+impl Evaluator<'_> {
+    pub(in crate::interpreter) fn settle_byte_block(
+        &self,
+        block: &ResolvedExpr,
+        frame: &mut Environment,
+        base: usize,
+        outcome: &Result<Value, Flow>,
+    ) -> Result<(), Flow> {
+        let Some(owner) = &frame.byte_cleanup_owner else {
+            return Ok(());
+        };
+        let Some(function) = self.admitted.get(owner.as_str()) else {
+            return Ok(());
+        };
+        if block.id != function.body.id
+            || frame.slot_function != Some(function as *const ResolvedFunction as usize)
+        {
+            return Ok(());
+        }
+        // A commit cannot precede postconditions. A selected failure is
+        // sticky. After truncation the call boundary cannot execute a vector
+        // that named one of these locals a second time.
+        match outcome {
+            Ok(_) if function.ensures.is_empty() => {
+                settle_at(function, frame, Exit::Commit, Some(base))?;
+            }
+            Err(Flow::Failure(_)) => {
+                let _ = settle_at(function, frame, Exit::Operation, Some(base));
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+}
+
 pub(super) fn settle(
     function: &ResolvedFunction,
     frame: &mut Environment,
     exit: Exit<'_>,
 ) -> Result<(), Flow> {
-    let plan = &function.cleanup_plan;
-    if plan.lexical_control.is_some()
-        || plan.entry_state.live_owned_parameters.is_empty()
-        || !hir::is_scalar_resolved_type(&function.return_type)
-        || function.yields.is_some()
-        || !function.params.iter().any(|p| {
-            p.ownership == hir::OwnershipMode::Own && matches!(p.ty, ResolvedType::Nominal { .. })
-        })
-    {
+    if frame.byte_cleanup_owner.is_none() {
         return Ok(());
     }
+    settle_at(function, frame, exit, None)
+}
 
+fn settle_at(
+    function: &ResolvedFunction,
+    frame: &mut Environment,
+    exit: Exit<'_>,
+    local_base: Option<usize>,
+) -> Result<(), Flow> {
+    let plan = &function.cleanup_plan;
     // Every call has its own frame. For a failed call it is the caller's call
     // expression that selects its exit, even when the fault detail names an
     // arithmetic operation inside the callee.
@@ -73,9 +120,17 @@ pub(super) fn settle(
         return Ok(());
     };
     let actions = &target.finalize_in_order;
+    if let Some(base) = local_base {
+        if !actions.iter().any(|action| {
+            matches!(&action.source.storage, StorageId::Value(root)
+                if frame.position(root).is_some_and(|index| index >= base))
+        }) {
+            return Ok(());
+        }
+    }
     if actions
         .iter()
-        .all(|action| available(function, frame, action))
+        .all(|action| available(function, frame, action, local_base))
     {
         // The preflight excludes fused and partition storage, and ensures
         // every live record on each path is uniquely held. Moved ancestors
@@ -85,16 +140,24 @@ pub(super) fn settle(
     Ok(())
 }
 
-fn available(function: &ResolvedFunction, frame: &Environment, action: &FinalizeAction) -> bool {
+fn available(
+    function: &ResolvedFunction,
+    frame: &Environment,
+    action: &FinalizeAction,
+    local_base: Option<usize>,
+) -> bool {
     let StorageId::Value(root) = &action.source.storage else {
         return false;
     };
     if action.active_case.is_some()
         || action.lifecycle_id.as_str() != crate::cleanup::BYTES_DROP_LIFECYCLE_ID
-        || !function
+        || !(local_base.is_some_and(|base| {
+            action.source.projections.is_empty()
+                && frame.position(root).is_some_and(|index| index >= base)
+        }) || function
             .params
             .iter()
-            .any(|p| p.id == *root && p.ownership == hir::OwnershipMode::Own)
+            .any(|p| p.id == *root && p.ownership == hir::OwnershipMode::Own))
     {
         return false;
     }

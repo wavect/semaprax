@@ -3,6 +3,7 @@
 // It uses an installed Playwright, never downloads one, and stays on loopback.
 // Every screen and decision under test is generated from .spx source.
 import assert from "node:assert/strict";
+import { assignmentScenario } from "./browser-assignments-test.mjs";
 import { createHash } from "node:crypto";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:http";
@@ -68,8 +69,8 @@ async function dashboard(browser) {
     for (const name of ["ana", "ben"])
       device[name] = await create(lead, "device", { label: name + " device", member_id: Number(ids[name]), team: 1 });
 
-    const signIn = async name => {
-      const page = watch(await (await browser.newContext()).newPage(), name);
+    const signIn = async (name, existing) => {
+      const page = watch(await (existing ?? await browser.newContext()).newPage(), name);
       await page.goto(desk.url + "/");
       await page.getByLabel("email", { exact: true }).fill(email(name));
       await page.getByLabel("password", { exact: true }).fill(password(email(name)));
@@ -334,6 +335,13 @@ async function dashboard(browser) {
     await open(north, "observation/" + rows[0].id, "Reading 85");
     await open(north, "observation/" + rows[2].id, "Reading 80");
     await open(north, "assignment/" + meter, "Conflict: choose one observation");
+    const activate = async active => {
+      const reply = await desk.put(lead, "/api/member/" + member,
+        { email: email("ana"), active, admin: false, supervisor: false, team: 1 });
+      assert.equal(reply.status, 200, reply.text);
+    };
+    await assignmentScenario({ page, context, reload, call, record, stored, meter,
+      activate, signIn: () => signIn("ana", context) });
   } finally {
     await desk?.stop();
     rmSync(root, { recursive: true, force: true });
@@ -344,7 +352,8 @@ async function dashboard(browser) {
 function asset(path) {
   if (path === "/queue-test") return { type: "text/html", body: "<!doctype html><title>Queue test</title>" };
   const name = /^\/web\/([a-z.]+\.(?:js|wasm))$/.exec(path)?.[1];
-  const file = name ? join(web, name) : path === "/test-device.mjs" ? new URL("./test-device.mjs", import.meta.url) : null;
+  const modules = ["/test-device.mjs", "/test-assignments.mjs", "/browser-assignments.mjs", "/browser-fetch.mjs"];
+  const file = name ? join(web, name) : modules.includes(path) ? new URL("." + path, import.meta.url) : null;
   if (!file || !existsSync(file)) return null;
   return { type: name?.endsWith(".wasm") ? "application/wasm" : "text/javascript", body: readFileSync(file) };
 }
@@ -383,7 +392,21 @@ async function openQueue(live) {
     submit: async () => { try { return (await fetch("/receive", { method: "POST" })).status; } catch { return 0; } },
     lookup: async () => ({ status: 0, row: null }),
   };
+  let assignments;
+  if (live) {
+    const { openBrowserAssignments } = await import("/browser-assignments.mjs");
+    assignments = openBrowserAssignments(functions, queue, {
+      device: BigInt(device), member: BigInt(member), team: 1n,
+    });
+  }
   globalThis.queue = {
+    ...(live && {
+      refresh: () => assignments.refresh(),
+      list: () => assignments.list(),
+      captureAssignment: (id, reading) => assignments.capture(id, reading),
+      mismatch: () => assignments.mismatch(),
+      interrupt: () => assignments.interrupt(),
+    }),
     capture: (reading, team = 1) => queue.capture({ assignment: BigInt(assignment), team: BigInt(team), reading: BigInt(reading), condition: 1n }),
     readings: () => queue.pending().map(item => Number(item.reading)),
     waiting: () => queue.pending().map(item => [Number(item.sequence), Number(item.reading)]),

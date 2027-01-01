@@ -8,9 +8,10 @@
 // Stdout is a JSON array: the first payload byte of each drop, in run order.
 // Any mismatch throws, so the process exits nonzero without that output.
 //
-// Usage: observe.mjs [--overflow] [--sized]
+// Usage: observe.mjs [--overflow] [--sized [--local]]
 // --overflow expects the callee to fail after the first transfer.
 // --sized expects the fixture variant whose leaves are uniquely sized copies.
+// --local also expects one owned local, allocated after each envelope (#4162).
 //
 // Limits: this sees host calls made by Wasm in Node. It does not observe the
 // interpreter or native targets, other failure paths or other programs.
@@ -23,15 +24,23 @@ const overflow = flags[0] === "--overflow";
 if (overflow) flags.shift();
 const sized = flags[0] === "--sized";
 if (sized) flags.shift();
+const local = sized && flags[0] === "--local";
+if (local) flags.shift();
 require(flags.length === 0, `unexpected arguments ${JSON.stringify(flags)}`);
 
 // make() allocates left, right, trailing. Cleanup runs in reverse order, after
-// any leaf that settle() has already transferred to consume().
+// any leaf that settle() has already transferred to consume(). With --local the
+// caller of make() then allocates 9s, which drop before its remaining leaves.
+const SIZES = [[7, 4017], [5, 4329], [1, 4665], ...(local ? [[9, 4791]] : [])];
 const ALLOCATED = sized
-  ? [[7, 4017], [5, 4329], [1, 4665]].map(([byte, length]) => Array(length).fill(byte))
+  ? SIZES.map(([byte, length]) => Array(length).fill(byte))
   : [[7], [5, 6], [1, 2, 3]];
 const LONGEST = Math.max(...ALLOCATED.map(payload => payload.length));
-const CALLS = [
+const CALLS = local ? [
+  ["early return", [7, 9, 1, 5]],
+  ["normal return", [7, 5, 9, 1]],
+  ["discard", [9, 1, 5, 7]],
+] : [
   ["early return", [7, 1, 5]],
   ["normal return", [7, 5, 1]],
   ["discard", [1, 5, 7]],
@@ -142,7 +151,7 @@ if (overflow) {
 }
 require(live.size === 0, `${live.size} owners were never dropped`);
 
-// Each call must settle its own three leaves before the next one allocates.
+// Each call must settle every owner it allocated before the next one allocates.
 const expected = (overflow ? CALLS.slice(0, 1) : CALLS).flatMap(([call, order]) => [
   ...ALLOCATED.map(payload => ({ call, kind: "allocate", payload })),
   ...order.map(first => ({

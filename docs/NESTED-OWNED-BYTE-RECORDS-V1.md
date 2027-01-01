@@ -188,7 +188,11 @@ failure.
 
 For ordinary byte record parameters with scalar results, the interpreter
 can execute a terminal plan after the body exits if every action refers to
-a parameter byte leaf. It checks the entire vector first. A moved prefix
+a parameter byte leaf. If the plan also names an ordinary local
+`Bytes` binding, the interpreter can execute the complete vector in the
+root block on operation failure or on success without postconditions.
+The local must still be live when the plan runs.
+It checks the entire vector first. A moved prefix
 has no remaining payload. A failed operation selects its own frame's exit,
 so an error in a callee selects the caller's call site on propagation.
 The [observed releases](../scripts/verification_audit/OWNERSHIP-WORKLOAD.md#interpreter-release-order)

@@ -1,3 +1,17 @@
+## Offline assignments
+
+- [Check assignment recovery in Chromium](examples/field-work/README.md#run-the-browser-regression)
+  after an interrupted write and account deactivation. The signed-in
+  browser test keeps an offline reading through reauthorization (#4163).
+
+## Task captures and cleanup
+
+- [Move two byte fields from one record](docs/TASK-SCOPES-V1.md#whole-byte-owners-and-immutable-views)
+  into separate tasks. The graph identifies the full path of each move
+  and duplicate moves point to both arguments (#4146).
+- [Release an owned local before the remaining parameter fields](scripts/verification_audit/OWNERSHIP-WORKLOAD.md#failure-with-a-live-local)
+  on checked interpreter failure in the root block (#4162).
+
 ## Nested byte owners
 
 - [Observe the order of buffer releases](scripts/verification_audit/OWNERSHIP-WORKLOAD.md#interpreter-release-order)

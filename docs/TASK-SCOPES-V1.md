@@ -30,7 +30,8 @@ module app.main;
 A scope is an expression with 1 to 32 immutable, unannotated bindings
 and one final `join name`. Each initializer is a direct, monomorphic
 call with 0 to 8 arguments. An argument is a scalar literal, a variable
-in scope or an earlier task result. Bind negative values, nested calls
+in scope, an earlier task result or an owned byte field as described
+[below](#whole-byte-owners-and-immutable-views). Bind negative values, nested calls
 and other computations before the scope. For scalar scopes, multiple reads of one result
 are allowed. A result becomes available only after its call succeeds.
 The joined name must belong to this scope. No task handle is exposed.
@@ -49,6 +50,7 @@ condition could be mistaken for a block delimiter.
 | `SPX-T202` | Unknown input or use of a task name outside its scope |
 | `SPX-T209` | Shadowing an enclosing binding |
 | `SPX-T398` | Inadmissible task target or signature |
+| `SPX-T399` | A repeated move of the same owner or a mix of moved owners and shared views |
 | `SPX-H006` | Inconsistent task markers, dependencies or targets in supplied HIR |
 
 ## Execution
@@ -181,7 +183,8 @@ See the [measurements and forced interleavings](../benchmarks/native-split-v1/RE
 
 In a pure scalar-result scope a task may instead call a monomorphic
 `fn(view: borrow Slice<u8>) -> i64` or `fn(input: own Bytes) -> i64`.
-Pass one whole outer binding. A call may borrow the same immutable view
+Pass one whole outer binding or move a `Bytes` field out of an owned byte
+record. A call may borrow the same immutable view
 as another task, including overlapping ranges. A move consumes its owner
 once at the ordinary checked call boundary. A scope cannot mix these
 two modes. By-value scalar tasks may use the resulting integers.
@@ -199,6 +202,20 @@ tasks {
 }
 ```
 
+For example, the [nested record test](../tests/language/printing_web/task_captures.rs)
+moves two leaves out of one `Envelope`. The caller retains the trailing
+buffer. Each leaf has a different field path even though both end in
+`payload`. Moving either leaf a second time is an error.
+
+```spx
+tasks {
+    let a = consume(packet.left.payload);
+    let b = consume(packet.right.payload);
+    let c = combine(a, b);
+    join c
+}
+```
+
 The interpreter, native and Web backends run these calls synchronously in
 declaration order. No worker holds the owner's storage. The existing loan
 plan and cleanup plan remain authoritative. A call finishes before the
@@ -208,7 +225,10 @@ An exclusive mutable view, local future, closure or host handle does not
 gain task admission through this rule.
 
 Graph and agent context expose `capture.source`, the argument span, mode
-and argument number. An owner names the exact call commit and callee
+and argument number. For a projected move, `capture.projections` lists
+the stable field IDs in order from that root to the leaf. The pair of
+root and path identifies the owner. A whole binding omits the path.
+An owner names the exact call commit and callee
 cleanup plan. A shared capture names the point after the call as the end of
 the argument borrow. An outer view may remain live for later reads. No
 extra cleanup or release is inferred from capture order.

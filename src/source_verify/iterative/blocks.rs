@@ -200,6 +200,9 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                             !self.scopes[block_scope].bindings.contains_key(name)
                                 && type_arguments.is_empty()
                                 && args.len() <= 8
+                                && !args.iter().any(|arg| {
+                                    matches!(arg.kind, crate::ast::ExprKind::Project { .. })
+                                })
                                 && self.functions.get(name.as_str()).is_some_and(|target| {
                                     let f = target.payload();
                                     f.type_parameters.is_empty()
@@ -223,7 +226,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         self.diagnostics.push(error(
                             self.program,
                             "SPX-T398",
-                            "a task requires a pure monomorphic scalar call, a pure `fn(borrow Slice<u8>) -> i64` or `fn(own Bytes) -> i64` call on one whole outer binding, a stage of a linear three-call owned Bytes pipeline or a row of an all-HTTP scope of `fn() -> bool` calls",
+                            "a task requires a pure monomorphic scalar call, a pure `fn(borrow Slice<u8>) -> i64` or `fn(own Bytes) -> i64` call on one outer binding (including an owned byte field for a move), a stage of a linear three-call owned Bytes pipeline or a row of an all-HTTP scope of `fn() -> bool` calls",
                             value.span,
                         ));
                     }

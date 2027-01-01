@@ -41,7 +41,12 @@ fault 8.
 
 ## Scanning supplied chunks
 
-Status: source implementation; its tests have not been run yet.
+The package tests cover a start tag split across chunks, namespace and
+attribute selection, stopping before a malformed end tag, continuing into
+that error and completing a document at its exact limits. They passed on the
+interpreter, native C11 and Core Wasm ([#4103](https://github.com/wavect/semaprax/issues/4103)).
+The [worksheet example](../../examples/worksheet-scan/) supplies chunks from
+a ZIP entry and keeps prefix results separate from verified completion.
 
 A scan reads a document in chunks and selects elements by expanded name. It can
 stop after the first matches without reading the rest. It applies the same

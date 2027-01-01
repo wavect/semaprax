@@ -1,5 +1,7 @@
 module std.list.tests;
 use type @id("std.list.expansion") from std.list as Expansion;
+use function @id("std.list.expand") from std.list as expand;
+use function @id("std.list.sample_bounded") from std.list as sample_bounded;
 use function @id("std.list.flat_map") from std.list as flat_map;
 use function @id("std.list.take_flat_map") from std.list as take_flat_map;
 use function @id("std.list.sample_table_valid") from std.list as sample_table_valid;
@@ -114,7 +116,7 @@ fn main() -> i64
     let inferred_count = accumulate(classify(range(0, 5), even), 0, count_true);
     let flag_order = accumulate<bool, i64>(classify<i64, bool>(range(0, 5), even), 3, append_flag);
     let no_flags = accumulate(classify(range(2, 2), even), 7, count_true);
-    if group_cases() && calibration() == 0 && stopped_correctly && bounded && selected && ordered == 246 && empty == 8 && reversed == 9 && signed == -2099 && top == 9223372036854775806 && direct_empty == 8 && direct_reversed == 9 && direct_signed == -2099 && direct_order == 3123 && direct_top == 9223372036854775806 && explicit_count == 13 && inferred_count == 3 && flag_order == 310101 && no_flags == 7 { 0 } else { 1 }
+    if helper_cases() && group_cases() && calibration() == 0 && stopped_correctly && bounded && selected && ordered == 246 && empty == 8 && reversed == 9 && signed == -2099 && top == 9223372036854775806 && direct_empty == 8 && direct_reversed == 9 && direct_signed == -2099 && direct_order == 3123 && direct_top == 9223372036854775806 && explicit_count == 13 && inferred_count == 3 && flag_order == 310101 && no_flags == 7 { 0 } else { 1 }
 }
 
 // A downstream calibration consumer validates once and keeps both vectors.
@@ -158,6 +160,23 @@ fn group_width(value: i64, remaining: usize) -> i64
 fn group_item(value: i64, index: usize) -> i64
 {
     if value > 100 { i64_from_usize(index) } else { value * 10 + i64_from_usize(index) }
+}
+
+// Call the two shared helpers directly, not only through their wrappers.
+@id("std.list.tests.helper_cases")
+fn helper_cases() -> bool
+{
+    let ends = sample_bounded(-1000000000000000000000000000000.0) && sample_bounded(1000000000000000000000000000000.0);
+    let outside = sample_bounded(-1000000000000001000000000000000.0) || sample_bounded(1000000000000001000000000000000.0);
+    let special = sample_bounded(0.0 / 0.0) || sample_bounded(1.0 / 0.0) || sample_bounded(-1.0 / 0.0);
+    let source = vec_of<i64>(1, 0, 2, 0);
+    let whole = expand(source, 3usize, false, group_width, group_item);
+    let prefix = expand(source, 2usize, true, group_width, group_item);
+    let refused = expand(source, 2usize, false, group_width, group_item);
+    let complete = whole.status == 0 && whole.visited == 4usize && whole.emitted == 3usize && vec_len<i64>(whole.values) == 3usize && vec_get<i64>(whole.values, 0usize) == 10 && vec_get<i64>(whole.values, 1usize) == 20 && vec_get<i64>(whole.values, 2usize) == 21;
+    let clipped = prefix.status == 1 && prefix.visited == 3usize && prefix.emitted == 2usize && vec_len<i64>(prefix.values) == 2usize && vec_get<i64>(prefix.values, 0usize) == 10 && vec_get<i64>(prefix.values, 1usize) == 20;
+    let exhausted = refused.status == 2 && refused.visited == 3usize && refused.emitted == 1usize && vec_len<i64>(refused.values) == 0usize;
+    ends && !outside && !special && complete && clipped && exhausted
 }
 
 @id("std.list.tests.group_cases")

@@ -1,6 +1,7 @@
 module std.xml.tests;
 use type @id("std.xml.content") from std.xml as Content;
 use type @id("std.xml.limits") from std.xml as Limits;
+use type @id("std.xml.scan-limits") from std.xml as ScanLimits;
 use type @id("std.xml.tree") from std.xml as Tree;
 use function @id("std.xml.attribute-count") from std.xml as attribute_count;
 use function @id("std.xml.attribute-local") from std.xml as attribute_local;
@@ -22,6 +23,21 @@ use function @id("std.xml.parse") from std.xml as parse;
 use function @id("std.xml.parse-fault") from std.xml as parse_fault;
 use function @id("std.xml.read-attribute") from std.xml as read_attribute;
 use function @id("std.xml.read-text") from std.xml as read_text;
+use function @id("std.xml.scan-attribute-is") from std.xml as scan_attribute_is;
+use function @id("std.xml.scan-default-limits") from std.xml as scan_default_limits;
+use function @id("std.xml.scan-element") from std.xml as scan_element;
+use function @id("std.xml.scan-element-byte") from std.xml as scan_element_byte;
+use function @id("std.xml.scan-element-size") from std.xml as scan_element_size;
+use function @id("std.xml.scan-fault") from std.xml as scan_fault;
+use function @id("std.xml.scan-finish") from std.xml as scan_finish;
+use function @id("std.xml.scan-matches") from std.xml as scan_matches;
+use function @id("std.xml.scan-next") from std.xml as scan_next;
+use function @id("std.xml.scan-offset") from std.xml as scan_offset;
+use function @id("std.xml.scan-open") from std.xml as scan_open;
+use function @id("std.xml.scan-retained") from std.xml as scan_retained;
+use function @id("std.xml.scan-status") from std.xml as scan_status;
+use function @id("std.xml.scan-stop") from std.xml as scan_stop;
+use function @id("std.xml.scan-visited") from std.xml as scan_visited;
 use function @id("std.xml.text-is") from std.xml as text_is;
 use function @id("std.xml.text-size") from std.xml as text_size;
 
@@ -158,11 +174,99 @@ fn faults() -> i64
     if crossed && doctype && entity && prefix && deep { 0 } else { 128 }
 }
 
+@id("std.xml.tests.scan_step")
+fn scan_step(cursor: own Tree, chunk: borrow Slice<u8>) -> Tree
+{
+    let space_text = str"d";
+    let space = str_as_bytes(space_text);
+    let local_text = str"r";
+    let local = str_as_bytes(local_text);
+    scan_next(cursor, chunk, space, local)
+}
+
+// The first chunk ends inside the start tag of the element to select.
+@id("std.xml.tests.scan_begin")
+fn scan_begin(limits: ScanLimits) -> Tree
+{
+    let chunk_text = str"<s xmlns='d'><r n='1'";
+    let chunk = str_as_bytes(chunk_text);
+    let cursor = scan_open(limits);
+    scan_step(cursor, chunk)
+}
+
+@id("std.xml.tests.scan_reports")
+fn scan_reports(cursor: borrow Tree, status: i64, fault: i64, offset: i64, visited: i64) -> bool
+{
+    scan_status(cursor) == status && scan_fault(cursor) == fault && scan_offset(cursor) == offset && scan_visited(cursor) == visited
+}
+
+@id("std.xml.tests.scan_selected")
+fn scan_selected(cursor: borrow Tree) -> bool
+{
+    let none_text = str"";
+    let none = str_as_bytes(none_text);
+    let name_text = str"n";
+    let name = str_as_bytes(name_text);
+    let value_text = str"1";
+    let value = str_as_bytes(value_text);
+    let attribute = scan_attribute_is(cursor, none, name, value) && !scan_attribute_is(cursor, none, name, name);
+    let counts = scan_matches(cursor) == 1 && scan_retained(cursor) == 27 && scan_element_size(cursor) == 31;
+    let edges = scan_element_byte(cursor, 0) == 60 && scan_element_byte(cursor, 30) == 62 && scan_element_byte(cursor, 31) == -1;
+    attribute && counts && edges
+}
+
+// A stop after the selected element does not judge the wrong end tag behind it.
+@id("std.xml.tests.scan_stops")
+fn scan_stops() -> i64
+{
+    let chunk_text = str">A</r></t>";
+    let chunk = str_as_bytes(chunk_text);
+    let partial = scan_begin(scan_default_limits());
+    let waiting = scan_reports(partial, 0, 0, 21, 21) && scan_matches(partial) == 0;
+    let found = scan_step(partial, chunk);
+    let selected = scan_reports(found, 1, 0, 27, 27) && scan_selected(found);
+    let stopped = scan_stop(found);
+    let ended = scan_reports(stopped, 3, 0, 27, 27) && scan_selected(stopped);
+    let element = scan_element(stopped);
+    let element_text = str"<s xmlns='d'><r n='1'>A</r></s>";
+    if waiting && selected && ended && holds(element, element_text) { 0 } else { 1024 }
+}
+
+// Going on with the same chunk refuses that end tag at its own offset.
+@id("std.xml.tests.scan_refuses")
+fn scan_refuses() -> i64
+{
+    let chunk_text = str">A</r></t>";
+    let chunk = str_as_bytes(chunk_text);
+    let partial = scan_begin(scan_default_limits());
+    let found = scan_step(partial, chunk);
+    let refused_scan = scan_step(found, chunk);
+    let reported = scan_reports(refused_scan, 4, 3, 27, 31);
+    let empty = scan_element_size(refused_scan) == -1 && scan_element_byte(refused_scan, 0) == -1;
+    if reported && empty { 0 } else { 2048 }
+}
+
+// The whole document is valid at exactly its own limits.
+@id("std.xml.tests.scan_finishes")
+fn scan_finishes() -> i64
+{
+    let chunk_text = str">A</r></s>";
+    let chunk = str_as_bytes(chunk_text);
+    let partial = scan_begin(ScanLimits { bytes: 31, depth: 2, retained: 27 });
+    let found = scan_step(partial, chunk);
+    let selected = scan_reports(found, 1, 0, 27, 27) && scan_selected(found);
+    let consumed = scan_step(found, chunk);
+    let waiting = scan_reports(consumed, 0, 0, 31, 31);
+    let finished = scan_finish(consumed);
+    let complete = scan_reports(finished, 2, 0, 31, 31) && scan_matches(finished) == 1;
+    if selected && waiting && complete { 0 } else { 4096 }
+}
+
 @id("std.xml.tests.main")
 fn main() -> i64
 {
     let document_text = str"<p:r xmlns:p='u' xmlns='d' a='1\t&#10;' p:b='x'><c>T&amp;<![CDATA[<]]></c><p:c/></p:r>";
     let document = str_as_bytes(document_text);
     let tree = parse(document, default_limits());
-    if parse_fault(tree) == 0 { structure(tree) + lookup(document, tree) + attributes(document, tree) + names(document, tree) + attribute_names(document, tree) + values(document, tree) + absent(document, tree) + faults() } else { 256 + parse_fault(tree) }
+    if parse_fault(tree) == 0 { structure(tree) + lookup(document, tree) + attributes(document, tree) + names(document, tree) + attribute_names(document, tree) + values(document, tree) + absent(document, tree) + faults() + scan_stops() + scan_refuses() + scan_finishes() } else { 256 + parse_fault(tree) }
 }

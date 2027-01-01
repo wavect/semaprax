@@ -245,7 +245,9 @@ original lock remain in the original directory.
   restricts network requests to the explicit origin. This route imports
   source only. The operator pin carries no publisher proof, rolling
   checkpoint, revocation feed or [Registry v3 artifact authority](PACKAGE-REGISTRY-MIRROR-FLOW-V1.md).
-  Offline lock verification says nothing about subsequent revocation.
+  Offline lock verification says nothing about subsequent revocation. Use
+  [package advisories](PACKAGE-ADVISORIES-V1.md) to audit a lock or to gate
+  `install` and `update`.
 - Staging requires Linux or an Apple host. Use ordinary directories without
   symlinks or parent traversal, a fresh destination outside the consumer
   and a user-owned destination parent without group or world write access.

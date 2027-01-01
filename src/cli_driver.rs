@@ -90,7 +90,6 @@ pub type SourceAgentDevHook = fn(
     project::HotReloadPlan,
     &[String],
 ) -> Result<(), (String, u8)>;
-
 #[allow(clippy::type_complexity)]
 pub struct PrivateHost {
     pub new_project: NewProjectHook,
@@ -420,6 +419,7 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
                 }
                 Some("subject") => return supply_chain::package_subject(&args[2..]),
                 Some("inspect") => return cli::package::inspect(&args[2..]),
+                Some("audit") => return cli::package::audit(&args[2..]),
                 Some("instances") => return supply_chain::package_instances(&args[2..]),
                 _ => {}
             }

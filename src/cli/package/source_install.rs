@@ -1,5 +1,6 @@
 //! Prepare a fresh checked consumer tree. Resolution, including target and
 //! capability checks, is delegated to the compiler, never to catalog hints.
+use super::advisory::Gate;
 use super::source_catalog::{coordinate, digest, Pinned};
 use super::source_stage::{read_input, Stage};
 use semaprax::diagnostic::Diagnostic;
@@ -10,7 +11,7 @@ use semaprax::project::{
     ProjectManifest, MAX_MANIFEST_BYTES, MAX_PROJECT_LOCK_BYTES, PROJECT_LOCK_FILE,
 };
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 pub(super) fn errors(diagnostics: Vec<Diagnostic>) -> String {
@@ -122,6 +123,7 @@ pub(super) fn install(args: &[String]) -> Result<Value, String> {
     if flag != "--out" || project.starts_with('-') || project.is_empty() || output.is_empty() {
         return Err("select a project and fresh output".into());
     }
+    let (options, gate) = Gate::take(options)?;
     let (name, version) = coordinate(coordinate_arg)?;
     let root = std::path::absolute(project).map_err(|_| "invalid project directory")?;
     let destination = std::path::absolute(output).map_err(|_| "invalid output directory")?;
@@ -130,12 +132,16 @@ pub(super) fn install(args: &[String]) -> Result<Value, String> {
     }
     let consumer = manifest(&root, name, version)?;
     let stage = Stage::new(&destination)?;
-    let mut catalog = Pinned::open(options)?;
+    let mut catalog = Pinned::open(&options)?;
     let subjects = catalog.subjects(name, version)?;
     let versions = selected(&consumer, &subjects)?;
     if versions.get(name).map(String::as_str) != Some(version) {
         return Err("exact package version was not selected".into());
     }
+    // A condemned selection is refused. The resolver never looks for another.
+    let advisories = gate
+        .map(|gate| gate.admit(catalog.at, versions.iter(), &BTreeSet::new()))
+        .transpose()?;
     let vendor = stage.path().join("vendor");
     std::fs::create_dir(&vendor).map_err(|_| "cannot stage vendor directory")?;
     let mut sources = String::from("\n[dependency-sources]\n");
@@ -155,7 +161,7 @@ pub(super) fn install(args: &[String]) -> Result<Value, String> {
     }
     write_tree(stage.path(), &root, &consumer, &sources)?;
     let lock = lock_stage(stage.path())?;
-    let receipt = json!({"schema":"semaprax.source-install.v1","pin":catalog.pin,"at":catalog.at,"packages":installed,"lock":digest(&lock)});
+    let receipt = json!({"schema":"semaprax.source-install.v1","pin":catalog.pin,"at":catalog.at,"packages":installed,"lock":digest(&lock),"advisories":advisories});
     stage.publish()?;
     Ok(receipt)
 }

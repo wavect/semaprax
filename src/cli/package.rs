@@ -8,6 +8,15 @@ mod inspect;
 mod source_catalog;
 pub(crate) use inspect::inspect;
 #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+mod advisory;
+#[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+pub(crate) use advisory::audit;
+#[cfg(any(target_arch = "wasm32", target_arch = "wasm64"))]
+pub(crate) fn audit(_: &[String]) -> Result<(), u8> {
+    eprintln!("SPX-J126: package audit requires a native host");
+    Err(1)
+}
+#[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
 mod command;
 #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
 mod impact;
@@ -62,7 +71,7 @@ pub(crate) fn sources(args: &[String]) -> Result<(), u8> {
 }
 
 const USAGE: &str =
-    "package accepts exactly `subject|instances|inspect|catalog|search|install|update|command|report|lock|resolve <arguments>`; see `semaprax help package`";
+    "package accepts exactly `subject|instances|inspect|audit|catalog|search|install|update|command|report|lock|resolve <arguments>`; see `semaprax help package`";
 
 /// The long-form command a `package` subcommand stands for.
 pub(crate) const SUBCOMMANDS: &[(&str, &str)] = &[

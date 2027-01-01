@@ -5173,6 +5173,12 @@ equal operator grant, builds through the ordinary single-file native route and
 publishes one directory through the same staging module. Library installation
 never calls it.
 
+`trust::advisory` owns signed [package advisories](PACKAGE-ADVISORIES-V1.md)
+and their rollback checkpoint. It reuses the trust-root signature checks and
+never admits registry content. `src/cli/package/advisory.rs` applies it to the
+current project lock, and as an optional gate before the staging module
+publishes an installation or update.
+
 `src/package_interface.rs` owns [package exports](PACKAGE-EXPORTS-V1.md). The
 parser validates a provider's own declaration, and both Project linkers ask
 this module before they resolve an import from another package.

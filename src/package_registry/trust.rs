@@ -10,6 +10,8 @@ use serde_json::{json, Value};
 use super::registry_v2::{ManifestBoundEntry, RegistrySnapshotV2};
 use crate::diagnostic::Diagnostic;
 
+/// Signed version advisories, read-only and separate from registry updates.
+pub mod advisory;
 /// Explicit durable local storage; separate from the offline flat fetch cache.
 pub mod host;
 pub mod registry_v3;

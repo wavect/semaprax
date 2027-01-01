@@ -29,6 +29,9 @@ mod lock;
 #[path = "offline_package/multi_source_capsule.rs"]
 mod multi_source_capsule;
 #[cfg(any(target_os = "linux", target_vendor = "apple"))]
+#[path = "offline_package/package_advisory.rs"]
+mod package_advisory;
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
 #[path = "offline_package/package_command.rs"]
 mod package_command;
 #[path = "offline_package/package_namespace.rs"]

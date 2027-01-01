@@ -214,6 +214,8 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
             if failed {
                 Err(1)
             } else {
+                declared_tests::examples::checked(&source, &program, &path)
+                    .map_err(|errors| report(&errors, json))?;
                 // `verified` alone would read as if no clause were known false.
                 if let Some(resolved) = &analysis.resolved {
                     report_all(
@@ -356,6 +358,9 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
         }
         CommandId::Graph => {
             if let [flag, project] = &args[1..] {
+                if flag == "--examples" && !project.is_empty() && !project.starts_with('-') {
+                    return declared_tests::examples::graph(Path::new(project));
+                }
                 if flag == "--joined" && !project.is_empty() && !project.starts_with('-') {
                     let output = cli::graph::joined(project).map_err(|errors| report(&errors, false))?;
                     println!("{output}");

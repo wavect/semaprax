@@ -20,6 +20,11 @@ pub(super) struct Shape {
 #[derive(Clone, Debug, PartialEq)]
 enum Tree {
     Leaf(usize),
+    Variant {
+        name: String,
+        selector: usize,
+        cases: Vec<(String, Vec<(String, Tree)>)>,
+    },
     Record {
         name: String,
         fields: Vec<(String, Tree)>,
@@ -31,6 +36,35 @@ impl Tree {
     fn render(&self, values: &[String], authored: bool) -> String {
         match self {
             Self::Leaf(index) => values[*index].clone(),
+            Self::Variant {
+                name,
+                selector,
+                cases,
+            } => {
+                let case = |(case, fields): &(String, Vec<(String, Tree)>)| {
+                    if fields.is_empty() {
+                        return format!("{name}::{case}");
+                    }
+                    let fields = fields
+                        .iter()
+                        .map(|(field, tree)| format!("{field}: {}", tree.render(values, authored)))
+                        .collect::<Vec<_>>();
+                    format!("{name}::{case} {{ {} }}", fields.join(", "))
+                };
+                if authored {
+                    let index = values[*selector].parse::<usize>().unwrap_or(usize::MAX);
+                    return case(&cases[index.min(cases.len() - 1)]);
+                }
+                let mut expression = case(cases.last().expect("nonempty variant"));
+                for (index, item) in cases.iter().enumerate().rev().skip(1) {
+                    expression = format!(
+                        "if {} == {index} {{ {} }} else {{ {expression} }}",
+                        values[*selector],
+                        case(item)
+                    );
+                }
+                expression
+            }
             Self::Record {
                 name,
                 fields,
@@ -56,54 +90,133 @@ impl Tree {
     }
 }
 
-fn record_tree(
+fn shape_tree(
     program: &Program,
-    name: &str,
+    ty: &Type,
     fields: &mut Vec<Field>,
     stack: &mut Vec<String>,
     nodes: &mut usize,
 ) -> Option<Tree> {
     *nodes = nodes.checked_add(1)?;
-    if *nodes > 16 || stack.len() >= 4 || stack.iter().any(|entry| entry == name) {
+    if *nodes > 16 {
         return None;
     }
-    let item = program.types.iter().find(|item| item.name == name)?;
+    if let Some(field) = Field::select("", ty) {
+        if fields.len() == MAX_FIELDS {
+            return None;
+        }
+        let index = fields.len();
+        fields.push(field);
+        return Some(Tree::Leaf(index));
+    }
+    if stack.len() >= 4 {
+        return None;
+    }
+    let Type::Named { name, arguments } = ty else {
+        return None;
+    };
+    if name == "Result" {
+        let [ok, err] = arguments.as_slice() else {
+            return None;
+        };
+        if fields.len() == MAX_FIELDS {
+            return None;
+        }
+        let selector = fields.len();
+        fields.push(Field {
+            name: String::new(),
+            kind: InputKind::Int,
+            optional: false,
+            choices: 2,
+        });
+        let ok = shape_tree(program, ok, fields, stack, nodes)?;
+        let err = shape_tree(program, err, fields, stack, nodes)?;
+        return Some(Tree::Variant {
+            name: ty.to_string(),
+            selector,
+            cases: vec![
+                ("Ok".into(), vec![("value".into(), ok)]),
+                ("Err".into(), vec![("error".into(), err)]),
+            ],
+        });
+    }
+    if !arguments.is_empty() {
+        return None;
+    }
+    let item = program.types.iter().find(|item| item.name == *name)?;
     if !item.type_parameters.is_empty() || !item.invariants().is_empty() {
         return None;
     }
-    let TypeDeclarationKind::Record { fields: members } = &item.kind else {
-        return None;
+    stack.push(name.clone());
+    let result = match &item.kind {
+        TypeDeclarationKind::Record { fields: members } if !members.is_empty() => {
+            let children = members
+                .iter()
+                .map(|member| {
+                    Some((
+                        member.name.clone(),
+                        shape_tree(program, &member.ty, fields, stack, nodes)?,
+                    ))
+                })
+                .collect::<Option<Vec<_>>>()?;
+            Tree::Record {
+                name: name.clone(),
+                fields: children,
+                tuple: item.span.start == item.span.end && name.starts_with("Tuple"),
+            }
+        }
+        TypeDeclarationKind::Variant { cases } if !cases.is_empty() && cases.len() <= 8 => {
+            if fields.len() == MAX_FIELDS {
+                return None;
+            }
+            let selector = fields.len();
+            fields.push(Field {
+                name: String::new(),
+                kind: InputKind::Int,
+                optional: false,
+                choices: cases.len(),
+            });
+            let cases = cases
+                .iter()
+                .filter(|case| {
+                    stack.len() < 3
+                        || !case.fields.iter().any(|field| match &field.ty {
+                            Type::Named { name, arguments } => {
+                                arguments.is_empty() && stack.contains(name)
+                            }
+                            _ => false,
+                        })
+                })
+                .collect::<Vec<_>>()
+                .into_iter()
+                .map(|case| {
+                    let payload = case
+                        .fields
+                        .iter()
+                        .map(|member| {
+                            Some((
+                                member.name.clone(),
+                                shape_tree(program, &member.ty, fields, stack, nodes)?,
+                            ))
+                        })
+                        .collect::<Option<Vec<_>>>()?;
+                    Some((case.name.clone(), payload))
+                })
+                .collect::<Option<Vec<_>>>()?;
+            if cases.is_empty() {
+                return None;
+            }
+            fields[selector].choices = cases.len();
+            Tree::Variant {
+                name: name.clone(),
+                selector,
+                cases,
+            }
+        }
+        _ => return None,
     };
-    if members.is_empty() {
-        return None;
-    }
-    stack.push(name.to_owned());
-    let mut children = Vec::new();
-    for member in members {
-        let child = if let Some(field) = Field::select(&member.name, &member.ty) {
-            *nodes = nodes.checked_add(1)?;
-            if *nodes > 16 || fields.len() == MAX_FIELDS {
-                return None;
-            }
-            let index = fields.len();
-            fields.push(field);
-            Tree::Leaf(index)
-        } else if let Type::Named { name, arguments } = &member.ty {
-            if !arguments.is_empty() {
-                return None;
-            }
-            record_tree(program, name, fields, stack, nodes)?
-        } else {
-            return None;
-        };
-        children.push((member.name.clone(), child));
-    }
     stack.pop();
-    Some(Tree::Record {
-        name: name.to_owned(),
-        fields: children,
-        tuple: item.span.start == item.span.end && name.starts_with("Tuple"),
-    })
+    Some(result)
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -111,6 +224,7 @@ struct Field {
     name: String,
     kind: InputKind,
     optional: bool,
+    choices: usize,
 }
 
 impl Field {
@@ -134,6 +248,7 @@ impl Field {
             name: name.into(),
             kind,
             optional,
+            choices: 0,
         })
     }
 
@@ -195,15 +310,15 @@ impl Shape {
         {
             return None;
         }
-        let Type::Named { name, arguments } = &param.ty else {
+        let Type::Named { name, .. } = &param.ty else {
             return None;
         };
-        let (fields, tree) = if arguments.is_empty() {
-            let mut fields = Vec::new();
-            let tree = record_tree(program, name, &mut fields, &mut Vec::new(), &mut 0)?;
-            (fields, Some(Arc::new(tree)))
-        } else {
+        let (fields, tree) = if name == "Option" {
             (vec![Field::select("", &param.ty)?], None)
+        } else {
+            let mut fields = Vec::new();
+            let tree = shape_tree(program, &param.ty, &mut fields, &mut Vec::new(), &mut 0)?;
+            (fields, Some(Arc::new(tree)))
         };
         let mode = if fields.iter().any(|field| field.kind == InputKind::Text) {
             ParamMode::Own
@@ -321,6 +436,7 @@ impl Shape {
     /// so None has no duplicate representations. At most 3^8 rows.
     pub(super) fn boolean_product(&self) -> Option<(usize, impl Fn(usize) -> Value + '_)> {
         if !self.extras.is_empty()
+            || self.fields.iter().any(|field| field.choices != 0)
             || self
                 .fields
                 .iter()
@@ -379,10 +495,18 @@ impl Shape {
             _ => splitmix64(stream),
         };
         let mut bit = 0;
+        // Mixed-radix digits let a nested case vary independently of the
+        // parent tag. Lockstep cycling would miss some reachable cases.
+        let mut tags = index;
         self.fields
             .iter()
             .enumerate()
             .map(|(position, field)| {
+                if field.choices != 0 {
+                    let choice = tags % field.choices;
+                    tags /= field.choices;
+                    return Some(Value::Int(choice as i64));
+                }
                 if field.optional {
                     let absent = presence & (1 << bit) == 0;
                     bit += 1;

@@ -33,7 +33,7 @@ source=original.decode();assert source.count(old)==1
 current=source.replace(old,new,1)
 assert current.replace(new,old,1).encode()==original
 guard_helper=R/'docs/evidence/main-e177-final-source-binding-20261017/guard_payload.py';guard_raw=held(guard_helper,39799)
-assert sha(guard_raw)=='0995b28eb48bcb7cb7f8adbbf2de1c1b867e4c1660f21a72e9e588a365f60399'
+assert sha(guard_raw)=='e4c13e59f9a6f571d0ecbde95d4424f5a234d2b9f97c1e4b4d8718b3ee3335e6'
 g=types.ModuleType('accepted_main043_strict_guard');g.__file__=str(guard_helper);g._AUTHENTICATED_PROGRAM=guard_raw
 exec(compile(guard_raw,str(guard_helper),'exec'),g.__dict__)
 m._next_raw_source=g.source

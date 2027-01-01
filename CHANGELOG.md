@@ -1,3 +1,16 @@
+## Run examples and sample variant inputs
+
+- Attach [examples](docs/PROJECT-TEST-CASES-V1.md#adjacent-scalar-examples)
+  to pure scalar functions and select a failing case by ID (#3889).
+- Generate [property samples](docs/PROPERTY-TESTS-V1.md) for Result and
+  local variants, including bounded recursive constructors (#3927).
+- Give joined interpreter tests an explicitly selected
+  [private filesystem](docs/PROJECT-NATIVE-TEST-V1.md#opt-in-private-files-for-joined-project-interpreter-tests)
+  per case with a cooperative deadline on Unix (#3864).
+- Compare a pinned application with its expected output on the current
+  [interpreter, native and Wasm targets](scripts/verification_audit/APPLICATION-WORKLOAD.md)
+  in an isolated directory (#3984).
+
 ## Check interface changes and more contract inputs
 
 - Compare [host and protocol boundaries](docs/DOC-PROJECTION-V1.md) by

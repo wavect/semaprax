@@ -25,6 +25,10 @@ mod answers;
 pub mod boundary;
 mod calls;
 mod recorded;
+#[cfg(unix)]
+mod private_case;
+#[cfg(unix)]
+pub use private_case::interpret_private;
 mod witness;
 pub use answers::MAX_RUNS;
 use calls::CallRule;

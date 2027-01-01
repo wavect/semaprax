@@ -60,6 +60,7 @@
 //! persistence, no hot reload, no debugger mapping, executes no target, and
 //! changes no source.
 mod api_admission;
+pub(crate) mod private_deadline;
 mod binding_slots;
 #[allow(
     dead_code,
@@ -4179,6 +4180,7 @@ impl Evaluator<'_> {
     /// Charges one step before evaluating a node and observes cancellation at
     /// that exact deterministic boundary.
     fn charge(&mut self) -> Result<(), Flow> {
+        if private_deadline::expired() { self.steps = self.budget; return Err(Flow::Exhausted); }
         if self.steps >= self.budget {
             return Err(Flow::Exhausted);
         }

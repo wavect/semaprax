@@ -706,12 +706,13 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
     };
     if command == "test"
         && matches!(input, ExecutionInput::Source(_))
-        && (test_selection.is_some()
-            || coverage
+        && (test_selection.as_ref().is_some_and(|s| {
+            s.cases.is_empty() || s.lines || s.brief || s.decisions || s.revision.is_some()
+        }) || coverage
             || max_bytes.is_some()
             || native_test.is_some_and(|limits| limits.collection_record_pure))
     {
-        eprintln!("test <file.spx> combines only with --json, --summary, --max-steps, and --target native or wasm with its limits");
+        eprintln!("test <file.spx> accepts --json, --summary, --max-steps, --case with --json or --summary, or --target native or wasm with its limits");
         return Err(2);
     }
     if fail_undecided && (native_test.is_some() || test_selection.is_some() || coverage) {

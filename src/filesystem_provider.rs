@@ -530,6 +530,10 @@ pub enum FileAccess {
 mod allowlist;
 pub use allowlist::{FileReadAllowlist, FileReadDenial, MAX_ALLOWED_DIRECTORIES};
 #[cfg(unix)]
+mod private_case;
+#[cfg(unix)]
+pub use private_case::PrivateCaseFiles;
+#[cfg(unix)]
 mod unix;
 #[cfg(unix)]
 pub use unix::ScopedFileProvider;

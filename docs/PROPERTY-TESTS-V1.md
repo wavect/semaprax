@@ -219,6 +219,16 @@ sample does not establish a proof. To visit every combination of boolean
 and optional boolean fields, use [guided search](PROPERTY-GUIDED-V1.md)
 with a large enough case budget.
 
+The same sampled route admits `Result` and local variants with constructible
+scalar, optional, and record payloads under the same sixteen-node and
+eight-scalar-slot bounds. Recursive variant construction is unrolled to at
+most three variant levels; a recursive edge at that boundary is omitted, and
+an uninhabited or otherwise unsupported construction defers. Constructor selectors cycle in declaration order with mixed-radix
+digits for nested cases. A small budget can stop before the full cycle.
+The reported sample is a typed source constructor. Reduction changes one
+component at a time and retains only a replay of the same failed clause.
+A completed sample is not an exhaustive proof.
+
 See [mixed fields](../benchmarks/cross-language-v1/ailang/record_fields.md)
 for a failure that requires an empty title together with a missing count.
 

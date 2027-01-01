@@ -1,0 +1,14 @@
+module example.tests;
+use function @id("example.answer") from example.value as answer;
+
+@id("example.test.answer")
+fn test_answer() -> i64
+{
+    if answer() == 42 { 0 } else { 1 }
+}
+
+@id("example.tests.main")
+fn main() -> i64
+{
+    test_answer()
+}

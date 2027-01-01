@@ -22,6 +22,10 @@ The optional [saved-source VS Code adapter](VSCODE-SAVED-SOURCE-ADAPTER-V1.md)
 uses this transport for an explicit candidate and read-only diff workflow. It
 does not expose server build, test or publication grants as editor commands.
 
+The [local agent client](../scripts/local_agent/README.md) restricts requests
+to inspection, a revision-bound repair and its interpreted test or cancellation.
+The operator chooses the project, editable declarations and budgets.
+
 ## Host startup
 
 ```text

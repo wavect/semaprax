@@ -1,0 +1,26 @@
+{
+  "schema": "semaprax.local-agent-policy.v1",
+  "timeout_ms": 10000,
+  "max_output_bytes": 2097152,
+  "editable": [
+    "example.answer"
+  ],
+  "host": {
+    "schema": "semaprax.workspace-host-policy.v7",
+    "candidate_prepare": true,
+    "diagnostics": true,
+    "build_enabled": false,
+    "test_policy": {
+      "max_steps": 100000,
+      "max_execution_bytes": 65536,
+      "max_report_bytes": 262144
+    },
+    "git_commit": null,
+    "frontend_cache": false,
+    "candidate_archives": [],
+    "semantic_cache": false,
+    "semantic_cache_entry": null,
+    "draft_archives": [],
+    "read_batch_workers": null
+  }
+}

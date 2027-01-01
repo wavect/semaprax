@@ -1,0 +1,1231 @@
+module std.regex;
+
+// Bounded regular expressions over UTF-8 bytes the caller supplies. A pattern
+// compiles to at most 512 instructions and runs as a thread list, so there is no
+// backtracking and the work of one search is linear in the text.
+// Fault codes: 0 none, 1 malformed UTF-8, 2 pattern size limit, 3 malformed
+// pattern, 4 unsupported construct, 5 text size limit, 6 work limit, 7 result
+// size limit, 8 malformed template, 9 refused pattern or argument.
+// A compiled pattern. `data` holds three-byte little-endian fields: a header, 512
+// rows of instructions, 256 scalar ranges and the group stack of the compiler.
+@id("std.regex.pattern")
+record Pattern {
+    @id("std.regex.pattern.data")
+    data: Bytes,
+    @id("std.regex.pattern.position")
+    position: usize,
+}
+
+// The spans of a search, one row of capture offsets for each match.
+@id("std.regex.matches")
+record Matches {
+    @id("std.regex.matches.data")
+    data: Bytes,
+    @id("std.regex.matches.position")
+    position: usize,
+}
+
+// Replaced text, or an empty owner and a nonzero fault.
+@id("std.regex.content")
+record Content {
+    @id("std.regex.content.data")
+    data: Bytes,
+    @id("std.regex.content.fault")
+    fault: i64,
+}
+
+@id("std.regex.internal.buffer")
+record Buffer {
+    @id("std.regex.internal.buffer.data")
+    data: Bytes,
+    @id("std.regex.internal.buffer.position")
+    position: usize,
+}
+
+// A missing byte reads as zero.
+@id("std.regex.internal.word")
+fn word(view: borrow Slice<u8>, offset: i64, width: usize) -> i64
+{
+    if offset < 0 { 0 } else { match byte_read_le(view, usize_from_i64(offset), width) { Option::Some { value } => i64_from_usize(value), Option::None {} => 0, } }
+}
+
+@id("std.regex.internal.length")
+fn length_of(view: borrow Slice<u8>) -> i64
+{
+    i64_from_usize(byte_len(view))
+}
+
+@id("std.regex.internal.load")
+fn load(buffer: borrow Buffer, offset: i64) -> i64
+{
+    match borrow buffer { Buffer { data, position } => word(bytes_as_slice(data), offset, 3usize), }
+}
+
+@id("std.regex.internal.store")
+fn store(buffer: own Buffer, offset: i64, value: i64) -> Buffer
+{
+    match own buffer { Buffer { data, position } => { let mut next = data; next = bytes_set(next, usize_from_i64(offset), u8_from_i64(value % 256)); next = bytes_set(next, usize_from_i64(offset + 1), u8_from_i64(value / 256 % 256)); next = bytes_set(next, usize_from_i64(offset + 2), u8_from_i64(value / 65536)); Buffer { data: next, position: position } }, }
+}
+
+@id("std.regex.internal.continues")
+fn continues(byte: i64) -> bool
+{
+    byte >= 128 && byte <= 191
+}
+
+// The width of the well-formed UTF-8 sequence at `at`, or zero.
+@id("std.regex.internal.sequence-width")
+fn sequence_width(view: borrow Slice<u8>, at: i64) -> i64
+{
+    let lead = word(view, at, 1usize);
+    let second = word(view, at + 1, 1usize);
+    let low = if lead == 224 { 160 } else { if lead == 240 { 144 } else { 128 } };
+    let high = if lead == 237 { 159 } else { if lead == 244 { 143 } else { 191 } };
+    let two = second >= low && second <= high;
+    let three = two && continues(word(view, at + 2, 1usize));
+    let four = three && continues(word(view, at + 3, 1usize));
+    if lead < 128 { 1 } else { if lead >= 194 && lead <= 223 && two { 2 } else { if lead >= 224 && lead <= 239 && three { 3 } else { if lead >= 240 && lead <= 244 && four { 4 } else { 0 } } } }
+}
+
+// The offset of the first malformed sequence, or -1.
+@id("std.regex.internal.encoding-fault")
+fn encoding_fault(view: borrow Slice<u8>) -> i64
+{
+    let length = length_of(view);
+    let mut at = 0;
+    let mut valid = true;
+    while at < length && valid {
+        let width = sequence_width(view, at);
+        valid = width > 0;
+        at = at + width;
+        0
+    }
+    if valid { -1 } else { at }
+}
+
+@id("std.regex.internal.scalar-width")
+fn scalar_width(lead: i64) -> i64
+{
+    if lead < 128 { 1 } else { if lead < 224 { 2 } else { if lead < 240 { 3 } else { 4 } } }
+}
+
+@id("std.regex.internal.low-bits")
+fn low_bits(view: borrow Slice<u8>, at: i64) -> i64
+{
+    word(view, at, 1usize) % 64
+}
+
+// The scalar at `at`. The view was checked by `encoding_fault` beforehand.
+@id("std.regex.internal.scalar-at")
+fn scalar_at(view: borrow Slice<u8>, at: i64) -> i64
+{
+    let lead = word(view, at, 1usize);
+    if lead < 128 { lead } else { if lead < 224 { (lead - 192) * 64 + low_bits(view, at + 1) } else { if lead < 240 { (lead - 224) * 4096 + low_bits(view, at + 1) * 64 + low_bits(view, at + 2) } else { (lead - 240) * 262144 + low_bits(view, at + 1) * 4096 + low_bits(view, at + 2) * 64 + low_bits(view, at + 3) } } }
+}
+
+@id("std.regex.internal.is-digit")
+fn is_digit(byte: i64) -> bool
+{
+    byte >= 48 && byte <= 57
+}
+
+// The ASCII word characters, as in RE2.
+@id("std.regex.internal.is-word")
+fn is_word(byte: i64) -> bool
+{
+    is_digit(byte) || byte >= 65 && byte <= 90 || byte >= 97 && byte <= 122 || byte == 95
+}
+
+@id("std.regex.internal.hex-value")
+fn hex_value(byte: i64) -> i64
+{
+    if is_digit(byte) { byte - 48 } else { if byte >= 65 && byte <= 70 { byte - 55 } else { if byte >= 97 && byte <= 102 { byte - 87 } else { -1 } } }
+}
+
+// A decimal number at `start`: the next offset times 2048 plus the value, which
+// stops growing at 1001. -1 without digits or with a leading zero.
+@id("std.regex.internal.number-at")
+fn number_at(view: borrow Slice<u8>, start: i64) -> i64
+{
+    let mut at = start;
+    let mut value = 0;
+    let mut going = true;
+    while going {
+        let byte = word(view, at, 1usize);
+        going = is_digit(byte);
+        value = if going { i64_min(value * 10 + byte - 48, 1001) } else { value };
+        at = if going { at + 1 } else { at };
+        0
+    }
+    if at == start || at > start + 1 && word(view, start, 1usize) == 48 { -1 } else { at * 2048 + value }
+}
+
+// Lexical results are the next offset times 4194304 plus a payload, or the
+// negation of an offset times 16 plus a fault code.
+@id("std.regex.internal.token")
+fn token_of(next: i64, payload: i64) -> i64
+{
+    next * 4194304 + payload
+}
+
+@id("std.regex.internal.token-fault")
+fn token_fault(offset: i64, code: i64) -> i64
+{
+    0 - offset * 16 - code
+}
+
+// `\x41` or `\x{2603}`, with the backslash at `at`.
+@id("std.regex.internal.hex-escape")
+fn hex_escape(view: borrow Slice<u8>, at: i64) -> i64
+{
+    let braced = word(view, at + 2, 1usize) == 123;
+    let begin = if braced { at + 3 } else { at + 2 };
+    let stop = if braced { length_of(view) } else { at + 4 };
+    let mut cursor = begin;
+    let mut value = 0;
+    let mut going = true;
+    while going {
+        let digit = hex_value(word(view, cursor, 1usize));
+        going = digit >= 0 && cursor < stop;
+        value = if going { i64_min(value * 16 + digit, 1114112) } else { value };
+        cursor = if going { cursor + 1 } else { cursor };
+        0
+    }
+    let closed = if braced { cursor > begin && word(view, cursor, 1usize) == 125 } else { cursor == stop };
+    let scalar = value <= 1114111 && (value < 55296 || value > 57343);
+    if closed && scalar { token_of(if braced { cursor + 1 } else { cursor }, value) } else { token_fault(at, 3) }
+}
+
+// The scalar of a one-letter escape, or -1.
+@id("std.regex.internal.control-escape")
+fn control_escape(byte: i64) -> i64
+{
+    match byte { 97 => 7, 116 => 9, 110 => 10, 118 => 11, 102 => 12, 114 => 13, _ => -1, }
+}
+
+// Character sets 0 to 5 are `d`, `D`, `w`, `W`, `s` and `S`. Assertions 8 to 11
+// are `A`, `z`, `b` and `B`.
+@id("std.regex.internal.named-escape")
+fn named_escape(byte: i64) -> i64
+{
+    match byte { 100 => 0, 68 => 1, 119 => 2, 87 => 3, 115 => 4, 83 => 5, 65 => 8, 122 => 9, 98 => 10, 66 => 11, _ => -1, }
+}
+
+@id("std.regex.internal.is-punctuation")
+fn is_punctuation(byte: i64) -> bool
+{
+    byte > 32 && byte < 127 && (byte == 95 || !is_word(byte))
+}
+
+// The payload is a scalar value, or 2097152 plus a named escape.
+@id("std.regex.internal.escape-at")
+fn escape_at(view: borrow Slice<u8>, at: i64) -> i64
+{
+    let byte = word(view, at + 1, 1usize);
+    let control = control_escape(byte);
+    let named = named_escape(byte);
+    if at + 1 >= length_of(view) { token_fault(at + 1, 3) } else { if byte == 120 { hex_escape(view, at) } else { if control >= 0 { token_of(at + 2, control) } else { if named >= 0 { token_of(at + 2, 2097152 + named) } else { if is_punctuation(byte) { token_of(at + 2, byte) } else { token_fault(at, 4) } } } } }
+}
+
+// One member of a character class. `[:` would start a POSIX class.
+@id("std.regex.internal.class-item")
+fn class_item(view: borrow Slice<u8>, at: i64) -> i64
+{
+    let byte = word(view, at, 1usize);
+    let escaped = if byte == 92 { escape_at(view, at) } else { 0 };
+    let refused = byte == 91 && word(view, at + 1, 1usize) == 58 || escaped % 4194304 >= 2097160;
+    if refused { token_fault(at, 4) } else { if byte == 92 { escaped } else { token_of(at + scalar_width(byte), scalar_at(view, at)) } }
+}
+
+// Pattern header: 0 fault, 3 fault offset, 6 instructions, 9 ranges, 12 groups,
+// 15 open groups, 18 offset of the current token, 21 next offset and 24 the start
+// of the repeatable atom plus one. Instructions of operation, a and b begin at
+// 30, ranges at 4638 and group frames at 6174. A frame holds the group start, the
+// branch start, the last pending jump plus one and the capture number.
+// Operations: 1 scalar, 2 any but line feed, 3 class, 4 negated class, 5 split
+// with the preferred target first, 6 jump, 7 save, 8 assertion, 9 match. Targets
+// are relative and biased by 1024, so a block can be moved and copied.
+@id("std.regex.internal.fail")
+fn fail(program: own Buffer, code: i64, offset: i64) -> Buffer
+{
+    let known = load(program, 0) != 0;
+    let kept_code = if known { load(program, 0) } else { code };
+    let kept_offset = if known { load(program, 3) } else { offset };
+    let coded = store(program, 0, kept_code);
+    store(coded, 3, kept_offset)
+}
+
+@id("std.regex.internal.write-instruction")
+fn write_instruction(program: own Buffer, index: i64, operation: i64, a: i64, b: i64) -> Buffer
+{
+    let first = store(program, 30 + index * 9, operation);
+    let second = store(first, 33 + index * 9, a);
+    store(second, 36 + index * 9, b)
+}
+
+@id("std.regex.internal.copy-instruction")
+fn copy_instruction(program: own Buffer, from: i64, to: i64) -> Buffer
+{
+    let operation = load(program, 30 + from * 9);
+    let a = load(program, 33 + from * 9);
+    let b = load(program, 36 + from * 9);
+    write_instruction(program, to, operation, a, b)
+}
+
+@id("std.regex.internal.place")
+fn place(program: own Buffer, index: i64, operation: i64, a: i64, b: i64) -> Buffer
+{
+    let written = write_instruction(program, index, operation, a, b);
+    store(written, 6, index + 1)
+}
+
+@id("std.regex.internal.emit")
+fn emit(program: own Buffer, operation: i64, a: i64, b: i64) -> Buffer
+{
+    let count = load(program, 6);
+    let offset = load(program, 18);
+    if count < 512 { place(program, count, operation, a, b) } else { fail(program, 2, offset) }
+}
+
+// Move the instructions from `start` up by one and write into the gap.
+@id("std.regex.internal.insert")
+fn insert(program: own Buffer, start: i64, operation: i64, a: i64, b: i64) -> Buffer
+{
+    let count = load(program, 6);
+    let offset = load(program, 18);
+    let room = count < 512;
+    let mut next = program;
+    let mut index = if room { count } else { start };
+    while index > start {
+        next = copy_instruction(next, index - 1, index);
+        index = index - 1;
+        0
+    }
+    let counted = store(next, 6, if room { count + 1 } else { count });
+    if room { write_instruction(counted, start, operation, a, b) } else { fail(counted, 2, offset) }
+}
+
+@id("std.regex.internal.advance")
+fn advance(program: own Buffer, next: i64, atom: i64) -> Buffer
+{
+    let moved = store(program, 21, next);
+    store(moved, 24, atom)
+}
+
+@id("std.regex.internal.emit-atom")
+fn emit_atom(program: own Buffer, operation: i64, a: i64, b: i64, next: i64) -> Buffer
+{
+    let start = load(program, 6);
+    let emitted = emit(program, operation, a, b);
+    advance(emitted, next, start + 1)
+}
+
+@id("std.regex.internal.emit-assertion")
+fn emit_assertion(program: own Buffer, kind: i64, next: i64) -> Buffer
+{
+    let emitted = emit(program, 8, kind, 0);
+    advance(emitted, next, 0)
+}
+
+@id("std.regex.internal.add-range")
+fn add_range(program: own Buffer, low: i64, high: i64) -> Buffer
+{
+    let count = load(program, 9);
+    let offset = load(program, 18);
+    let room = count < 256;
+    let slot = 4638 + i64_min(count, 255) * 6;
+    let first = store(program, slot, low);
+    let second = store(first, slot + 3, high);
+    let counted = store(second, 9, if room { count + 1 } else { count });
+    if room { counted } else { fail(counted, 2, offset) }
+}
+
+// Range `index` of a named set as its low value times 2097152 plus its high
+// value, or -1 past the last.
+@id("std.regex.internal.set-range")
+fn set_range(set: i64, index: i64) -> i64
+{
+    let key = set * 8 + index;
+    let low = match key { 0 => 48, 8 => 0, 9 => 58, 16 => 48, 17 => 65, 18 => 95, 19 => 97, 24 => 0, 25 => 58, 26 => 91, 27 => 96, 28 => 123, 32 => 9, 33 => 12, 34 => 32, 40 => 0, 41 => 11, 42 => 14, 43 => 33, _ => -1, };
+    let high = match key { 0 => 57, 8 => 47, 16 => 57, 17 => 90, 18 => 95, 19 => 122, 24 => 47, 25 => 64, 26 => 94, 27 => 96, 32 => 10, 33 => 13, 34 => 32, 40 => 8, 41 => 11, 42 => 31, _ => 1114111, };
+    if low < 0 { -1 } else { low * 2097152 + high }
+}
+
+@id("std.regex.internal.add-set")
+fn add_set(program: own Buffer, set: i64) -> Buffer
+{
+    let mut next = program;
+    let mut index = 0;
+    while index < 5 {
+        let item = set_range(set, index);
+        if item >= 0 { next = add_range(next, item / 2097152, item % 2097152); }
+        index = index + 1;
+        0
+    }
+    next
+}
+
+// The high end of the range whose low member ends before `after`, as a token; the
+// low member itself without a `-`.
+@id("std.regex.internal.range-end")
+fn range_end(view: borrow Slice<u8>, after: i64, low: i64) -> i64
+{
+    let dashed = word(view, after, 1usize) == 45 && after + 1 < length_of(view) && word(view, after + 1, 1usize) != 93;
+    let item = if dashed { class_item(view, after + 1) } else { token_of(after, low) };
+    let ordered = low < 2097152 && item % 4194304 < 2097152 && item % 4194304 >= low;
+    if item < 0 || !dashed || ordered { item } else { -1 }
+}
+
+// Read the members of a class into the range table up to its closing bracket.
+@id("std.regex.internal.class-members")
+fn class_members(program: own Buffer, view: borrow Slice<u8>, start: i64) -> Buffer
+{
+    let length = length_of(view);
+    let mut next = program;
+    let mut at = start;
+    let mut going = true;
+    while going {
+        let byte = word(view, at, 1usize);
+        let closing = byte == 93 && at > start;
+        let stray = byte == 45 && at > start && word(view, at + 1, 1usize) != 93;
+        let first = if at >= length { token_fault(length, 3) } else { if stray { token_fault(at, 3) } else { if closing { token_of(at + 1, 0) } else { class_item(view, at) } } };
+        let low = i64_max(first, 0) % 4194304;
+        let ending = if first < 0 || closing { first } else { range_end(view, first / 4194304, low) };
+        let last = if ending == -1 { token_fault(at, 3) } else { ending };
+        if last < 0 { next = fail(next, (0 - last) % 16, (0 - last) / 16); }
+        if last >= 0 && !closing && low < 2097152 { next = add_range(next, low, last % 4194304); }
+        if last >= 0 && !closing && low >= 2097152 { next = add_set(next, low - 2097152); }
+        at = i64_max(last, 0) / 4194304;
+        going = last >= 0 && !closing && load(next, 0) == 0;
+        0
+    }
+    store(next, 21, at)
+}
+
+@id("std.regex.internal.class-token")
+fn class_token(program: own Buffer, view: borrow Slice<u8>, at: i64) -> Buffer
+{
+    let negated = word(view, at + 1, 1usize) == 94;
+    let base = load(program, 9);
+    let filled = class_members(program, view, if negated { at + 2 } else { at + 1 });
+    let count = load(filled, 9) - base;
+    let next = load(filled, 21);
+    emit_atom(filled, if negated { 4 } else { 3 }, base, count, next)
+}
+
+@id("std.regex.internal.set-token")
+fn set_token(program: own Buffer, set: i64, next: i64) -> Buffer
+{
+    let base = load(program, 9);
+    let filled = add_set(program, set);
+    let count = load(filled, 9) - base;
+    emit_atom(filled, 3, base, count, next)
+}
+
+@id("std.regex.internal.escape-token")
+fn escape_token(program: own Buffer, view: borrow Slice<u8>, at: i64) -> Buffer
+{
+    let token = escape_at(view, at);
+    let next = token / 4194304;
+    let payload = i64_max(token, 0) % 4194304;
+    if token < 0 { fail(program, (0 - token) % 16, (0 - token) / 16) } else { if payload < 2097152 { emit_atom(program, 1, payload, 0, next) } else { if payload < 2097160 { set_token(program, payload - 2097152, next) } else { emit_assertion(program, payload - 2097160, next) } } }
+}
+
+@id("std.regex.internal.push-group")
+fn push_group(program: own Buffer, capture: i64, next: i64) -> Buffer
+{
+    let count = load(program, 6);
+    let depth = load(program, 15) + 1;
+    let groups = load(program, 12);
+    let frame = 6174 + depth * 12;
+    let started = store(program, frame, count);
+    let branched = store(started, frame + 3, if capture > 0 { count + 1 } else { count });
+    let unlinked = store(branched, frame + 6, 0);
+    let numbered = store(unlinked, frame + 9, capture);
+    let deeper = store(numbered, 15, depth);
+    let counted = store(deeper, 12, i64_max(groups, capture));
+    let saved = if capture > 0 { emit(counted, 7, capture * 2, 0) } else { counted };
+    advance(saved, next, 0)
+}
+
+// 14911 is `?:`. Every other `(?` form is refused.
+@id("std.regex.internal.open-group")
+fn open_group(program: own Buffer, view: borrow Slice<u8>, at: i64) -> Buffer
+{
+    let special = word(view, at + 1, 1usize) == 63;
+    let plain = word(view, at + 1, 2usize) == 14911;
+    let capture = if special { 0 } else { load(program, 12) + 1 };
+    let over = capture > 15 || load(program, 15) >= 32;
+    if special && !plain { fail(program, 4, at) } else { if over { fail(program, 2, at) } else { push_group(program, capture, if special { at + 3 } else { at + 1 }) } }
+}
+
+// Turn the finished branch into `split branch jump`. The jump is linked into the
+// frame until the group closes.
+@id("std.regex.internal.alternate")
+fn alternate(program: own Buffer, at: i64) -> Buffer
+{
+    let frame = 6174 + load(program, 15) * 12;
+    let start = load(program, frame + 3);
+    let size = load(program, 6) - start;
+    let chain = load(program, frame + 6);
+    let split = insert(program, start, 5, 1025, size + 2 + 1024);
+    let jump = load(split, 6);
+    let jumped = emit(split, 6, chain, 0);
+    let linked = store(jumped, frame + 6, jump + 1);
+    let moved = store(linked, frame + 3, jump + 1);
+    advance(moved, at + 1, 0)
+}
+
+// Point the pending jumps of the innermost group at the next instruction.
+@id("std.regex.internal.resolve-jumps")
+fn resolve_jumps(program: own Buffer) -> Buffer
+{
+    let frame = 6174 + load(program, 15) * 12;
+    let end = load(program, 6);
+    let mut chain = load(program, frame + 6);
+    let mut next = program;
+    while chain > 0 {
+        let index = chain - 1;
+        chain = load(next, 33 + index * 9);
+        next = store(next, 33 + index * 9, end - index + 1024);
+        0
+    }
+    next
+}
+
+@id("std.regex.internal.pop-group")
+fn pop_group(program: own Buffer, at: i64) -> Buffer
+{
+    let depth = load(program, 15);
+    let start = load(program, 6174 + depth * 12);
+    let capture = load(program, 6183 + depth * 12);
+    let resolved = resolve_jumps(program);
+    let saved = if capture > 0 { emit(resolved, 7, capture * 2 + 1, 0) } else { resolved };
+    let lowered = store(saved, 15, depth - 1);
+    advance(lowered, at + 1, start + 1)
+}
+
+@id("std.regex.internal.close-group")
+fn close_group(program: own Buffer, at: i64) -> Buffer
+{
+    let open = load(program, 15) > 0;
+    if open { pop_group(program, at) } else { fail(program, 3, at) }
+}
+
+// Repetition bounds as a token whose payload is the maximum plus one times 2048
+// plus the minimum. A zero maximum field means no upper bound.
+@id("std.regex.internal.braced-bounds")
+fn braced_bounds(view: borrow Slice<u8>, at: i64) -> i64
+{
+    let first = number_at(view, at + 1);
+    let after = first / 2048;
+    let minimum = i64_max(first, 0) % 2048;
+    let comma = word(view, after, 1usize) == 44;
+    let second = if first >= 0 && comma { number_at(view, after + 1) } else { -1 };
+    let maximum = i64_max(second, 0) % 2048;
+    let exact = word(view, after, 1usize) == 125;
+    let endless = comma && word(view, after + 1, 1usize) == 125;
+    let closed = second >= 0 && word(view, second / 2048, 1usize) == 125 && maximum >= minimum;
+    if first < 0 { -1 } else { if exact { token_of(after + 1, (minimum + 1) * 2048 + minimum) } else { if endless { token_of(after + 2, minimum) } else { if closed { token_of(second / 2048 + 1, (maximum + 1) * 2048 + minimum) } else { -1 } } } }
+}
+
+@id("std.regex.internal.bounds-at")
+fn bounds_at(view: borrow Slice<u8>, at: i64) -> i64
+{
+    let byte = word(view, at, 1usize);
+    if byte == 123 { braced_bounds(view, at) } else { if byte == 42 { token_of(at + 1, 0) } else { if byte == 43 { token_of(at + 1, 1) } else { token_of(at + 1, 4096) } } }
+}
+
+// A split that enters the next instruction or goes to `far`.
+@id("std.regex.internal.emit-option")
+fn emit_option(program: own Buffer, end: i64, lazy: bool) -> Buffer
+{
+    let far = end - load(program, 6) + 1024;
+    emit(program, 5, if lazy { far } else { 1025 }, if lazy { 1025 } else { far })
+}
+
+@id("std.regex.internal.append-copy")
+fn append_copy(program: own Buffer, from: i64) -> Buffer
+{
+    let count = load(program, 6);
+    let copied = copy_instruction(program, from, count);
+    store(copied, 6, count + 1)
+}
+
+// Repeat the block from `start`. Each optional copy is preceded by a split to
+// `end`, and an unbounded repetition ends with a split back into its last copy.
+@id("std.regex.internal.expand")
+fn expand(program: own Buffer, start: i64, size: i64, minimum: i64, total: i64, end: i64, endless: bool, lazy: bool) -> Buffer
+{
+    let far = end - start + 1024;
+    let optional = minimum == 0;
+    let body = if optional { start + 1 } else { start };
+    let opened = if optional { insert(program, start, 5, if lazy { far } else { 1025 }, if lazy { 1025 } else { far }) } else { program };
+    let mut next = opened;
+    let mut index = 1;
+    while index < total {
+        if index >= minimum { next = emit_option(next, end, lazy); }
+        let mut copied = 0;
+        while copied < size {
+            next = append_copy(next, body + copied);
+            copied = copied + 1;
+            0
+        }
+        index = index + 1;
+        0
+    }
+    let back = 1024 - size;
+    if endless { emit(next, 5, if lazy { 1025 } else { back }, if lazy { back } else { 1025 }) } else { next }
+}
+
+@id("std.regex.internal.repeat")
+fn repeat_atom(program: own Buffer, start: i64, minimum: i64, maximum: i64, lazy: bool) -> Buffer
+{
+    let offset = load(program, 18);
+    let size = load(program, 6) - start;
+    let endless = maximum < 0;
+    let total = if endless { i64_max(minimum, 1) } else { maximum };
+    let tail = if endless { 1 } else { 0 };
+    let end = start + total * size + total - minimum + tail;
+    if total == 0 { store(program, 6, start) } else { if end > 512 { fail(program, 2, offset) } else { expand(program, start, size, minimum, total, end, endless, lazy) } }
+}
+
+@id("std.regex.internal.quantify")
+fn quantify(program: own Buffer, view: borrow Slice<u8>, at: i64) -> Buffer
+{
+    let token = bounds_at(view, at);
+    let atom = load(program, 24);
+    let payload = i64_max(token, 0) % 4194304;
+    let minimum = payload % 2048;
+    let maximum = payload / 2048 - 1;
+    let lazy = word(view, token / 4194304, 1usize) == 63;
+    let next = if lazy { token / 4194304 + 1 } else { token / 4194304 };
+    let over = minimum > 1000 || maximum > 1000;
+    let malformed = token < 0 || atom == 0;
+    let repeated = if malformed { fail(program, 3, at) } else { if over { fail(program, 2, at) } else { repeat_atom(program, atom - 1, minimum, maximum, lazy) } };
+    advance(repeated, i64_max(next, 0), 0)
+}
+
+@id("std.regex.internal.plain-token")
+fn plain_token(program: own Buffer, view: borrow Slice<u8>, at: i64) -> Buffer
+{
+    let byte = word(view, at, 1usize);
+    if byte == 93 || byte == 125 { fail(program, 4, at) } else { if byte == 46 { emit_atom(program, 2, 0, 0, at + 1) } else { if byte == 94 { emit_assertion(program, 0, at + 1) } else { if byte == 36 { emit_assertion(program, 1, at + 1) } else { emit_atom(program, 1, scalar_at(view, at), 0, at + scalar_width(byte)) } } } }
+}
+
+@id("std.regex.internal.compile-token")
+fn compile_token(program: own Buffer, view: borrow Slice<u8>, at: i64) -> Buffer
+{
+    let byte = word(view, at, 1usize);
+    let current = store(program, 18, at);
+    let quantifier = byte == 42 || byte == 43 || byte == 63 || byte == 123;
+    if byte == 40 { open_group(current, view, at) } else { if byte == 41 { close_group(current, at) } else { if byte == 124 { alternate(current, at) } else { if quantifier { quantify(current, view, at) } else { if byte == 91 { class_token(current, view, at) } else { if byte == 92 { escape_token(current, view, at) } else { plain_token(current, view, at) } } } } } }
+}
+
+@id("std.regex.internal.compile-end")
+fn compile_end(program: own Buffer, length: i64) -> Buffer
+{
+    let open = load(program, 15) > 0;
+    // A refused program may hold an unfinished jump chain.
+    let sound = load(program, 0) == 0;
+    let resolved = if sound { resolve_jumps(program) } else { program };
+    let saved = emit(resolved, 7, 1, 0);
+    let ended = emit(saved, 9, 0, 0);
+    if open { fail(ended, 3, length) } else { ended }
+}
+
+@id("std.regex.internal.compile-tokens")
+fn compile_tokens(program: own Buffer, view: borrow Slice<u8>, refused: bool) -> Buffer
+{
+    let length = length_of(view);
+    let mut next = program;
+    let mut at = 0;
+    let mut going = length > 0 && !refused;
+    while going {
+        next = compile_token(next, view, at);
+        at = load(next, 21);
+        going = at < length && load(next, 0) == 0;
+        0
+    }
+    compile_end(next, length)
+}
+
+// Compile a pattern of at most 1,024 bytes. A refused pattern has a nonzero
+// `pattern_fault` and no search accepts it.
+@id("std.regex.compile")
+fn compile(pattern: borrow Slice<u8>) -> Pattern
+{
+    let length = length_of(pattern);
+    let long = length > 1024;
+    let bad = if long { -1 } else { encoding_fault(pattern) };
+    let storage = bytes_zeroed(6576usize);
+    let fresh = emit(Buffer { data: storage, position: 0usize }, 7, 0, 0);
+    let rooted = store(fresh, 6177, 1);
+    let admitted = if long { fail(rooted, 2, 1024) } else { if bad >= 0 { fail(rooted, 1, bad) } else { rooted } };
+    let program = compile_tokens(admitted, pattern, long || bad >= 0);
+    match own program { Buffer { data, position } => Pattern { data: data, position: position }, }
+}
+
+@id("std.regex.internal.pattern-field")
+fn pattern_field(pattern: borrow Pattern, offset: i64) -> i64
+{
+    match borrow pattern { Pattern { data, position } => word(bytes_as_slice(data), offset, 3usize), }
+}
+
+// Zero when the pattern was compiled.
+@id("std.regex.pattern-fault")
+fn pattern_fault(pattern: borrow Pattern) -> i64
+{
+    pattern_field(pattern, 0)
+}
+
+// The byte offset of the pattern fault, or -1 without one.
+@id("std.regex.pattern-fault-offset")
+fn pattern_fault_offset(pattern: borrow Pattern) -> i64
+{
+    if pattern_fault(pattern) == 0 { -1 } else { pattern_field(pattern, 3) }
+}
+
+// Capturing groups, numbered from 1 by their opening parenthesis.
+@id("std.regex.group-count")
+fn group_count(pattern: borrow Pattern) -> i64
+{
+    if pattern_fault(pattern) == 0 { pattern_field(pattern, 12) } else { 0 }
+}
+
+// Machine fields: 0 work, 3 stack height, 6 and 9 the lengths of both thread
+// lists, 12 whether a match was found, 15 epoch and 18 the work limit. Captures
+// of the running thread are at 32 and of the match at 128, marks at 224, the
+// stack at 1760, list entries at 7920, their captures at 10992, instructions at
+// 109296 and ranges at 113904. A capture field is an offset plus one.
+@id("std.regex.internal.within")
+fn within(machine: borrow Buffer) -> bool
+{
+    load(machine, 0) <= load(machine, 18)
+}
+
+@id("std.regex.internal.charge")
+fn charge(machine: own Buffer, amount: i64) -> Buffer
+{
+    let work = load(machine, 0) + amount;
+    store(machine, 0, work)
+}
+
+@id("std.regex.internal.copy-fields")
+fn copy_fields(machine: own Buffer, from: i64, to: i64, count: i64) -> Buffer
+{
+    let mut next = machine;
+    let mut index = 0;
+    while index < count {
+        let value = load(next, from + index * 3);
+        next = store(next, to + index * 3, value);
+        index = index + 1;
+        0
+    }
+    next
+}
+
+@id("std.regex.internal.clear-captures")
+fn clear_captures(machine: own Buffer, slots: i64) -> Buffer
+{
+    let mut next = machine;
+    let mut index = 0;
+    while index < slots {
+        next = store(next, 32 + index * 3, 0);
+        index = index + 1;
+        0
+    }
+    next
+}
+
+// A stack entry is an instruction, or 1048576 plus a capture field to restore.
+@id("std.regex.internal.push")
+fn push(machine: own Buffer, entry: i64, value: i64) -> Buffer
+{
+    let height = load(machine, 3);
+    let first = store(machine, 1760 + height * 6, entry);
+    let second = store(first, 1763 + height * 6, value);
+    store(second, 3, height + 1)
+}
+
+@id("std.regex.internal.save")
+fn save(machine: own Buffer, slot: i64, at: i64, after: i64) -> Buffer
+{
+    let old = load(machine, 32 + slot * 3);
+    let kept = push(machine, 1048576 + slot, old);
+    let saved = store(kept, 32 + slot * 3, at + 1);
+    push(saved, after, 0)
+}
+
+@id("std.regex.internal.fork")
+fn fork(machine: own Buffer, preferred: i64, other: i64) -> Buffer
+{
+    let later = push(machine, other, 0);
+    push(later, preferred, 0)
+}
+
+@id("std.regex.internal.append-thread")
+fn append_thread(machine: own Buffer, list: i64, entry: i64, slots: i64) -> Buffer
+{
+    let count = load(machine, 6 + list * 3);
+    let listed = store(machine, 7920 + list * 1536 + count * 3, entry);
+    let counted = store(listed, 6 + list * 3, count + 1);
+    let charged = charge(counted, slots);
+    copy_fields(charged, 32, 10992 + list * 49152 + count * 96, slots)
+}
+
+// Assertion 0 is the start of the text, 1 its end, 2 and 3 a word boundary and
+// its absence.
+@id("std.regex.internal.holds")
+fn holds(text: borrow Slice<u8>, kind: i64, at: i64) -> bool
+{
+    let boundary = is_word(word(text, at - 1, 1usize)) != is_word(word(text, at, 1usize));
+    if kind == 0 { at == 0 } else { if kind == 1 { at == length_of(text) } else { if kind == 2 { boundary } else { !boundary } } }
+}
+
+@id("std.regex.internal.enter")
+fn enter(machine: own Buffer, text: borrow Slice<u8>, list: i64, entry: i64, at: i64, slots: i64, epoch: i64) -> Buffer
+{
+    let operation = load(machine, 109296 + entry * 9);
+    let a = load(machine, 109299 + entry * 9);
+    let b = load(machine, 109302 + entry * 9);
+    let marked = store(machine, 224 + entry * 3, epoch);
+    let passes = operation == 8 && holds(text, a, at);
+    if operation == 5 { fork(marked, entry + a - 1024, entry + b - 1024) } else { if operation == 6 { push(marked, entry + a - 1024, 0) } else { if operation == 7 { save(marked, a, at, entry + 1) } else { if passes { push(marked, entry + 1, 0) } else { if operation == 8 { marked } else { append_thread(marked, list, entry, slots) } } } } }
+}
+
+@id("std.regex.internal.visit")
+fn visit(machine: own Buffer, text: borrow Slice<u8>, list: i64, at: i64, slots: i64, epoch: i64) -> Buffer
+{
+    let height = load(machine, 3) - 1;
+    let entry = load(machine, 1760 + height * 6);
+    let value = load(machine, 1763 + height * 6);
+    let restores = entry >= 1048576;
+    let seen = !restores && load(machine, 224 + entry * 3) == epoch;
+    let popped = store(machine, 3, height);
+    if restores { store(popped, 32 + (entry - 1048576) * 3, value) } else { if seen { popped } else { enter(popped, text, list, entry, at, slots, epoch) } }
+}
+
+// Add every thread reachable from `entry` without reading a scalar, in order of
+// preference. An instruction enters a list once.
+@id("std.regex.internal.add-threads")
+fn add_threads(machine: own Buffer, text: borrow Slice<u8>, list: i64, entry: i64, at: i64, slots: i64, epoch: i64) -> Buffer
+{
+    let emptied = store(machine, 3, 0);
+    let mut next = push(emptied, entry, 0);
+    let mut going = true;
+    while going {
+        next = visit(next, text, list, at, slots, epoch);
+        next = charge(next, 1);
+        going = load(next, 3) > 0 && within(next);
+        0
+    }
+    next
+}
+
+@id("std.regex.internal.in-class")
+fn in_class(machine: borrow Buffer, base: i64, count: i64, scalar: i64) -> bool
+{
+    let mut index = 0;
+    let mut found = false;
+    while index < count && !found {
+        let slot = 113904 + (base + index) * 6;
+        found = scalar >= load(machine, slot) && scalar <= load(machine, slot + 3);
+        index = index + 1;
+        0
+    }
+    found
+}
+
+// The end of the text is scalar -1, which nothing consumes.
+@id("std.regex.internal.consumes")
+fn consumes(machine: borrow Buffer, entry: i64, scalar: i64) -> bool
+{
+    let operation = load(machine, 109296 + entry * 9);
+    let a = load(machine, 109299 + entry * 9);
+    let b = load(machine, 109302 + entry * 9);
+    if scalar < 0 || operation == 9 { false } else { if operation == 1 { scalar == a } else { if operation == 2 { scalar != 10 } else { in_class(machine, a, b, scalar) == (operation == 3) } } }
+}
+
+@id("std.regex.internal.thread-cost")
+fn thread_cost(machine: borrow Buffer, entry: i64, slots: i64) -> i64
+{
+    let operation = load(machine, 109296 + entry * 9);
+    let ranges = load(machine, 109302 + entry * 9);
+    1 + slots + if operation == 3 || operation == 4 { ranges } else { 0 }
+}
+
+// Move the threads of one list over one scalar into the other list. A match ends
+// the sweep: the threads after it are less preferred.
+@id("std.regex.internal.sweep")
+fn sweep(machine: own Buffer, text: borrow Slice<u8>, list: i64, scalar: i64, after: i64, slots: i64, epoch: i64) -> Buffer
+{
+    let other = 1 - list;
+    let count = load(machine, 6 + list * 3);
+    let mut next = store(machine, 6 + other * 3, 0);
+    let mut index = 0;
+    let mut going = count > 0;
+    while going {
+        let entry = load(next, 7920 + list * 1536 + index * 3);
+        let captures = 10992 + list * 49152 + index * 96;
+        let matched = load(next, 109296 + entry * 9) == 9;
+        let moves = consumes(next, entry, scalar);
+        let cost = thread_cost(next, entry, slots);
+        next = charge(next, cost);
+        if matched { next = copy_fields(next, captures, 128, slots); next = store(next, 12, 1); }
+        if moves { next = copy_fields(next, captures, 32, slots); next = add_threads(next, text, other, entry + 1, after, slots, epoch); }
+        index = index + 1;
+        going = !matched && index < count && within(next);
+        0
+    }
+    next
+}
+
+// Find the leftmost match at or after `from`, preferring as a backtracking
+// search would. Captures are at 128 when field 12 is set.
+@id("std.regex.internal.run")
+fn run(machine: own Buffer, text: borrow Slice<u8>, from: i64, slots: i64) -> Buffer
+{
+    let length = length_of(text);
+    let unmatched = store(machine, 12, 0);
+    let mut epoch = load(unmatched, 15) + 1;
+    let mut next = store(unmatched, 6, 0);
+    let mut list = 0;
+    let mut at = from;
+    let mut going = true;
+    while going {
+        let seeded = load(next, 12) == 0;
+        if seeded { next = clear_captures(next, slots); next = add_threads(next, text, list, 0, at, slots, epoch); }
+        let scalar = if at < length { scalar_at(text, at) } else { -1 };
+        let after = at + scalar_width(word(text, at, 1usize));
+        epoch = epoch + 1;
+        if within(next) { next = sweep(next, text, list, scalar, after, slots, epoch); }
+        list = 1 - list;
+        at = after;
+        going = scalar >= 0 && within(next) && (load(next, 12) == 0 || load(next, 6 + list * 3) > 0);
+        0
+    }
+    store(next, 15, epoch)
+}
+
+@id("std.regex.internal.load-program")
+fn load_program(machine: own Buffer, pattern: borrow Pattern, admitted: bool, work: i64) -> Buffer
+{
+    let instructions = if admitted { pattern_field(pattern, 6) * 3 } else { 0 };
+    let ranges = if admitted { pattern_field(pattern, 9) * 2 } else { 0 };
+    let mut next = store(machine, 18, if admitted { work } else { 0 });
+    let mut index = 0;
+    while index < instructions {
+        let value = pattern_field(pattern, 30 + index * 3);
+        next = store(next, 109296 + index * 3, value);
+        index = index + 1;
+        0
+    }
+    index = 0;
+    while index < ranges {
+        let value = pattern_field(pattern, 4638 + index * 3);
+        next = store(next, 113904 + index * 3, value);
+        index = index + 1;
+        0
+    }
+    next
+}
+
+@id("std.regex.internal.admission")
+fn admission(pattern: borrow Pattern, length: i64, limit: i64, work: i64) -> i64
+{
+    let usable = pattern_fault(pattern) == 0 && pattern_field(pattern, 6) <= 512 && pattern_field(pattern, 9) <= 256 && pattern_field(pattern, 12) <= 15;
+    if !usable || limit < 0 || work < 1 || work > 8000000 { 9 } else { if length > 65536 { 5 } else { 0 } }
+}
+
+// Result header: 0 fault, 3 fault offset plus one, 6 matches, 9 capture fields of
+// a row, 12 text length and 15 work. Rows begin at 18.
+@id("std.regex.internal.result-header")
+fn result_header(results: own Buffer, fault: i64, offset: i64, slots: i64, length: i64) -> Buffer
+{
+    let first = store(results, 0, fault);
+    let second = store(first, 3, offset + 1);
+    let third = store(second, 9, slots);
+    store(third, 12, length)
+}
+
+// Successive matches as in RE2: an empty match directly after the previous match
+// is skipped, and the search moves on by one scalar after any empty match.
+@id("std.regex.internal.collect")
+fn collect(results: own Buffer, machine: own Buffer, text: borrow Slice<u8>, room: i64, limit: i64, slots: i64) -> Buffer
+{
+    let length = length_of(text);
+    let mut next = results;
+    let mut engine = machine;
+    let mut at = 0;
+    let mut count = 0;
+    let mut previous = -1;
+    let mut fault = 0;
+    let mut going = room > 0;
+    while going {
+        engine = run(engine, text, at, slots);
+        let over = !within(engine);
+        let found = !over && load(engine, 12) == 1;
+        let start = load(engine, 128) - 1;
+        let end = load(engine, 131) - 1;
+        let empty = start == end;
+        let kept = found && !(empty && start == previous);
+        let full = kept && count >= room;
+        let copies = if kept && !full { slots } else { 0 };
+        let mut slot = 0;
+        while slot < copies {
+            let value = load(engine, 128 + slot * 3);
+            next = store(next, 18 + (count * slots + slot) * 3, value);
+            slot = slot + 1;
+            0
+        }
+        count = if copies > 0 { count + 1 } else { count };
+        fault = if over { 6 } else { if full { 7 } else { 0 } };
+        at = if empty { end + scalar_width(word(text, end, 1usize)) } else { end };
+        previous = end;
+        going = found && fault == 0 && count < limit && at <= length;
+        0
+    }
+    let spent = i64_min(load(engine, 0), load(engine, 18));
+    let earlier = load(next, 0);
+    let counted = store(next, 6, count);
+    let worked = store(counted, 15, spent);
+    store(worked, 0, if fault == 0 { earlier } else { fault })
+}
+
+// The spans of at most `limit` successive matches. `work` bounds the whole call
+// and is at most 8,000,000. A refused search reports no match at all.
+@id("std.regex.find-all")
+fn find_all(pattern: borrow Pattern, text: borrow Slice<u8>, limit: i64, work: i64) -> Matches
+{
+    let length = length_of(text);
+    let refusal = admission(pattern, length, limit, work);
+    let bad = if refusal == 0 { encoding_fault(text) } else { -1 };
+    let admitted = refusal == 0 && bad < 0;
+    let slots = if admitted { group_count(pattern) * 2 + 2 } else { 2 };
+    let room = if admitted { i64_min(i64_min(limit, length + 1), 65518 / (slots * 3)) } else { 0 };
+    let storage = bytes_zeroed_bounded(usize_from_i64(18 + room * slots * 3), 65536usize);
+    let fault = if bad >= 0 { 1 } else { refusal };
+    let offset = if refusal == 5 { 65536 } else { bad };
+    let begun = result_header(Buffer { data: storage, position: 0usize }, fault, offset, slots, i64_min(length, 65536));
+    let memory = bytes_zeroed(115440usize);
+    let machine = load_program(Buffer { data: memory, position: 0usize }, pattern, admitted, work);
+    let done = collect(begun, machine, text, room, limit, slots);
+    match own done { Buffer { data, position } => Matches { data: data, position: position }, }
+}
+
+@id("std.regex.internal.result-field")
+fn result_field(matches: borrow Matches, offset: i64) -> i64
+{
+    match borrow matches { Matches { data, position } => word(bytes_as_slice(data), offset, 3usize), }
+}
+
+// Zero when the search ran to its end or its match limit.
+@id("std.regex.match-fault")
+fn match_fault(matches: borrow Matches) -> i64
+{
+    result_field(matches, 0)
+}
+
+// The text offset of a fault 1 or 5, or -1.
+@id("std.regex.match-fault-offset")
+fn match_fault_offset(matches: borrow Matches) -> i64
+{
+    result_field(matches, 3) - 1
+}
+
+@id("std.regex.match-count")
+fn match_count(matches: borrow Matches) -> i64
+{
+    if match_fault(matches) == 0 { result_field(matches, 6) } else { 0 }
+}
+
+// Work units the search used.
+@id("std.regex.work-used")
+fn work_used(matches: borrow Matches) -> i64
+{
+    result_field(matches, 15)
+}
+
+@id("std.regex.internal.span")
+fn span(matches: borrow Matches, index: i64, group: i64, side: i64) -> i64
+{
+    let slots = result_field(matches, 9);
+    let known = index >= 0 && index < match_count(matches) && group >= 0 && group < slots / 2;
+    if known { result_field(matches, 18 + (index * slots + group * 2 + side) * 3) - 1 } else { -1 }
+}
+
+// Byte offsets of a group; group 0 is the whole match. -1 for a group that took
+// no part in the match and for a match or group that does not exist.
+@id("std.regex.capture-start")
+fn capture_start(matches: borrow Matches, index: i64, group: i64) -> i64
+    ensures result >= -1
+{
+    span(matches, index, group, 0)
+}
+
+@id("std.regex.capture-end")
+fn capture_end(matches: borrow Matches, index: i64, group: i64) -> i64
+    ensures result >= -1
+{
+    span(matches, index, group, 1)
+}
+
+// An empty match at the start of the text separates nothing.
+@id("std.regex.internal.skipped")
+fn skipped(matches: borrow Matches) -> i64
+{
+    if capture_end(matches, 0, 0) == 0 { 1 } else { 0 }
+}
+
+// The number of fields between the matches, or zero for a refused search. Empty
+// text is one empty field.
+@id("std.regex.field-count")
+fn field_count(matches: borrow Matches) -> i64
+{
+    let count = match_count(matches);
+    let length = result_field(matches, 12);
+    let tail = if capture_start(matches, count - 1, 0) == length { 0 } else { 1 };
+    if match_fault(matches) != 0 { 0 } else { if length == 0 { 1 } else { count - skipped(matches) + tail } }
+}
+
+@id("std.regex.field-start")
+fn field_start(matches: borrow Matches, index: i64) -> i64
+    ensures result >= -1
+{
+    let known = index >= 0 && index < field_count(matches);
+    if known { i64_max(capture_end(matches, index + skipped(matches) - 1, 0), 0) } else { -1 }
+}
+
+@id("std.regex.field-end")
+fn field_end(matches: borrow Matches, index: i64) -> i64
+    ensures result >= -1
+{
+    let known = index >= 0 && index < field_count(matches);
+    let end = if known { capture_start(matches, index + skipped(matches), 0) } else { -1 };
+    if known && end < 0 { result_field(matches, 12) } else { end }
+}
+
+// One template step: the next offset times 2048 plus a literal byte, or plus 256
+// and a group number. -1 for a `$` that is not `$$`, `$1` or `${1}`.
+@id("std.regex.internal.template-step")
+fn template_step(template: borrow Slice<u8>, at: i64) -> i64
+{
+    let byte = word(template, at, 1usize);
+    let second = word(template, at + 1, 1usize);
+    let braced = second == 123;
+    let number = if byte == 36 { number_at(template, if braced { at + 2 } else { at + 1 }) } else { -1 };
+    let after = number / 2048;
+    let follower = word(template, after, 1usize);
+    let closed = if braced { follower == 125 } else { !is_word(follower) && follower < 128 };
+    let next = if braced { after + 1 } else { after };
+    if byte != 36 { (at + 1) * 2048 + byte } else { if second == 36 { (at + 2) * 2048 + 36 } else { if number >= 0 && closed { next * 2048 + 256 + number % 2048 } else { -1 } } }
+}
+
+// The offset of the first template fault, or -1. A template has at most 4,096
+// bytes and names only groups of the pattern.
+@id("std.regex.template-fault")
+fn template_fault(pattern: borrow Pattern, template: borrow Slice<u8>) -> i64
+{
+    let length = length_of(template);
+    let groups = group_count(pattern);
+    let bad = if length > 4096 { 4096 } else { encoding_fault(template) };
+    let mut at = 0;
+    let mut valid = true;
+    while at < length && valid && bad < 0 {
+        let step = template_step(template, at);
+        valid = step >= 0 && step % 2048 <= 256 + groups;
+        at = if valid { step / 2048 } else { at };
+        0
+    }
+    if bad >= 0 { bad } else { if valid { -1 } else { at } }
+}
+
+// The size of the replaced text, or a negated fault code.
+@id("std.regex.internal.replaced-size")
+fn replaced_size(matches: borrow Matches, template: borrow Slice<u8>, work: i64) -> i64
+{
+    let length = length_of(template);
+    let count = match_count(matches);
+    let mut size = result_field(matches, 12);
+    let mut left = work;
+    let mut index = 0;
+    while index < count && left >= 0 {
+        size = size - capture_end(matches, index, 0) + capture_start(matches, index, 0);
+        let mut at = 0;
+        while at < length && left >= 0 {
+            let step = template_step(template, at);
+            let group = step % 2048 - 256;
+            size = size + if group < 0 { 1 } else { capture_end(matches, index, group) - capture_start(matches, index, group) };
+            left = left - 1;
+            at = step / 2048;
+            0
+        }
+        left = left - 1;
+        index = index + 1;
+        0
+    }
+    if left < 0 { -6 } else { if size > 65536 { -7 } else { size } }
+}
+
+@id("std.regex.internal.append-byte")
+fn append_byte(output: own Buffer, value: i64) -> Buffer
+{
+    match own output { Buffer { data, position } => { let mut next = data; next = bytes_set(next, position, u8_from_i64(value)); Buffer { data: next, position: position + 1usize } }, }
+}
+
+@id("std.regex.internal.append-range")
+fn append_range(output: own Buffer, view: borrow Slice<u8>, start: i64, end: i64) -> Buffer
+{
+    let mut next = output;
+    let mut at = start;
+    while at < end {
+        next = append_byte(next, word(view, at, 1usize));
+        at = at + 1;
+        0
+    }
+    next
+}
+
+@id("std.regex.internal.fill")
+fn fill(output: own Buffer, matches: borrow Matches, text: borrow Slice<u8>, template: borrow Slice<u8>, admitted: bool) -> Buffer
+{
+    let length = length_of(template);
+    let count = if admitted { match_count(matches) } else { 0 };
+    let mut next = output;
+    let mut copied = 0;
+    let mut index = 0;
+    while index < count {
+        let start = capture_start(matches, index, 0);
+        next = append_range(next, text, copied, start);
+        let mut at = 0;
+        while at < length {
+            let step = template_step(template, at);
+            let value = step % 2048;
+            let from = capture_start(matches, index, value - 256);
+            let to = capture_end(matches, index, value - 256);
+            if value < 256 { next = append_byte(next, value); } else { next = append_range(next, text, from, to); }
+            at = step / 2048;
+            0
+        }
+        copied = capture_end(matches, index, 0);
+        index = index + 1;
+        0
+    }
+    append_range(next, text, copied, if admitted { length_of(text) } else { copied })
+}
+
+// Replace every match. In the template `$1` and `${1}` stand for a group, which
+// is empty when it took no part in the match, and `$$` for a dollar sign.
+@id("std.regex.replace-all")
+fn replace_all(pattern: borrow Pattern, text: borrow Slice<u8>, template: borrow Slice<u8>, work: i64) -> Content
+{
+    let matches = find_all(pattern, text, 65537, work);
+    let refusal = match_fault(matches);
+    let malformed = refusal == 0 && template_fault(pattern, template) >= 0;
+    let size = if refusal != 0 { 0 - refusal } else { if malformed { -8 } else { replaced_size(matches, template, work - work_used(matches)) } };
+    let storage = bytes_zeroed_bounded(usize_from_i64(i64_max(size, 0)), 65536usize);
+    let output = fill(Buffer { data: storage, position: 0usize }, matches, text, template, size >= 0);
+    let fault = i64_max(0 - size, 0);
+    match own output { Buffer { data, position } => Content { data: data, fault: fault }, }
+}

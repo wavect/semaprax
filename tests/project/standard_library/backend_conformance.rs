@@ -202,6 +202,7 @@ fn run_examples_and_conformance_on_compiler_stack(
                                         | "std.tracing"
                                         | "std.metrics"
                                         | "std.http"
+                                        | "std.regex"
                                         | "std.tar"
                                         | "std.xml"
                                         | "std.yaml"
@@ -291,6 +292,10 @@ fn run_examples_and_conformance_on_compiler_stack(
                     } else if package.module == "std.decimal" {
                         // Three settled refusals beside the digits and text of
                         // the fourth operation.
+                        5
+                    } else if package.module == "std.regex" {
+                        // One pattern and two retained span tables beside the
+                        // replacement's search result and working buffer.
                         5
                     } else if package.module == "std.xml" {
                         // One node table and the two decoded values under test.

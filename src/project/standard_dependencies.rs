@@ -345,6 +345,12 @@ const PACKAGES: &[BundledPackage] = &[
         dependencies: &[],
     },
     BundledPackage {
+        name: "std.regex",
+        path: "dependencies/std.regex/0.1.0/regex.spx",
+        source: include_str!("../../std/regex/src/regex.spx"),
+        dependencies: &[],
+    },
+    BundledPackage {
         name: "std.simhash",
         path: "dependencies/std.simhash/0.1.0/simhash.spx",
         source: include_str!("../../std/simhash/src/simhash.spx"),

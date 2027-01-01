@@ -1,3 +1,12 @@
+## Search UTF-8 text and preserve Rust callback grants
+
+- [Compile a pattern once](std/regex/README.md) and reuse it for byte spans,
+  captures, replacement or splitting. A single work limit covers all matches
+  in one call. Unsupported syntax and exhausted budgets report faults (#4053).
+- Keep [native Rust callback effects](docs/FUNCTION-VALUES-V1.md) in the
+  graph when a helper forwards or selects a callback. A symbolic parameter
+  cannot grant native access (#4059).
+
 ## Inspect release bundles and process supplied documents
 
 - Read and update a [bounded YAML subset](std/yaml/README.md), including

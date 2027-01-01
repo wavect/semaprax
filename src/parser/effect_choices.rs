@@ -145,7 +145,7 @@ impl Choices {
             self.facts.entry(key).or_insert_with(|| serde_json::json!({
                 "caller_id": f.stable_id, "binding": binding,
                 "then_callback_id": choice.yes.stable_id, "else_callback_id":choice.no.stable_id,
-                "effects":choice.yes.effects.iter().chain(&choice.no.effects).chain(own_effects(template)).collect::<BTreeSet<_>>()
+                "effects":choice.yes.effects.iter().chain(&choice.no.effects).chain(own_effects(program, template)).collect::<BTreeSet<_>>()
             }));
             // Charge the already expanded subtree before cloning. Nested
             // choices cannot multiply an unbounded argument or literal.

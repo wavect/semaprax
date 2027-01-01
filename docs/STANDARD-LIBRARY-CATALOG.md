@@ -7812,6 +7812,180 @@ fn sample_f64(seed: i64, low: f64, high: f64) -> f64
     ensures result >= low && result < high
 ```
 
+## `std.regex`
+
+Package `std/regex`, tier `alloc`, status partial. Required project profile: `owned-data-api.v1`. Dependency: `std.regex = "^0.1.0"`. Targets: `interpreter`, `native-c11`, `core-wasm`.
+
+### `std.regex.pattern`
+
+Bounded regular expressions over UTF-8 bytes the caller supplies. A pattern
+compiles to at most 512 instructions and runs as a thread list, so there is no
+backtracking and the work of one search is linear in the text.
+Fault codes: 0 none, 1 malformed UTF-8, 2 pattern size limit, 3 malformed
+pattern, 4 unsupported construct, 5 text size limit, 6 work limit, 7 result
+size limit, 8 malformed template, 9 refused pattern or argument.
+A compiled pattern. `data` holds three-byte little-endian fields: a header, 512
+rows of instructions, 256 scalar ranges and the group stack of the compiler.
+
+```semaprax
+record Pattern {
+    data: Bytes,
+    position: usize,
+}
+```
+
+### `std.regex.matches`
+
+The spans of a search, one row of capture offsets for each match.
+
+```semaprax
+record Matches {
+    data: Bytes,
+    position: usize,
+}
+```
+
+### `std.regex.content`
+
+Replaced text, or an empty owner and a nonzero fault.
+
+```semaprax
+record Content {
+    data: Bytes,
+    fault: i64,
+}
+```
+
+### `std.regex.compile`
+
+Compile a pattern of at most 1,024 bytes. A refused pattern has a nonzero
+`pattern_fault` and no search accepts it.
+
+```semaprax
+fn compile(pattern: borrow Slice<u8>) -> Pattern
+```
+
+### `std.regex.pattern-fault`
+
+Zero when the pattern was compiled.
+
+```semaprax
+fn pattern_fault(pattern: borrow Pattern) -> i64
+```
+
+### `std.regex.pattern-fault-offset`
+
+The byte offset of the pattern fault, or -1 without one.
+
+```semaprax
+fn pattern_fault_offset(pattern: borrow Pattern) -> i64
+```
+
+### `std.regex.group-count`
+
+Capturing groups, numbered from 1 by their opening parenthesis.
+
+```semaprax
+fn group_count(pattern: borrow Pattern) -> i64
+```
+
+### `std.regex.find-all`
+
+The spans of at most `limit` successive matches. `work` bounds the whole call
+and is at most 8,000,000. A refused search reports no match at all.
+
+```semaprax
+fn find_all(pattern: borrow Pattern, text: borrow Slice<u8>, limit: i64, work: i64) -> Matches
+```
+
+### `std.regex.match-fault`
+
+Zero when the search ran to its end or its match limit.
+
+```semaprax
+fn match_fault(matches: borrow Matches) -> i64
+```
+
+### `std.regex.match-fault-offset`
+
+The text offset of a fault 1 or 5, or -1.
+
+```semaprax
+fn match_fault_offset(matches: borrow Matches) -> i64
+```
+
+### `std.regex.match-count`
+
+```semaprax
+fn match_count(matches: borrow Matches) -> i64
+```
+
+### `std.regex.work-used`
+
+Work units the search used.
+
+```semaprax
+fn work_used(matches: borrow Matches) -> i64
+```
+
+### `std.regex.capture-start`
+
+Byte offsets of a group; group 0 is the whole match. -1 for a group that took
+no part in the match and for a match or group that does not exist.
+
+```semaprax
+fn capture_start(matches: borrow Matches, index: i64, group: i64) -> i64
+    ensures result >= -1
+```
+
+### `std.regex.capture-end`
+
+```semaprax
+fn capture_end(matches: borrow Matches, index: i64, group: i64) -> i64
+    ensures result >= -1
+```
+
+### `std.regex.field-count`
+
+The number of fields between the matches, or zero for a refused search. Empty
+text is one empty field.
+
+```semaprax
+fn field_count(matches: borrow Matches) -> i64
+```
+
+### `std.regex.field-start`
+
+```semaprax
+fn field_start(matches: borrow Matches, index: i64) -> i64
+    ensures result >= -1
+```
+
+### `std.regex.field-end`
+
+```semaprax
+fn field_end(matches: borrow Matches, index: i64) -> i64
+    ensures result >= -1
+```
+
+### `std.regex.template-fault`
+
+The offset of the first template fault, or -1. A template has at most 4,096
+bytes and names only groups of the pattern.
+
+```semaprax
+fn template_fault(pattern: borrow Pattern, template: borrow Slice<u8>) -> i64
+```
+
+### `std.regex.replace-all`
+
+Replace every match. In the template `$1` and `${1}` stand for a group, which
+is empty when it took no part in the match, and `$$` for a dollar sign.
+
+```semaprax
+fn replace_all(pattern: borrow Pattern, text: borrow Slice<u8>, template: borrow Slice<u8>, work: i64) -> Content
+```
+
 ## `std.simhash`
 
 Package `std/simhash`, tier `alloc`, status partial. Required project profile: `owned-data-api.v1`. Dependency: `std.simhash = "^0.1.0"`. Targets: `interpreter`, `native-c11`, `core-wasm`.

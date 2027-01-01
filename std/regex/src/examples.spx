@@ -1,0 +1,22 @@
+module std.regex.examples;
+use type @id("std.regex.matches") from std.regex as Matches;
+use type @id("std.regex.pattern") from std.regex as Pattern;
+use function @id("std.regex.capture-end") from std.regex as capture_end;
+use function @id("std.regex.capture-start") from std.regex as capture_start;
+use function @id("std.regex.compile") from std.regex as compile;
+use function @id("std.regex.find-all") from std.regex as find_all;
+use function @id("std.regex.match-count") from std.regex as match_count;
+use function @id("std.regex.pattern-fault") from std.regex as pattern_fault;
+
+// Extract the value of each `key=value` pair. Spans are byte offsets.
+@id("std.regex.examples.main")
+fn main() -> i64
+{
+    let pattern_text = str"(\\w+)=([^;]*)";
+    let text = str"name=Zoë;id=7";
+    let pattern = compile(str_as_bytes(pattern_text));
+    let matches = find_all(pattern, str_as_bytes(text), 10, 100000);
+    let first = capture_start(matches, 0, 2) == 5 && capture_end(matches, 0, 2) == 9;
+    let second = capture_start(matches, 1, 1) == 10 && capture_end(matches, 1, 2) == 14;
+    if pattern_fault(pattern) == 0 && match_count(matches) == 2 && first && second { 0 } else { 1 }
+}

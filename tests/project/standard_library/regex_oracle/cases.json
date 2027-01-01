@@ -1,0 +1,34 @@
+{
+  "find": [
+    {"pattern": "(\\w+)@(\\w+)\\.com", "text": "bob@example.com, al@b.com", "expected": [[0, 15, 0, 3, 4, 11], [17, 25, 17, 19, 20, 21]]},
+    {"pattern": "é+(☃)?", "text": "aéé☃bé", "expected": [[1, 8, 5, 8], [9, 11, -1, -1]]},
+    {"pattern": "a*", "text": "baac", "expected": [[0, 0], [1, 3], [4, 4]]},
+    {"pattern": "(a|ab)(c|bcd)(d*)", "text": "abcd", "expected": [[0, 4, 0, 1, 1, 4, 4, 4]]},
+    {"pattern": "(a|(b))+", "text": "ba", "expected": [[0, 2, 1, 2, 0, 1]]},
+    {"pattern": "^$", "text": "", "expected": [[0, 0]]},
+    {"pattern": "\\bfoo\\b", "text": "foo food foo", "expected": [[0, 3], [9, 12]]},
+    {"pattern": "[^\\d\\s]+", "text": "12 aß 3", "expected": [[3, 6]]},
+    {"pattern": "a{2,3}?", "text": "aaaaa", "expected": [[0, 2], [2, 4]]},
+    {"pattern": "(?:x|(y)){2}", "text": "xyyx", "expected": [[0, 2, 1, 2], [2, 4, 2, 3]]},
+    {"pattern": "", "text": "☃a", "expected": [[0, 0], [3, 3], [4, 4]]},
+    {"pattern": "(a*)*", "text": "b", "expected": [[0, 0, 0, 0], [1, 1, 1, 1]]},
+    {"pattern": ".", "text": "a\n☃", "expected": [[0, 1], [2, 5]]},
+    {"pattern": "\\x{2603}|[à-ü]", "text": "è☃z", "expected": [[0, 2], [2, 5]]},
+    {"pattern": "z", "text": "abc", "expected": []},
+    {"pattern": "colou?r|gr[ae]y", "text": "grey color", "expected": [[0, 4], [5, 10]]},
+    {"pattern": "a+?b*", "text": "aabb", "expected": [[0, 1], [1, 4]]},
+    {"pattern": "(a{0,2})(a{2,})", "text": "aaa", "expected": [[0, 3, 0, 1, 1, 3]]}
+  ],
+  "replace": [
+    {"pattern": "(\\w+) (\\w+)", "text": "hello wörld", "template": "$2 ${1}!", "expected": "w hello!örld"},
+    {"pattern": "b*", "text": "abc", "template": "-", "expected": "-a-c-"},
+    {"pattern": "(a)|(b)", "text": "ab", "template": "[$1|$2]", "expected": "[a|][|b]"},
+    {"pattern": "\\d{4}-(\\d\\d)", "text": "on 2024-05 ☃", "template": "$$$1", "expected": "on $05 ☃"}
+  ],
+  "split": [
+    {"pattern": "[,;]\\s*", "text": "a, b;c,", "expected": ["a", "b", "c", ""]},
+    {"pattern": "", "text": "aé", "expected": ["a", "é"]},
+    {"pattern": ",", "text": "", "expected": [""]},
+    {"pattern": "x*", "text": "axbxc", "expected": ["a", "b", "c"]}
+  ]
+}

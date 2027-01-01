@@ -1,0 +1,14 @@
+schema = "semaprax.manifest.v1"
+
+[package]
+name = "std-regex"
+version = "0.1.0"
+profile = "owned-data-api.v1"
+
+[modules]
+entry = "std.regex.examples"
+sources = ["src/examples.spx", "src/regex.spx", "src/tests.spx"]
+tests = ["std.regex.tests"]
+
+[exports]
+web = []

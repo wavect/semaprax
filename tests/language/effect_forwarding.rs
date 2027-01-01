@@ -315,22 +315,55 @@ permit { callback.registry }
 @id("demo.outer") fn outer(f:fn(i64)->i64,x:i64)->i64 uses {callback.f,callback.registry} {inner(f,x)}
 @id("app.main") fn main()->i64 uses {callback.registry} {outer(step,1)}
 "#;
+    semaprax::check(source, "dispatcher.spx").unwrap();
+    let direct = source
+        .lines()
+        .filter(|line| !line.contains("fn inner") && !line.contains("fn outer"))
+        .collect::<Vec<_>>()
+        .join("\n")
+        .replace("outer(step,1)", "direct(1)");
+    semaprax::check(&direct, "direct.spx").unwrap();
+
+    let choice = source
+        .replace(
+            r#"@id("app.main")"#,
+            r#"@id("demo.second") fn second(x:i64)->i64 {x + 1}
+@id("app.main")"#,
+        )
+        .replace(
+            "outer(step,1)",
+            "let chosen = if true { step } else { second }; outer(chosen,1)",
+        );
+    let choices = graph_of(&choice);
+    let outer = row(&choices, "demo.outer", "demo.step");
+    assert_eq!(outer["choices"][0]["effects"], json!(["callback.registry"]));
+
     let graph = graph_of(source);
     for id in ["demo.inner", "demo.outer"] {
         let facts = row(&graph, id, "demo.step");
         assert_eq!(facts["helper_effects"], json!(["callback.registry"]));
         assert_eq!(facts["effects"], json!(["callback.registry"]));
     }
+    let non_rust = source.replace("import rust fn", "import fn");
+    refused(&non_rust, "SPX-P106");
     for denied in [
         source.replace("semaprax.rich-callback-registry.v1", "semaprax.other.v1"),
-        source.replace("import rust fn", "import fn"),
+        non_rust
+            .replace("->i64 effects", "->unit effects")
+            .replace(r#"registry.v1";"#, r#"registry.v1" consumes value always;"#)
+            .replace("{dispatch(x)}", "{dispatch(x); x}"),
         source.replace("callback.registry", "callback.foreign"),
         source
             .replace("callback.f", "callback.registry")
             .replace("f:fn", "registry:fn"),
+        source
+            .replace("callback.f,callback.registry", "callback.registry")
+            .replace("f:fn", "registry:fn")
+            .replace("f(direct", "registry(direct")
+            .replace("inner(f,", "inner(registry,"),
     ] {
         refused(&denied, "SPX-E160");
     }
     let missing = changed(source, "permit { callback.registry }", "");
-    assert!(semaprax::check(&missing, "dispatcher.spx").is_err());
+    refused(&missing, "SPX-E101");
 }

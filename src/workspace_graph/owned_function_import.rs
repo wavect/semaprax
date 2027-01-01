@@ -39,12 +39,15 @@ pub(super) fn admitted_with_layout(
         authored,
         programs,
     ) == Some(false)
-        || fieldless_variant_result(
+        || copy_variant_result(
             target.module,
             &function.return_type,
             caller,
             authored,
             programs,
+            // The predicate above requires an owner or a borrowed byte
+            // record. Excluding transfers leaves only record observers.
+            function.params.iter().all(|p| p.mode != ParamMode::Own),
         ));
     uses_record
         && (copy_result
@@ -68,15 +71,17 @@ pub(super) fn text_record_import(
 ) -> bool {
     text_collections::record_import(caller, target, authored, programs)
 }
-/// A closed fieldless variant is a Copy result: it carries only its case tag.
-/// Keep the existing direct type-import requirement and exclude payload and
-/// resource variants from this owned-record function-import lane.
-fn fieldless_variant_result(
+/// A closed variant is a Copy result when it carries only its case tag or, for
+/// calls that only borrow owned records, direct Copy scalar case fields. Keep
+/// the direct type-import requirement and exclude every other payload,
+/// including nested, owned and borrowed ones, from this function-import lane.
+fn copy_variant_result(
     module: &str,
     ty: &Type,
     caller: &Program,
     authored: &BTreeMap<&str, AuthoredDeclaration<'_>>,
     programs: &[Program],
+    scalar_payloads: bool,
 ) -> bool {
     let Type::Named { name, arguments } = ty else {
         return false;
@@ -92,13 +97,18 @@ fn fieldless_variant_result(
     };
     let Some(TypeDeclaration {
         kind: TypeDeclarationKind::Variant { cases },
+        type_parameters,
         ..
     }) = target.ty
     else {
         return false;
     };
     !cases.is_empty()
-        && cases.iter().all(|case| case.fields.is_empty())
+        && type_parameters.is_empty()
+        && cases
+            .iter()
+            .flat_map(|case| &case.fields)
+            .all(|field| scalar_payloads && scalar(&field.ty))
         && signature_type_is_admitted(module, ty, caller, authored, programs, &mut BTreeSet::new())
 }
 fn scalar(ty: &Type) -> bool {

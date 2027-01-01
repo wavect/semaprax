@@ -69,6 +69,15 @@ pub(super) fn run_conformance() {
                 assert_eq!(provider.remaining(), 0);
                 assert_eq!(provider.settlements(), 1);
             }
+            if bundled {
+                for id in [
+                    "std.process.classify",
+                    "std.process.completion.nonzero.code",
+                    "std.process.completion.signalled.number",
+                ] {
+                    assert!(snapshot.semantic_graph().contains(id), "missing {id}");
+                }
+            }
             let revision = snapshot.retain_revision();
             let wasm = directory.join("process.wasm");
             std::fs::write(&wasm, revision.process_wasm_module()?).unwrap();
@@ -170,4 +179,92 @@ fn checked_process_package_distinguishes_exit_signal_and_expiry() {
         Ok(())
     })
     .unwrap();
+}
+
+#[test]
+fn borrowed_owned_record_variant_import_requires_exact_copy_result() {
+    let directory = crate::temp_dir::TempDir::new("process-variant-import-refusals");
+    std::fs::create_dir_all(directory.join("src")).unwrap();
+    let manifest = directory.join("semaprax.toml");
+    std::fs::write(
+        &manifest,
+        r#"schema = "semaprax.manifest.v1"
+
+[package]
+name = "process-variant-import-refusals"
+version = "1.0.0"
+profile = "owned-data-api.v1"
+
+[modules]
+entry = "refusal.app"
+sources = ["src/app.spx", "src/other.spx", "src/provider.spx", "src/tests.spx"]
+tests = ["refusal.tests"]
+
+[exports]
+web = []
+"#,
+    )
+    .unwrap();
+    let write = |file: &str, source: &str| {
+        let parsed = semaprax::parse(source, file).unwrap();
+        std::fs::write(
+            directory.join("src").join(file),
+            semaprax::format::canonical(&parsed),
+        )
+        .unwrap();
+    };
+    write(
+        "other.spx",
+        r#"module refusal.other;
+@id("refusal.other.completion") variant Completion { @id("refusal.other.completion.done") Done, }
+@id("refusal.other.main") fn other() -> i64 { 0 }
+"#,
+    );
+    write(
+        "tests.spx",
+        r#"module refusal.tests;
+@id("refusal.tests.main") fn main() -> i64 { 0 }
+"#,
+    );
+    let provider = r#"module refusal.provider;
+@id("refusal.output") record Output { @id("refusal.output.data") data: Bytes, }
+@id("refusal.completion") variant Completion {
+    @id("refusal.completion.nonzero") Nonzero { @id("refusal.completion.nonzero.code") code: usize, },
+    @id("refusal.completion.success") Success,
+}
+@id("refusal.classify") fn classify(output: borrow Output) -> Completion {
+    Completion::Nonzero { code: 1usize }
+}
+"#;
+    let app = r#"module refusal.app;
+use type @id("refusal.output") from refusal.provider as Output;
+IMPORT
+use function @id("refusal.classify") from refusal.provider as classify;
+@id("refusal.main") fn main() -> i64 { 0 }
+"#;
+    let exact = r#"use type @id("refusal.completion") from refusal.provider as Completion;"#;
+    let unrelated = r#"use type @id("refusal.other.completion") from refusal.other as Completion;"#;
+    write("provider.spx", provider);
+    write("app.spx", &app.replace("IMPORT", exact));
+    project::with_authenticated_project(&manifest, |_| Ok(())).expect("exact borrowed observer");
+    let owned = provider
+        .replace("code: usize", "code: Bytes")
+        .replace("code: 1usize", "code: bytes_zeroed(1usize)");
+    let borrowed = provider
+        .replace("code: usize", "code: str")
+        .replace("code: 1usize", r#"code: "borrowed""#);
+    for (label, import, source) in [
+        ("missing", "", provider),
+        ("unrelated", unrelated, provider),
+        ("owned payload", exact, owned.as_str()),
+        ("borrowed payload", exact, borrowed.as_str()),
+    ] {
+        write("provider.spx", source);
+        write("app.spx", &app.replace("IMPORT", import));
+        let errors = project::with_authenticated_project(&manifest, |_| Ok(())).unwrap_err();
+        assert!(
+            errors.iter().any(|error| error.code == "SPX-G172"),
+            "{label}: {errors:?}"
+        );
+    }
 }

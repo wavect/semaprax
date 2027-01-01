@@ -28,9 +28,15 @@ variant Completion {
     @id("std.process.completion.success")
     Success,
     @id("std.process.completion.nonzero")
-    Nonzero,
+    Nonzero {
+        @id("std.process.completion.nonzero.code")
+        code: usize,
+    },
     @id("std.process.completion.signalled")
-    Signalled,
+    Signalled {
+        @id("std.process.completion.signalled.number")
+        number: usize,
+    },
     @id("std.process.completion.invalid")
     Invalid,
 }
@@ -146,7 +152,7 @@ fn run_checked(tool: usize, argv: own Argv, stdin: own Reader, timeout_ms: usize
 fn classify(output: borrow Output) -> Completion
 {
     let empty = match borrow output { Output { data } => byte_len(bytes_as_slice(data)) == 0usize, };
-    if empty { Completion::Expired {} } else { if !valid(output) { Completion::Invalid {} } else { if termination_kind(output) == 1usize { Completion::Signalled {} } else { if termination_code(output) == 0usize { Completion::Success {} } else { Completion::Nonzero {} } } } }
+    if empty { Completion::Expired {} } else { if !valid(output) { Completion::Invalid {} } else { if termination_kind(output) == 1usize { Completion::Signalled { number: termination_code(output) } } else { if termination_code(output) == 0usize { Completion::Success {} } else { Completion::Nonzero { code: termination_code(output) } } } } }
 }
 
 @id("std.process.header-byte")

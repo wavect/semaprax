@@ -7742,8 +7742,12 @@ record Output {
 variant Completion {
     Expired,
     Success,
-    Nonzero,
-    Signalled,
+    Nonzero {
+        code: usize,
+    },
+    Signalled {
+        number: usize,
+    },
     Invalid,
 }
 ```

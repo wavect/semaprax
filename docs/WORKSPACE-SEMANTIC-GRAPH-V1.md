@@ -1145,6 +1145,20 @@ no type-import authority. A refusal keeps `SPX-G172` and its original import
 span; bounded help names the first missing nominal identity, provider module,
 and exact type-import syntax from authenticated declaration metadata.
 
+A monomorphic observer that borrows an owned byte record and takes no
+`own` parameters may return a directly imported variant with scalar case
+fields. Each field must be `i64`, `i32`, `u8`, `usize`, `char`, `f32`, `f64`
+or `bool`. Empty cases are allowed alongside those payloads. Matching the
+result copies the scalar values and leaves the caller's record available.
+For example, [the process consumer](../std/process/src/tests.spx) matches
+`Nonzero { code }` and then reads the same output's stream length.
+
+The caller imports the variant by its exact persistent identity. A matching
+name in another module grants no access. This rule excludes views, resources,
+owned values, nested aggregates and generic payloads. The existing fieldless
+result rule also accepts consuming calls. Public host descriptors do not
+change.
+
 An unknown persistent import identity keeps its original `SPX-G172` message,
 path, and import span. Advisory help names bounded, escaped identity/module
 labels and a quoted `semaprax query` command for the provider path already in

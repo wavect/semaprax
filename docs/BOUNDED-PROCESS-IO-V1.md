@@ -63,7 +63,9 @@ terminal. The interpreter's cancellation error adds no callback status to
 the v1 wire. The host remains responsible for truthful settlement.
 
 `std.process.run_checked` returns an `Output`. Borrow it with `classify` to
-distinguish `Expired`, `Success`, `Nonzero`, `Signalled` and `Invalid`.
+distinguish `Expired`, `Success`, `Nonzero { code }`, `Signalled { number }` and `Invalid`.
+The two payloads copy the exit code or signal number. The caller retains
+the original output for stream access.
 Only completed outputs pass `valid` and have a termination code. An authored
 empty buffer also classifies as `Expired`, so the tag alone cannot attest to
 provider cleanup. See [optional tool](../examples/optional-tool/README.md)

@@ -22,16 +22,17 @@ both deadlines to 1.5 seconds to allow for startup.
 
 ## Use the library
 
-With `std.process`, call `run_checked` and match `classify(output)`. Keep the
-output to read the exit code or signal with `termination_code`. See the
+With `std.process`, call `run_checked` and match `classify(output)`. Pattern
+matching binds the exit code or signal number directly. The original output
+is still available for reading the streams. See the
 [package consumer](../../std/process/src/tests.spx) for the imports and cases.
 
 | Case | What the caller can use |
 | --- | --- |
 | `Expired` | No streams or termination code. Decide whether to continue. |
 | `Success` | Complete streams and exit code zero. |
-| `Nonzero` | Complete streams and the nonzero exit code. |
-| `Signalled` | Complete streams and a signal number. |
+| `Nonzero { code }` | Complete streams and the nonzero exit code. |
+| `Signalled { number }` | Complete streams and a signal number. |
 | `Invalid` | Reject the malformed nonempty value. |
 
 The example decodes the primitive directly to show the wire boundary.

@@ -631,6 +631,123 @@
       "declarations": [
         {
           "description": [
+            "Checked integer PCM and WAV handling over bytes the caller supplies. Nothing",
+            "here opens a file or plays a sound. Samples are little-endian integers of 8,",
+            "16, 24 or 32 bits in one or two channels at 8000 to 192000 Hz. Fault codes:",
+            "0 none, 1 malformed WAV, 2 limit exceeded, 3 unsupported format, 4 partial",
+            "PCM frame.",
+            "The checked shape of PCM content. `offset` and `length` select exactly the PCM",
+            "bytes of the input view. `frames` counts samples per channel and `duration_us`",
+            "is the playing time in microseconds, rounded down. Every other field is zero",
+            "when `fault` is not."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "record Layout {",
+            "    fault: i64,",
+            "    rate: i64,",
+            "    channels: i64,",
+            "    bits: i64,",
+            "    frames: i64,",
+            "    offset: i64,",
+            "    length: i64,",
+            "    duration_us: i64,",
+            "}"
+          ],
+          "id": "std.audio.layout",
+          "kind": "record",
+          "name": "Layout",
+          "requires": 0
+        },
+        {
+          "description": [
+            "A complete WAV file, or an empty owner and a nonzero fault."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "record Content {",
+            "    data: Bytes,",
+            "    fault: i64,",
+            "}"
+          ],
+          "id": "std.audio.content",
+          "kind": "record",
+          "name": "Content",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Check raw interleaved PCM against a declared format and the caller's limits,",
+            "each of which must be 0 to 65536. Empty content is valid. Checks run in this",
+            "order: limit values, format, byte count, whole frames, frame count."
+          ],
+          "effects": [],
+          "ensures": 1,
+          "head": [
+            "fn pcm_layout(pcm: borrow Slice<u8>, rate: i64, channels: i64, bits: i64, max_frames: i64, max_bytes: i64) -> Layout",
+            "    ensures result.fault >= 0 && result.fault <= 4"
+          ],
+          "id": "std.audio.pcm-layout",
+          "kind": "function",
+          "name": "pcm_layout",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Check a whole WAV file of at most 131072 bytes and locate its PCM content. The",
+            "file needs one 16-byte PCM format chunk and, after it, one data chunk. Other",
+            "well-formed chunks are skipped. Both limits must be 0 to 65536 and bound the",
+            "PCM content alone. Nothing is copied: read the samples through",
+            "`offset..offset + length` of the same view."
+          ],
+          "effects": [],
+          "ensures": 1,
+          "head": [
+            "fn read_wav(wav: borrow Slice<u8>, max_frames: i64, max_bytes: i64) -> Layout",
+            "    ensures result.fault >= 0 && result.fault <= 4"
+          ],
+          "id": "std.audio.read-wav",
+          "kind": "function",
+          "name": "read_wav",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Write PCM content as a WAV file: a 44-byte header, the samples unchanged and",
+            "one zero byte when their count is odd. The checks and limits are those of",
+            "`pcm_layout` and finish before the output is allocated, at exactly its final",
+            "size of at most 65580 bytes."
+          ],
+          "effects": [],
+          "ensures": 1,
+          "head": [
+            "fn write_wav(pcm: borrow Slice<u8>, rate: i64, channels: i64, bits: i64, max_frames: i64, max_bytes: i64) -> Content",
+            "    ensures result.fault >= 0 && result.fault <= 4"
+          ],
+          "id": "std.audio.write-wav",
+          "kind": "function",
+          "name": "write_wav",
+          "requires": 0
+        }
+      ],
+      "dependency": "std.audio = \"^0.1.0\"",
+      "module": "std.audio",
+      "package": "std/audio",
+      "required_profile": "owned-data-api.v1",
+      "status": "partial",
+      "targets": [
+        "interpreter",
+        "native-c11",
+        "core-wasm"
+      ],
+      "tier": "alloc"
+    },
+    {
+      "declarations": [
+        {
+          "description": [
             "---------------------------------------------------------------------",
             "Secret<T>: an opaque, non-leaking scalar handle (issue #191)",
             "---------------------------------------------------------------------",

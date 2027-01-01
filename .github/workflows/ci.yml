@@ -673,6 +673,7 @@ jobs:
           cargo test --locked -p semaprax --test project standard_library::testing -- --nocapture
           cargo test --locked -p semaprax --test project standard_library::json_cursors -- --nocapture
           cargo test --locked -p semaprax --test project standard_library::application_json -- --nocapture
+          cargo test --locked -p semaprax --test project standard_library::audio -- --nocapture
           cargo test --locked -p semaprax --test project standard_library::ndjson -- --nocapture
           cargo test --locked -p semaprax --test project standard_library::backend_conformance::list_conformance -- --nocapture
           cargo test --locked -p semaprax --test project standard_library::zip -- --nocapture

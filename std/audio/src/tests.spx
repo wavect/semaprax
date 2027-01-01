@@ -1,0 +1,309 @@
+module std.audio.tests;
+use type @id("std.audio.content") from std.audio as Content;
+use type @id("std.audio.layout") from std.audio as Layout;
+use function @id("std.audio.pcm-layout") from std.audio as pcm_layout;
+use function @id("std.audio.read-wav") from std.audio as read_wav;
+use function @id("std.audio.write-wav") from std.audio as write_wav;
+
+@id("std.audio.tests.same")
+fn same(left: borrow Slice<u8>, right: borrow Slice<u8>) -> bool
+{
+    let length = byte_len(left);
+    let mut equal = length == byte_len(right);
+    let mut index = 0usize;
+    while index < length && equal {
+        let first = match byte_get(left, index) { Option::Some { value } => value, Option::None {} => 0u8, };
+        let second = match byte_get(right, index) { Option::Some { value } => value, Option::None {} => 1u8, };
+        equal = first == second;
+        index = index + 1usize;
+        0
+    }
+    equal
+}
+
+@id("std.audio.tests.place")
+fn place(output: own Bytes, at: usize, view: borrow Slice<u8>) -> Bytes
+{
+    let length = byte_len(view);
+    let mut next = output;
+    let mut index = 0usize;
+    while index < length {
+        let byte = match byte_get(view, index) { Option::Some { value } => value, Option::None {} => 0u8, };
+        next = bytes_set(next, at + index, byte);
+        index = index + 1usize;
+        0
+    }
+    next
+}
+
+@id("std.audio.tests.holds")
+fn holds(content: borrow Content, expected: borrow Slice<u8>) -> bool
+{
+    match borrow content { Content { data, fault } => fault == 0 && same(bytes_as_slice(data), expected), }
+}
+
+@id("std.audio.tests.refuses")
+fn refuses(content: borrow Content, expected: i64) -> bool
+{
+    match borrow content { Content { data, fault } => fault == expected && byte_len(bytes_as_slice(data)) == 0usize, }
+}
+
+// The fault of a refused layout, 0 for an accepted one and -1 for a refusal
+// that leaks any other field.
+@id("std.audio.tests.settled")
+fn settled(layout: Layout) -> i64
+{
+    let blank = layout.rate == 0 && layout.channels == 0 && layout.bits == 0 && layout.frames == 0 && layout.offset == 0 && layout.length == 0 && layout.duration_us == 0;
+    if layout.fault == 0 || blank { layout.fault } else { -1 }
+}
+
+@id("std.audio.tests.wav_fault")
+fn wav_fault(wav: borrow Slice<u8>, max_frames: i64, max_bytes: i64) -> i64
+{
+    let layout = read_wav(wav, max_frames, max_bytes);
+    settled(layout)
+}
+
+@id("std.audio.tests.fault_of")
+fn fault_of(wav: borrow Slice<u8>) -> i64
+{
+    wav_fault(wav, 65536, 65536)
+}
+
+@id("std.audio.tests.prefix_fault")
+fn prefix_fault(wav: borrow Slice<u8>, end: usize) -> i64
+{
+    fault_of(byte_range(wav, 0usize, end))
+}
+
+@id("std.audio.tests.pcm_fault")
+fn pcm_fault(pcm: borrow Slice<u8>, rate: i64, channels: i64, bits: i64) -> i64
+{
+    let layout = pcm_layout(pcm, rate, channels, bits, 65536, 65536);
+    settled(layout)
+}
+
+@id("std.audio.tests.layouts")
+fn layouts(pcm: borrow Slice<u8>) -> i64
+{
+    let wide = pcm_layout(byte_range(pcm, 0usize, 6usize), 192000, 2, 24, 1, 6);
+    let described = wide.fault == 0 && wide.rate == 192000 && wide.channels == 2 && wide.bits == 24 && wide.frames == 1 && wide.offset == 0 && wide.length == 6 && wide.duration_us == 5;
+    let empty = pcm_layout(byte_range(pcm, 0usize, 0usize), 44100, 2, 32, 0, 0);
+    let silent = empty.fault == 0 && empty.frames == 0 && empty.length == 0 && empty.duration_us == 0;
+    let rates = pcm_fault(pcm, 8000, 1, 16) == 0 && pcm_fault(pcm, 7999, 1, 16) == 3 && pcm_fault(pcm, 192001, 1, 16) == 3;
+    let shapes = pcm_fault(pcm, 8000, 0, 16) == 3 && pcm_fault(pcm, 8000, 3, 16) == 3 && pcm_fault(pcm, 8000, 1, 12) == 3;
+    let partial = pcm_fault(pcm, 8000, 2, 24) == 4 && pcm_fault(byte_range(pcm, 0usize, 7usize), 8000, 1, 16) == 4;
+    if described && silent && rates && shapes && partial { 0 } else { 1 }
+}
+
+@id("std.audio.tests.known_answer")
+fn known_answer(wav: borrow Slice<u8>) -> i64
+{
+    let pcm = byte_range(wav, 44usize, 52usize);
+    let layout = read_wav(wav, 4, 8);
+    let described = layout.fault == 0 && layout.rate == 8000 && layout.channels == 1 && layout.bits == 16 && layout.frames == 4 && layout.offset == 44 && layout.length == 8 && layout.duration_us == 500;
+    let content = write_wav(pcm, 8000, 1, 16, 4, 8);
+    if described && holds(content, wav) { 0 } else { 2 }
+}
+
+// Three 8-bit frames need one zero pad byte, which the RIFF size counts and the
+// data size does not.
+@id("std.audio.tests.odd_padding")
+fn odd_padding() -> i64
+{
+    let raw = [82u8, 73u8, 70u8, 70u8, 40u8, 0u8, 0u8, 0u8, 87u8, 65u8, 86u8, 69u8, 102u8, 109u8, 116u8, 32u8, 16u8, 0u8, 0u8, 0u8, 1u8, 0u8, 1u8, 0u8, 64u8, 31u8, 0u8, 0u8, 64u8, 31u8, 0u8, 0u8, 1u8, 0u8, 8u8, 0u8, 100u8, 97u8, 116u8, 97u8, 3u8, 0u8, 0u8, 0u8, 128u8, 255u8, 0u8, 0u8];
+    let wav = array_as_slice(raw);
+    let layout = read_wav(wav, 3, 3);
+    let described = layout.fault == 0 && layout.frames == 3 && layout.offset == 44 && layout.length == 3 && layout.duration_us == 375;
+    let content = write_wav(byte_range(wav, 44usize, 47usize), 8000, 1, 8, 3, 3);
+    if described && holds(content, wav) { 0 } else { 4 }
+}
+
+// The RIFF size agrees with the shortened file, so only the pad is missing.
+@id("std.audio.tests.missing_padding")
+fn missing_padding() -> i64
+{
+    let raw = [82u8, 73u8, 70u8, 70u8, 39u8, 0u8, 0u8, 0u8, 87u8, 65u8, 86u8, 69u8, 102u8, 109u8, 116u8, 32u8, 16u8, 0u8, 0u8, 0u8, 1u8, 0u8, 1u8, 0u8, 64u8, 31u8, 0u8, 0u8, 64u8, 31u8, 0u8, 0u8, 1u8, 0u8, 8u8, 0u8, 100u8, 97u8, 116u8, 97u8, 3u8, 0u8, 0u8, 0u8, 128u8, 255u8, 0u8];
+    if fault_of(array_as_slice(raw)) == 1 { 0 } else { 8 }
+}
+
+@id("std.audio.tests.truncated")
+fn truncated(wav: borrow Slice<u8>) -> i64
+{
+    let length = byte_len(wav);
+    let mut end = 0usize;
+    let mut refused = true;
+    while end < length && refused {
+        refused = prefix_fault(wav, end) == 1;
+        end = end + 1usize;
+        0
+    }
+    if refused { 0 } else { 16 }
+}
+
+// Each step damages the known answer and then restores it in the same buffer.
+@id("std.audio.tests.malformed")
+fn malformed(wav: borrow Slice<u8>) -> i64
+{
+    let mut raw = bytes_zeroed(52usize);
+    raw = place(raw, 0usize, wav);
+    raw = bytes_set(raw, 0usize, 88u8);
+    let riff = fault_of(bytes_as_slice(raw));
+    raw = bytes_set(raw, 0usize, 82u8);
+    raw = bytes_set(raw, 4usize, 45u8);
+    let extent = fault_of(bytes_as_slice(raw));
+    raw = bytes_set(raw, 4usize, 44u8);
+    raw = bytes_set(raw, 7usize, 255u8);
+    let huge_riff = fault_of(bytes_as_slice(raw));
+    raw = bytes_set(raw, 7usize, 0u8);
+    raw = bytes_set(raw, 8usize, 88u8);
+    let form = fault_of(bytes_as_slice(raw));
+    raw = bytes_set(raw, 8usize, 87u8);
+    raw = bytes_set(raw, 12usize, 88u8);
+    let no_format = fault_of(bytes_as_slice(raw));
+    raw = bytes_set(raw, 12usize, 102u8);
+    raw = bytes_set(raw, 28usize, 129u8);
+    let byte_rate = fault_of(bytes_as_slice(raw));
+    raw = bytes_set(raw, 28usize, 128u8);
+    raw = bytes_set(raw, 32usize, 4u8);
+    let block_align = fault_of(bytes_as_slice(raw));
+    raw = bytes_set(raw, 32usize, 2u8);
+    raw = bytes_set(raw, 36usize, 88u8);
+    let no_data = fault_of(bytes_as_slice(raw));
+    raw = bytes_set(raw, 36usize, 100u8);
+    raw = bytes_set(raw, 43usize, 255u8);
+    let huge_data = fault_of(bytes_as_slice(raw));
+    raw = bytes_set(raw, 43usize, 0u8);
+    let restored = fault_of(bytes_as_slice(raw));
+    if riff == 1 && extent == 1 && huge_riff == 1 && form == 1 && no_format == 1 && byte_rate == 1 && block_align == 1 && no_data == 1 && huge_data == 1 && restored == 0 { 0 } else { 32 }
+}
+
+// Derived header fields stay consistent here, so each refusal has one cause.
+@id("std.audio.tests.unsupported")
+fn unsupported(wav: borrow Slice<u8>) -> i64
+{
+    let mut raw = bytes_zeroed(52usize);
+    raw = place(raw, 0usize, wav);
+    raw = bytes_set(raw, 16usize, 18u8);
+    let format_size = fault_of(bytes_as_slice(raw));
+    raw = bytes_set(raw, 16usize, 16u8);
+    raw = bytes_set(raw, 20usize, 3u8);
+    let float_code = fault_of(bytes_as_slice(raw));
+    raw = bytes_set(raw, 20usize, 1u8);
+    raw = bytes_set(raw, 24usize, 63u8);
+    raw = bytes_set(raw, 28usize, 126u8);
+    let rate = fault_of(bytes_as_slice(raw));
+    raw = bytes_set(raw, 24usize, 64u8);
+    raw = bytes_set(raw, 28usize, 0u8);
+    raw = bytes_set(raw, 29usize, 250u8);
+    raw = bytes_set(raw, 32usize, 8u8);
+    raw = bytes_set(raw, 34usize, 64u8);
+    let bits = fault_of(bytes_as_slice(raw));
+    raw = place(raw, 0usize, wav);
+    raw = bytes_set(raw, 40usize, 7u8);
+    raw = bytes_set(raw, 51usize, 0u8);
+    let partial = fault_of(bytes_as_slice(raw));
+    if format_size == 3 && float_code == 3 && rate == 3 && bits == 3 && partial == 4 { 0 } else { 64 }
+}
+
+// An odd unknown chunk precedes the format and an empty one follows the data.
+// Renaming either to `data` makes it out of order or a duplicate.
+@id("std.audio.tests.chunks")
+fn chunks() -> i64
+{
+    let source = [82u8, 73u8, 70u8, 70u8, 56u8, 0u8, 0u8, 0u8, 87u8, 65u8, 86u8, 69u8, 74u8, 85u8, 78u8, 75u8, 1u8, 0u8, 0u8, 0u8, 7u8, 0u8, 102u8, 109u8, 116u8, 32u8, 16u8, 0u8, 0u8, 0u8, 1u8, 0u8, 1u8, 0u8, 64u8, 31u8, 0u8, 0u8, 128u8, 62u8, 0u8, 0u8, 2u8, 0u8, 16u8, 0u8, 100u8, 97u8, 116u8, 97u8, 2u8, 0u8, 0u8, 0u8, 1u8, 0u8, 76u8, 73u8, 83u8, 84u8, 0u8, 0u8, 0u8, 0u8];
+    let wav = array_as_slice(source);
+    let layout = read_wav(wav, 1, 2);
+    let skipped = layout.fault == 0 && layout.frames == 1 && layout.offset == 54 && layout.length == 2 && layout.duration_us == 125;
+    let name_text = str"data";
+    let name = str_as_bytes(name_text);
+    let mut raw = bytes_zeroed(64usize);
+    raw = place(raw, 0usize, wav);
+    raw = place(raw, 56usize, name);
+    let duplicate = fault_of(bytes_as_slice(raw));
+    raw = place(raw, 0usize, wav);
+    raw = place(raw, 12usize, name);
+    let early = fault_of(bytes_as_slice(raw));
+    if skipped && duplicate == 1 && early == 1 { 0 } else { 128 }
+}
+
+// Format, empty data and 126 unknown chunks reach the limit of 128. The buffer
+// has room for one more.
+@id("std.audio.tests.chunk_limit")
+fn chunk_limit(wav: borrow Slice<u8>) -> i64
+{
+    let mut raw = bytes_zeroed(1060usize);
+    raw = place(raw, 0usize, byte_range(wav, 0usize, 44usize));
+    raw = bytes_set(raw, 40usize, 0u8);
+    let mut at = 44usize;
+    while at < 1060usize {
+        raw = bytes_set(raw, at, 74u8);
+        raw = bytes_set(raw, at + 1usize, 85u8);
+        raw = bytes_set(raw, at + 2usize, 78u8);
+        raw = bytes_set(raw, at + 3usize, 75u8);
+        at = at + 8usize;
+        0
+    }
+    raw = bytes_set(raw, 4usize, 20u8);
+    raw = bytes_set(raw, 5usize, 4u8);
+    let full = prefix_fault(bytes_as_slice(raw), 1052usize);
+    raw = bytes_set(raw, 4usize, 28u8);
+    let over = fault_of(bytes_as_slice(raw));
+    if full == 0 && over == 2 { 0 } else { 256 }
+}
+
+@id("std.audio.tests.limits")
+fn limits(wav: borrow Slice<u8>) -> i64
+{
+    let exact = wav_fault(wav, 4, 8) == 0;
+    let short = wav_fault(wav, 3, 8) == 2 && wav_fault(wav, 4, 7) == 2;
+    let outside = wav_fault(wav, 65537, 8) == 2 && wav_fault(wav, 4, 65537) == 2 && wav_fault(wav, -1, 8) == 2 && wav_fault(wav, 4, -1) == 2;
+    if exact && short && outside { 0 } else { 512 }
+}
+
+// 65,536 PCM bytes are admitted although the WAV around them is larger. One
+// byte more, or a budget of one byte less, is refused.
+@id("std.audio.tests.budget_edge")
+fn budget_edge(wav: borrow Slice<u8>) -> i64
+{
+    let mut raw = bytes_zeroed(65580usize);
+    raw = place(raw, 0usize, byte_range(wav, 0usize, 44usize));
+    raw = bytes_set(raw, 4usize, 36u8);
+    raw = bytes_set(raw, 6usize, 1u8);
+    raw = bytes_set(raw, 40usize, 0u8);
+    raw = bytes_set(raw, 42usize, 1u8);
+    let large = bytes_as_slice(raw);
+    let layout = read_wav(large, 32768, 65536);
+    let read = layout.fault == 0 && layout.frames == 32768 && layout.length == 65536 && layout.duration_us == 4096000;
+    let whole = pcm_layout(byte_range(large, 0usize, 65536usize), 8000, 1, 8, 65536, 65536);
+    let admitted = whole.fault == 0 && whole.frames == 65536 && whole.duration_us == 8192000;
+    let over = pcm_fault(byte_range(large, 0usize, 65537usize), 8000, 1, 8) == 2;
+    if read && admitted && over && wav_fault(large, 32768, 65535) == 2 && wav_fault(large, 32767, 65536) == 2 { 0 } else { 1024 }
+}
+
+@id("std.audio.tests.write_refused")
+fn write_refused(pcm: borrow Slice<u8>, channels: i64, bits: i64, max_bytes: i64, expected: i64) -> bool
+{
+    let content = write_wav(pcm, 8000, channels, bits, 8, max_bytes);
+    refuses(content, expected)
+}
+
+@id("std.audio.tests.write_refusals")
+fn write_refusals(pcm: borrow Slice<u8>) -> i64
+{
+    let partial = write_refused(pcm, 2, 24, 8, 4);
+    let unsupported_bits = write_refused(pcm, 1, 12, 8, 3);
+    let over = write_refused(pcm, 1, 16, 7, 2);
+    if partial && unsupported_bits && over { 0 } else { 2048 }
+}
+
+// The known answer is what Python's `wave` module writes for the mono 16-bit
+// samples 0, 1000, -1000 and -32768 at 8 kHz.
+@id("std.audio.tests.main")
+fn main() -> i64
+{
+    let raw = [82u8, 73u8, 70u8, 70u8, 44u8, 0u8, 0u8, 0u8, 87u8, 65u8, 86u8, 69u8, 102u8, 109u8, 116u8, 32u8, 16u8, 0u8, 0u8, 0u8, 1u8, 0u8, 1u8, 0u8, 64u8, 31u8, 0u8, 0u8, 128u8, 62u8, 0u8, 0u8, 2u8, 0u8, 16u8, 0u8, 100u8, 97u8, 116u8, 97u8, 8u8, 0u8, 0u8, 0u8, 0u8, 0u8, 232u8, 3u8, 24u8, 252u8, 0u8, 128u8];
+    let wav = array_as_slice(raw);
+    let pcm = byte_range(wav, 44usize, 52usize);
+    layouts(pcm) + known_answer(wav) + odd_padding() + missing_padding() + truncated(wav) + malformed(wav) + unsupported(wav) + chunks() + chunk_limit(wav) + limits(wav) + budget_edge(wav) + write_refusals(pcm)
+}

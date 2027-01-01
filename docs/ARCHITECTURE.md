@@ -1696,6 +1696,11 @@ and unknown exposure, and cumulative policy carry. Its V6 profile composes I/O
 limits and restores reservations before source continuation.
 `provider_adapter_sdk/source_bridge/policy` owns ordinary adapter quote admission
 and observed overage accounting; the journal remains the durable authority.
+[The speech adapter](../examples/spoken-instruction/README.md) in
+`provider_adapter_sdk/speech` binds a checked sequential channel to one
+negotiated voice and price. The host owns transport and playback. The SDK
+bounds PCM, reserves live calls in memory and releases recordings only
+after source acceptance. Replay consumes an explicit recording.
 `provider_adapter_sdk/bridge` implements the generic `ModelHandler` seam over
 explicit adapter capabilities. It streams deltas through the existing compiled
 Proposal decoder before the kernel's independent compiled-schema decode and

@@ -1,0 +1,54 @@
+module accessibility.instruction;
+
+@id("speech.request")
+record SpeechRequest {
+    @id("speech.request.text")
+    text: Bytes,
+    @id("speech.request.voice")
+    voice: i64,
+    @id("speech.request.max-bytes")
+    max_bytes: i64,
+    @id("speech.request.max-cost")
+    max_cost: i64,
+}
+
+@id("speech.receipt")
+record SpeechReceipt {
+    @id("speech.receipt.status")
+    status: i64,
+    @id("speech.receipt.frames")
+    frames: i64,
+    @id("speech.receipt.rate")
+    rate: i64,
+    @id("speech.receipt.cost")
+    cost: i64,
+}
+
+@id("field.instruction")
+fn instruction_text() -> Bytes
+{
+    let instruction = str"Scan the label.";
+    bytes_copy(str_as_bytes(instruction))
+}
+
+// A field worker asks for a brief spoken instruction. The host chooses the
+// adapter and the destination. Only a zero result releases the PCM to it.
+@id("field.announce")
+fn announce(voice: i64, capacity: i64, budget: i64) -> i64
+    yields SpeechRequest -> SpeechReceipt
+{
+    let reply = yield SpeechRequest { text: instruction_text(), voice: voice, max_bytes: capacity, max_cost: budget };
+    if reply.status != 0 {
+        reply.status
+    } else if reply.frames > 0 && reply.frames <= capacity / 2 && reply.rate == 16000 && reply.cost <= budget {
+        0
+    } else {
+        -1
+    }
+}
+
+@id("field.main")
+fn main() -> i64
+{
+    0
+}

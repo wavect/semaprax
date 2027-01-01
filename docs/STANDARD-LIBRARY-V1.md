@@ -1,7 +1,7 @@
 # Standard Library v1
 
-- Status: versioned reference; 64 packages are listed in `std/packages.json`:
-  thirteen `core`, thirty `portable`, fifteen `alloc`, three `hosted`, one
+- Status: versioned reference; 65 packages are listed in `std/packages.json`:
+  thirteen `core`, thirty `portable`, sixteen `alloc`, three `hosted`, one
   `agent`, and two `test`. Every package remains
   Partial until its complete required scope and promotion evidence exist; every
   other module in the required set is Missing.
@@ -591,6 +591,7 @@ lanes in [Architecture](ARCHITECTURE.md#compiler-and-execution-lanes).
 | `std.tar` | Bounded tar.gz inspection and GZIP round trips | Partial. Local interpreter, native and Wasm checks cover one GZIP member, and ustar or GNU-magic files and directories from supplied bytes. Pax, GNU long names, links, multi-member GZIP, streaming, size-reducing compression and TAR writing are Missing. [Package guide](../std/tar/README.md) |
 | `std.xml` | Bounded XML parsing and namespace-aware lookup | Partial. The focused local checks cover validation, traversal and decoding of one supplied UTF-8 document with fixed ceilings and stable fault codes. The chunk cursor distinguishes an intentional stop from a completed validation. DTDs are refused. Other encodings, stream handles, XPath, schemas and writing are Missing. [Package guide](../std/xml/README.md) |
 | `std.yaml` | Bounded YAML configuration reading and writing | Partial. Local interpreter, native and Wasm checks cover a block-style YAML 1.2 subset with source offsets for faults, core schema scalar types with exact number text, single-scalar replacement and one canonical encoding. Folded blocks, scalars over several lines, filled flow mappings, tags, aliases, merge keys, several documents and a document builder are Missing. [Package guide](../std/yaml/README.md) |
+| `std.audio` | Integer PCM, WAV and duration | Partial. Bounded mono and stereo layout checks, chunk validation and canonical export. [Package guide](../std/audio/README.md) |
 | `std.zip` | Bounded archive listing, decoding and stored export | Partial. The focused local checks cover listing and stored/deflate decoding of one entry from supplied bytes, with fixed limits and stable fault codes. The same engines produce identical stored exports. ZIP64, encryption, archive comments, streaming and compressed writing are Missing. [Package guide](../std/zip/README.md) |
 | `std.regex` | Bounded regular expressions | Partial. [Dialect and limits](../std/regex/README.md) cover UTF-8 search, extraction, replacement and splitting. |
 | `std.sync` | Mutexes, read/write locks, atomics, and synchronization contracts | Missing |

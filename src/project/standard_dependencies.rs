@@ -54,6 +54,12 @@ const PACKAGES: &[BundledPackage] = &[
         dependencies: &[],
     },
     BundledPackage {
+        name: "std.audio",
+        path: "dependencies/std.audio/0.1.0/audio.spx",
+        source: include_str!("../../std/audio/src/audio.spx"),
+        dependencies: &[],
+    },
+    BundledPackage {
         name: "std.auth",
         path: "dependencies/std.auth/0.1.0/auth.spx",
         source: include_str!("../../std/auth/src/auth.spx"),

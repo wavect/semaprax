@@ -1431,6 +1431,8 @@ mod owned_failure_composition;
 
 #[path = "standard_library/ndjson.rs"]
 mod ndjson;
+#[path = "standard_library/audio.rs"]
+mod audio;
 #[path = "standard_library/regex.rs"]
 mod regex;
 #[path = "standard_library/simhash.rs"]

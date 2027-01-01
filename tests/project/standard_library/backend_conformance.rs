@@ -187,7 +187,8 @@ fn run_examples_and_conformance_on_compiler_stack(
                             && (cursor_case
                                 || matches!(
                                     package.module.as_str(),
-                                    "std.data.json.dec"
+                                    "std.audio"
+                                        | "std.data.json.dec"
                                         | "std.data.csv"
                                         | "std.decimal"
                                         | "std.encoding.base64"
@@ -270,6 +271,8 @@ fn run_examples_and_conformance_on_compiler_stack(
                                 snapshot.entry_program()
                             },
                         )
+                    } else if package.module == "std.audio" {
+                        2
                     } else if role == "examples" {
                         4096
                     } else if package.module == "std.log" {

@@ -64,6 +64,7 @@ pub mod hostile;
 pub mod observation;
 pub mod report;
 pub mod source_bridge;
+pub mod speech;
 /// Concrete protocol adapters whose endpoint and credentials remain in a
 /// host-supplied transport.  These adapters do not open sockets themselves.
 pub mod vendor;

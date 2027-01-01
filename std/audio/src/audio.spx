@@ -1,0 +1,256 @@
+module std.audio;
+
+// Checked integer PCM and WAV handling over bytes the caller supplies. Nothing
+// here opens a file or plays a sound. Samples are little-endian integers of 8,
+// 16, 24 or 32 bits in one or two channels at 8000 to 192000 Hz. Fault codes:
+// 0 none, 1 malformed WAV, 2 limit exceeded, 3 unsupported format, 4 partial
+// PCM frame.
+// The checked shape of PCM content. `offset` and `length` select exactly the PCM
+// bytes of the input view. `frames` counts samples per channel and `duration_us`
+// is the playing time in microseconds, rounded down. Every other field is zero
+// when `fault` is not.
+@id("std.audio.layout")
+record Layout {
+    @id("std.audio.layout.fault")
+    fault: i64,
+    @id("std.audio.layout.rate")
+    rate: i64,
+    @id("std.audio.layout.channels")
+    channels: i64,
+    @id("std.audio.layout.bits")
+    bits: i64,
+    @id("std.audio.layout.frames")
+    frames: i64,
+    @id("std.audio.layout.offset")
+    offset: i64,
+    @id("std.audio.layout.length")
+    length: i64,
+    @id("std.audio.layout.duration-us")
+    duration_us: i64,
+}
+
+// A complete WAV file, or an empty owner and a nonzero fault.
+@id("std.audio.content")
+record Content {
+    @id("std.audio.content.data")
+    data: Bytes,
+    @id("std.audio.content.fault")
+    fault: i64,
+}
+
+// Where the two required chunk headers start. Zero means not found, since the
+// first chunk starts at 12.
+@id("std.audio.internal.chunks")
+record Chunks {
+    @id("std.audio.internal.chunks.format-at")
+    format_at: i64,
+    @id("std.audio.internal.chunks.data-at")
+    data_at: i64,
+    @id("std.audio.internal.chunks.fault")
+    fault: i64,
+}
+
+// Callers establish the extent first; a missing word reads as zero.
+@id("std.audio.internal.word")
+fn word(view: borrow Slice<u8>, offset: i64, width: i64) -> i64
+    requires offset >= 0 && width >= 1 && width <= 4
+{
+    match byte_read_le(view, usize_from_i64(offset), usize_from_i64(width)) { Option::Some { value } => i64_from_usize(value), Option::None {} => 0, }
+}
+
+@id("std.audio.internal.limits-admitted")
+fn limits_admitted(max_frames: i64, max_bytes: i64) -> bool
+{
+    max_frames >= 0 && max_frames <= 65536 && max_bytes >= 0 && max_bytes <= 65536
+}
+
+@id("std.audio.internal.format-admitted")
+fn format_admitted(rate: i64, channels: i64, bits: i64) -> bool
+{
+    let sampled = bits == 8 || bits == 16 || bits == 24 || bits == 32;
+    sampled && rate >= 8000 && rate <= 192000 && channels >= 1 && channels <= 2
+}
+
+// The bytes of one frame, from 1 to 8.
+@id("std.audio.internal.frame-width")
+fn frame_width(channels: i64, bits: i64) -> i64
+    requires channels >= 1 && channels <= 2 && bits >= 8 && bits <= 32
+{
+    channels * (bits / 8)
+}
+
+// Each check runs only after those that make its arithmetic safe.
+@id("std.audio.internal.layout-fault")
+fn layout_fault(length: i64, rate: i64, channels: i64, bits: i64, max_frames: i64, max_bytes: i64) -> i64
+    requires length >= 0
+{
+    let mut fault = if limits_admitted(max_frames, max_bytes) { 0 } else { 2 };
+    if fault == 0 && !format_admitted(rate, channels, bits) { fault = 3; }
+    if fault == 0 && length > max_bytes { fault = 2; }
+    if fault == 0 && length % frame_width(channels, bits) != 0 { fault = 4; }
+    if fault == 0 && length / frame_width(channels, bits) > max_frames { fault = 2; }
+    fault
+}
+
+@id("std.audio.internal.refused")
+fn refused(fault: i64) -> Layout
+{
+    Layout { fault: fault, rate: 0, channels: 0, bits: 0, frames: 0, offset: 0, length: 0, duration_us: 0 }
+}
+
+// At most 65536 frames reach the multiplication, so it cannot overflow.
+@id("std.audio.internal.describe")
+fn describe(offset: i64, length: i64, rate: i64, channels: i64, bits: i64) -> Layout
+    requires length >= 0 && length <= 65536 && rate >= 8000
+{
+    let frames = length / frame_width(channels, bits);
+    Layout { fault: 0, rate: rate, channels: channels, bits: bits, frames: frames, offset: offset, length: length, duration_us: frames * 1000000 / rate }
+}
+
+@id("std.audio.internal.settle")
+fn settle(offset: i64, length: i64, rate: i64, channels: i64, bits: i64, max_frames: i64, max_bytes: i64) -> Layout
+    requires length >= 0
+{
+    let fault = layout_fault(length, rate, channels, bits, max_frames, max_bytes);
+    if fault != 0 { refused(fault) } else { describe(offset, length, rate, channels, bits) }
+}
+
+// Check raw interleaved PCM against a declared format and the caller's limits,
+// each of which must be 0 to 65536. Empty content is valid. Checks run in this
+// order: limit values, format, byte count, whole frames, frame count.
+@id("std.audio.pcm-layout")
+fn pcm_layout(pcm: borrow Slice<u8>, rate: i64, channels: i64, bits: i64, max_frames: i64, max_bytes: i64) -> Layout
+    ensures result.fault >= 0 && result.fault <= 4
+{
+    settle(0, i64_from_usize(byte_len(pcm)), rate, channels, bits, max_frames, max_bytes)
+}
+
+// 1179011410 is "RIFF" and 1163280727 is "WAVE". The RIFF size must cover the
+// whole view, so neither a short file nor trailing bytes are accepted.
+@id("std.audio.internal.container-fault")
+fn container_fault(wav: borrow Slice<u8>) -> i64
+{
+    let length = i64_from_usize(byte_len(wav));
+    let mut fault = 0;
+    if length > 131072 { fault = 2; }
+    if length < 12 { fault = 1; }
+    if fault == 0 && (word(wav, 0, 4) != 1179011410 || word(wav, 8, 4) != 1163280727) { fault = 1; }
+    if fault == 0 && word(wav, 4, 4) != length - 8 { fault = 1; }
+    fault
+}
+
+// 544501094 is "fmt " and 1635017060 is "data". `room` is what the view holds
+// from this chunk header on.
+@id("std.audio.internal.chunk-fault")
+fn chunk_fault(room: i64, kind: i64, size: i64, format_at: i64, data_at: i64) -> i64
+{
+    let mut fault = 0;
+    if room < 8 || size + size % 2 > room - 8 { fault = 1; }
+    if fault == 0 && kind == 544501094 && format_at != 0 { fault = 1; }
+    if fault == 0 && kind == 544501094 && size != 16 { fault = 3; }
+    if fault == 0 && kind == 1635017060 && (format_at == 0 || data_at != 0) { fault = 1; }
+    fault
+}
+
+// Visit every chunk, at most 128 including the required two. Each step moves at
+// least eight bytes. An odd chunk needs its pad byte, which must be zero.
+@id("std.audio.internal.scan")
+fn scan(wav: borrow Slice<u8>) -> Chunks
+{
+    let length = i64_from_usize(byte_len(wav));
+    let mut fault = container_fault(wav);
+    let mut at = 12;
+    let mut count = 0;
+    let mut format_at = 0;
+    let mut data_at = 0;
+    while at < length && fault == 0 {
+        let kind = word(wav, at, 4);
+        let size = word(wav, at + 4, 4);
+        let next = at + 8 + size + size % 2;
+        fault = chunk_fault(length - at, kind, size, format_at, data_at);
+        if fault == 0 && size % 2 == 1 && word(wav, next - 1, 1) != 0 { fault = 1; }
+        if fault == 0 && count >= 128 { fault = 2; }
+        if kind == 544501094 { format_at = at; }
+        if kind == 1635017060 { data_at = at; }
+        count = count + 1;
+        at = next;
+        0
+    }
+    if fault == 0 && data_at == 0 { fault = 1; }
+    Chunks { format_at: format_at, data_at: data_at, fault: fault }
+}
+
+// The format chunk repeats facts that follow from rate, channels and bits; they
+// must agree. The format is checked before it is used to derive them.
+@id("std.audio.internal.format-fault")
+fn format_fault(wav: borrow Slice<u8>, format_at: i64) -> i64
+    requires format_at >= 0
+{
+    let channels = word(wav, format_at + 10, 2);
+    let rate = word(wav, format_at + 12, 4);
+    let bits = word(wav, format_at + 22, 2);
+    let mut fault = 0;
+    if word(wav, format_at + 8, 2) != 1 || !format_admitted(rate, channels, bits) { fault = 3; }
+    if fault == 0 && word(wav, format_at + 20, 2) != frame_width(channels, bits) { fault = 1; }
+    if fault == 0 && word(wav, format_at + 16, 4) != rate * frame_width(channels, bits) { fault = 1; }
+    fault
+}
+
+// Check a whole WAV file of at most 131072 bytes and locate its PCM content. The
+// file needs one 16-byte PCM format chunk and, after it, one data chunk. Other
+// well-formed chunks are skipped. Both limits must be 0 to 65536 and bound the
+// PCM content alone. Nothing is copied: read the samples through
+// `offset..offset + length` of the same view.
+@id("std.audio.read-wav")
+fn read_wav(wav: borrow Slice<u8>, max_frames: i64, max_bytes: i64) -> Layout
+    ensures result.fault >= 0 && result.fault <= 4
+{
+    let found = scan(wav);
+    let format_at = found.format_at;
+    let data_at = found.data_at;
+    let mut fault = if limits_admitted(max_frames, max_bytes) { found.fault } else { 2 };
+    if fault == 0 { fault = format_fault(wav, format_at); }
+    if fault != 0 { refused(fault) } else { settle(data_at + 8, word(wav, data_at + 4, 4), word(wav, format_at + 12, 4), word(wav, format_at + 10, 2), word(wav, format_at + 22, 2), max_frames, max_bytes) }
+}
+
+// The canonical 44-byte header as eleven little-endian words.
+@id("std.audio.internal.header-word")
+fn header_word(index: i64, rate: i64, channels: i64, bits: i64, length: i64) -> i64
+    requires rate >= 8000 && rate <= 192000 && length >= 0 && length <= 65536
+{
+    let width = frame_width(channels, bits);
+    match index { 0 => 1179011410, 1 => 36 + length + length % 2, 2 => 1163280727, 3 => 544501094, 4 => 16, 5 => 1 + channels * 65536, 6 => rate, 7 => rate * width, 8 => width + bits * 65536, 9 => 1635017060, _ => length, }
+}
+
+@id("std.audio.internal.header-byte")
+fn header_byte(index: i64, rate: i64, channels: i64, bits: i64, length: i64) -> i64
+    requires index >= 0 && index < 44
+{
+    let value = header_word(index / 4, rate, channels, bits, length);
+    i64_bit_and(i64_ushr(value, index % 4 * 8), 255)
+}
+
+// Write PCM content as a WAV file: a 44-byte header, the samples unchanged and
+// one zero byte when their count is odd. The checks and limits are those of
+// `pcm_layout` and finish before the output is allocated, at exactly its final
+// size of at most 65580 bytes.
+@id("std.audio.write-wav")
+fn write_wav(pcm: borrow Slice<u8>, rate: i64, channels: i64, bits: i64, max_frames: i64, max_bytes: i64) -> Content
+    ensures result.fault >= 0 && result.fault <= 4
+{
+    let layout = pcm_layout(pcm, rate, channels, bits, max_frames, max_bytes);
+    let fault = layout.fault;
+    let length = layout.length;
+    let total = if fault == 0 { 44 + length + length % 2 } else { 0 };
+    let mut output = bytes_zeroed_bounded(usize_from_i64(total), 65580usize);
+    let mut index = 0;
+    // A refusal has a total of zero and writes nothing. The pad byte lies past
+    // the samples, where `word` reads zero.
+    while index < total {
+        let value = if index < 44 { header_byte(index, rate, channels, bits, length) } else { word(pcm, index - 44, 1) };
+        output = bytes_set(output, usize_from_i64(index), u8_from_i64(value));
+        index = index + 1;
+        0
+    }
+    Content { data: output, fault: fault }
+}

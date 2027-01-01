@@ -12,6 +12,11 @@ adapter/conformance boundary this document adds around
 [Model Budget Policy v1](MODEL-BUDGET-POLICY-V1.md), and
 [Model Call Receipt v1](MODEL-CALL-RECEIPT-V1.md).
 
+For one spoken utterance, see the [speech channel example](../examples/spoken-instruction/README.md).
+Its independent session accepts up to 1,024 UTF-8 bytes and 65,536 PCM bytes.
+The provider must respect cooperative cancellation. A synchronous host
+cannot force an unresponsive adapter to stop.
+
 Read Live Invocation Contract v1 first for `model.invoke`
 (`src/live_invocation/model_invoke.rs`): `ModelHandler`, `ProposalDecoder`,
 `AuthorizationGate`, `InvocationBudgetHook`, and closed `ModelFailure`. This

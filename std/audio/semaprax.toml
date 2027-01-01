@@ -1,0 +1,14 @@
+schema = "semaprax.manifest.v1"
+
+[package]
+name = "std-audio"
+version = "0.1.0"
+profile = "owned-data-api.v1"
+
+[modules]
+entry = "std.audio.examples"
+sources = ["src/audio.spx", "src/examples.spx", "src/tests.spx"]
+tests = ["std.audio.tests"]
+
+[exports]
+web = []

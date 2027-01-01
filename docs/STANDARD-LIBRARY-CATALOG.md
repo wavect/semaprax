@@ -363,6 +363,82 @@ fn remaining_ms(elapsed_ms: usize, budget_ms: usize) -> usize
 fn stream_ended(chunk: borrow Slice<u8>) -> bool
 ```
 
+## `std.audio`
+
+Package `std/audio`, tier `alloc`, status partial. Required project profile: `owned-data-api.v1`. Dependency: `std.audio = "^0.1.0"`. Targets: `interpreter`, `native-c11`, `core-wasm`.
+
+### `std.audio.layout`
+
+Checked integer PCM and WAV handling over bytes the caller supplies. Nothing
+here opens a file or plays a sound. Samples are little-endian integers of 8,
+16, 24 or 32 bits in one or two channels at 8000 to 192000 Hz. Fault codes:
+0 none, 1 malformed WAV, 2 limit exceeded, 3 unsupported format, 4 partial
+PCM frame.
+The checked shape of PCM content. `offset` and `length` select exactly the PCM
+bytes of the input view. `frames` counts samples per channel and `duration_us`
+is the playing time in microseconds, rounded down. Every other field is zero
+when `fault` is not.
+
+```semaprax
+record Layout {
+    fault: i64,
+    rate: i64,
+    channels: i64,
+    bits: i64,
+    frames: i64,
+    offset: i64,
+    length: i64,
+    duration_us: i64,
+}
+```
+
+### `std.audio.content`
+
+A complete WAV file, or an empty owner and a nonzero fault.
+
+```semaprax
+record Content {
+    data: Bytes,
+    fault: i64,
+}
+```
+
+### `std.audio.pcm-layout`
+
+Check raw interleaved PCM against a declared format and the caller's limits,
+each of which must be 0 to 65536. Empty content is valid. Checks run in this
+order: limit values, format, byte count, whole frames, frame count.
+
+```semaprax
+fn pcm_layout(pcm: borrow Slice<u8>, rate: i64, channels: i64, bits: i64, max_frames: i64, max_bytes: i64) -> Layout
+    ensures result.fault >= 0 && result.fault <= 4
+```
+
+### `std.audio.read-wav`
+
+Check a whole WAV file of at most 131072 bytes and locate its PCM content. The
+file needs one 16-byte PCM format chunk and, after it, one data chunk. Other
+well-formed chunks are skipped. Both limits must be 0 to 65536 and bound the
+PCM content alone. Nothing is copied: read the samples through
+`offset..offset + length` of the same view.
+
+```semaprax
+fn read_wav(wav: borrow Slice<u8>, max_frames: i64, max_bytes: i64) -> Layout
+    ensures result.fault >= 0 && result.fault <= 4
+```
+
+### `std.audio.write-wav`
+
+Write PCM content as a WAV file: a 44-byte header, the samples unchanged and
+one zero byte when their count is odd. The checks and limits are those of
+`pcm_layout` and finish before the output is allocated, at exactly its final
+size of at most 65580 bytes.
+
+```semaprax
+fn write_wav(pcm: borrow Slice<u8>, rate: i64, channels: i64, bits: i64, max_frames: i64, max_bytes: i64) -> Content
+    ensures result.fault >= 0 && result.fault <= 4
+```
+
 ## `std.auth`
 
 Package `std/auth`, tier `portable`, status partial. Required project profile: `owned-data-api.v1`. Dependency: `std.auth = "^0.1.0"`. Targets: `interpreter`, `native-c11`, `core-wasm`.

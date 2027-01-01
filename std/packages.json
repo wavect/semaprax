@@ -6,6 +6,7 @@
     {"directory": "async", "module": "std.async", "tier": "portable", "targets": ["interpreter", "native-c11", "core-wasm"], "status": "partial"},
     {"directory": "audio", "module": "std.audio", "tier": "alloc", "targets": ["interpreter", "native-c11", "core-wasm"], "status": "partial", "api": ["std.audio.content", "std.audio.layout", "std.audio.pcm-layout", "std.audio.read-wav", "std.audio.write-wav"]},
     {"directory": "auth", "module": "std.auth", "tier": "portable", "targets": ["interpreter", "native-c11", "core-wasm"], "status": "partial"},
+    {"directory": "bigint", "module": "std.bigint", "tier": "alloc", "targets": ["interpreter", "native-c11", "core-wasm"], "status": "partial", "api": ["std.bigint.add", "std.bigint.compare", "std.bigint.division", "std.bigint.divrem", "std.bigint.multiply", "std.bigint.parse", "std.bigint.subtract", "std.bigint.value"]},
     {"directory": "bytes", "module": "std.bytes", "tier": "core", "targets": ["interpreter", "native-c11", "core-wasm"], "status": "partial"},
     {"directory": "collections", "module": "std.collections", "tier": "alloc", "targets": ["interpreter", "native-c11", "core-wasm"], "status": "partial"},
     {"directory": "core", "module": "std.core", "tier": "core", "targets": ["interpreter", "native-c11", "core-wasm"], "status": "partial"},

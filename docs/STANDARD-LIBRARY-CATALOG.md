@@ -1112,6 +1112,93 @@ package).
 fn identity_authorization_self_check() -> bool
 ```
 
+## `std.bigint`
+
+Package `std/bigint`, tier `alloc`, status partial. Required project profile: `owned-data-api.v1`. Dependency: `std.bigint = "^0.1.0"`. Targets: `interpreter`, `native-c11`, `core-wasm`.
+
+### `std.bigint.value`
+
+Exact signed integers as ASCII text: an optional `-` and 1 to 128 digits.
+Leading zeros count toward the limit. They and a negative zero are admitted as
+input and never written. A product may have 256 digits; such a result is not
+admitted as an operand again.
+Fault codes: 0 none, 1 malformed text, 2 limit exceeded, 4 division by zero.
+The left operand's fault is reported first. Text longer than any admitted
+operand is refused with 2 without being scanned.
+Canonical text, or an empty owner and a nonzero fault.
+
+```semaprax
+record Integer {
+    text: Bytes,
+    fault: usize,
+}
+```
+
+### `std.bigint.division`
+
+Both parts are canonical, or both are empty with a nonzero fault.
+
+```semaprax
+record Division {
+    quotient: Bytes,
+    remainder: Bytes,
+    fault: usize,
+}
+```
+
+### `std.bigint.parse`
+
+Canonical text of one integer.
+
+```semaprax
+fn parse(text: borrow Slice<u8>) -> Integer
+    ensures result.fault <= 2usize
+```
+
+### `std.bigint.add`
+
+```semaprax
+fn add(left: borrow Slice<u8>, right: borrow Slice<u8>) -> Integer
+    ensures result.fault <= 2usize
+```
+
+### `std.bigint.subtract`
+
+```semaprax
+fn subtract(left: borrow Slice<u8>, right: borrow Slice<u8>) -> Integer
+    ensures result.fault <= 2usize
+```
+
+### `std.bigint.compare`
+
+Exact numeric comparison: -1, 0 or 1, and 2 when either operand is refused.
+Leading zeros do not matter and both zeros are equal.
+
+```semaprax
+fn compare(left: borrow Slice<u8>, right: borrow Slice<u8>) -> i64
+    ensures result >= -1 && result <= 2
+```
+
+### `std.bigint.multiply`
+
+Each column sums at most 128 digit products, so it stays far below i64.
+
+```semaprax
+fn multiply(left: borrow Slice<u8>, right: borrow Slice<u8>) -> Integer
+    ensures result.fault <= 2usize
+```
+
+### `std.bigint.divrem`
+
+The quotient is truncated toward zero. A nonzero remainder has the sign of the
+dividend and a smaller magnitude than the divisor, so
+dividend = divisor * quotient + remainder holds exactly for every sign pair.
+
+```semaprax
+fn divrem(dividend: borrow Slice<u8>, divisor: borrow Slice<u8>) -> Division
+    ensures result.fault <= 4usize
+```
+
 ## `std.bytes`
 
 Package `std/bytes`, tier `core`, status partial. Required project profile: `useful-data.v1`. Dependency: `std.bytes = "^0.1.0"`. Targets: `interpreter`, `native-c11`, `core-wasm`.

@@ -190,6 +190,7 @@ fn run_examples_and_conformance_on_compiler_stack(
                                     "std.audio"
                                         | "std.data.json.dec"
                                         | "std.data.csv"
+                                        | "std.bigint"
                                         | "std.decimal"
                                         | "std.encoding.base64"
                                         | "std.io"
@@ -291,6 +292,9 @@ fn run_examples_and_conformance_on_compiler_stack(
                     } else if package.module == "std.path.value"
                         || package.module == "std.encoding.base64"
                     {
+                        3
+                    } else if package.module == "std.bigint" {
+                        // One division workspace and both canonical outputs.
                         3
                     } else if package.module == "std.decimal" {
                         // Three settled refusals beside the digits and text of

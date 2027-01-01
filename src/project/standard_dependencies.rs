@@ -66,6 +66,12 @@ const PACKAGES: &[BundledPackage] = &[
         dependencies: &[],
     },
     BundledPackage {
+        name: "std.bigint",
+        path: "dependencies/std.bigint/0.1.0/bigint.spx",
+        source: include_str!("../../std/bigint/src/bigint.spx"),
+        dependencies: &[],
+    },
+    BundledPackage {
         name: "std.bytes",
         path: "dependencies/std.bytes/0.1.0/bytes.spx",
         source: include_str!("../../std/bytes/src/bytes.spx"),

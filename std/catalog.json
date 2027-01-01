@@ -1719,6 +1719,152 @@
     {
       "declarations": [
         {
+          "description": [
+            "Exact signed integers as ASCII text: an optional `-` and 1 to 128 digits.",
+            "Leading zeros count toward the limit. They and a negative zero are admitted as",
+            "input and never written. A product may have 256 digits; such a result is not",
+            "admitted as an operand again.",
+            "Fault codes: 0 none, 1 malformed text, 2 limit exceeded, 4 division by zero.",
+            "The left operand's fault is reported first. Text longer than any admitted",
+            "operand is refused with 2 without being scanned.",
+            "Canonical text, or an empty owner and a nonzero fault."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "record Integer {",
+            "    text: Bytes,",
+            "    fault: usize,",
+            "}"
+          ],
+          "id": "std.bigint.value",
+          "kind": "record",
+          "name": "Integer",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Both parts are canonical, or both are empty with a nonzero fault."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "record Division {",
+            "    quotient: Bytes,",
+            "    remainder: Bytes,",
+            "    fault: usize,",
+            "}"
+          ],
+          "id": "std.bigint.division",
+          "kind": "record",
+          "name": "Division",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Canonical text of one integer."
+          ],
+          "effects": [],
+          "ensures": 1,
+          "head": [
+            "fn parse(text: borrow Slice<u8>) -> Integer",
+            "    ensures result.fault <= 2usize"
+          ],
+          "id": "std.bigint.parse",
+          "kind": "function",
+          "name": "parse",
+          "requires": 0
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 1,
+          "head": [
+            "fn add(left: borrow Slice<u8>, right: borrow Slice<u8>) -> Integer",
+            "    ensures result.fault <= 2usize"
+          ],
+          "id": "std.bigint.add",
+          "kind": "function",
+          "name": "add",
+          "requires": 0
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 1,
+          "head": [
+            "fn subtract(left: borrow Slice<u8>, right: borrow Slice<u8>) -> Integer",
+            "    ensures result.fault <= 2usize"
+          ],
+          "id": "std.bigint.subtract",
+          "kind": "function",
+          "name": "subtract",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Exact numeric comparison: -1, 0 or 1, and 2 when either operand is refused.",
+            "Leading zeros do not matter and both zeros are equal."
+          ],
+          "effects": [],
+          "ensures": 1,
+          "head": [
+            "fn compare(left: borrow Slice<u8>, right: borrow Slice<u8>) -> i64",
+            "    ensures result >= -1 && result <= 2"
+          ],
+          "id": "std.bigint.compare",
+          "kind": "function",
+          "name": "compare",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Each column sums at most 128 digit products, so it stays far below i64."
+          ],
+          "effects": [],
+          "ensures": 1,
+          "head": [
+            "fn multiply(left: borrow Slice<u8>, right: borrow Slice<u8>) -> Integer",
+            "    ensures result.fault <= 2usize"
+          ],
+          "id": "std.bigint.multiply",
+          "kind": "function",
+          "name": "multiply",
+          "requires": 0
+        },
+        {
+          "description": [
+            "The quotient is truncated toward zero. A nonzero remainder has the sign of the",
+            "dividend and a smaller magnitude than the divisor, so",
+            "dividend = divisor * quotient + remainder holds exactly for every sign pair."
+          ],
+          "effects": [],
+          "ensures": 1,
+          "head": [
+            "fn divrem(dividend: borrow Slice<u8>, divisor: borrow Slice<u8>) -> Division",
+            "    ensures result.fault <= 4usize"
+          ],
+          "id": "std.bigint.divrem",
+          "kind": "function",
+          "name": "divrem",
+          "requires": 0
+        }
+      ],
+      "dependency": "std.bigint = \"^0.1.0\"",
+      "module": "std.bigint",
+      "package": "std/bigint",
+      "required_profile": "owned-data-api.v1",
+      "status": "partial",
+      "targets": [
+        "interpreter",
+        "native-c11",
+        "core-wasm"
+      ],
+      "tier": "alloc"
+    },
+    {
+      "declarations": [
+        {
           "description": [],
           "effects": [],
           "ensures": 1,

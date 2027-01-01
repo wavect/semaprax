@@ -40,6 +40,7 @@ fn declared_owners() -> Vec<(&'static str, Owner)> {
         ("std.async", Test("async_net_backend_audit::async_http_net_execute_on_all_three_backends")),
         ("std.audio", Test("audio::audio_executes_on_all_three_backends")),
         ("std.auth", Test("auth_backend_audit::auth_executes_on_all_three_backends")),
+        ("std.bigint", Test("bigint::signed_bigint_executes_on_all_three_backends")),
         ("std.bytes", Test("byte_spans::byte_spans_execute_on_all_three_backends")),
         ("std.collections", Test("collections_mem_text_backend_audit::collections_mem_text_execute_on_all_three_backends")),
         ("std.core", Test("core_num_backend_audit::core_num_random_time_test_execute_on_all_three_backends")),

@@ -1300,6 +1300,8 @@ mod byte_spans;
 mod catalog;
 #[path = "standard_library/csv.rs"]
 mod csv;
+#[path = "standard_library/bigint.rs"]
+mod bigint;
 #[path = "standard_library/decimal.rs"]
 mod decimal;
 #[path = "standard_library/dependency_registry.rs"]

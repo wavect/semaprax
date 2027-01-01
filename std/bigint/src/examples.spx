@@ -1,0 +1,22 @@
+module std.bigint.examples;
+use type @id("std.bigint.value") from std.bigint as Integer;
+use function @id("std.bigint.compare") from std.bigint as compare;
+use function @id("std.bigint.multiply") from std.bigint as multiply;
+
+@id("std.bigint.examples.count")
+fn count(value: borrow Integer, expected: borrow Slice<u8>) -> bool
+{
+    match borrow value { Integer { text, fault } => fault == 0usize && compare(bytes_as_slice(text), expected) == 0, }
+}
+
+// Each half of a 224-switch panel has 2^112 configurations. The halves
+// are independent, so multiply their counts to get all configurations.
+@id("std.bigint.examples.main")
+fn main() -> i64
+{
+    let half = str"5192296858534827628530496329220096";
+    let all = str"26959946667150639794667015087019630673637144422540572481103610249216";
+    let options = str_as_bytes(half);
+    let total = multiply(options, options);
+    if count(total, str_as_bytes(all)) { 0 } else { 1 }
+}

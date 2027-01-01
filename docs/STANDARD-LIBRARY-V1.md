@@ -465,6 +465,15 @@ refused. Consume it through `[dependencies] std.yaml = "^0.1.0"` with the
 `owned-data-api.v1` profile. The [package guide](../std/yaml/README.md) owns the
 dialect, limits and fault codes.
 
+### Exact signed integers
+
+Use `std.bigint` with `owned-data-api.v1` for signed integers up to 128
+decimal digits per input and 256 digits per product. The package accepts
+borrowed ASCII bytes, normalizes zero and returns the quotient and remainder
+together. Division truncates toward zero. The [package guide](../std/bigint/README.md)
+covers the fault codes and space bounds. The [example](../std/bigint/src/examples.spx)
+counts the configurations of a panel of 224 independent switches.
+
 ### Signed decimals at an explicit scale
 
 `std.decimal` is a Partial alloc package written in SEMAPRAX. `parse`, `add`,
@@ -586,6 +595,7 @@ lanes in [Architecture](ARCHITECTURE.md#compiler-and-execution-lanes).
 | `std.encoding` | Base encodings, hex, UTF, and safe binary conversion | Partial: ASCII-byte classification, hexadecimal nibble conversion, byte-pair decoding, lowercase/uppercase hex digit encoding, and standard Base64 digit conversion plus unpadded quad decoding; buffer codecs, padded/streaming base encodings, and UTF conversion are Missing |
 | `std.encoding.base64` | Padded standard Base64 encoding over a borrowed view | Partial: additive sibling package depending on `std.encoding`. `len` is the padded output length and `byte` is its byte at one index, computed from the input alone with no buffer, so a caller writes the digits into any capacity it owns. A short final group pads with `=`, and the encoding matches the standard alphabet byte for byte on the empty input and every residue class. It is a sibling package because `std.encoding` is on the default Project v1 route, which rejects a borrowed-view parameter. Its gates are hosted-green at 78ee5107. Strict padded decoding now validates the complete input with stable error kinds and exact offsets, rejects nonzero unused pad bits, reports exact decoded length, provides random-access decoded bytes, and copies into a caller-owned `std.io.Writer` only after full capacity preflight. Empty, full, one-pad, and two-pad inputs round-trip, including all 256 byte values; invalid input and short capacity write nothing. Streaming and URL-safe or unpadded alphabets are Missing. [Base64 v1](BASE64-V1.md) owns the additive contract |
 | `std.url` | URL parsing, normalization, and query handling | Partial: RFC-style ASCII scheme and unreserved-byte classification plus percent-triplet validation and decoding through `std.encoding`; structured URLs, parsing, normalization, resolution, query handling, and encoding are Missing |
+| `std.bigint` | Exact signed integer arithmetic | Partial. Bounded parse, compare, add, subtract, multiply and paired division in a private Project on the interpreter, native C11 and Core Wasm. |
 | `std.decimal` | Bounded signed decimal arithmetic | Partial: parsing, comparison, add, subtract, multiply and divide at an explicit scale and rounding policy for values of at most 64 digits, with stable fault codes. Local interpreter, native and Core Wasm checks passed. Exponents, locale formatting, remainders and a public Web export are Missing. [Package guide](../std/decimal/README.md) |
 | `std.simhash` | Approximate document matching | Partial. [Scheme 1](../std/simhash/README.md) has local checks against an independent implementation on the interpreter, native and Core Wasm. |
 | `std.tar` | Bounded tar.gz inspection and GZIP round trips | Partial. Local interpreter, native and Wasm checks cover one GZIP member, and ustar or GNU-magic files and directories from supplied bytes. Pax, GNU long names, links, multi-member GZIP, streaming, size-reducing compression and TAR writing are Missing. [Package guide](../std/tar/README.md) |

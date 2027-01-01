@@ -91,7 +91,7 @@ unstable-rust-source-lowering = []
 argon2 = "=0.6.0"
 fs2 = "=0.4.3"
 getrandom = "=0.4.3"
-reqwest = { version = "=0.13.5", default-features = false, features = ["blocking", "http2", "rustls-no-provider"] }
+reqwest = { version = "=0.13.6", default-features = false, features = ["blocking", "http2", "rustls-no-provider"] }
 rustls = { version = "=0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
 sigstore-verify = { version = "=0.18.0", default-features = false, features = ["aws-lc-rs"] }
 webpki-roots = "=1.0.12"

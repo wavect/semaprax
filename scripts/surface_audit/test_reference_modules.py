@@ -1,5 +1,6 @@
 import copy
 from pathlib import Path
+import re
 import subprocess
 import sys
 import unittest
@@ -134,6 +135,74 @@ class ReferenceModules(unittest.TestCase):
             with self.subTest(change=change.__name__):
                 self.refuse(change, message)
 
+    def test_application_drift_is_refused(self):
+        original = audit.parse(ref.APPLICATION_INVENTORY.read_bytes())
+
+        changed = copy.deepcopy(original)
+        inspector = next(a for a in changed["applications"] if a["path"].endswith("/release-inspector"))
+        operation = next(op for op in inspector["operations"] if "library" in op)
+        operation["library"][0] = "std.crypto.hmac_sha256"
+        with self.assertRaisesRegex(ValueError, "missing library call"):
+            ref.report(self.inventory, application_inventory=changed)
+
+        def missing_id(app):
+            app["operations"][0]["ids"][0] = "fieldwork.absent"
+
+        def declared_not_called(app):
+            app["operations"][2]["calls"] = ["outbox_slot_absent"]
+
+        def missing_hook(app):
+            app["operations"][5]["functions"] = ["observation_absent"]
+
+        def stale_limit(app):
+            app["limits"][0]["quote"] = "At most nine entries wait."
+
+        def no_limits(app):
+            app["limits"] = []
+
+        def foreign_source(app):
+            app["operations"][0]["source"] = "std/time/src/examples.spx"
+
+        def renamed(app):
+            app["path"] = "examples/other"
+
+        for change, message in (
+            (missing_id, "ids not found: fieldwork.absent"),
+            (declared_not_called, "calls not found"),
+            (missing_hook, "functions not found"),
+            (stale_limit, "quote not found"),
+            (no_limits, "limits must be stated"),
+            (foreign_source, "source outside application"),
+            (renamed, "reference applications"),
+        ):
+            with self.subTest(change=change.__name__):
+                changed = copy.deepcopy(original)
+                change(changed["applications"][0])
+                with self.assertRaisesRegex(ValueError, message):
+                    ref.report(self.inventory, application_inventory=changed)
+        pattern = ref.APPLICATION_PATTERNS["calls"].format("staff")
+        self.assertIsNone(re.search(pattern, "fn staff(role: Role)"))
+        self.assertIsNotNone(re.search(pattern, "if staff(role) {"))
+
+    def test_markdown_matches_the_report_and_links_resolve(self):
+        text = ref.markdown(self.result).decode()
+        for name, row in self.rows.items():
+            self.assertIn("\n### " + name + "\n", text)
+            for entry in row["modules"]:
+                self.assertIn(
+                    "- Package `{module}` is {status} under ".format(**entry), text
+                )
+            for gap in row["gaps"]:
+                self.assertIn("- **Gap** — " + gap["missing"], text)
+        for entry in self.result["applications"]:
+            for limit in entry["limits"]:
+                self.assertIn(limit["quote"], text)
+        directory = audit.ROOT / ref.REPORT_DIRECTORY
+        links = [t for t in re.findall(r"\]\(([^)]+)\)", text) if "://" not in t]
+        self.assertTrue(links)
+        for target in set(links):
+            self.assertTrue((directory / target).is_file(), target)
+
     def test_command_line(self):
         tool = str(Path(ref.__file__).resolve())
 
@@ -151,6 +220,17 @@ class ReferenceModules(unittest.TestCase):
         self.assertEqual(reply.returncode, 0, reply.stderr)
         self.assertIn(b"std/result  [error]", reply.stdout)
         self.assertNotIn(b"std/map", reply.stdout)
+        reply = run("--markdown")
+        self.assertEqual(reply.returncode, 0, reply.stderr)
+        self.assertEqual(reply.stdout, ref.markdown(self.result))
+        self.assertEqual(run("--json", "--markdown").returncode, 2)
+        reply = run("--help")
+        self.assertEqual(reply.returncode, 0, reply.stderr)
+        for row in self.rows.values():
+            line = "  {}: {}\n".format(row["reference"], ref.scope(row))
+            self.assertIn(line.encode(), reply.stdout)
+        for path in ref.APPLICATIONS:
+            self.assertIn(path.encode(), reply.stdout)
         reply = run("std/absent")
         self.assertEqual((reply.returncode, reply.stdout), (2, b""))
         self.assertIn(b"unknown reference module", reply.stderr)

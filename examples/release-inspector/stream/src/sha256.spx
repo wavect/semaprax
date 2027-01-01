@@ -1,99 +1,13 @@
 module release_stream.sha256;
+use type @id("std.crypto.digest") from std.crypto as Sha;
+use function @id("std.crypto.stream_initial") from std.crypto as initial;
+use function @id("std.crypto.stream_zeros") from std.crypto as zeros;
+use function @id("std.crypto.stream_absorb") from std.crypto as absorb;
+use function @id("std.crypto.stream_rest") from std.crypto as rest;
+use function @id("std.crypto.stream_finish") from std.crypto as finish;
 
-// Incremental SHA-256 over borrowed chunks of any length. The caller keeps the
-// hash, the byte count and the unfinished block, which is two halves of eight
-// big-endian words with zeros after the last received byte.
-// The round functions follow ../../inspect.spx.
-@id("release_stream.sha")
-record Sha {
-    @id("release_stream.sha.h0")
-    h0: i64,
-    @id("release_stream.sha.h1")
-    h1: i64,
-    @id("release_stream.sha.h2")
-    h2: i64,
-    @id("release_stream.sha.h3")
-    h3: i64,
-    @id("release_stream.sha.h4")
-    h4: i64,
-    @id("release_stream.sha.h5")
-    h5: i64,
-    @id("release_stream.sha.h6")
-    h6: i64,
-    @id("release_stream.sha.h7")
-    h7: i64,
-}
-
-@id("release_stream.sha.initial")
-fn initial() -> Sha
-{
-    Sha { h0: 1779033703, h1: 3144134277, h2: 1013904242, h3: 2773480762, h4: 1359893119, h5: 2600822924, h6: 528734635, h7: 1541459225 }
-}
-
-@id("release_stream.sha.zeros")
-fn zeros() -> Sha
-{
-    Sha { h0: 0, h1: 0, h2: 0, h3: 0, h4: 0, h5: 0, h6: 0, h7: 0 }
-}
-
-@id("release_stream.sha.round_constant")
-fn round_constant(round: i64) -> i64
-{
-    match round { 0 => 1116352408, 1 => 1899447441, 2 => 3049323471, 3 => 3921009573, 4 => 961987163, 5 => 1508970993, 6 => 2453635748, 7 => 2870763221, 8 => 3624381080, 9 => 310598401, 10 => 607225278, 11 => 1426881987, 12 => 1925078388, 13 => 2162078206, 14 => 2614888103, 15 => 3248222580, 16 => 3835390401, 17 => 4022224774, 18 => 264347078, 19 => 604807628, 20 => 770255983, 21 => 1249150122, 22 => 1555081692, 23 => 1996064986, 24 => 2554220882, 25 => 2821834349, 26 => 2952996808, 27 => 3210313671, 28 => 3336571891, 29 => 3584528711, 30 => 113926993, 31 => 338241895, 32 => 666307205, 33 => 773529912, 34 => 1294757372, 35 => 1396182291, 36 => 1695183700, 37 => 1986661051, 38 => 2177026350, 39 => 2456956037, 40 => 2730485921, 41 => 2820302411, 42 => 3259730800, 43 => 3345764771, 44 => 3516065817, 45 => 3600352804, 46 => 4094571909, 47 => 275423344, 48 => 430227734, 49 => 506948616, 50 => 659060556, 51 => 883997877, 52 => 958139571, 53 => 1322822218, 54 => 1537002063, 55 => 1747873779, 56 => 1955562222, 57 => 2024104815, 58 => 2227730452, 59 => 2361852424, 60 => 2428436474, 61 => 2756734187, 62 => 3204031479, _ => 3329325298, }
-}
-
-@id("release_stream.sha.step")
-fn step(v: Sha, input: i64) -> Sha
-{
-    let a = v.h0;
-    let e = v.h4;
-    let da = i64_bit_or(a, i64_shl(a, 32));
-    let de = i64_bit_or(e, i64_shl(e, 32));
-    let big1 = i64_bit_and(i64_bit_xor(i64_ushr(de, 6), i64_bit_xor(i64_ushr(de, 11), i64_ushr(de, 25))), 4294967295);
-    let choose = i64_bit_xor(v.h6, i64_bit_and(e, i64_bit_xor(v.h5, v.h6)));
-    let first = v.h7 + big1 + choose + input;
-    let big0 = i64_bit_and(i64_bit_xor(i64_ushr(da, 2), i64_bit_xor(i64_ushr(da, 13), i64_ushr(da, 22))), 4294967295);
-    let majority = i64_bit_or(i64_bit_and(a, v.h1), i64_bit_and(v.h2, i64_bit_or(a, v.h1)));
-    Sha { h0: i64_bit_and(first + big0 + majority, 4294967295), h1: a, h2: v.h1, h3: v.h2, h4: i64_bit_and(v.h3 + first, 4294967295), h5: e, h6: v.h5, h7: v.h6 }
-}
-
-@id("release_stream.sha.extend")
-fn extend(low: Sha, high: Sha) -> i64
-{
-    let early = low.h1;
-    let late = high.h6;
-    let de = i64_bit_or(early, i64_shl(early, 32));
-    let dl = i64_bit_or(late, i64_shl(late, 32));
-    let small0 = i64_bit_xor(i64_ushr(de, 7), i64_bit_xor(i64_ushr(de, 18), i64_ushr(early, 3)));
-    let small1 = i64_bit_xor(i64_ushr(dl, 17), i64_bit_xor(i64_ushr(dl, 19), i64_ushr(late, 10)));
-    i64_bit_and(low.h0 + i64_bit_and(small0, 4294967295) + high.h1 + i64_bit_and(small1, 4294967295), 4294967295)
-}
-
-@id("release_stream.sha.add")
-fn add(left: Sha, right: Sha) -> Sha
-{
-    Sha { h0: i64_bit_and(left.h0 + right.h0, 4294967295), h1: i64_bit_and(left.h1 + right.h1, 4294967295), h2: i64_bit_and(left.h2 + right.h2, 4294967295), h3: i64_bit_and(left.h3 + right.h3, 4294967295), h4: i64_bit_and(left.h4 + right.h4, 4294967295), h5: i64_bit_and(left.h5 + right.h5, 4294967295), h6: i64_bit_and(left.h6 + right.h6, 4294967295), h7: i64_bit_and(left.h7 + right.h7, 4294967295) }
-}
-
-@id("release_stream.sha.compress")
-fn compress(state: Sha, low: Sha, high: Sha) -> Sha
-{
-    let mut v = state;
-    let mut front = low;
-    let mut back = high;
-    let mut round = 0;
-    while round < 64 {
-        v = step(v, round_constant(round) + front.h0);
-        let word = extend(front, back);
-        let shifted = Sha { h0: front.h1, h1: front.h2, h2: front.h3, h3: front.h4, h4: front.h5, h5: front.h6, h6: front.h7, h7: back.h0 };
-        back = Sha { h0: back.h1, h1: back.h2, h2: back.h3, h3: back.h4, h4: back.h5, h5: back.h6, h6: back.h7, h7: word };
-        front = shifted;
-        round = round + 1;
-        0
-    }
-    add(state, v)
-}
-
+// Digest text and size checks. The hash itself is std.crypto, whose caller keeps
+// the hash, the byte count and the two halves of the unfinished block.
 // The byte at `index`, or zero past the end.
 @id("release_stream.byte")
 fn byte_or_zero(data: borrow Slice<u8>, index: i64) -> i64
@@ -105,95 +19,6 @@ fn byte_or_zero(data: borrow Slice<u8>, index: i64) -> i64
 fn word_of(value: Sha, slot: i64) -> i64
 {
     match slot { 0 => value.h0, 1 => value.h1, 2 => value.h2, 3 => value.h3, 4 => value.h4, 5 => value.h5, 6 => value.h6, _ => value.h7, }
-}
-
-@id("release_stream.sha.held_byte")
-fn held_byte(value: Sha, at: i64) -> i64
-{
-    i64_bit_and(i64_ushr(word_of(value, at / 4), 8 * (3 - at % 4)), 255)
-}
-
-// Position `at` counts from the start of the unfinished block. Its first `fill`
-// bytes are held in `low` and `high`; the chunk follows them.
-@id("release_stream.sha.joined_byte")
-fn joined_byte(low: Sha, high: Sha, fill: i64, chunk: borrow Slice<u8>, at: i64) -> i64
-{
-    if at >= fill { byte_or_zero(chunk, at - fill) } else { if at < 32 { held_byte(low, at) } else { held_byte(high, at - 32) } }
-}
-
-@id("release_stream.sha.joined_word")
-fn joined_word(low: Sha, high: Sha, fill: i64, chunk: borrow Slice<u8>, at: i64) -> i64
-{
-    let b0 = joined_byte(low, high, fill, chunk, at);
-    let b1 = joined_byte(low, high, fill, chunk, at + 1);
-    let b2 = joined_byte(low, high, fill, chunk, at + 2);
-    let b3 = joined_byte(low, high, fill, chunk, at + 3);
-    b0 * 16777216 + b1 * 65536 + b2 * 256 + b3
-}
-
-@id("release_stream.sha.joined_half")
-fn joined_half(low: Sha, high: Sha, fill: i64, chunk: borrow Slice<u8>, at: i64) -> Sha
-{
-    Sha { h0: joined_word(low, high, fill, chunk, at), h1: joined_word(low, high, fill, chunk, at + 4), h2: joined_word(low, high, fill, chunk, at + 8), h3: joined_word(low, high, fill, chunk, at + 12), h4: joined_word(low, high, fill, chunk, at + 16), h5: joined_word(low, high, fill, chunk, at + 20), h6: joined_word(low, high, fill, chunk, at + 24), h7: joined_word(low, high, fill, chunk, at + 28) }
-}
-
-@id("release_stream.sha.complete")
-fn complete_bytes(fill: i64, chunk: borrow Slice<u8>) -> i64
-{
-    (fill + i64_from_usize(byte_len(chunk))) / 64 * 64
-}
-
-// The hash after every block that the chunk completes.
-@id("release_stream.sha.absorb")
-fn absorb(state: Sha, low: Sha, high: Sha, fill: i64, chunk: borrow Slice<u8>) -> Sha
-{
-    let end = complete_bytes(fill, chunk);
-    let mut hash = state;
-    let mut at = 0;
-    while at < end {
-        let front = joined_half(low, high, fill, chunk, at);
-        let back = joined_half(low, high, fill, chunk, at + 32);
-        hash = compress(hash, front, back);
-        at = at + 64;
-        0
-    }
-    hash
-}
-
-// One half of the block left unfinished after the chunk; `offset` is 0 or 32.
-@id("release_stream.sha.rest")
-fn rest(low: Sha, high: Sha, fill: i64, chunk: borrow Slice<u8>, offset: i64) -> Sha
-{
-    joined_half(low, high, fill, chunk, complete_bytes(fill, chunk) + offset)
-}
-
-@id("release_stream.sha.marker")
-fn marker(at: i64, slot: i64) -> i64
-{
-    if at >= 0 && at / 4 == slot { i64_shl(128, 8 * (3 - at % 4)) } else { 0 }
-}
-
-// Adds the 0x80 padding byte when `at` falls in this half.
-@id("release_stream.sha.mark")
-fn mark(half: Sha, at: i64) -> Sha
-{
-    Sha { h0: half.h0 + marker(at, 0), h1: half.h1 + marker(at, 1), h2: half.h2 + marker(at, 2), h3: half.h3 + marker(at, 3), h4: half.h4 + marker(at, 4), h5: half.h5 + marker(at, 5), h6: half.h6 + marker(at, 6), h7: half.h7 + marker(at, 7) }
-}
-
-@id("release_stream.sha.with_length")
-fn with_length(half: Sha, bits: i64) -> Sha
-{
-    Sha { h0: half.h0, h1: half.h1, h2: half.h2, h3: half.h3, h4: half.h4, h5: half.h5, h6: i64_bit_and(i64_ushr(bits, 32), 4294967295), h7: i64_bit_and(bits, 4294967295) }
-}
-
-@id("release_stream.sha.finish")
-fn finish(state: Sha, low: Sha, high: Sha, length: i64) -> Sha
-{
-    let fill = length % 64;
-    let bits = length * 8;
-    let front = mark(low, fill);
-    let back = mark(high, fill - 32);
-    if fill < 56 { compress(state, front, with_length(back, bits)) } else { compress(compress(state, front, back), zeros(), with_length(zeros(), bits)) }
 }
 
 // The value of a lowercase hexadecimal digit, or -1.
@@ -230,34 +55,6 @@ fn digest_matches(digest: Sha, text: borrow Slice<u8>) -> bool
     same
 }
 
-@id("release_stream.hex.byte")
-fn hex_byte(word: i64, shift: i64) -> string
-{
-    let byte = i64_bit_and(i64_ushr(word, shift), 255);
-    let digits = "0123456789abcdef";
-    let high = string_slice(digits, byte / 16, byte / 16 + 1);
-    let low = string_slice(digits, byte % 16, byte % 16 + 1);
-    string_concat(high, low)
-}
-
-@id("release_stream.hex.word")
-fn hex_word(word: i64) -> string
-{
-    let high = string_concat(hex_byte(word, 24), hex_byte(word, 16));
-    let low = string_concat(hex_byte(word, 8), hex_byte(word, 0));
-    string_concat(high, low)
-}
-
-@id("release_stream.hex")
-fn to_hex(digest: Sha) -> string
-{
-    let first = string_concat(hex_word(digest.h0), hex_word(digest.h1));
-    let second = string_concat(hex_word(digest.h2), hex_word(digest.h3));
-    let third = string_concat(hex_word(digest.h4), hex_word(digest.h5));
-    let fourth = string_concat(hex_word(digest.h6), hex_word(digest.h7));
-    string_concat(string_concat(first, second), string_concat(third, fourth))
-}
-
 // A decimal byte count of 1 to 15 digits without leading zeros, or -1.
 @id("release_stream.size")
 fn parse_size(text: borrow Slice<u8>) -> i64
@@ -275,15 +72,12 @@ fn parse_size(text: borrow Slice<u8>) -> i64
     value
 }
 
-// The digest of one complete view.
-@id("release_stream.sha.digest_of")
-fn digest_of(data: borrow Slice<u8>) -> Sha
+// Whether `length` bytes and then the chunk stay within `limit`; a negative
+// limit admits every chunk.
+@id("release_stream.fits")
+fn fits(limit: i64, length: i64, chunk: borrow Slice<u8>) -> bool
 {
-    let empty = zeros();
-    let hash = absorb(initial(), empty, empty, 0, data);
-    let low = rest(empty, empty, 0, data, 0);
-    let high = rest(empty, empty, 0, data, 32);
-    finish(hash, low, high, i64_from_usize(byte_len(data)))
+    limit < 0 || i64_from_usize(byte_len(chunk)) <= limit - length
 }
 
 // Whether two chunks in order have the expected digest. Used by the pure tests.

@@ -20,6 +20,20 @@ Use it from an `owned-data-api.v1` project with `std.crypto = "^0.1.0"` in
 - `matches_hex(digest, expected)` checks 64 lowercase hex digits.
 - `digest_byte(digest, i)` is byte `i` of the 32, `to_hex(digest)` the 64 hex
   digits, and `hex(bytes)` the hex of at most 32,768 bytes.
+- `stream_initial()` and `stream_zeros()` initialize the hash and the two
+  halves of a pending block. For each borrowed chunk, call
+  `stream_absorb(state, low, high, fill, chunk)` and independently call
+  `stream_rest(low, high, fill, chunk, 0)` and `stream_rest(low, high, fill,
+  chunk, 32)` using the old halves. Keep the resulting state and halves;
+  `fill` is the prior byte count modulo 64. Finish with
+  `stream_finish(state, low, high, total_bytes)`.
+
+The caller must keep these values consistent, use `fill` in 0..63 and only
+offsets 0 or 32, and preserve the zero-filled unused bytes in the pending
+block. These helpers do not authenticate a supplied state. Chunk lengths and
+the running total must fit checked `i64` arithmetic; the total is at most
+1,152,921,504,606,846,975 bytes because finalization multiplies it by eight.
+They retain the same timing and audit limitations as the one-shot functions.
 
 [examples.spx](src/examples.spx) runs the RFC 4231 HMAC cases.
 

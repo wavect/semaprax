@@ -1526,6 +1526,50 @@ The 64 lowercase hex digits of a digest.
 fn to_hex(digest: Digest) -> string
 ```
 
+### `std.crypto.stream_initial`
+
+State and zero-filled partial-block halves for incremental SHA-256.
+
+```semaprax
+fn stream_initial() -> Digest
+```
+
+### `std.crypto.stream_zeros`
+
+One initially empty half of the unfinished block.
+
+```semaprax
+fn stream_zeros() -> Digest
+```
+
+### `std.crypto.stream_absorb`
+
+The hash after every block that the chunk completes.
+
+```semaprax
+fn stream_absorb(state: Digest, low: Digest, high: Digest, fill: i64, chunk: borrow Slice<u8>) -> Digest
+    requires fill >= 0 && fill < 64
+```
+
+### `std.crypto.stream_rest`
+
+One half of the block left unfinished after the chunk; `offset` is 0 or 32.
+
+```semaprax
+fn stream_rest(low: Digest, high: Digest, fill: i64, chunk: borrow Slice<u8>, offset: i64) -> Digest
+    requires fill >= 0 && fill < 64
+    requires offset == 0 || offset == 32
+```
+
+### `std.crypto.stream_finish`
+
+Finalize the running state with the two current halves and total byte count.
+
+```semaprax
+fn stream_finish(state: Digest, low: Digest, high: Digest, length: i64) -> Digest
+    requires length >= 0 && length <= 1152921504606846975
+```
+
 ## `std.data.csv`
 
 Package `std/data-csv`, tier `portable`, status partial. Required project profile: `useful-data.v2`. Dependency: `std.data.csv = "^0.1.0"`. Targets: `interpreter`, `native-c11`, `core-wasm`.

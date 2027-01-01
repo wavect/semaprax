@@ -1,14 +1,15 @@
 module release_stream.app;
-use type @id("release_stream.sha") from release_stream.sha256 as Sha;
-use function @id("release_stream.sha.initial") from release_stream.sha256 as initial;
-use function @id("release_stream.sha.zeros") from release_stream.sha256 as zeros;
-use function @id("release_stream.sha.absorb") from release_stream.sha256 as absorb;
-use function @id("release_stream.sha.rest") from release_stream.sha256 as rest;
-use function @id("release_stream.sha.finish") from release_stream.sha256 as finish;
+use type @id("std.crypto.digest") from std.crypto as Sha;
+use function @id("std.crypto.stream_initial") from std.crypto as initial;
+use function @id("std.crypto.stream_zeros") from std.crypto as zeros;
+use function @id("std.crypto.stream_absorb") from std.crypto as absorb;
+use function @id("std.crypto.stream_rest") from std.crypto as rest;
+use function @id("std.crypto.stream_finish") from std.crypto as finish;
 use function @id("release_stream.hex.shape") from release_stream.sha256 as digest_shape;
 use function @id("release_stream.hex.matches") from release_stream.sha256 as digest_matches;
-use function @id("release_stream.hex") from release_stream.sha256 as to_hex;
+use function @id("std.crypto.to_hex") from std.crypto as to_hex;
 use function @id("release_stream.size") from release_stream.sha256 as parse_size;
+use function @id("release_stream.fits") from release_stream.sha256 as fits;
 use function @id("release_stream.manifest.artifact") from release_stream.manifest as artifact;
 use function @id("release_stream.manifest.item_digest") from release_stream.manifest as item_digest;
 use function @id("release_stream.manifest.item_size") from release_stream.manifest as item_size;
@@ -96,16 +97,59 @@ fn usage() -> i64
     2
 }
 
+@id("release_stream.pinned_limit")
+fn pinned_limit() -> i64
+    uses { process.args.read }
+{
+    let size = arg_utf8(1usize);
+    parse_size(str_as_bytes(size))
+}
+
+@id("release_stream.release_limit")
+fn release_limit() -> i64
+    uses { process.args.read }
+{
+    let manifest = arg_utf8(1usize);
+    let name = arg_utf8(3usize);
+    let doc = str_as_bytes(manifest);
+    item_size(doc, artifact(doc, str_as_bytes(name)))
+}
+
+// The declared size, or -1 without a pin.
+@id("release_stream.limit")
+fn declared_limit() -> i64
+    uses { process.args.read }
+{
+    let count = args_len();
+    if count == 0usize { -1 } else { if count == 4usize { release_limit() } else { pinned_limit() } }
+}
+
+// The rest of the input is unread, so there is no total size and no digest.
+@id("release_stream.refuse_excess")
+fn refuse_excess(limit: i64) -> i64
+    uses { process.stderr.write }
+{
+    let size = string_concat("{\"schema\":\"semaprax.stream-verification.v1\",\"status\":\"size-exceeded\",\"declared_bytes\":", string_from_i64(limit));
+    let text = string_concat(size, "}\n");
+    let view = string_as_str(text);
+    let written = stderr_write(str_as_bytes(view));
+    3
+}
+
+// A chunk that exceeds the declared size is not hashed, and nothing is read
+// after it.
 @id("release_stream.verify")
 fn verify() -> i64
     uses { process.args.read, process.stderr.write, process.stdin.read, process.stdout.write }
 {
+    let limit = declared_limit();
     let mut reader = stdin_stream_open();
     let mut hash = initial();
     let mut low = zeros();
     let mut high = zeros();
     let mut length = 0;
-    while !stdin_stream_eof(reader) {
+    let mut within = { let first = stdin_stream_chunk(reader); fits(limit, 0, first) };
+    while within && !stdin_stream_eof(reader) {
         let chunk = stdin_stream_chunk(reader);
         let fill = length % 64;
         let next_low = rest(low, high, fill, chunk, 0);
@@ -115,9 +159,11 @@ fn verify() -> i64
         low = next_low;
         high = next_high;
         reader = stdin_stream_next(reader);
+        let following = stdin_stream_chunk(reader);
+        within = fits(limit, length, following);
         0
     }
-    publish(finish(hash, low, high, length), length)
+    if within { publish(finish(hash, low, high, length), length) } else { refuse_excess(limit) }
 }
 
 @id("release_stream.release_check")

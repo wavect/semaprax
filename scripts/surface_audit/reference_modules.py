@@ -2,6 +2,7 @@
 
 import argparse
 from pathlib import Path
+import posixpath
 import re
 import sys
 
@@ -12,7 +13,26 @@ import find_library
 INVENTORY = Path(__file__).with_name("reference-modules.json")
 MATRIX = audit.ROOT / "tests/project/standard_library/execution_matrix.rs"
 SCHEMA = "semaprax.reference-modules.v1"
-REPORT = "semaprax.reference-modules-report.v1"
+REPORT = "semaprax.reference-modules-report.v2"
+APPLICATION_INVENTORY = Path(__file__).with_name("reference-applications.json")
+APPLICATION_SCHEMA = "semaprax.reference-applications.v1"
+APPLICATIONS = (
+    "examples/field-work", "examples/support-desk", "examples/release-inspector",
+)
+# Declarations do not count as calls. Web projection hooks have no stable ID.
+APPLICATION_PATTERNS = {
+    "ids": r'^[ \t]*@id\("{}"\)',
+    "functions": r"^[ \t]*fn {}\s*\(",
+    "calls": r"(?<!\bfn )\b{}\s*(?:<[^>\n]*>\s*)?\(",
+}
+APPLICATION_KINDS = {
+    "ids": "application declarations",
+    "functions": "web projection hooks",
+    "calls": "compiler operations",
+    "library": "imported library calls",
+}
+# Markdown links assume the report is saved beside this file.
+REPORT_DIRECTORY = "scripts/surface_audit"
 WORKFLOWS = ("text", "data", "collections", "numeric", "error", "encoding")
 IMPORT = re.compile(r"\bfrom (std(?:\.[a-z0-9_]+)+) as\b")
 FUNCTION_IMPORT = re.compile(
@@ -184,7 +204,72 @@ def consumer(inventory):
     return entry
 
 
-def report(inventory=None, *, module=None, workflow=None):
+def applications(inventory, index):
+    """Check each application's named operations and quoted limits."""
+    audit.require(inventory.get("schema") == APPLICATION_SCHEMA, "application schema")
+    entries = inventory["applications"]
+    audit.require(
+        len(entries) == len(APPLICATIONS)
+        and {entry["path"] for entry in entries} == set(APPLICATIONS),
+        "reference applications",
+    )
+    statuses = {entry["module"]: entry["status"] for entry in index.values()}
+    found = []
+    for entry in entries:
+        label = entry["path"]
+
+        def owned(path):
+            audit.require(
+                path.startswith(label + "/") and ".." not in path.split("/"),
+                label + ": source outside application: " + path,
+            )
+            return read(path)
+
+        audit.require(entry["operations"], label + ": operations must be stated")
+        for operation in entry["operations"]:
+            kinds = [kind for kind in APPLICATION_KINDS if operation.get(kind)]
+            audit.require(len(kinds) == 1, label + ": one operation source")
+            kind = kinds[0]
+            text = owned(operation["source"])
+            if kind == "library":
+                plain = code_text(text)
+                called = {
+                    identity
+                    for identity, module, alias in FUNCTION_IMPORT.findall(text)
+                    if identity in index and index[identity]["module"] == module
+                    and calls(plain, alias)
+                }
+                for name in operation[kind]:
+                    audit.require(name in called, label + ": missing library call " + name)
+                continue
+            if kind != "ids":
+                text = code_text(text)
+            for name in operation[kind]:
+                pattern = APPLICATION_PATTERNS[kind].format(re.escape(name))
+                audit.require(
+                    re.search(pattern, text, re.MULTILINE),
+                    "{}: {} not found: {}".format(label, kind, name),
+                )
+        audit.require(entry["limits"], label + ": limits must be stated")
+        for cited in [entry["recorded"], *entry["limits"]]:
+            quote = " ".join(cited["quote"].split())
+            audit.require(
+                quote and quote in " ".join(owned(cited["source"]).split()),
+                label + ": quote not found: " + quote,
+            )
+        imported = set()
+        for path in sorted((audit.ROOT / label).rglob("*.spx")):
+            if not path.name.startswith("."):
+                imported.update(IMPORT.findall(read(str(path.relative_to(audit.ROOT)))))
+        audit.require(imported <= set(statuses), label + ": module not in catalog")
+        packages = [{"module": m, "status": statuses[m]} for m in sorted(imported)]
+        found.append({**entry, "packages": packages})
+    return found
+
+
+def report(inventory=None, *, module=None, workflow=None, application_inventory=None):
+    if application_inventory is None:
+        application_inventory = audit.parse(APPLICATION_INVENTORY.read_bytes())
     if inventory is None:
         inventory = audit.parse(INVENTORY.read_bytes())
     audit.require(inventory.get("schema") == SCHEMA, "inventory schema")
@@ -209,6 +294,7 @@ def report(inventory=None, *, module=None, workflow=None):
     rows = [resolve(row, index, gates, usage) for row in inventory["rows"]]
     return {
         "schema": REPORT,
+        "applications": applications(application_inventory, index),
         "reference": inventory["reference"],
         "consumer": consumer(inventory),
         "catalog": revision,
@@ -259,19 +345,148 @@ def render(result):
     return ("\n".join(lines) + "\n").encode()
 
 
+def scope(row):
+    """Summarize where a row's operations come from and their catalog status."""
+    parts = ["{module} {status}".format(**entry) for entry in row["modules"]]
+    if row["route"] != "package":
+        parts.append("compiler operations (no catalog status)")
+    return ", ".join(parts)
+
+
+def package_scope(application):
+    parts = ["{module} {status}".format(**entry) for entry in application["packages"]]
+    return ", ".join(parts) or "none"
+
+
+def link(path, label=None):
+    target = posixpath.relpath(path, REPORT_DIRECTORY)
+    return "[{}]({})".format(label or path, target)
+
+
+def code(names):
+    return ", ".join("`" + name + "`" for name in names)
+
+
+def markdown(result):
+    """Render the validated report with links relative to REPORT_DIRECTORY."""
+    reference = result["reference"]
+    combined = result["consumer"]
+    lines = [
+        "# Reference module comparison",
+        "",
+        "Generated by [reference_modules.py](reference_modules.py) with `--markdown`.",
+        "Do not edit by hand. Catalog `{}`.".format(result["catalog"]),
+        "",
+        "Modules are those listed by [{name} {version}]({source}).".format(**reference),
+        "The mapping is by purpose. It does not establish library or backend parity.",
+        "This report checks names and sources but runs no gate, example or application.",
+        "",
+        "The [order intake](reference_workflow/src/core.spx) uses {}. Run {} to check {}.".format(
+            link(combined["project"]), link(combined["driver"]),
+            ", ".join(combined["targets"]),
+        ),
+        "",
+        "## Status",
+        "",
+        "| Reference | Workflows | SEMAPRAX scope and status |",
+        "| --- | --- | --- |",
+    ]
+    for row in result["rows"]:
+        lines.append("| `{}` | {} | {} |".format(
+            row["reference"], ", ".join(row["workflows"]), scope(row)
+        ))
+    lines += ["", "## Modules"]
+    for row in result["rows"]:
+        lines += ["", "### " + row["reference"], ""]
+        for entry in row["modules"]:
+            lines.append(
+                "- Package `{}` is {} under `{}` for {}. See `{}` in the {}.".format(
+                    entry["module"], entry["status"], entry["required_profile"],
+                    code(entry["declared_targets"]), entry["gate"],
+                    link(str(MATRIX.relative_to(audit.ROOT)), "execution matrix"),
+                )
+            )
+        for operation in row["operations"]:
+            names = operation.get("ids") or operation["builtins"]
+            source = " (compiler, {})".format(link(operation["doc"])) if "doc" in operation else ""
+            lines.append("- **{}** via {}{}".format(operation["need"], code(names), source))
+        for path in row["example_files"]:
+            lines.append("- See " + link(path))
+        for gap in row["gaps"]:
+            lines.append("- **Gap** — {}. See {}.".format(gap["missing"], link(gap["owner"])))
+    lines += [
+        "", "## Applications", "",
+        "These applications exercise a subset of the catalog.",
+        "Quoted results are historical and were not repeated for this report.",
+    ]
+    for entry in result["applications"]:
+        recorded = entry["recorded"]
+        lines += [
+            "", "### " + entry["path"].rsplit("/", 1)[1], "",
+            "- **Scope** — {}.".format(entry["scope"]),
+            "- **Imported packages** — {}.".format(package_scope(entry)),
+            '- **Recorded result** — "{}" ({})'.format(recorded["quote"], link(recorded["source"])),
+        ]
+        for operation in entry["operations"]:
+            kind = next(kind for kind in APPLICATION_KINDS if kind in operation)
+            lines.append("- **{}** via {} ({}, {})".format(
+                operation["need"], code(operation[kind]),
+                APPLICATION_KINDS[kind], link(operation["source"]),
+            ))
+        for limit in entry["limits"]:
+            lines.append('- **Limit** — "{}" ({})'.format(limit["quote"], link(limit["source"])))
+    lines += [
+        "", "## Limits", "",
+        "- Source checks are lexical. They do not prove that a call is reachable or ran.",
+        "- Declared targets come from the catalog. Compiler operations",
+        "  have no target list here.",
+        "- The [order intake record](reference-workflow-macos.json) identifies the measured build.",
+    ]
+    return ("\n".join(lines) + "\n").encode()
+
+
+def status_help():
+    """Current status for --help, or the reason it cannot be stated."""
+    try:
+        result = report()
+    except (ValueError, KeyError, TypeError, OSError) as exc:
+        return "status unavailable: " + str(exc)
+    lines = ["status in this checkout (no gate or application was run):"]
+    lines += ["  {}: {}".format(row["reference"], scope(row)) for row in result["rows"]]
+    lines += ["", "reference applications (limits: --markdown or --json):"]
+    for entry in result["applications"]:
+        lines.append("  {}: {}; library packages: {}".format(
+            entry["path"], entry["scope"], package_scope(entry)
+        ))
+    return "\n".join(lines)
+
+
+class Parser(argparse.ArgumentParser):
+    def format_help(self):
+        # Resolved only when help is shown, so other runs validate once.
+        return super().format_help() + "\n" + status_help() + "\n"
+
+
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser = Parser(description=__doc__, allow_abbrev=False)
     parser.add_argument("module", nargs="?", help="reference module, e.g. std/map")
     parser.add_argument("--workflow", choices=WORKFLOWS)
-    parser.add_argument("--json", action="store_true")
+    output = parser.add_mutually_exclusive_group()
+    output.add_argument("--json", action="store_true", help="full facts for tools")
+    output.add_argument(
+        "--markdown", action="store_true",
+        help="report with links relative to " + REPORT_DIRECTORY,
+    )
     args = parser.parse_args()
     try:
         result = report(module=args.module, workflow=args.workflow)
     except (ValueError, KeyError, TypeError, OSError) as exc:
         parser.error(str(exc))
-    sys.stdout.buffer.write(
-        find_library.encode(result) if args.json else render(result)
-    )
+    if args.json:
+        reply = find_library.encode(result)
+    else:
+        reply = markdown(result) if args.markdown else render(result)
+    sys.stdout.buffer.write(reply)
 
 
 if __name__ == "__main__":

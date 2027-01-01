@@ -300,6 +300,9 @@ is refused there (`SPX-T252`). The
 `std.crypto` is a Partial alloc package written in SEMAPRAX. It provides
 `sha256` and `hmac_sha256` over `borrow Slice<u8>`, the `Digest` record of eight
 32-bit words, `equal`, `digest_byte`, `matches_hex`, `to_hex` and `hex`.
+For incremental input use `stream_initial`, `stream_zeros`, `stream_absorb`,
+`stream_rest` and `stream_finish`. The caller retains the digest, two
+half-blocks and a checked byte count between chunks.
 Consume it through `[dependencies] std.crypto = "^0.1.0"` with the
 `owned-data-api.v1` profile. Targets are the interpreter, native C11 and Core
 Wasm. Its conformance covers the FIPS 180 example messages, the padding

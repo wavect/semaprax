@@ -66,12 +66,22 @@ Native generation is an explicitly selected profile route. It uses the
 invocation-scoped stream provider and does not preload or aggregate stdin into
 the v6 65,536-byte snapshot. The native host adapter may read process stdin
 only through the injected provider. It does not close the process-global
-descriptor.
+descriptor. The process provider uses a descriptor read for each chunk and
+retries interruptions. A positive short read is available to the program
+immediately. A zero return signals EOF and a read failure selects the
+existing input error. A writer that supplies no more bytes and keeps the
+pipe open can still block a program that asks for another chunk.
 
 Web, Wasm and npm builds write the
 [package of the streaming contract](BOUNDED-STDIN-STREAM-V1.md#web-package). The
 inline Web and npm builds fail with `SPX-W120` before preparing artifacts. None
 falls through to the v6 snapshot route.
+
+The [native pipe regression](../scripts/test-native-pipe.py) checks for
+a one-byte chunk while the writer stays open, and checks EOF separately.
+The [release verifier](../examples/release-inspector/stream/README.md)
+exercises the exit-status adapter. Both passed on macOS arm64. Windows
+pipe behavior remains unverified.
 
 ## Focused evidence required
 

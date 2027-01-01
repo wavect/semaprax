@@ -25,6 +25,14 @@ manifest pins taken from GitHub release asset metadata it returned
 This cross-check uses one publisher and provides no independent identity
 verification. It does not inspect the tar entries.
 
+After moving hashing to `std.crypto`, the native run with the macOS arm64
+development compiler `c8b56e201844` passed six project cases, including
+segmentation and the pinned byte ceiling. The [driver](verify.py) also
+rejected excess bytes before the pipe writer closed in both pinned modes.
+It verified v0.15.0 in 0.843 s and v0.14.0 in 0.752 s. Both native processes
+reached 1,753,088 bytes peak RSS by wait4. These individual measurements
+include neither compilation nor network access.
+
 The [release inspector](../README.md) reads a whole archive and stops at 16 MiB.
 This Project checks the size and SHA-256 of a streamed archive through one
 reused 4096-byte buffer, against a direct pin or a pinned release manifest. It
@@ -77,26 +85,42 @@ read. The result is one line of JSON:
 | --- | --- | --- |
 | 0 | `verified`, `release-verified`, or `measured` when no pin was given | stdout |
 | 2 | wrong usage, a malformed manifest or a failed read; no JSON | stderr |
-| 3 | `size-mismatch` or `digest-mismatch`, with the actual values | stderr |
+| 3 | `size-mismatch` (input too short) or `digest-mismatch`, with the actual values | stderr |
+| 3 | `size-exceeded`, with `declared_bytes` only | stderr |
 | 3 | wrong manifest pin, unlisted archive or disagreeing sums; a sentence, no JSON | stderr |
+
+With a pin or a manifest, the program refuses at the first chunk that exceeds
+the declared size. It does not hash that chunk or read further, so the report
+has no `bytes` or `sha256`:
+
+```json
+{"schema":"semaprax.stream-verification.v1","status":"size-exceeded","declared_bytes":3}
+```
+
+The writer may then get a broken pipe (`SIGPIPE`).
 
 `measured` is not a verification. The pin is the only trust provider: take it
 from a manifest that you authenticated separately, not from the same download.
 
 ## Reuse
 
-[`src/sha256.spx`](src/sha256.spx) is pure and has no input authority. The caller
-keeps the hash, the two halves of the unfinished block and the length. For each
-chunk it calls `absorb` and `rest`, and at the end `finish`; `verify` in
-[`src/app.spx`](src/app.spx) shows the loop. Chunk segmentation is independent
-of SHA block boundaries, within the admitted slice and runtime limits. The
+The [standard library](../../../std/crypto/README.md) owns the digest
+state and block processing. The [command](src/app.spx) keeps the hash,
+two halves of the unfinished block and the byte count. It calls
+`stream_absorb` and `stream_rest` on each borrowed chunk before advancing,
+then `stream_finish` at EOF. [Local helpers](src/sha256.spx) validate
+the pin format, size and chunk budget. The
 Project uses the
 [owned-data stream profile](../../../docs/STREAM-OWNED-DATA-COMMAND-V1.md).
 
 ## Limits
 
-- The command reads to the end of the input, even after the pinned size is
-  exceeded. An endless input does not finish.
+- With a declared size, the command reads at most one chunk, up to 4096 bytes,
+  that goes past it. Without a pin it reads to the end, so an endless input does
+  not finish.
+- There is no time limit. An input that stays open without exceeding the
+  declared size makes the command wait, also when it has exactly that size:
+  only the end of the input confirms it.
 - The signed length field can encode a bit count only through
   1,152,921,504,606,846,975 bytes. A longer input cannot produce a successful
   digest because checked `length * 8` overflows. That boundary is untested.
@@ -144,6 +168,8 @@ in a temporary directory, makes inputs and compares results with `hashlib`. The
 cases cover padding and buffer boundaries, one-byte and irregular writes, an
 input over 16 MiB, corruption, truncation, malformed pins and a failed read.
 Release cases add wrong manifest pins, malformed manifests, unlisted or repeated
-names, disagreeing sums and oversized arguments.
+names, disagreeing sums and oversized arguments. In both modes, oversized cases
+keep the input pipe open and require the refusal within 60 seconds, without an
+end of input.
 The scratch parent must be an existing absolute directory. Segmented-write
 tests use POSIX nonblocking pipes and put their deadline on both writes and wait.

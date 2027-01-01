@@ -2,11 +2,15 @@
 
 AILANG v1.10.0 [lists 17 stable modules](https://github.com/sunholo-data/ailang/blob/v1.10.0/docs/docs/reference/stability.md).
 This offline helper shows what SEMAPRAX offers for each one, what is missing,
-and which document owns the gap. Run it from the checkout root.
+and which document owns the gap. The [generated comparison](REFERENCE-COVERAGE.md) links to the operations
+used by the support desk, field-work app and release inspector. Run the
+following commands from the checkout root.
 
 ```sh
 tool=scripts/surface_audit/reference_modules.py
+python3 -I -B "$tool" --help               # status and application scope
 python3 -I -B "$tool"                      # all 17
+python3 -I -B "$tool" --markdown > scripts/surface_audit/REFERENCE-COVERAGE.md
 python3 -I -B "$tool" std/map              # one module
 python3 -I -B "$tool" --workflow encoding  # one kind of work
 python3 -I -B "$tool" std/json --json      # full facts for tools
@@ -57,7 +61,7 @@ Five inputs passed on macOS arm64 with the interpreter, native Apple Clang
 21.0.0 and WebAssembly on Node.js 24.15.0. These covered mixed orders,
 empty input, the line limit, invalid settings and invalid UTF-8. The
 [run record](reference-workflow-macos.json) identifies the optimized
-compiler and exact project files. All six offline inventory checks passed.
+compiler and exact project files. Eight offline inventory and report checks passed.
 
 - Each row is touched by at least one listed operation. That does not cover the
   row's other operations.
@@ -81,6 +85,15 @@ from their cited document, examples without a textual call to a listed operation
 packages without an execution-matrix row, missing gap owners, and a combined
 program that does not call the operations listed for it. Example
 checks are lexical, not proof that a call is reachable or was executed.
+
+The [application inventory](reference-applications.json) names core
+operations, sources and recorded limits for the three applications.
+The JSON report and the Markdown generator use the same validated rows.
+A removed declaration, call, hook or quoted limit fails the report.
+The [stream verifier](../../examples/release-inspector/stream/README.md)
+uses the [incremental library API](../../std/crypto/README.md) to check
+pinned archives with bounded working memory. It still lacks streaming
+decompression and entry inspection.
 
 ## Limits
 

@@ -279,3 +279,117 @@ fn to_hex(digest: Digest) -> string
 {
     digest_range(digest, 0, 32)
 }
+
+// State and zero-filled partial-block halves for incremental SHA-256.
+@id("std.crypto.stream_initial")
+fn stream_initial() -> Digest
+{
+    initial()
+}
+
+// One initially empty half of the unfinished block.
+@id("std.crypto.stream_zeros")
+fn stream_zeros() -> Digest
+{
+    Digest { h0: 0, h1: 0, h2: 0, h3: 0, h4: 0, h5: 0, h6: 0, h7: 0 }
+}
+
+@id("std.crypto.internal-stream-word")
+fn stream_word_of(value: Digest, slot: i64) -> i64
+{
+    match slot { 0 => value.h0, 1 => value.h1, 2 => value.h2, 3 => value.h3, 4 => value.h4, 5 => value.h5, 6 => value.h6, _ => value.h7, }
+}
+
+@id("std.crypto.internal-stream-held-byte")
+fn stream_held_byte(value: Digest, at: i64) -> i64
+{
+    i64_bit_and(i64_ushr(stream_word_of(value, at / 4), 8 * (3 - at % 4)), 255)
+}
+
+// Position `at` counts from the start of the unfinished block. Its first `fill`
+// bytes are held in `low` and `high`; the chunk follows them.
+@id("std.crypto.internal-stream-joined-byte")
+fn stream_joined_byte(low: Digest, high: Digest, fill: i64, chunk: borrow Slice<u8>, at: i64) -> i64
+{
+    if at >= fill { byte_or_zero(chunk, at - fill) } else { if at < 32 { stream_held_byte(low, at) } else { stream_held_byte(high, at - 32) } }
+}
+
+@id("std.crypto.internal-stream-joined-word")
+fn stream_joined_word(low: Digest, high: Digest, fill: i64, chunk: borrow Slice<u8>, at: i64) -> i64
+{
+    let b0 = stream_joined_byte(low, high, fill, chunk, at);
+    let b1 = stream_joined_byte(low, high, fill, chunk, at + 1);
+    let b2 = stream_joined_byte(low, high, fill, chunk, at + 2);
+    let b3 = stream_joined_byte(low, high, fill, chunk, at + 3);
+    b0 * 16777216 + b1 * 65536 + b2 * 256 + b3
+}
+
+@id("std.crypto.internal-stream-joined-half")
+fn stream_joined_half(low: Digest, high: Digest, fill: i64, chunk: borrow Slice<u8>, at: i64) -> Digest
+{
+    Digest { h0: stream_joined_word(low, high, fill, chunk, at), h1: stream_joined_word(low, high, fill, chunk, at + 4), h2: stream_joined_word(low, high, fill, chunk, at + 8), h3: stream_joined_word(low, high, fill, chunk, at + 12), h4: stream_joined_word(low, high, fill, chunk, at + 16), h5: stream_joined_word(low, high, fill, chunk, at + 20), h6: stream_joined_word(low, high, fill, chunk, at + 24), h7: stream_joined_word(low, high, fill, chunk, at + 28) }
+}
+
+@id("std.crypto.internal-stream-complete")
+fn stream_complete_bytes(fill: i64, chunk: borrow Slice<u8>) -> i64
+{
+    (fill + i64_from_usize(byte_len(chunk))) / 64 * 64
+}
+
+// The hash after every block that the chunk completes.
+@id("std.crypto.stream_absorb")
+fn stream_absorb(state: Digest, low: Digest, high: Digest, fill: i64, chunk: borrow Slice<u8>) -> Digest
+    requires fill >= 0 && fill < 64
+{
+    let end = stream_complete_bytes(fill, chunk);
+    let mut hash = state;
+    let mut at = 0;
+    while at < end {
+        let front = stream_joined_half(low, high, fill, chunk, at);
+        let back = stream_joined_half(low, high, fill, chunk, at + 32);
+        hash = compress(hash, front, back);
+        at = at + 64;
+        0
+    }
+    hash
+}
+
+// One half of the block left unfinished after the chunk; `offset` is 0 or 32.
+@id("std.crypto.stream_rest")
+fn stream_rest(low: Digest, high: Digest, fill: i64, chunk: borrow Slice<u8>, offset: i64) -> Digest
+    requires fill >= 0 && fill < 64
+    requires offset == 0 || offset == 32
+{
+    stream_joined_half(low, high, fill, chunk, stream_complete_bytes(fill, chunk) + offset)
+}
+
+@id("std.crypto.internal-stream-marker")
+fn stream_marker(at: i64, slot: i64) -> i64
+{
+    if at >= 0 && at / 4 == slot { i64_shl(128, 8 * (3 - at % 4)) } else { 0 }
+}
+
+// Adds the 0x80 padding byte when `at` falls in this half.
+@id("std.crypto.internal-stream-mark")
+fn stream_mark(half: Digest, at: i64) -> Digest
+{
+    Digest { h0: half.h0 + stream_marker(at, 0), h1: half.h1 + stream_marker(at, 1), h2: half.h2 + stream_marker(at, 2), h3: half.h3 + stream_marker(at, 3), h4: half.h4 + stream_marker(at, 4), h5: half.h5 + stream_marker(at, 5), h6: half.h6 + stream_marker(at, 6), h7: half.h7 + stream_marker(at, 7) }
+}
+
+@id("std.crypto.internal-stream-with-length")
+fn stream_with_length(half: Digest, bits: i64) -> Digest
+{
+    Digest { h0: half.h0, h1: half.h1, h2: half.h2, h3: half.h3, h4: half.h4, h5: half.h5, h6: i64_bit_and(i64_ushr(bits, 32), 4294967295), h7: i64_bit_and(bits, 4294967295) }
+}
+
+// Finalize the running state with the two current halves and total byte count.
+@id("std.crypto.stream_finish")
+fn stream_finish(state: Digest, low: Digest, high: Digest, length: i64) -> Digest
+    requires length >= 0 && length <= 1152921504606846975
+{
+    let fill = length % 64;
+    let bits = length * 8;
+    let front = stream_mark(low, fill);
+    let back = stream_mark(high, fill - 32);
+    if fill < 56 { compress(state, front, stream_with_length(back, bits)) } else { compress(compress(state, front, back), stream_zeros(), stream_with_length(stream_zeros(), bits)) }
+}

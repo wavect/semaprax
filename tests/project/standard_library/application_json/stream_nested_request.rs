@@ -5,8 +5,7 @@ use super::*;
 mod nominal_bounds;
 
 const EXAMPLE: &str = "examples/stream-nested-order-json-project";
-const READ: &str =
-    "size_t count = fread(buffer, sizeof(uint8_t), (size_t)capacity, context->stream);";
+const READ: &str = "size_t count = (size_t)received;";
 
 fn install() -> std::path::PathBuf {
     let root = super::super::temporary("stream-nested-orders");
@@ -283,7 +282,7 @@ fn streamed_nested_orders_observe_real_provider_splits_and_refuse_unauthorized_o
         .into_bytes();
     for split in 0..=unicode.len() {
         let input = [vec![b' '; 4096 - split], unicode.clone()].concat();
-        let mut output = execute(&binary, &input);
+        let mut output = execute_at_boundaries(&binary, &input);
         let mut chunks = Vec::new();
         let mut diagnostics = Vec::new();
         for line in output.stderr.split_inclusive(|byte| *byte == b'\n') {

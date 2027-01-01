@@ -1,5 +1,5 @@
 module release_stream.manifest;
-use function @id("release_stream.sha.digest_of") from release_stream.sha256 as digest_of;
+use function @id("std.crypto.sha256") from std.crypto as digest_of;
 use function @id("release_stream.hex.shape") from release_stream.sha256 as digest_shape;
 use function @id("release_stream.hex.matches") from release_stream.sha256 as digest_matches;
 use function @id("release_stream.size") from release_stream.sha256 as parse_size;

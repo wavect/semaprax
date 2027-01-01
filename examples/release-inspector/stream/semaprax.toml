@@ -21,6 +21,7 @@ input = "argv-utf8+stdin-stream.v1"
 required = ["process.args.read", "process.stderr.write", "process.stdin.read", "process.stdout.write"]
 
 [dependencies]
+std.crypto = "=0.1.0"
 std.data.json.scan = "=0.1.0"
 
 [targets]

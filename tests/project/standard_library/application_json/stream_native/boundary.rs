@@ -32,7 +32,7 @@ pub(super) fn build_observed_provider(root: &std::path::Path) -> std::path::Path
             .map_err(|error| vec![error])
         })
         .unwrap();
-    let read = "size_t count = fread(buffer, sizeof(uint8_t), (size_t)capacity, context->stream);";
+    let read = "size_t count = (size_t)received;";
     assert_eq!(
         c.matches(read).count(),
         1,
@@ -65,7 +65,7 @@ pub(super) fn build_observed_provider(root: &std::path::Path) -> std::path::Path
 }
 
 pub(super) fn execute_observed(binary: &std::path::Path, input: &[u8]) -> std::process::Output {
-    let mut output = execute(binary, input);
+    let mut output = execute_at_boundaries(binary, input);
     let mut chunks = Vec::new();
     let mut diagnostic = Vec::new();
     for line in output.stderr.split_inclusive(|byte| *byte == b'\n') {

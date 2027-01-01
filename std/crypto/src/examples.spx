@@ -1,6 +1,11 @@
 module std.crypto.examples;
 use function @id("std.crypto.hmac_sha256") from std.crypto as hmac_sha256;
 use function @id("std.crypto.matches_hex") from std.crypto as matches_hex;
+use function @id("std.crypto.stream_initial") from std.crypto as stream_initial;
+use function @id("std.crypto.stream_zeros") from std.crypto as stream_zeros;
+use function @id("std.crypto.stream_absorb") from std.crypto as stream_absorb;
+use function @id("std.crypto.stream_rest") from std.crypto as stream_rest;
+use function @id("std.crypto.stream_finish") from std.crypto as stream_finish;
 
 // The HMAC-SHA-256 test cases of RFC 4231 (case 5 in full, not truncated).
 @id("std.crypto.examples.rfc4231_case_1")
@@ -80,8 +85,21 @@ fn rfc4231_case_7() -> i64
     if matches_hex(hmac_sha256(key, data), expected) { 0 } else { 1 }
 }
 
+@id("std.crypto.examples.incremental")
+fn incremental() -> i64
+{
+    let text = str"abc";
+    let chunk = str_as_bytes(text);
+    let zero = stream_zeros();
+    let state = stream_absorb(stream_initial(), zero, zero, 0, chunk);
+    let low = stream_rest(zero, zero, 0, chunk, 0);
+    let high = stream_rest(zero, zero, 0, chunk, 32);
+    let expected = str"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    if matches_hex(stream_finish(state, low, high, 3), expected) { 0 } else { 1 }
+}
+
 @id("std.crypto.examples.main")
 fn main() -> i64
 {
-    rfc4231_case_1() + rfc4231_case_2() + rfc4231_case_3() + rfc4231_case_4() + rfc4231_case_5() + rfc4231_case_6() + rfc4231_case_7()
+    rfc4231_case_1() + rfc4231_case_2() + rfc4231_case_3() + rfc4231_case_4() + rfc4231_case_5() + rfc4231_case_6() + rfc4231_case_7() + incremental()
 }

@@ -50,13 +50,14 @@ def run(binary, *args, data=b""):
     )
 
 
-def run_pieces(binary, data, sizes):
+def run_pieces(binary, data, sizes, *, args=(), hold_open=False):
     """Write short chunks with one deadline, including blocked pipe writes."""
     if os.name != "posix":
         raise ValueError("segmented-write regression requires a POSIX pipe")
-    deadline = time.monotonic() + 600
+    timeout = 60 if hold_open else 600
+    deadline = time.monotonic() + timeout
     with TemporaryFile(dir=binary.parent) as out, TemporaryFile(dir=binary.parent) as err:
-        with subprocess.Popen([binary], stdin=subprocess.PIPE, stdout=out, stderr=err, bufsize=0) as child:
+        with subprocess.Popen([binary, *args], stdin=subprocess.PIPE, stdout=out, stderr=err, bufsize=0) as child:
             try:
                 os.set_blocking(child.stdin.fileno(), False)
                 with selectors.DefaultSelector() as selector:
@@ -69,7 +70,7 @@ def run_pieces(binary, data, sizes):
                         while at < end:
                             left = deadline - time.monotonic()
                             if left <= 0 or not selector.select(left):
-                                raise subprocess.TimeoutExpired(child.args, 600)
+                                raise subprocess.TimeoutExpired(child.args, timeout)
                             try:
                                 written = os.write(child.stdin.fileno(), data[at:end])
                             except BlockingIOError:
@@ -79,11 +80,14 @@ def run_pieces(binary, data, sizes):
                             at += written
                         time.sleep(0.002)
                     assert at == len(data), "the pieces must cover the input"
-                child.stdin.close()
+                if not hold_open:
+                    child.stdin.close()
                 left = deadline - time.monotonic()
                 if left <= 0:
-                    raise subprocess.TimeoutExpired(child.args, 600)
+                    raise subprocess.TimeoutExpired(child.args, timeout)
                 child.wait(timeout=left)
+                if hold_open:
+                    assert not child.stdin.closed
             except BaseException:
                 child.kill()
                 child.wait()
@@ -115,8 +119,31 @@ def refused(done, status, size, digest):
     assert json.loads(done.stderr) == report(status, size, digest), done
 
 
+def refused_open(binary, args, declared, *pieces):
+    """Keep stdin open through process exit, including when a write stalls."""
+    done = run_pieces(
+        binary, b"".join(pieces), [len(piece) for piece in pieces],
+        args=args, hold_open=True,
+    )
+    assert done.returncode == 3 and done.stdout == b"", done
+    stderr = done.stderr
+    assert json.loads(stderr) == {
+        "schema": "semaprax.stream-verification.v1",
+        "status": "size-exceeded",
+        "declared_bytes": declared,
+    }, stderr
+
+
 def regression(binary):
     source = random.Random(3991)
+    for size in (0, 1, 64, 4095, 4096, 4097):
+        data = source.randbytes(size)
+        pin = [sha(data), str(size)]
+        accepted(run(binary, *pin, data=data), "verified", size, sha(data))
+        refused_open(binary, pin, size, data + b"x")
+        if data:
+            refused_open(binary, pin, size, data, b"x")
+
     for size in (0, 1, 3, 55, 56, 63, 64, 65, 119, 120, 4095, 4096, 4097, 70_000):
         data = source.randbytes(size)
         accepted(run(binary, data=data), "measured", size, sha(data))
@@ -177,6 +204,10 @@ def release_regression(binary):
     flipped = data[:-1] + bytes([data[-1] ^ 1])
     refused(release(good, data=flipped), "digest-mismatch", len(data), sha(flipped))
     refused(release(good, data=data[:-1]), "size-mismatch", len(data) - 1, sha(data[:-1]))
+    small = [sha(good.encode()), good, sums, other["name"]]
+    accepted(run(binary, *small, data=b"x"), "release-verified", 1, sha(b"x"))
+    refused_open(binary, small, 1, b"xy")
+    refused_open(binary, small, 1, b"x", b"y")
 
     # Refusals before the stream: no input is supplied and no JSON is printed.
     cases = [

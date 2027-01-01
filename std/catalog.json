@@ -2491,6 +2491,80 @@
           "kind": "function",
           "name": "to_hex",
           "requires": 0
+        },
+        {
+          "description": [
+            "State and zero-filled partial-block halves for incremental SHA-256."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn stream_initial() -> Digest"
+          ],
+          "id": "std.crypto.stream_initial",
+          "kind": "function",
+          "name": "stream_initial",
+          "requires": 0
+        },
+        {
+          "description": [
+            "One initially empty half of the unfinished block."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn stream_zeros() -> Digest"
+          ],
+          "id": "std.crypto.stream_zeros",
+          "kind": "function",
+          "name": "stream_zeros",
+          "requires": 0
+        },
+        {
+          "description": [
+            "The hash after every block that the chunk completes."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn stream_absorb(state: Digest, low: Digest, high: Digest, fill: i64, chunk: borrow Slice<u8>) -> Digest",
+            "    requires fill >= 0 && fill < 64"
+          ],
+          "id": "std.crypto.stream_absorb",
+          "kind": "function",
+          "name": "stream_absorb",
+          "requires": 1
+        },
+        {
+          "description": [
+            "One half of the block left unfinished after the chunk; `offset` is 0 or 32."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn stream_rest(low: Digest, high: Digest, fill: i64, chunk: borrow Slice<u8>, offset: i64) -> Digest",
+            "    requires fill >= 0 && fill < 64",
+            "    requires offset == 0 || offset == 32"
+          ],
+          "id": "std.crypto.stream_rest",
+          "kind": "function",
+          "name": "stream_rest",
+          "requires": 2
+        },
+        {
+          "description": [
+            "Finalize the running state with the two current halves and total byte count."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn stream_finish(state: Digest, low: Digest, high: Digest, length: i64) -> Digest",
+            "    requires length >= 0 && length <= 1152921504606846975"
+          ],
+          "id": "std.crypto.stream_finish",
+          "kind": "function",
+          "name": "stream_finish",
+          "requires": 1
         }
       ],
       "dependency": "std.crypto = \"^0.1.0\"",

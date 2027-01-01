@@ -1,0 +1,70 @@
+{
+  "schema": "semaprax.reference-applications.v1",
+  "applications": [
+    {
+      "path": "examples/field-work",
+      "scope": "domain rules, generated bindings and a generated server; no installable mobile app",
+      "recorded": {"source": "examples/field-work/README.md", "quote": "Five declared-input tests and a synthetic WebAssembly and server run passed on macOS arm64 with Node 24.15.0 and optimized compiler `09c740b724`."},
+      "operations": [
+        {"need": "queue and acknowledge observations", "source": "examples/field-work/src/domain.spx", "ids": ["fieldwork.outbox.capture", "fieldwork.outbox.pending", "fieldwork.outbox.acknowledge"]},
+        {"need": "pack, validate and upgrade entries", "source": "examples/field-work/src/domain.spx", "ids": ["fieldwork.entry.pack", "fieldwork.entry.valid", "fieldwork.entry.upgrade"]},
+        {"need": "pack integer bit fields", "source": "examples/field-work/src/domain.spx", "calls": ["i64_shl", "i64_ushr", "i64_bit_and"]},
+        {"need": "decide after a retry or refused sync", "source": "examples/field-work/src/domain.spx", "ids": ["fieldwork.sync.reply", "fieldwork.sync.lookup"]},
+        {"need": "authorize within a team", "source": "examples/field-work/dashboard.spx", "ids": ["fieldwork.team_allows", "fieldwork.may_decide", "fieldwork.may_submit"]},
+        {"need": "deduplicate entries and accept one observation", "source": "examples/field-work/dashboard.spx", "functions": ["observation_key", "observation_constraint_one_accepted", "observation_action_accept"]},
+        {"need": "check and format text", "source": "examples/field-work/dashboard.spx", "calls": ["string_contains", "string_len", "string_concat", "string_from_i64"]}
+      ],
+      "limits": [
+        {"source": "examples/field-work/README.md", "quote": "At most eight entries wait. A ninth is refused and nothing is evicted."},
+        {"source": "examples/field-work/README.md", "quote": "An observation carries a number and a condition, without text or photos."},
+        {"source": "examples/field-work/README.md", "quote": "There is no packaged client or capture UI that signs in and syncs."},
+        {"source": "examples/field-work/README.md", "quote": "Battery, memory, mobile latency and physical Android and iOS hardware are unmeasured."}
+      ]
+    },
+    {
+      "path": "examples/support-desk",
+      "scope": "generated server and browser application; local pilot with synthetic people",
+      "recorded": {"source": "examples/support-desk/README.md", "quote": "296 HTTP requests passed in 3.412 seconds."},
+      "operations": [
+        {"need": "authorize ticket reads and writes", "source": "examples/support-desk/support-desk.spx", "functions": ["ticket_can_read", "ticket_can_write"]},
+        {"need": "assign, release, resolve and reopen", "source": "examples/support-desk/support-desk.spx", "functions": ["ticket_action_assign", "ticket_action_release", "ticket_action_resolve", "ticket_action_reopen"]},
+        {"need": "keep replies, notes and files in their workspace", "source": "examples/support-desk/support-desk.spx", "functions": ["reply_constraint_ticket", "note_constraint_ticket", "attachment_constraint_ticket"]},
+        {"need": "validate attachments and migrate tickets", "source": "examples/support-desk/support-desk.spx", "functions": ["attachment_valid", "ticket_migrate_priority"]},
+        {"need": "check and format text", "source": "examples/support-desk/support-desk.spx", "calls": ["string_contains", "string_len", "string_concat", "string_from_i64"]}
+      ],
+      "limits": [
+        {"source": "examples/support-desk/README.md", "quote": "One server process, one host. Every write rewrites the whole snapshot."},
+        {"source": "examples/support-desk/README.md", "quote": "Attachments are at most 256 KiB each and 16 MiB in total."},
+        {"source": "examples/support-desk/README.md", "quote": "There is no email delivery, password reset or retention policy."},
+        {"source": "examples/support-desk/README.md", "quote": "It has had no external deployment and no operator has used it."}
+      ]
+    },
+    {
+      "path": "examples/release-inspector",
+      "scope": "native command for bounded archives, plus a separate streaming manifest and digest verifier",
+      "recorded": {"source": "examples/release-inspector/README.md", "quote": "passed locally on macOS arm64 with synthetic release archives and the repository lock."},
+      "operations": [
+        {"need": "read arguments and files, replace the report", "source": "examples/release-inspector/inspect.spx", "calls": ["arg_utf8", "file_status", "file_read_text", "file_write_atomic"]},
+        {"need": "read a bounded archive", "source": "examples/release-inspector/inspect.spx", "calls": ["stdin_read", "bytes_as_slice", "byte_get"]},
+        {"need": "check the trust pin and listed digests", "source": "examples/release-inspector/inspect.spx", "ids": ["inspector.pinned", "inspector.sha256", "inspector.sums_agree"]},
+        {"need": "check ZIP and gzip structure", "source": "examples/release-inspector/inspect.spx", "ids": ["inspector.zip_fault", "inspector.gzip_fault"]},
+        {"need": "parse the manifest", "source": "examples/release-inspector/inspect.spx", "calls": ["json_parse"]},
+        {"need": "scan lock text", "source": "examples/release-inspector/inspect.spx", "calls": ["string_lines", "string_find", "string_slice", "string_starts_with"]},
+        {"need": "compare locks in key order", "source": "examples/release-inspector/inspect.spx", "calls": ["map_new", "map_add", "map_get_or", "map_has", "map_key_at"]},
+        {"need": "stream input in chunks", "source": "examples/release-inspector/stream/src/app.spx", "calls": ["stdin_stream_open", "stdin_stream_chunk", "stdin_stream_next", "stdin_stream_eof"]},
+        {"need": "carry bounded state across input chunks", "source": "examples/release-inspector/stream/src/app.spx", "library": ["std.crypto.stream_initial", "std.crypto.stream_zeros", "std.crypto.stream_absorb", "std.crypto.stream_rest", "std.crypto.stream_finish"]},
+        {"need": "read the manifest and verify the pin", "source": "examples/release-inspector/stream/src/manifest.spx", "library": ["std.data.json.scan.is_unique", "std.crypto.sha256"]},
+        {"need": "verify a streamed digest", "source": "examples/release-inspector/stream/src/app.spx", "ids": ["release_stream.verify"]},
+        {"need": "check the manifest and reject duplicate names", "source": "examples/release-inspector/stream/src/manifest.spx", "ids": ["release_stream.manifest.items_ok", "release_stream.manifest.unique_name"]}
+      ],
+      "limits": [
+        {"source": "examples/release-inspector/README.md", "quote": "Standard input is read whole, up to 16 MiB with the arguments."},
+        {"source": "examples/release-inspector/README.md", "quote": "Entry names inside a `tar.gz` are not inspected"},
+        {"source": "examples/release-inspector/README.md", "quote": "The lock reader is not a TOML parser or integrity verifier."},
+        {"source": "examples/release-inspector/README.md", "quote": "The interpreter, a maintainer pilot, throughput and peak memory remain untested."},
+        {"source": "examples/release-inspector/stream/README.md", "quote": "Only the native target is selected."},
+        {"source": "examples/release-inspector/stream/README.md", "quote": "The stream profile has no file access, so the manifest and sums are arguments."}
+      ]
+    }
+  ]
+}

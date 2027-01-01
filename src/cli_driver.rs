@@ -413,6 +413,7 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
                 Some("catalog" | "search" | "install" | "update" | "impact" | "command") => {
                     return cli::package::sources(&args[1..])
                 }
+                Some("quality") => return lint::quality::run(&args[2..]),
                 Some("subject") => return supply_chain::package_subject(&args[2..]),
                 Some("inspect") => return cli::package::inspect(&args[2..]),
                 Some("audit") => return cli::package::audit(&args[2..]),

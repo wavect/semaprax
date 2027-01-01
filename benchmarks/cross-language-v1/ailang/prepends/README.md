@@ -82,6 +82,33 @@ so even the larger bound has only 768 decimal digits. That makes at most
 that scale to isolate the growth pattern. It does not show a bottleneck
 in JSON parsing.
 
+## Package quality check
+
+The [local observation](quality-copies.json) records the source, compiler and
+module digests for a separate, smaller run on macOS arm64. The
+[static package check](../../../../docs/PACKAGE-PUBLISH-V1.md#inspect-a-package-before-publication)
+identified `bench.build` on both prepend fixtures. Neither append fixture
+produced a growing-copy warning. The harness verifies that each report
+describes the exact bytes it builds.
+
+| Joins | Append copy bytes | Prepend copy bytes |
+| ---: | ---: | ---: |
+| 64 | 2,070 | 19,314 |
+| 256 | 8,559 | 298,386 |
+
+The counts were identical for ASCII and multibyte UTF-8. At four times the
+input length, the two copy totals grew by 4.13 and 15.45 times respectively.
+These are observations of the instrumented Web module. All four programs
+read an argument, so the standalone Core Wasm package check independently
+refused them with `SPX-W114`. The Web host supplies that argument. Only the
+separate benchmark executes code.
+
+To reproduce the two-size check with the paths below, run
+
+```sh
+python3 -B benchmarks/cross-language-v1/ailang/prepends/web_copies.py --package-quality --semaprax "$SPX" --scratch "$SCRATCH" --node "$NODE"
+```
+
 ## Reproduce
 
 From the repository root, set absolute paths to the compiler, Clang,

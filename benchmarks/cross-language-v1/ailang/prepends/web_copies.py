@@ -66,6 +66,7 @@ def instrument(web, tools, env):
 def observe(args, root):
     env = {"LC_ALL": "C", "TMPDIR": str(root), "PATH": os.defpath}
     cases, modules = [], {}
+    sizes = (64, 256) if args.package_quality else measure.SIZES
     for text, pieces in measure.TEXTS.items():
         for layout in measure.LAYOUTS:
             work = root / (layout + "-" + text)
@@ -79,7 +80,21 @@ def observe(args, root):
             )
             web = work / "web"
             modules[f"{text}/{layout}"] = instrument(web, args.wasm_tools, env)
-            for count in measure.SIZES:
+            if args.package_quality:
+                result = measure.run(
+                    [args.semaprax, "package", "quality", "probe.spx", "--target", "wasm", "--json"],
+                    work, env,
+                )
+                report = json.loads(result.stdout)
+                if report["source_sha256"] != "sha256:" + measure.digest(source.encode()):
+                    raise ValueError("quality report describes different source")
+                sites = [row["function"] for row in report["warnings"]]
+                if sites != (["bench.build"] if layout == "prepend" else []):
+                    raise ValueError(f"unexpected growing-copy sites: {sites}")
+                modules[f"{text}/{layout}"]["quality"] = dict(
+                    revision=report["revision"], decision=report["decision"], sites=sites
+                )
+            for count in sizes:
                 done = measure.run([args.node, "observe.mjs", count], web, env)
                 if done.stdout != measure.expected_output(pieces, count):
                     raise ValueError(f"wrong output for {text}/{layout}/{count}")
@@ -97,6 +112,14 @@ def observe(args, root):
                         **copies,
                     )
                 )
+    if args.package_quality:
+        for text in measure.TEXTS:
+            counts = {(c["layout"], c["joins"]): c["bytes"] for c in cases if c["text"] == text}
+            small, large = sizes
+            if counts["append", large] > 6 * counts["append", small]:
+                raise ValueError("append traffic exceeds the linear control budget")
+            if counts["prepend", large] < 12 * counts["prepend", small]:
+                raise ValueError("expected superlinear prepend traffic")
     return dict(
         semaprax_sha256=measure.digest(args.semaprax.read_bytes()),
         node=measure.run([args.node, "--version"], root, env).stdout.decode().strip(),
@@ -111,6 +134,8 @@ def observe(args, root):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--semaprax", type=measure.tool, required=True)
+    parser.add_argument("--package-quality", action="store_true",
+                        help="check the package warning on the same fixtures at 64 and 256 joins")
     parser.add_argument("--scratch", type=Path, required=True)
     parser.add_argument("--node", type=measure.tool, required=True)
     parser.add_argument("--wasm-tools", type=measure.tool, default="wasm-tools")

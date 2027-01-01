@@ -28,6 +28,8 @@ MAX_SOURCE = 4 * 1024 * 1024
 MAX_SUBJECT = 16 * 1024 * 1024
 MAX_RECORD = 64 * 1024
 MAX_RELEASES = 64
+QUALITY_TARGETS = ("wasm", "native")
+QUALITY_DECISIONS = ("pass", "warn", "refuse", "unavailable")
 NAME = re.compile(r"[a-z][a-z0-9_-]*(?:\.[a-z0-9_-]+)*")
 VERSION = re.compile(r"(?:0|[1-9][0-9]{0,9})(?:\.(?:0|[1-9][0-9]{0,9})){2}")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
@@ -288,12 +290,99 @@ def checked_subject(compiler, source, package, version):
     return subject
 
 
+def compiler_hash(path):
+    # A local debug compiler can be hundreds of MiB. Keep only a chunk.
+    sha = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+            sha.update(chunk)
+    return "sha256:" + sha.hexdigest()
+
+
+def render_quality(report):
+    """Quote source-controlled names and diagnostics before terminal output."""
+    def place(span):
+        return f"{span['line']}:{span['column']}" if span else "unknown location"
+
+    projection = report["projection"]
+    lines = [
+        f"{report['decision']}  {json.dumps(report['package']['name'])}  {report['target']}",
+        f"source {report['source_sha256']}",
+        f"projection {projection['status']} ({projection['reason']}), emitter {report['emitter']}",
+    ]
+    for code, count in sorted(report["groups"].items()):
+        lines.append(f"{count} x {code}")
+    for path in report["first_blockers"]:
+        lines.append("  " + " -> ".join(map(json.dumps, path)))
+    for row in report["blockers"]:
+        lines.append(
+            f"{row['code']} {place(row['location'])} {json.dumps(row['id'])} "
+            f"{json.dumps(row['message'])}"
+        )
+    for site in report["warnings"]:
+        lines.append(
+            f"possible growing copy at {place(site['location'])} in "
+            f"{json.dumps(site['function'])} ({site['kind']}, {json.dumps(site['name'])})"
+        )
+    if report["warnings"]:
+        lines.append("Repeated prepends may copy a growing prefix. Append only if order permits.")
+    for key in ("blockers", "paths", "warnings"):
+        if omitted := report["omitted_" + key]:
+            lines.append(f"{omitted} {key} omitted")
+    if count := report["package"]["exports_unproven"]:
+        lines.append(f"{count} exports unproven")
+    lines.append("Static inspection only. No package code ran.")
+    return "\n".join(lines)
+
+
+def inspect_quality(compiler, source, target):
+    """Run only the static command on an isolated copy of the held bytes."""
+    before = compiler_hash(compiler)
+    with tempfile.TemporaryDirectory(prefix="semaprax-quality-") as temporary:
+        work = Path(temporary).resolve(strict=True)
+        path = work / "package.spx"
+        path.write_bytes(source)
+        report = json.loads(run_compiler(
+            compiler, work, "package", "quality", path.name, "--target", target, "--json"
+        ))
+        if path.read_bytes() != source or before != compiler_hash(compiler):
+            raise Refused("compiler or source changed during package quality inspection")
+    if (
+        not isinstance(report, dict)
+        or report.get("schema") != "semaprax.package-quality.v1"
+        or report.get("target") != target
+        or report.get("source_sha256") != digest(source)
+        or report.get("decision") not in QUALITY_DECISIONS
+        or report.get("execution") != "unobserved"
+    ):
+        raise Refused("invalid or mismatched package quality report")
+    return report, render_quality(report), before
+
+
+def quality(args):
+    """Report on source without a store, a credential or running its code."""
+    source = read_regular(args.source, MAX_SOURCE)
+    report, text, _ = inspect_quality(args.compiler, source, args.target)
+    return report if args.json else text
+
+
 def publish(args):
     store = Store(args.store)
     package, version = check_name(args.package), check_version(args.version)
     name = f"{package}@{version}.json"
     namespace = store.authorize(package, args.token_file)
     source = read_regular(args.source, MAX_SOURCE)
+    inspected_by = None
+    if args.quality_target is not None:
+        # This precedes the store lock, so a refusal creates no store entry.
+        report, text, inspected_by = inspect_quality(
+            args.compiler, source, args.quality_target
+        )
+        if report["decision"] != "pass":
+            raise Refused(
+                f"package quality for {args.quality_target}: {report['decision']}\n"
+                + text.rstrip()[:4096]
+            )
 
     def settled():
         """The receipt for a coordinate that exists, or None if it is free."""
@@ -311,9 +400,11 @@ def publish(args):
         receipt = settled()
     if receipt:
         return receipt
-    compiler_digest = digest(args.compiler.read_bytes())
+    compiler_digest = compiler_hash(args.compiler)
+    if inspected_by is not None and compiler_digest != inspected_by:
+        raise Refused("compiler changed after package quality inspection")
     subject = checked_subject(args.compiler, source, package, version)
-    if digest(args.compiler.read_bytes()) != compiler_digest:
+    if compiler_hash(args.compiler) != compiler_digest:
         raise Refused("compiler changed during verification")
     release = {
         "schema": RELEASE,
@@ -408,16 +499,32 @@ def main():
     )
     command(
         "publish", publish, "compiler", "token-file", "package", "version", "source"
+    ).add_argument(
+        "--quality-target",
+        choices=QUALITY_TARGETS,
+        help="refuse unless static package quality passes for this target",
     )
+    inspection = commands.add_parser(
+        "quality", help="report package quality without a store or running its code"
+    )
+    inspection.set_defaults(action=quality)
+    inspection.add_argument("--compiler", required=True, type=compiler_path)
+    inspection.add_argument("--source", required=True)
+    inspection.add_argument("--target", required=True, choices=QUALITY_TARGETS)
+    inspection.add_argument("--json", action="store_true")
     command("revoke", revoke, "token-file", "package", "version", "reason")
     command("snapshot", snapshot, "compiler", "out", "issued", "expires")
     args = parser.parse_args()
     try:
         receipt = args.action(args)
+        if isinstance(receipt, str):
+            output = (receipt.rstrip("\n") + "\n").encode(errors="backslashreplace")
+        else:
+            output = encoded(receipt)
     except (Refused, OSError, ValueError, KeyError, TypeError, subprocess.SubprocessError) as error:
         print(f"refused: {error}", file=sys.stderr)
         return 1
-    sys.stdout.buffer.write(encoded(receipt))
+    sys.stdout.buffer.write(output)
     return 0
 
 

@@ -25,6 +25,20 @@ PROVIDER = """module vendor.math;
 @id("vendor.math.test_value") fn test_value()->i64 { if value() == 42 { 0 } else { 1 } }
 @id("vendor.math.main") fn main()->i64 { 0 }
 """
+# Each pass copies all of the text built so far.
+PREPENDS = PROVIDER + """@id("vendor.math.repeat_length") fn repeat_length(count: i64)->i64 {
+    let mut text = "";
+    let mut left = count;
+    while left > 0 {
+        text = string_concat("x", text);
+        left = left - 1;
+        0
+    }
+    string_len(text)
+}
+@id("vendor.math.test_repeat_length") fn test_repeat_length()->i64 { if repeat_length(3) == 3 { 0 } else { 1 } }
+"""
+APPENDS = PREPENDS.replace('string_concat("x", text)', 'string_concat(text, "x")')
 APP = """module consumer.app;
 use function @id("vendor.math.value") from vendor.math as value;
 @id("consumer.main") fn main()->i64 { value() }
@@ -122,10 +136,13 @@ class PackagePublish(unittest.TestCase):
         self.assertIn(refuse.encode(), out.stderr)
         return None
 
-    def publish(self, source, version="1.0.0", token=None, package="vendor.math", **kw):
+    def publish(
+        self, source, version="1.0.0", token=None, package="vendor.math", quality=None, **kw
+    ):
         return self.tool(
             "publish", "--compiler", SPX, "--token-file", token or self.token,
-            "--package", package, "--version", version, "--source", source, **kw,
+            "--package", package, "--version", version, "--source", source,
+            *(("--quality-target", quality) if quality else ()), **kw,
         )  # fmt: skip
 
     def revoke(self, version, token=None, **kw):
@@ -139,6 +156,116 @@ class PackagePublish(unittest.TestCase):
             "snapshot", "--compiler", SPX, "--out", self.producer / name,
             "--issued", "1000", "--expires", "2000", **kw,
         )  # fmt: skip
+
+    def project(self, text):
+        app = self.consumer / "app"
+        (app / "src").mkdir(parents=True)
+        (app / "semaprax.toml").write_text(MANIFEST)
+        (app / "src/app.spx").write_text(text)
+        (app / "src/tests.spx").write_text(TESTS)
+        self.spx("fmt", app / "src/app.spx")
+        self.spx("fmt", app / "src/tests.spx")
+
+    def install(self, version, out, catalog, pin, success=True):
+        self.spx(
+            "package", "install", self.consumer / "app", f"vendor.math@{version}", "--out", out,
+            "--directory", self.consumer / catalog, "--pin", pin, "--at", "1500",
+            success=success,
+        )  # fmt: skip
+        self.assertEqual((self.consumer / out).exists(), success)
+
+    def test_quality_reports_the_same_checked_sites_without_running_tests(self):
+        def inspect(path, target, human=False):
+            args = [sys.executable, "-IB", SCRIPT, "quality", "--compiler", SPX,
+                    "--source", path, "--target", target]
+            if not human:
+                args.append("--json")
+            out = subprocess.run(args, cwd=self.producer, capture_output=True, timeout=300)
+            self.assertEqual(out.returncode, 0, out.stderr)
+            return out.stdout
+
+        # A failing package test must not make static inspection fail.
+        raw = PREPENDS.replace("if value() == 42", "if value() == 41")
+        path = self.producer / "unformatted.spx"
+        path.write_text(raw)
+        before = inventory(self.store)
+        first = inspect(path, "native")
+        self.assertEqual(first, inspect(path, "native"))
+        report = json.loads(first)
+        self.assertEqual(report["decision"], "warn")
+        self.assertEqual(report["source_sha256"], self.fingerprint(path))
+        [warning] = report["warnings"]
+        self.assertEqual(warning["function"], "vendor.math.repeat_length")
+        start, end = (warning["location"][key] for key in ("start", "end"))
+        self.assertEqual(path.read_bytes()[start:end], b'string_concat("x", text)')
+        self.assertIn(b"possible growing copy", inspect(path, "native", human=True))
+        path.write_text(APPENDS)
+        linear = json.loads(inspect(path, "native"))
+        self.assertEqual((linear["decision"], linear["warnings"]), ("pass", []))
+        path.write_text(APPENDS.replace('string_concat(text, "x")', 'string_concat("x", "y")'))
+        fixed = json.loads(inspect(path, "wasm"))
+        self.assertEqual((fixed["decision"], fixed["warnings"]), ("pass", []))
+        path.write_text("module vendor.math; fn main() -> i64 { 0 }")
+        missing = json.loads(inspect(path, "native"))
+        self.assertEqual(missing["decision"], "unavailable")
+        self.assertEqual(inventory(self.store), before)
+
+    def test_quality_groups_emitter_refusals_and_traces_export_calls(self):
+        path = self.producer / "blocked.spx"
+        path.write_text("""module vendor.math;
+@id("vendor.one") fn one(n: i64) -> i64 yields i64 -> i64 {
+    let v = yield n;
+    v
+}
+@id("vendor.two") fn two(n: i64) -> i64 yields i64 -> i64 {
+    let v = yield n;
+    v
+}
+@id("vendor.helper") fn helper(n: i64) -> i64 { one(n) + two(n) }
+@id("vendor.value") fn value() -> i64 { helper(1) }
+@id("vendor.main") fn main() -> i64 { value() }
+""")
+        for target, code in [("native", "SPX-B116"), ("wasm", "SPX-W126")]:
+            result = self.spx("package", "quality", path, "--target", target, "--json")
+            report = json.loads(result.stdout)
+            self.assertEqual(report["target"], target)
+            self.assertEqual(report["decision"], "refuse")
+            self.assertEqual(report["groups"], {code: 2})
+            self.assertIn(["vendor.value", "vendor.helper", "vendor.one"], report["first_blockers"])
+            self.assertEqual({row["id"] for row in report["blockers"]}, {"vendor.one", "vendor.two"})
+            self.assertTrue(all(row["location"]["line"] > 0 for row in report["blockers"]))
+
+    def test_quality_check_refuses_then_publishes_a_corrected_package(self):
+        prepends = self.source("prepends.spx", PREPENDS)
+        # No consumer needs the text. Compute its length directly so the
+        # linked scalar export also needs no internal string owner (#4108).
+        direct = PREPENDS[:PREPENDS.index("    let mut text")] + (
+            "    if count > 0 { count } else { 0 }\n}\n"
+        ) + PREPENDS[PREPENDS.index('@id("vendor.math.test_repeat_length")'):]
+        counted = self.source("counted.spx", direct)
+        empty = inventory(self.store)
+        self.publish(prepends, quality="native", refuse="package quality")
+        self.assertEqual(inventory(self.store), empty)
+
+        # The check is opt-in, and a published release does not bypass it.
+        self.assertEqual(self.publish(prepends)["status"], "published")
+        held = inventory(self.store)
+        self.publish(prepends, quality="native", refuse="package quality")
+        self.assertEqual(inventory(self.store), held)
+
+        corrected = self.publish(counted, version="1.1.0", quality="native")
+        self.assertEqual(corrected["status"], "published")
+        pin = self.snapshot("catalog")["pin"]
+        shutil.copytree(self.producer / "catalog", self.consumer / "catalog")
+        shutil.rmtree(self.producer)
+        self.project(
+            APP.replace("vendor.math.value", "vendor.math.repeat_length")
+            .replace("as value;", "as repeat_length;")
+            .replace("value()", "repeat_length(3)")
+        )
+        self.install("1.1.0", "installed", "catalog", pin)
+        self.spx("lock", "installed", "--verify")
+        self.assertEqual(self.spx("run", "installed").stdout, b"3\n")
 
     def test_refusals_leave_the_store_unchanged(self):
         empty = inventory(self.store)
@@ -220,27 +347,12 @@ class PackagePublish(unittest.TestCase):
         for name in ("catalog-one", "catalog-two"):
             shutil.copytree(self.producer / name, self.consumer / name)
         shutil.rmtree(self.producer)
-        app = self.consumer / "app"
-        (app / "src").mkdir(parents=True)
-        (app / "semaprax.toml").write_text(MANIFEST)
-        (app / "src/app.spx").write_text(APP)
-        (app / "src/tests.spx").write_text(TESTS)
-        self.spx("fmt", app / "src/app.spx")
-        self.spx("fmt", app / "src/tests.spx")
-
-        def install(version, out, catalog, pin, success=True):
-            self.spx(
-                "package", "install", app, f"vendor.math@{version}", "--out", out,
-                "--directory", self.consumer / catalog, "--pin", pin, "--at", "1500",
-                success=success,
-            )  # fmt: skip
-            self.assertEqual((self.consumer / out).exists(), success)
-
-        install("1.0.0", "denied", "catalog-two", after["pin"], success=False)
-        install("1.0.0", "denied", "catalog-two", pin, success=False)
-        install("1.1.0", "current", "catalog-two", after["pin"])
+        self.project(APP)
+        self.install("1.0.0", "denied", "catalog-two", after["pin"], success=False)
+        self.install("1.0.0", "denied", "catalog-two", pin, success=False)
+        self.install("1.1.0", "current", "catalog-two", after["pin"])
         # Documented limit: an older unexpired pin still selects the release.
-        install("1.0.0", "older", "catalog-one", pin)
+        self.install("1.0.0", "older", "catalog-one", pin)
         for name in ("catalog-one", "catalog-two"):
             shutil.rmtree(self.consumer / name)
         for name, value in (("current", b"43\n"), ("older", b"42\n")):

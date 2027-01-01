@@ -71,7 +71,7 @@ pub(crate) fn sources(args: &[String]) -> Result<(), u8> {
 }
 
 const USAGE: &str =
-    "package accepts exactly `subject|instances|inspect|audit|catalog|search|install|update|command|report|lock|resolve <arguments>`; see `semaprax help package`";
+    "package accepts exactly `quality|subject|instances|inspect|audit|catalog|search|install|update|command|report|lock|resolve <arguments>`; see `semaprax help package`";
 
 /// The long-form command a `package` subcommand stands for.
 pub(crate) const SUBCOMMANDS: &[(&str, &str)] = &[

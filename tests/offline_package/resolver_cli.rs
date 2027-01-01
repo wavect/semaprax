@@ -310,6 +310,7 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
             "semaprax webapp <file> --rust-client --pin-projection [--title text] [--read-only] [--sessions] [--entity <path>]...\n",
             "",
         ),
+        ("semaprax package quality FILE --target <native|wasm> --json\n", ""),
         ("semaprax package catalog --out DIR --issued N --expires N SUBJECT... [--command FILE]...\n", ""),
         ("semaprax package command install DEST PACKAGE@X.Y.Z NAME --entry ID --target native64 [--allow-capability NAME]... (--directory DIR | --registry HTTPS_ORIGIN) --pin sha256:HEX --at N [--ca-der FILE] [--allow-network]\n", ""),
         ("semaprax package command inspect DEST NAME [--receipt sha256:HEX] [(--directory DIR | --registry HTTPS_ORIGIN) --pin sha256:HEX --at N [--ca-der FILE] [--allow-network]]\n", ""),

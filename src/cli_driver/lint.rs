@@ -42,6 +42,8 @@ mod measure;
 mod names;
 #[path = "lint/prepend_sites.rs"]
 mod prepend_sites;
+#[path = "lint/quality.rs"]
+pub(super) mod quality;
 #[path = "lint/prepends.rs"]
 mod prepends;
 #[path = "lint/project.rs"]

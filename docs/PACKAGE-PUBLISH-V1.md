@@ -27,6 +27,61 @@ python3 -IB scripts/package-publish.py init --store store --grant "acme=sha256:$
 A grant for `acme` covers `acme` and every name below `acme.`. It does not
 cover `acmetools`. Grants cannot overlap, and `std` is reserved.
 
+## Inspect a package before publication
+
+For one self-contained source package, run either command from the repository
+root. The first prints a review for people. The second emits JSON for tools.
+Neither needs a credential, store or working C toolchain.
+
+```sh
+python3 -IB scripts/package-publish.py quality --compiler "$SPX" --source math.spx --target native
+"$SPX" package quality math.spx --target wasm --json
+```
+
+The Python command also accepts `--json`. A successful inspection returns
+exit code zero even when it finds a blocker. Read `decision` in
+`semaprax.package-quality.v1`. A source or inspection error exits nonzero
+without a usable decision. The report binds the exact input SHA-256, canonical
+revision, package name and requested target. Byte ranges are zero-based and
+end-exclusive in the supplied source. The logical filename is `package.spx`.
+
+| Decision | Meaning |
+| --- | --- |
+| `refuse` | The selected build emitter rejected the program. |
+| `unavailable` | Evidence is incomplete. Examples include an unproven projection, omitted sites, no admitted export, or an emitter that accepted only a subset while other declarations were refused. |
+| `warn` | The compiler found a possible growing copy with otherwise available evidence. |
+| `pass` | Both target checks admitted the program, the export inventory is proven and no checked prepend site was found. |
+
+The [package projection](PACKAGE-REPORT-V2.md) and
+[emitter explanation](BACKEND-BLOCKERS-V1.md) are separate observations.
+`native` requests C11 and `wasm` requests Core Wasm. Neither inspects the final
+consumer's Web export restrictions, host imports, linker or deployment.
+For example, a consumer exposing a scalar Web function can still refuse a
+local string builder in an imported body ([#4108](https://github.com/wavect/semaprax/issues/4108)).
+The report grants no capabilities and runs no package test or entry point.
+
+`groups` counts reported refusals by diagnostic code. `blockers` preserves
+the emitter's locations and entry paths. `first_blockers` lists one shortest
+path from each affected admitted export to a reported declaration refusal,
+following direct calls in checked bodies and contracts. A module-level
+refusal has no invented declaration path. Dynamic calls and closure bodies
+can hide paths. The report budgets 256 KiB of path IDs, 1 MiB for the
+emitter explanation, 64 warning sites and 2 MiB for the whole JSON object.
+Check the three `omitted_*` counts.
+
+The [prepend check](LINT-V1.md#repeated-text-prepends) tracks resolved bindings
+through loops and direct recursion. It cannot infer trip counts. A bounded
+prepend can be intentional and a quiet report does not establish linear
+cost. See [the paired measurements](../benchmarks/cross-language-v1/ailang/prepends/README.md#package-quality-check).
+
+To require a pass, append `--quality-target native` or
+`--quality-target wasm` to the publish command below. After authorization,
+the publisher checks a private copy of the exact source bytes held for tests
+and publication. A non-pass or inspection error stops before tests or store
+changes, even on a retry. The ordinary publication tests still run for a new
+release after a pass. Existing releases and receipts are unchanged.
+
+
 ## Publish
 
 The package name is the source file's module name. The file needs at least one

@@ -314,7 +314,7 @@ fn reads(value: &ResolvedExpr, owner: &ValueId) -> bool {
 
 /// The direct operands in source order. Blocks are read by [`find`]. The body
 /// of a closure is a separate callable and is not read.
-fn children<'a>(expression: &'a ResolvedExpr, found: &mut Vec<&'a ResolvedExpr>) {
+pub(super) fn children<'a>(expression: &'a ResolvedExpr, found: &mut Vec<&'a ResolvedExpr>) {
     match &expression.kind {
         ResolvedExprKind::Closure { captures, .. } => {
             found.extend(captures.iter().map(|capture| &capture.value));

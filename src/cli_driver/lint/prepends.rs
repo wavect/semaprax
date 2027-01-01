@@ -62,7 +62,7 @@ fn collect(
     Findings { total, shown }
 }
 
-fn span_json(span: Span) -> serde_json::Value {
+pub(super) fn span_json(span: Span) -> serde_json::Value {
     serde_json::json!({
         "start":span.start, "end":span.end, "line":span.line, "column":span.column
     })

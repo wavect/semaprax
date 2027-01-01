@@ -78,6 +78,11 @@ impl<'a> Translator<'a> {
         }
     }
 
+    pub(super) fn include_helpers(&mut self, other: Self) {
+        self.needs_words |= other.needs_words;
+        self.helpers.extend(other.helpers);
+    }
+
     /// Every helper function reached from an entity function, by name.
     pub(super) fn helpers(&self) -> String {
         let mut code = String::new();

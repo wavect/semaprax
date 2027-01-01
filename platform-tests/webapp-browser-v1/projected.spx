@@ -1,0 +1,125 @@
+module projected;
+
+@id("projected.member")
+record Member {
+    @id("projected.member.email")
+    email: string,
+    @id("projected.member.active")
+    active: bool,
+    @id("projected.member.agent")
+    agent: bool,
+}
+
+@id("projected.ticket")
+record Ticket {
+    @id("projected.ticket.subject")
+    subject: string,
+    @id("projected.ticket.status")
+    status: string,
+    @id("projected.ticket.internal_notes")
+    internal_notes: string,
+    @id("projected.ticket.customer_ref")
+    customer_ref: string,
+    @id("projected.ticket.severity_score")
+    severity_score: i64,
+    @id("projected.ticket.staff_only")
+    staff_only: bool,
+}
+
+@id("projected.ticket.view")
+record TicketView {
+    @id("projected.ticket.view.title")
+    title: string,
+    @id("projected.ticket.view.badge")
+    badge: string,
+    @id("projected.ticket.view.highlight")
+    highlight: bool,
+}
+
+@id("projected.ticket.changes")
+record TicketChanges {
+    @id("projected.ticket.changes.status")
+    status: string,
+    @id("projected.ticket.changes.severity_score")
+    severity_score: i64,
+}
+
+@id("projected.webroute")
+record WebRoute {
+    @id("projected.webroute.handler")
+    handler: string,
+    @id("projected.webroute.method")
+    method: string,
+    @id("projected.webroute.path")
+    path: string,
+    @id("projected.webroute.access")
+    access: string,
+}
+
+@id("projected.member.account")
+fn member_account(email: string, active: bool) -> bool
+{
+    active
+}
+
+@id("projected.member.can_write")
+fn member_can_write(my_agent: bool) -> bool
+{
+    my_agent
+}
+
+@id("projected.ticket.can_read")
+fn ticket_can_read(staff_only: bool, my_agent: bool) -> bool
+{
+    my_agent || !staff_only
+}
+
+@id("projected.ticket.can_write")
+fn ticket_can_write(my_agent: bool) -> bool
+{
+    my_agent
+}
+
+@id("projected.ticket.view_fn")
+fn ticket_view(subject: string, status: string, customer_ref: string) -> TicketView
+{
+    TicketView { title: subject, badge: status, highlight: match_vip_code(customer_ref) }
+}
+
+@id("projected.ticket.resolve")
+fn ticket_action_resolve(status: string, severity_score: i64) -> TicketChanges
+    requires status == "Open"
+{
+    TicketChanges { status: "Resolved", severity_score: severity_score }
+}
+
+@id("projected.ticket.escalate")
+fn ticket_action_escalate(status: string, severity_score: i64, input_levels: i64) -> TicketChanges
+    requires input_levels > 0
+{
+    TicketChanges { status: status, severity_score: severity_score + input_levels }
+}
+
+@id("projected.match_vip_code")
+fn match_vip_code(value: string) -> bool
+{
+    value == "PRIVATE-HELPER-7Q4"
+}
+
+@id("projected.route.ticket")
+fn route_ticket() -> WebRoute
+{
+    WebRoute { handler: "projected.ticket.view_fn", method: "GET", path: "/tickets/{id}", access: "projected" }
+}
+
+@id("projected.route.resolve")
+fn route_resolve() -> WebRoute
+{
+    WebRoute { handler: "projected.ticket.resolve", method: "POST", path: "/tickets/{id}/resolve", access: "signed-in" }
+}
+
+@id("projected.route.escalate")
+fn route_escalate() -> WebRoute
+{
+    WebRoute { handler: "projected.ticket.escalate", method: "POST", path: "/tickets/{id}/escalate", access: "signed-in" }
+}

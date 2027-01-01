@@ -122,6 +122,8 @@ let PIN = null; // in-memory precondition for the displayed session only
 let ME = null, SETUP = false; // signed-in account row; setup mode
 const badNumber = (f, v) => ["int", "ref", "float"].includes(f.type) && !rt.isJSONNumber(v);
 function decode(e, o) {
+  // A projected row has only its published fields. Never render a wider one.
+  if (e.projected && !exactKeys(o, "id", ...e.fields.map((f) => f.name))) throw new Error("invalid row for " + e.path);
   const { row, errors } = rt.decodeRow(e, enums, o, true);
   if (errors.length || !rt.isJSONNumber(o.id) || row.id === undefined || row.id <= 0n ||
       e.fields.some((f) => badNumber(f, o[f.name]))) throw new Error("invalid row for " + e.path);
@@ -145,6 +147,8 @@ function destination(hash) {
   if (ACC && path === "~sessions" && id === undefined) return { kind: "sessions", path };
   if (!Object.hasOwn(ents, path)) return {};
   const e = ents[path];
+  // No form exists for a server-only entity, even through a typed address.
+  if (e.projected && (id === "new" || action)) return {};
   if (!id && !action) return { kind: "list", path, e };
   if (id === "new" && !action) return { kind: "new", path, e };
   if (!validId(id)) return { kind: "missing", path, e, id };
@@ -164,7 +168,8 @@ function collections({ kind, e }, me, setup) {
     references(e.fields);
   }
   // Detail and form views still index their destination by row.
-  if (ACC && (kind === "audit" || kind === "detail")) labels.add(ACC.entity);
+  // A projected detail has no history, so it needs no actor labels.
+  if (ACC && (kind === "audit" || (kind === "detail" && !e.projected))) labels.add(ACC.entity);
   if (e && labels.has(e.path)) full.add(e.path);
   return {
     needed: entities.filter(({ path }) => full.has(path)),
@@ -336,8 +341,9 @@ async function loadRoute(target, me, setup, pin, current, initial, retryState) {
 // ---- permissions (the server stays authoritative) ----
 const free = () => !ACC || SETUP;
 const pass = (p, r, u) => { try { return p.test(r, u) === true; } catch { return false; } };
-const canW = (e, r) => free() || !e.canWrite || pass(e.canWrite, r, ME);
-const canNew = (e) => rt.canNew({ free: free(), u: ME }, e);
+// Projected entities ship no policy and accept no generic write, even in setup.
+const canW = (e, r) => !e.projected && (free() || !e.canWrite || pass(e.canWrite, r, ME));
+const canNew = (e) => !e.projected && rt.canNew({ free: free(), u: ME }, e);
 const canAudit = (me = ME, setup = SETUP) => !ACC || setup || !ents[ACC.entity].canWrite || pass(ents[ACC.entity].canWrite, me, me);
 
 const colsOf = (e) => [{ name: "id", type: "int", id: true }, ...e.fields, ...(e.computed || []).map((c) => ({ ...c, computed: true }))];
@@ -756,7 +762,9 @@ async function confirmAction(e, row, label) {
 // Check a local proposal for availability only. Send the declared arguments,
 // never the previewed row. The server applies them to its own current data.
 function rowActions(e, row) {
-  if (!e.actions?.length || !canW(e, row) || ACC?.entity === e.path) return null;
+  // The browser cannot evaluate a projected entity's write policy or action
+  // body. Offer its actions to any reader and let the server decide.
+  if (!e.actions?.length || (!e.projected && !canW(e, row)) || ACC?.entity === e.path) return null;
   // Declared actions require a signed-in account, which setup mode lacks.
   if (SETUP && e.routes?.length) return null;
   const guard = h("input", { type: "checkbox", checked: requireRowGuards || guardActions, disabled: requireRowGuards, autocomplete: "off" });
@@ -766,6 +774,7 @@ function rowActions(e, row) {
   const buttons = e.actions.map((action) => {
     const label = action.name[0].toUpperCase() + action.name.slice(1).replaceAll("_", " ");
     const check = (args) => {
+      if (e.projected) return "";
       try {
         const proposed = action.apply(row, args);
         proposed.id = row.id;
@@ -879,7 +888,7 @@ function detailView(e, row, links, current) {
     rowActions(e, row),
     h("dl", {}, colsOf(e).map((c) => [h("dt", {}, c.name), h("dd", {}, cell(c, valOf(row, c)), c.type === "upload" && [" ", h("button", { type: "button",
       onclick: () => exportCsv(`/api/${e.path}/${row.id}/uploads/${c.name}`, row[c.name].name, current, "File") }, "Download " + c.name)])])), back,
-    h("h2", {}, "History"), historyBox(`/api/${e.path}/${row.id}/history`, false));
+    !e.projected && [h("h2", {}, "History"), historyBox(`/api/${e.path}/${row.id}/history`, false)]);
 }
 
 // Review uses the ordinary route loader and its current session. A create

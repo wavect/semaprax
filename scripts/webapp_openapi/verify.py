@@ -177,6 +177,170 @@ def exercise_routes(compiler, scratch):
     assert changed["paths"]["/notices/{id}"]["get"]["security"] == private["security"]
 
 
+PROJECTED = """module desk;
+
+record Member {
+    email: string,
+    active: bool,
+    agent: bool,
+}
+
+record Ticket {
+    subject: string,
+    internal_note: string,
+    open: bool,
+}
+
+record TicketView {
+    title: string,
+    badge: string,
+    highlight: bool,
+}
+
+record TicketChanges {
+    open: bool,
+}
+
+record Notice {
+    title: string,
+}
+
+record WebRoute {
+    handler: string,
+    method: string,
+    path: string,
+    access: string,
+}
+
+fn member_account(email: string, active: bool) -> bool
+{
+    active
+}
+
+fn member_can_write(my_agent: bool) -> bool
+{
+    my_agent
+}
+
+fn ticket_can_read(open: bool, my_agent: bool) -> bool
+{
+    my_agent || open
+}
+
+fn ticket_can_write(my_agent: bool) -> bool
+{
+    my_agent
+}
+
+@id("ticket.view")
+fn ticket_view(subject: string, open: bool) -> TicketView
+{
+    TicketView { title: subject, badge: if (open) { "Open" } else { "Closed" }, highlight: open }
+}
+
+@id("ticket.close")
+fn ticket_action_close(open: bool) -> TicketChanges
+    requires (open)
+{
+    TicketChanges { open: false }
+}
+
+@id("route.ticket")
+fn route_ticket() -> WebRoute
+{
+    WebRoute { handler: "ticket.view", method: "GET", path: "/tickets/{id}", access: "projected" }
+}
+
+@id("route.close")
+fn route_close() -> WebRoute
+{
+    WebRoute { handler: "ticket.close", method: "POST", path: "/tickets/{id}/close", access: "signed-in" }
+}
+"""
+
+
+def exercise_projected(compiler, scratch):
+    source, site = scratch / "projected.spx", scratch / "projected"
+    source.write_text(PROJECTED, encoding="utf-8")
+    command = [compiler, "webapp", source]
+    subprocess.run([*command, "-o", site], check=True, stdout=subprocess.DEVNULL)
+    api = json.loads(subprocess.check_output([*command, "--api", "--json"]))
+    output = generate(compiler, source, site)
+    doc = json.loads(output)
+    check_refs(doc, doc)
+    pin, paths, schemas = doc["x-semaprax-projection"], doc["paths"], doc["components"]["schemas"]
+    # No private field name reaches the document.
+    for private in ("internal_note", "subject"):
+        assert private not in output.decode()
+    assert doc["x-semaprax-projected"] == ["ticket"]
+    assert set(schemas["entity.ticket.Row"]["properties"]) == {"id", "title", "badge", "highlight"}
+    assert {(path, method) for path, methods in paths.items() for method in methods
+            if path.startswith(("/api/ticket", "/tickets"))} == {
+        ("/api/ticket", "get"), ("/api/ticket/page", "get"), ("/api/ticket/window", "get"),
+        ("/api/ticket/{id}", "get"), ("/tickets/{id}", "get"), ("/tickets/{id}/close", "post")}
+    view, close = paths["/tickets/{id}"]["get"], paths["/tickets/{id}/close"]["post"]
+    assert view["security"] == [{"session": []}, {"hostSession": []}] and "401" in view["responses"]
+    assert view["x-semaprax-access"]["caller"] == "projected"
+    assert close["responses"]["200"]["content"]["application/json"]["schema"] == {
+        "$ref": "#/components/schemas/entity.ticket.Row"}
+    assert next(parameter["schema"]["enum"] for parameter in paths["/api/session/csrf"]["get"]["parameters"]
+                if parameter["name"] == "X-Semaprax-Create-For") == ["member", "notice"]
+    # The unrestricted entity keeps every operation.
+    assert set(paths["/api/notice"]) == {"get", "post"}
+    assert set(paths["/api/notice/{id}"]) == {"get", "put", "delete"}
+    assert "/api/notice/{id}/history" in paths and "entity.notice.Create" in schemas
+
+    def entity(value, path):
+        return next(item for item in value["entities"] if item["path"] == path)
+
+    def handler(ticket, method):
+        return next(item for item in ticket["handlers"] if item["method"] == method)
+
+    secret = {"name": "internal_note", "type": "string"}
+    for change in (
+        lambda ticket, notice: ticket.pop("projected"),
+        lambda ticket, notice: ticket.update(projected=False),
+        lambda ticket, notice: notice.update(projected=True),
+        lambda ticket, notice: ticket["fields"].append(secret),
+        lambda ticket, notice: ticket["fields"].pop(),
+        lambda ticket, notice: ticket["computed"].append(secret),
+        lambda ticket, notice: ticket.update(read_policy=False),
+        lambda ticket, notice: ticket.update(write_policy=False),
+        lambda ticket, notice: handler(ticket, "GET").update(access="signed-in"),
+        lambda ticket, notice: handler(ticket, "GET").update(access="public"),
+        lambda ticket, notice: handler(ticket, "POST").update(access="projected"),
+        lambda ticket, notice: ticket["handlers"].remove(handler(ticket, "GET")),
+        lambda ticket, notice: notice["fields"].append({"name": "ticket_id", "type": "ref", "ref": "ticket"}),
+    ):
+        altered = copy.deepcopy(api)
+        change(entity(altered, "ticket"), entity(altered, "notice"))
+        refuses(lambda: render(altered, pin))
+
+    for change in (
+        lambda value: value.pop("x-semaprax-projected"),
+        lambda value: value["components"]["schemas"]["entity.ticket.Row"]["properties"].update(internal_note={}),
+        lambda value: value["components"]["schemas"].update({"entity.ticket.Create": {}}),
+        lambda value: value["paths"]["/api/ticket"].update(post=value["paths"]["/api/notice"]["post"]),
+        lambda value: value["paths"].update({
+            "/api/ticket/{id}/history": value["paths"]["/api/notice/{id}/history"]}),
+    ):
+        drifted = copy.deepcopy(doc)
+        change(drifted)
+        refuses(lambda: check_document(api, pin, drifted))
+
+    # Widening the published view invalidates the old site and its pins.
+    text = PROJECTED.replace("badge: if (open)", "subtitle: internal_note, badge: if (open)")
+    text = text.replace("ticket_view(subject: string,", "ticket_view(subject: string, internal_note: string,")
+    text = text.replace("    title: string,\n    badge", "    title: string,\n    subtitle: string,\n    badge")
+    source.write_text(text, encoding="utf-8")
+    refuses(lambda: generate(compiler, source, site))
+    changed_site = scratch / "projected-wider"
+    subprocess.run([*command, "-o", changed_site], check=True, stdout=subprocess.DEVNULL)
+    changed = json.loads(generate(compiler, source, changed_site))
+    assert changed["x-semaprax-projection"] != pin
+    assert "subtitle" in changed["components"]["schemas"]["entity.ticket.Row"]["properties"]
+
+
 def exercise(compiler, scratch):
     source = scratch / WORKBOARD.name
     source.write_bytes(WORKBOARD.read_bytes())
@@ -244,7 +408,8 @@ def exercise(compiler, scratch):
         else:
             assert "/api/~live" in data["paths"]
     exercise_routes(compiler, scratch)
-    print("Workboard inventory, drift and refusals, Booking, Documents, Support Desk and declared routes passed")
+    exercise_projected(compiler, scratch)
+    print("Workboard inventory, drift and refusals, Booking, Documents, Support Desk, declared routes and projected entities passed")
 
 
 if __name__ == "__main__":

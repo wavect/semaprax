@@ -16,6 +16,9 @@ PINS = re.compile(
 )
 
 
+PROJECTED_READS = {"list", "page", "window", "detail"}
+
+
 def inventory(api):
     """Expand the public inventory independently of schema rendering."""
     operations = {}
@@ -31,10 +34,13 @@ def inventory(api):
             raise ValueError("duplicate route")
         operations[key] = str(route["status"])
 
-    for route in api["routes"].values():
+    for key, route in api["routes"].items():
         if "{entity}" in route["path"]:
             for entity in api["entities"]:
-                add(route, entity)
+                # A projected entity publishes an allowlist of reads. A new
+                # shared route stays out until it is reviewed here.
+                if "projected" not in entity or key in PROJECTED_READS:
+                    add(route, entity)
         else:
             add(route)
             if route.get("head"):
@@ -78,6 +84,27 @@ def check_handlers(api, doc):
             raise ValueError("handler access or identity changed")
 
 
+def check_projected(api, doc):
+    """Compare each published row with its view and refuse any write schema."""
+    projected = [entity for entity in api["entities"] if "projected" in entity]
+    if doc.get("x-semaprax-projected", []) != [entity["path"] for entity in projected]:
+        raise ValueError("projected inventory changed")
+    schemas = doc["components"]["schemas"]
+    for entity in projected:
+        prefix = f"entity.{entity['path']}."
+        view = [handler for handler in entity["handlers"] if handler["method"] == "GET"]
+        if len(view) != 1 or view[0]["access"] != "projected":
+            raise ValueError("projected entity without its view")
+        names = {field["name"] for field in view[0]["response"]["fields"]}
+        row = schemas[prefix + "Row"]
+        if (set(row["properties"]) != names | {"id"} or set(row["required"]) != names | {"id"}
+                or row.get("additionalProperties") is not False
+                or set(schemas[prefix + "View"]["properties"]) != names):
+            raise ValueError("projected row differs from its view")
+        if prefix + "Create" in schemas or prefix + "Replace" in schemas:
+            raise ValueError("projected entity has a write schema")
+
+
 def check_document(api, projection, doc):
     if (doc["openapi"] != "3.1.0" or doc["x-semaprax-source"] != api["source_digest"]
             or doc["x-semaprax-projection"] != projection):
@@ -98,6 +125,7 @@ def check_document(api, projection, doc):
     if expected:
         raise ValueError("incomplete document")
     check_handlers(api, doc)
+    check_projected(api, doc)
 
 
 def generate(compiler, source, site, limit=MAX_BYTES, title=None):

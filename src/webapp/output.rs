@@ -8,7 +8,9 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 fn inventory(features: Features) -> impl Iterator<Item = &'static str> {
-    std::iter::once("schema.js").chain(features.runtime().map(|(name, _)| name))
+    std::iter::once("schema.js")
+        .chain(features.runtime().map(|(name, _)| name))
+        .chain(features.projected.then_some("model.mjs"))
 }
 
 // A missing entry is allowed. Other inspection failures, including Windows
@@ -31,7 +33,7 @@ fn inspect(path: &Path) -> io::Result<Option<Metadata>> {
 }
 
 struct Entries {
-    present: [bool; RUNTIME_FILES.len() + 3],
+    present: [bool; RUNTIME_FILES.len() + 4],
     extra: bool,
 }
 
@@ -44,7 +46,7 @@ fn entries(output: &Path, features: Features) -> io::Result<Entries> {
 
     // On a case-insensitive filesystem, an unrelated entry may resolve
     // under a generated name. Only replace exact directory entry names.
-    let mut present = [false; RUNTIME_FILES.len() + 3];
+    let mut present = [false; RUNTIME_FILES.len() + 4];
     let mut extra = false;
     for entry in fs::read_dir(output)? {
         let name = entry?.file_name();
@@ -67,6 +69,7 @@ fn prepare(output: &Path, features: Features) -> io::Result<()> {
         return Ok(());
     }
     if (!features.uploads && inspect(&output.join("uploads.mjs"))?.is_some())
+        || (!features.projected && inspect(&output.join("model.mjs"))?.is_some())
         || (!features.live && inspect(&output.join("live.mjs"))?.is_some())
     {
         return Err(io::Error::other(

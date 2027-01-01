@@ -410,7 +410,9 @@ and the [guarded action builder](WEBAPP-CLIENT-V1.md#guard-an-action-from-rust).
 Forward every generated header. An ordinary action still gets 428 even
 with a digest. After a [428 or row mismatch](WEBAPP-PROJECTION-V1.md#output),
 read the current row and review the intended change before resubmitting.
-The guard covers only stored values on that row. Keep access, session,
+For a [projected entity](WEBAPP-ROUTES-V1.md#keep-stored-fields-on-the-server),
+the guard covers the published row, including its ID. Private changes can
+leave it unchanged. For ordinary entities it covers stored values on that row. Keep access, session,
 CSRF and deployment checks in place.
 
 ## Check readiness

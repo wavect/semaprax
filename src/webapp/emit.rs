@@ -89,6 +89,9 @@ pub(super) fn schema(model: &Model, module: &str, title: &str) -> (String, Count
         out.push_str(&js_string(&entity.name));
         out.push_str(", path: ");
         out.push_str(&js_string(&entity.path));
+        if entity.projected() {
+            out.push_str(", projected: true");
+        }
         out.push_str(", label: ");
         out.push_str(&js_string(label));
         let fields: Vec<String> = entity
@@ -208,7 +211,9 @@ pub(super) fn api(model: &Model) -> String {
         if !entity.rules.is_empty() {
             out.push_str(&format!(" | {} rules", entity.rules.len()));
         }
-        if model.login.is_some() {
+        if entity.projected() {
+            out.push_str(" | signed-in projected reads only, writes by declared action only, no history or links");
+        } else if model.login.is_some() {
             out.push_str(&format!(
                 " | read {}, write {}",
                 policy(&entity.can_read),

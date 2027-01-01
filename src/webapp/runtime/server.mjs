@@ -26,8 +26,20 @@ import * as rt from "./runtime.js";
 import { acceptOrigin, security, createTickets, hashPw, verifyPassword, preparePassword } from "./security.mjs";
 import { openSharedStore, sharedTables, loadState, stateSchema, liveConstraintErrors, recoverySnapshot, migrateSnapshot, MigrationError, jsonMemberCount } from "./state.mjs";
 
-const { entities, enums, app } = S, ACCOUNT = S.account ?? null;
 const here = path.dirname(fileURLToPath(import.meta.url));
+// schema.js is public. An application with a projected entity keeps its
+// stored fields, policies and action bodies in model.mjs, which is never
+// served. Everything below runs on that model. S describes only the wire.
+const RESTRICTED = S.entities.some((ent) => ent.projected);
+function projectionMismatch() {
+  console.error("asset projection mismatch; verify and redeploy the complete site");
+  process.exit(2);
+}
+if (!RESTRICTED && fs.lstatSync(path.join(here, "model.mjs"), { throwIfNoEntry: false })) projectionMismatch();
+const M = RESTRICTED ? await import("./model.mjs").catch(projectionMismatch) : S;
+const { app } = S;
+const { entities, enums } = M, ACCOUNT = M.account ?? null;
+const PUBLIC = new Map(S.entities.map((ent) => [ent.path, ent]));
 const opt = { port: "8080", host: "127.0.0.1", data: "./data" };
 const tlsFlags = ["https-origin", "tls-key", "tls-cert"];
 const flags = new Set(["shared-sqlite", "init-shared", "self-test", "self-test-offline", "setup", "migrate", "render-dashboard", "revalidate-assets", "pin-assets", "cache-pinned-assets", "init-account", "check-https", "self-service-password", "require-row-guards", "require-create-ticket", "require-session-pin", "clear-on-hide", "require-projection", "for-migration", "allow-uploads", "live-updates"]);
@@ -87,6 +99,41 @@ if (EMPTY && (!SHARED || ACCOUNT || optionsSeen.size !== 3)) usage();
 if (SHARED && ((!optionsSeen.has("data") && !optionsSeen.has("plan-migration")) || SELF || SELF_OFFLINE || MIGRATE || CHECK_HTTPS)) usage();
 const sha = (s) => crypto.createHash("sha256").update(s).digest("hex");
 const STATIC = new Set(["index.html", "app.js", "style.css", "schema.js", "runtime.js"]);
+// Before any storage command, self-test or listener, bind the private model
+// to the public schema. No flag can skip this for a restricted application.
+let verified = null;
+if (RESTRICTED) {
+  try {
+    checkModel();
+    verified = pinAssets();
+  } catch { projectionMismatch(); }
+}
+// The compiler refuses these shapes. Refuse them here too, because each
+// would reach a response path that has no projection.
+function checkModel() {
+  const require = (ok) => { if (!ok) throw new Error(); };
+  const text = JSON.stringify;
+  require(M.sourceDigest === S.sourceDigest && !Object.hasOwn(M, "projectionDigest"));
+  require(M.app.module === app.module && ACCOUNT && typeof ACCOUNT.allowed === "function");
+  require(ACCOUNT.entity === S.account?.entity && ACCOUNT.login === S.account.login);
+  require(entities.length === S.entities.length);
+  entities.forEach((ent, i) => {
+    const shown = S.entities[i];
+    require(ent.path === shown.path && ent.name === shown.name && !!ent.projected === !!shown.projected);
+    if (!ent.projected) return require(text(ent.fields) === text(shown.fields));
+    const routes = ent.routes || [];
+    require(ent.path !== ACCOUNT.entity && typeof ent.view === "function" && typeof ent.canRead?.test === "function");
+    require(routes.some((r) => r.method === "GET" && r.access === "projected"));
+    require(routes.every((r) => r.method === "GET" ? r.access === "projected" : r.access === "signed-in"));
+    require(!ent.actions?.length || typeof ent.canWrite?.test === "function");
+    require(!ent.live && !ent.dashboard && !ent.computed?.length && !ent.rollups?.length && !uploadFields(ent).length);
+    require(entities.every((other) => !other.fields.some((f) => f.ref === ent.path) &&
+      !(other.rollups || []).some((u) => u.child === ent.path)));
+    require(shown.fields.length && shown.fields.every((f) => f.type === "string" || f.type === "bool"));
+    require(shown.label === "id" || shown.fields.some((f) => f.name === shown.label));
+    require(!shown.live && !shown.dashboard && !shown.computed?.length && !shown.rollups?.length);
+  });
+}
 if (SHARED && [...migrationOptions, "backup-to", "for-migration", "restore-from", "expect-sha256"].some(key => optionsSeen.has(key))) {
   try {
     const report = await sharedOperation();
@@ -207,7 +254,7 @@ function pinAssets() {
   item(S.sourceDigest);
   item(text.slice(end + 1, -footer.length));
   const files = new Map([["schema.js", schema]]);
-  for (const name of ["runtime.js", "server.mjs", "security.mjs", "state.mjs", "index.html", "app.js", "style.css", ...(HAS_UPLOADS ? ["uploads.mjs"] : []), ...(HAS_LIVE ? ["live.mjs"] : [])]) {
+  for (const name of ["runtime.js", "server.mjs", "security.mjs", "state.mjs", "index.html", "app.js", "style.css", ...(HAS_UPLOADS ? ["uploads.mjs"] : []), ...(HAS_LIVE ? ["live.mjs"] : []), ...(RESTRICTED ? ["model.mjs"] : [])]) {
     const bytes = read(name);
     item(name);
     item(bytes);
@@ -233,13 +280,10 @@ function pinAssets() {
 let pinned;
 if (optionsSeen.has("pin-assets") || SHARED) {
   try {
-    const checked = pinAssets();
+    const checked = verified ?? pinAssets();
     if (optionsSeen.has("pin-assets")) pinned = checked;
   }
-  catch {
-    console.error("asset projection mismatch; verify and redeploy the complete site");
-    process.exit(2);
-  }
+  catch { projectionMismatch(); }
 }
 const LIMIT = 1 << 20;
 // Set up the listener before opening the data directory. An invalid TLS
@@ -689,7 +733,50 @@ const fail = (res, code, msg) => send(res, code, JSON.stringify({ error: msg }))
 const verrs = (res, errors) => send(res, 400, JSON.stringify({ errors }));
 const children = (p) => ({ ent: tables.get(p).ent, rows: tables.get(p).rows.values() });
 const encode = (t, row) => rt.toJSON(t.ent, row, { computed: true });
-const out = (t, row) => encode(t, rt.withRollups(t.ent, row, children));
+const out = (t, row) => sealed(t) ? encode({ ent: PUBLIC.get(t.ent.path) }, project(t, row))
+  : encode(t, rt.withRollups(t.ent, row, children));
+
+// ---- projected entities: only {id, ...view(row)} ever leaves the server ----
+// A sealed table holds stored rows. A published one is a per-request copy
+// holding the rows this caller may read, already reduced to the public view.
+const sealed = (t) => t.ent.projected === true && !t.published;
+class Unprojectable extends Error {}
+// Copy the declared public fields alone and check each type. A view that
+// traps has no partial result. Call this only for a row the caller may read.
+function project(t, row) {
+  const wire = Object.assign(Object.create(null), { id: row.id });
+  let view;
+  try { view = t.ent.view(row); } catch { throw new Unprojectable(); }
+  for (const f of PUBLIC.get(t.ent.path).fields) {
+    const [value, error] = rt.decodeValue(f, {}, view?.[f.name]);
+    if (error) throw new Unprojectable();
+    wire[f.name] = value;
+  }
+  return wire;
+}
+// Search, filters, sorting, counts and CSV run on this copy, so they
+// cannot test or order by a field that the view leaves out.
+function published(t, c) {
+  const rows = new Map();
+  for (const [id, row] of t.rows) if (canR(c, t, row)) rows.set(id, project(t, row));
+  return { ent: PUBLIC.get(t.ent.path), rows, published: true };
+}
+// The complete generic API of a projected entity. Writes exist only as
+// declared actions. History, links and create tickets do not exist here.
+function projectedRead(req, res, t, c, parts) {
+  if (!c.u) return fail(res, 401, "sign in required");
+  const [, key] = parts, detail = parts.length === 2 && /^[1-9]\d{0,18}$/.test(key);
+  if (parts.length > 2 || (parts.length === 2 && !detail && key !== "page" && key !== "window"))
+    return fail(res, 404, "not found");
+  if (req.method !== "GET") return send(res, 405, '{"error":"method not allowed"}', undefined, { allow: "GET" });
+  if (detail) {
+    const row = t.rows.get(BigInt(key));
+    if (!row || !canR(c, t, row)) return fail(res, 404, `${t.ent.name} ${key} not found`);
+    return send(res, 200, out(t, row), undefined, { "X-Semaprax-Row": rowTag(t, row) });
+  }
+  const rows = published(t, c);
+  return key === "page" ? page(req, res, rows, c) : key === "window" ? listWindow(req, res, rows, c) : list(req, res, rows, c);
+}
 function readBody(req, res) {
   return new Promise((resolve) => {
     const chunks = []; let size = 0, done = false;
@@ -768,9 +855,20 @@ function matchesSession(req, c) {
   return !!ACCOUNT && typeof value === "string" && /^[0-9a-f]{64}$/.test(value) &&
     crypto.timingSafeEqual(Buffer.from(value, "hex"), Buffer.from(binding(req, c), "hex"));
 }
-const canR = (c, t, r) => c.free || !t.ent.canRead || pass(t.ent.canRead, r, c.u);
-const canW = (c, t, r) => c.free || !t.ent.canWrite || pass(t.ent.canWrite, r, c.u);
-const canNew = (c, t) => rt.canNew(c, t);
+// Setup authority and a missing policy never open a projected entity.
+const member = (c, policy, r) => !!c.u && !c.free && !!policy && pass(policy, r, c.u);
+const canR = (c, t, r) => t.published ? true : sealed(t) ? member(c, t.ent.canRead, r)
+  : c.free || !t.ent.canRead || pass(t.ent.canRead, r, c.u);
+const canW = (c, t, r) => t.ent.projected ? sealed(t) && member(c, t.ent.canWrite, r)
+  : c.free || !t.ent.canWrite || pass(t.ent.canWrite, r, c.u);
+const canNew = (c, t) => !t.ent.projected && rt.canNew(c, t);
+// The audit log stores projected changes for the operator but never returns
+// them, nor entries of a former entity whose status is no longer known.
+const auditable = (entry) => {
+  if (!RESTRICTED) return true;
+  const t = tables.get(entry.p);
+  return !!t && !t.ent.projected;
+};
 // GET /api/audit: allowed without accounts, in setup mode, or when canWrite of the account entity passes for (u, u).
 const canAudit = (c) => c.free || !accT.ent.canWrite || pass(accT.ent.canWrite, c.u, c.u);
 const passwordBusy = res => send(res, 503, '{"error":"password service busy"}', undefined, { "retry-after": "1" });
@@ -971,7 +1069,7 @@ function referrer(c, t, id) {
       if (f.type === "ref" && f.ref === t.ent.path)
         for (const r of o.rows.values()) {
           if (r[f.name] !== id || (o === t && r.id === id)) continue;
-          if (!canR(c, o, r)) return "cannot delete: row is referenced";
+          if (sealed(o) || !canR(c, o, r)) return "cannot delete: row is referenced";
           return `cannot delete ${t.ent.name} ${id}: referenced by ${o.ent.name} ${r.id} (field ${f.name})`;
         }
   return null;
@@ -1098,6 +1196,7 @@ function queryPairs(url) {
 }
 
 function labelPair(t, row) {
+  if (sealed(t)) { row = project(t, row); t = { ent: PUBLIC.get(t.ent.path) }; }
   const field = t.ent.label, label = field === "id" ? "#" + row.id : row[field];
   // Only the checked i64 id enters the JSON directly.
   return '{"id":' + row.id + ',"label":' + JSON.stringify(label) + '}';
@@ -1128,6 +1227,7 @@ function labels(req, res, c) {
 function reverseLinks(res, parent, id, c, limit) {
   const groups = [];
   for (const [path, t] of tables) {
+    if (sealed(t)) continue; // even the field name would be private
     const fields = t.ent.fields.filter((f) => f.type === "ref" && f.ref === parent.ent.path)
       .map((f) => ({ name: f.name, total: 0, labels: [] }));
     if (!fields.length) continue;
@@ -1358,7 +1458,10 @@ function page(req, res, t, c) {
   return send(res, 200, '{"rows":[' + rows.map((r) => encode(t, r)).join(",") + '],"next_after":' + next + "}");
 }
 
-const rowTag = (t, row) => sha(rt.rowMatchInput(t.ent, row));
+// A projected row's digest covers only what its reader received. A digest of
+// the stored row would let that reader test guesses about hidden fields.
+const rowTag = (t, row) => sha(sealed(t)
+  ? rt.rowMatchInput(PUBLIC.get(t.ent.path), project(t, row)) : rt.rowMatchInput(t.ent, row));
 
 // This precondition grants no access. Check it only against a
 // readable, writable row, after the last await preceding the mutation.
@@ -1395,6 +1498,8 @@ function actionInputs(fields, text) {
 async function api(req, res, parts, c, routed = null) {
   const t = tables.get(parts[0]);
   if (!t) return fail(res, 404, "unknown entity");
+  const hidden = sealed(t);
+  if (hidden && !routed) return projectedRead(req, res, t, c, parts);
   if (parts.length === 2 && parts[1] === "page") return page(req, res, t, c);
   if (parts.length === 2 && parts[1] === "window") return listWindow(req, res, t, c);
   // The /once path is distinct so an old deployment cannot treat a
@@ -1500,6 +1605,9 @@ async function api(req, res, parts, c, routed = null) {
   }
   // Check before spending a password slot and again after any asynchronous
   // work. The last proposal and its publication must stay synchronous.
+  // Rule text, field names and even the kind of failure can describe a
+  // hidden field. A projected entity gives one answer for all of them.
+  const unavailable = () => fail(res, 400, "action unavailable");
   function propose() {
     const c = who(req);
     if (!c || !matchesSession(req, c) || actor !== c.u?.id) return fail(res, 401, "sign in required");
@@ -1519,11 +1627,12 @@ async function api(req, res, parts, c, routed = null) {
       // exact i64 tokens, keeping the same proposal size and validation rules.
       try {
         const proposed = rt.toJSON(t.ent, action.apply(cur, args));
-        if (Buffer.byteLength(proposed) > LIMIT) return fail(res, 413, "action result exceeds 1 MiB");
+        if (Buffer.byteLength(proposed) > LIMIT) return hidden ? unavailable() : fail(res, 413, "action result exceeds 1 MiB");
         input = rt.parseJSON(proposed);
-      } catch { return fail(res, 400, "action unavailable"); }
+      } catch { return unavailable(); }
     }
     const { row, errors, pw, forbidden } = validate(t, input, cur, c, files);
+    if (hidden && (forbidden || errors.length)) return unavailable();
     if (forbidden) return fail(res, 403, `not allowed to ${hasId ? "update" : "create"} this ${t.ent.name}`);
     if (errors.length) return verrs(res, errors);
     if (files?.size && storedUploadBytes(cur) + declared.reduce((sum, f) => sum + row[f.name].size, 0) > STORED_LIMIT)
@@ -1540,6 +1649,12 @@ async function api(req, res, parts, c, routed = null) {
     if (!hasId && t.next > 9223372036854775807n) return fail(res, 507, "entity id space exhausted");
     row.id = hasId ? id : t.next;
     const constraints = liveConstraintErrors(tables, { path: t.ent.path, id: row.id, row });
+    if (hidden) {
+      // The reply is the projected result, so settle before committing that
+      // this caller may read the new row and that its view evaluates.
+      if (constraints.length || !canW(c, t, row) || !canR(c, t, row)) return unavailable();
+      try { project(t, row); } catch { return unavailable(); }
+    }
     if (constraints.length) return verrs(res, constraints);
     if (!canW(c, t, row)) return fail(res, 403, `not allowed to ${hasId ? "update" : "create"} this ${t.ent.name}`);
     return { c, cur, row, pw };
@@ -1588,7 +1703,7 @@ async function api(req, res, parts, c, routed = null) {
 // One read-policy pass per entity, in stored order. In particular a later
 // negative value must not cancel an earlier checked sum overflow.
 function dashboardTile(t, c) {
-  const { dashboard, fields } = t.ent;
+  const { dashboard, fields } = sealed(t) ? PUBLIC.get(t.ent.path) : t.ent;
   if (!dashboard) {
     const names = fields.filter((f) => f.type === "enum");
     const counts = Object.fromEntries(names.map((f) =>
@@ -1703,7 +1818,7 @@ async function route(req, res, p) {
     const csrf = protection.issue(req);
     const entity = req.headers["x-semaprax-create-for"];
     if (entity !== undefined) {
-      if (!tables.has(entity)) return fail(res, 400, "Invalid create entity.");
+      if (!tables.has(entity) || tables.get(entity).ent.projected) return fail(res, 400, "Invalid create entity.");
       try { res.setHeader(ticketHeader, tickets.issue(entity, csrf.token)); }
       catch { return fail(res, 503, "create tickets unavailable"); }
     }
@@ -1713,7 +1828,7 @@ async function route(req, res, p) {
     const once = p.length === 2 && p[1] === "once";
     const allowed = (req.method === "POST" && (p.length === 1 || once)) ||
       (req.method === "GET" && once);
-    if (!allowed || !tables.has(p[0]) || req.url !== "/api/" + p.join("/"))
+    if (!allowed || !tables.has(p[0]) || tables.get(p[0]).ent.projected || req.url !== "/api/" + p.join("/"))
       return fail(res, 400, "Create ticket requires a create or its status check.");
   }
   if (ACCOUNT && p.length === 2 && p[0] === "session" && p[1] === "password") return changePassword(req, res);
@@ -1738,7 +1853,7 @@ async function route(req, res, p) {
   if (p.length === 1 && p[0] === "audit" && !tables.has("audit")) {
     if (req.method !== "GET") return fail(res, 405, "method not allowed");
     if (!canAudit(c)) return fail(res, 403, "not allowed to read the audit log");
-    return send(res, 200, "[" + log.map((e) => e.line).join(",") + "]");
+    return send(res, 200, "[" + log.filter(auditable).map((e) => e.line).join(",") + "]");
   }
   return api(req, res, p, c);
 }
@@ -1935,8 +2050,12 @@ async function declaredRoute(req, res, { matches, id }) {
   if (!row || !canR(c, t, row)) return fail(res, 404, `${ent.name} ${id} not found`);
   // Send only the view. A row digest would also cover its undisclosed fields.
   let body;
-  try { body = JSON.stringify(ent.view(row)); }
-  catch { return fail(res, 500, "view unavailable"); }
+  try {
+    if (ent.projected) {
+      const { id: _, ...view } = project(t, row);
+      body = JSON.stringify(view);
+    } else body = JSON.stringify(ent.view(row));
+  } catch { return fail(res, 500, "view unavailable"); }
   return send(res, 200, body);
 }
 
@@ -2004,7 +2123,10 @@ server.on("request", async (req, res) => {
   }
   handlers++;
   try { await dispatch(req, res); }
-  catch (e) { console.error(e); if (!res.headersSent) fail(res, 500, "internal error"); }
+  catch (e) {
+    if (e instanceof Unprojectable && !res.headersSent) fail(res, 500, "view unavailable");
+    else { console.error(e); if (!res.headersSent) fail(res, 500, "internal error"); }
+  }
   finally { handlers--; checkDrain(); }
 });
 const listenError = (error) => {
@@ -2147,6 +2269,9 @@ function offlineSelfTest() {
 
 // ---- --self-test: run the real server as a child on port 0, drive it from the schema alone ----
 async function selfTest() {
+  // Setup requests cannot reach a projected entity. Check that refusal, and
+  // leave its views and actions to a test with real accounts.
+  const entities = M.entities.filter((e) => !e.projected), restricted = M.entities.filter((e) => e.projected);
   const given = optionsSeen.has("data");
   if (given && fs.existsSync(opt.data) && fs.readdirSync(opt.data).length) { console.error(`self-test: refusing non-empty data dir ${opt.data}`); return 1; }
   const dir = given ? path.resolve(opt.data) : fs.mkdtempSync(path.join(os.tmpdir(), "selftest-"));
@@ -2209,6 +2334,10 @@ async function selfTest() {
   try {
     base = await start();
     const refs = {}, made = [];
+    for (const ent of restricted) for (const [method, body] of [["GET", undefined], ["POST", "{}"]]) {
+      const r = await call(method, ent.path, body);
+      check(ent.name, "projected", `401 for ${method} in setup mode`, `${r.status} ${r.text}`, r.status === 401);
+    }
     for (const ent of order) {
       const n = ent.name, s0 = isAcc(ent) ? rt.synthesizeRow(ent, enums, refs, 20000, { extra: [allowRule] }) : {};
       const s = s0.row ? s0 : rt.synthesizeRow(ent, enums, refs);
@@ -2440,6 +2569,7 @@ async function selfTest() {
       put(`  ${role} on unowned rows`, `hidden: ${names(t.unowned.hidden)}; denied writes: ${names(t.unowned.denied)}; writes: ${names(t.unowned.writes)}`);
     }
   }
+  put("projected", restricted.length && `${restricted.map((e) => e.name).join(" ")} refused setup requests; views and actions not exercised`);
   put("cleanup", `${stopped ? "test server stopped, no process left running" : "test server STILL RUNNING"}, ${given ? "data kept in --data dir" : cleaned ? "temporary data removed" : "temporary data NOT removed"}`);
   if (lines.length) console.log(lines.join("\n"));
   if (warns.length) console.log(warns.join("\n"));

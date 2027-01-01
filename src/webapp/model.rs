@@ -46,7 +46,7 @@ pub(super) struct Route {
     pub(super) method: String,
     /// The template, with exactly one `{id}` segment.
     pub(super) path: String,
-    /// `public` or `signed-in`.
+    /// `public`, `projected` or `signed-in`.
     pub(super) access: String,
     /// The action's verb, or `None` for a view.
     pub(super) action: Option<String>,
@@ -90,6 +90,10 @@ pub(super) struct Entity {
 }
 
 impl Entity {
+    pub(super) fn projected(&self) -> bool {
+        self.routes.iter().any(|route| route.access == "projected")
+    }
+
     pub(super) fn has_uploads(&self) -> bool {
         self.fields.iter().any(|f| matches!(f.ty, Ty::Upload(_)))
     }
@@ -126,6 +130,8 @@ pub(super) struct Model {
     /// The account entity's path and sign-in field, for the API listing.
     pub(super) login: Option<(String, String)>,
     pub(super) helpers: String,
+    pub(super) public_helpers: Option<String>,
+    pub(super) server_module: Option<(String, super::Counts)>,
 }
 
 /// What a convention function means, from its name after the entity prefix.
@@ -573,9 +579,20 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
         .collect();
     let invariants = invariant_rules(program, &entities);
     let mut translator = Translator::new(source, &enums, &functions);
+    let projected: std::collections::BTreeSet<_> = classified
+        .iter()
+        .filter(|(function, ..)| routes::projects(&routes, function))
+        .map(|(_, index, ..)| *index)
+        .collect();
+    let mut private = Translator::new(source, &enums, &functions);
     // Record Invariants v1: a record's `requires` clauses are entity rules
     // over all of its fields, exactly like a `<entity>_valid` function's.
     for (index, context, bound) in &invariants {
+        let translator = if projected.contains(index) {
+            &mut private
+        } else {
+            &mut translator
+        };
         match translator.rules(context, bound) {
             Ok(rules) => entities[*index].rules.extend(rules),
             Err(mut more) => errors.append(&mut more),
@@ -587,6 +604,11 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
     let mut reads_account = vec![false; entities.len()];
     let mut migration_fields = std::collections::BTreeSet::new();
     for (function, index, suffix, kind) in &classified {
+        let translator = if projected.contains(index) {
+            &mut private
+        } else {
+            &mut translator
+        };
         if let Kind::Migration(field) = kind {
             if !migration_fields.insert((*index, field.clone())) {
                 errors.push(shape_error(
@@ -599,13 +621,7 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
         }
         if matches!(kind, Kind::Constraint | Kind::Migration(_)) {
             match v3::project(
-                function,
-                *index,
-                suffix,
-                kind,
-                &entities,
-                &enums,
-                &mut translator,
+                function, *index, suffix, kind, &entities, &enums, translator,
             ) {
                 Ok((constraint, value)) => {
                     if constraint {
@@ -629,7 +645,7 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
                 &entities[*index],
                 &signatures,
                 &enums,
-                &mut translator,
+                translator,
             ) {
                 Ok(value) => entities[*index].dashboard = Some(value),
                 Err(mut more) => errors.append(&mut more),
@@ -857,6 +873,18 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
             .map(|b| (b.name.clone(), b.ty.clone()))
             .collect();
         let takes_account = row.len() != bound.len();
+        // Keep the helper bodies of private-only defaults out of schema.js.
+        let translator = if !projected.is_empty()
+            && !entities.iter().enumerate().any(|(i, e)| {
+                !projected.contains(&i)
+                    && row
+                        .iter()
+                        .all(|(name, ty)| e.fields.iter().any(|f| f.name == *name && f.ty == *ty))
+            }) {
+            &mut private
+        } else {
+            &mut translator
+        };
         match translator.body(function, &bound) {
             Ok((body, fields)) => defaults.push((
                 kind.clone(),
@@ -912,6 +940,9 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
         &reads_account,
     ));
 
+    let public_helpers = (!projected.is_empty()).then(|| translator.helpers());
+    translator.include_helpers(private);
+
     // A function that is neither an entity function nor reached from one
     // would be silently ignored, which usually means a misspelled prefix.
     for function in &program.functions {
@@ -946,6 +977,8 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
     }
     views::bind_reference_labels(&mut entities, windows);
     Ok(Model {
+        public_helpers,
+        server_module: None,
         helpers: translator.helpers(),
         enums,
         entities,

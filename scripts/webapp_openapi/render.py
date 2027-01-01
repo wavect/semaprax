@@ -78,6 +78,17 @@ HANDLER_POLICY = [
     "A declared action honors X-Semaprax-If-Row on its own path. --require-row-guards makes that header mandatory there and refuses a missing one with 428.",
 ]
 VIEW_FIELDS = {"title": "string", "subtitle": "string", "badge": "string", "highlight": "bool"}
+PROJECTED_POLICY = [
+    "x-semaprax-projected lists entities that publish only their view fields and row ID. Every other stored field is server-only.",
+    "A projected entity has no generic create, replacement, delete, create ticket, link or history operation. Only its declared actions write, and they return the published row.",
+    "A published value can be derived from server-only fields. The author chose to disclose that value.",
+]
+
+
+def _projected(entity):
+    """Whether only the view of this entity is published. Any other marker is refused."""
+    _need(entity.get("projected", True) is True, f"invalid projected marker of {entity['path']}")
+    return "projected" in entity
 
 
 def _need(condition, message):
@@ -191,7 +202,7 @@ def _check_handlers(api):
               and segments.count("{id}") == 1
               and all(s == "{id}" or re.fullmatch(r"[a-z][a-z0-9-]*", s) for s in segments[1:]),
               f"unsupported path of handler {name}")
-        _need(access in ("public", "signed-in"), f"missing or unknown access of handler {name}")
+        _need(access in ("public", "signed-in", "projected"), f"missing or unknown access of handler {name}")
         _need(access == "public" or api["account"] is not None, f"handler {name} requires accounts")
         _need(type(handler["status"]) is int and handler["status"] == 200, f"handler {name} status changed")
         if handler["method"] == "GET":
@@ -213,6 +224,35 @@ def _check_handlers(api):
         values = [handler[key] for handler in declared]
         _need(len(set(values)) == len(values), f"duplicate handler {key}")
     return declared
+
+
+def _check_projected(api):
+    """Return the paths of projected entities, or refuse an unsupported one."""
+    paths = []
+    for entity in api["entities"]:
+        path, handlers = entity["path"], entity.get("handlers", [])
+        views = [handler for handler in handlers if handler["method"] == "GET"]
+        if not _projected(entity):
+            _need(all(handler["access"] != "projected" for handler in handlers),
+                  f"projected handler on unmarked entity {path}")
+            continue
+        paths.append(path)
+        _need(api["account"] is not None and path != api["account"]["entity"],
+              f"projected entity {path} needs a separate account entity")
+        _need(len(views) == 1 and views[0]["access"] == "projected",
+              f"projected entity {path} needs exactly one projected view")
+        published = {field["name"]: field for field in views[0]["response"]["fields"]}
+        _need(len(entity["fields"]) == len(published)
+              and all(published.get(field["name"]) == field for field in entity["fields"]),
+              f"projected entity {path} lists fields outside its view")
+        _need(entity["computed"] == [] and entity["actions"] == [],
+              f"projected entity {path} lists computed fields or automatic actions")
+        _need(entity["read_policy"] is True and (len(handlers) == 1 or entity["write_policy"] is True),
+              f"projected entity {path} lacks a policy")
+        _need(path not in api.get("live", {}).get("entities", {}), f"projected entity {path} has a live feed")
+        _need(all(field.get("ref") != path for other in api["entities"] for field in other["fields"]),
+              f"projected entity {path} is a reference target")
+    return paths
 
 
 def _shared_schemas(paths):
@@ -318,7 +358,8 @@ def _properties(fields, enums, paths):
 def _query(key, entity, enums):
     """Parameters accepted by collectionQuery in server.mjs."""
     params = [_param("q", "query", {"type": "string"},
-                     description="Case-insensitive search in stored string fields.")]
+                     description="Case-insensitive search in "
+                     f"{'published' if 'projected' in entity else 'stored'} string fields.")]
     for field in entity["fields"]:
         name = field["name"]
         schema = {"enum": _ref("enum." + str(field.get("enum"))), "bool": {"type": "boolean"},
@@ -348,6 +389,7 @@ def _query(key, entity, enums):
 def _render(api, projection):
     _check_contract(api, projection)
     declared = _check_handlers(api)
+    projected = _check_projected(api)
     account, enums, entities = api["account"], api["enums"], api["entities"]
     accounts = account is not None
     paths = [entity["path"] for entity in entities]
@@ -482,9 +524,10 @@ def _render(api, projection):
                   "invalid account login field")
             extra["password"] = {"type": ["string", "null"], "minLength": 2, "writeOnly": True,
                                  "description": "At least 8 UTF-8 bytes. Required on create outside setup. Omit on replacement to keep the current password."}
-        create_input = define(prefix + "Create", _object({**plain, **extra}, list(plain), closed=False))
-        replace_input = create_input
-        create_body = replace_body = _json(create_input)
+        if path not in projected:
+            create_input = define(prefix + "Create", _object({**plain, **extra}, list(plain), closed=False))
+            replace_input = create_input
+            create_body = replace_body = _json(create_input)
         if uploads:
             replace_input = define(prefix + "Replace", {
                 **_object({**stored, **extra}, list(plain), closed=False),
@@ -523,27 +566,29 @@ def _render(api, projection):
             "rows": _array(row, maxItems=25), "labels": _array(_ref("LabelGroup"))}, ["page", "total", "rows"])),
             ["400"], entity, params=query["window"])
         builtin("detail", ok("The current row.", row, **{"X-Semaprax-Row": _header(
-            _ref("Hex64"), "Digest of the stored row for X-Semaprax-If-Row.")}), ["404"], entity)
-        location = {"Location": _header({"type": "string"}, "Path of the new row.")}
-        creating = ["400-input", "409-ticket", "413", "428", "507"]
-        builtin("create", ok("The new row.", row, **location), creating, entity,
-                params=[ticket(bool(uploads))], body=create_body)
-        builtin("create_once", ok("The new row.", row, **location), creating, entity,
-                params=[ticket(True)], body=create_body)
-        builtin("create_status", ok("Whether this ticket has committed. false is only a snapshot.",
-                                    _object({"committed": {"type": "boolean"}})),
-                ["409-ticket", "428"], entity, params=[ticket(True)],
-                security=cookies(True, True))  # the ticket is bound to the seed cookie
-        changing = ["400-input", "404", "409", "428"]
-        builtin("update", ok("The updated row.", row), changing + ["413"] + (["507"] if uploads else []),
-                entity, params=[guard(False)], body=replace_body)
-        builtin("delete", ok("Deleted."), changing, entity, params=[guard(False)])
-        groups = incoming[path]
-        builtin("links", ok("Readable incoming links, one group per referencing field.",
-                            _array(_ref("LinkGroup"), minItems=groups, maxItems=groups)),
-                ["400", "404"], entity,
-                params=[_param("limit", "query", {"type": "integer", "minimum": 0, "maximum": 25})])
-        builtin("history", ok("Changes to this row.", _array(_ref("AuditEntry"))), ["404"], entity)
+            _ref("Hex64"), "Opaque row digest for X-Semaprax-If-Row." if path in projected
+            else "Digest of the stored row for X-Semaprax-If-Row.")}), ["404"], entity)
+        if path not in projected:
+            location = {"Location": _header({"type": "string"}, "Path of the new row.")}
+            creating = ["400-input", "409-ticket", "413", "428", "507"]
+            builtin("create", ok("The new row.", row, **location), creating, entity,
+                    params=[ticket(bool(uploads))], body=create_body)
+            builtin("create_once", ok("The new row.", row, **location), creating, entity,
+                    params=[ticket(True)], body=create_body)
+            builtin("create_status", ok("Whether this ticket has committed. false is only a snapshot.",
+                                        _object({"committed": {"type": "boolean"}})),
+                    ["409-ticket", "428"], entity, params=[ticket(True)],
+                    security=cookies(True, True))  # the ticket is bound to the seed cookie
+            changing = ["400-input", "404", "409", "428"]
+            builtin("update", ok("The updated row.", row), changing + ["413"] + (["507"] if uploads else []),
+                    entity, params=[guard(False)], body=replace_body)
+            builtin("delete", ok("Deleted."), changing, entity, params=[guard(False)])
+            groups = incoming[path]
+            builtin("links", ok("Readable incoming links, one group per referencing field.",
+                                _array(_ref("LinkGroup"), minItems=groups, maxItems=groups)),
+                    ["400", "404"], entity,
+                    params=[_param("limit", "query", {"type": "integer", "minimum": 0, "maximum": 25})])
+            builtin("history", ok("Changes to this row.", _array(_ref("AuditEntry"))), ["404"], entity)
 
         def action_inputs(verb, fields):
             _need(not is_account, "account actions are not served")
@@ -578,7 +623,7 @@ def _render(api, projection):
                     description="X-Semaprax-Row from the reviewed detail response. Mandatory under --require-row-guards.")]
                 body = _json(action_inputs(handler["action"], handler["inputs"]))
             operation = add("handler", f"{path}.handlers.{handler['id']}", handler["method"], handler["path"],
-                            200, success, errors, params, body, session=handler["access"] == "signed-in",
+                            200, success, errors, params, body, session=handler["access"] != "public",
                             entity=entity)
             operation["x-semaprax-access"]["caller"] = handler["access"]
             operation["x-semaprax-handler"] = {key: handler[key] for key in ("id", "handler", "action")}
@@ -621,7 +666,8 @@ def _render(api, projection):
         **cookie, "X-Semaprax-Create-Ticket": _header(
             _ref("CreateTicket"), "Present when X-Semaprax-Create-For was supplied.")}), ["400"],
         session=False, security=csrf_security,
-        params=[_param("X-Semaprax-Create-For", "header", {"type": "string", "enum": paths},
+        params=[_param("X-Semaprax-Create-For", "header",
+                       {"type": "string", "enum": [path for path in paths if path not in projected]},
                        description="Also issue a create ticket for this entity.")])
 
     if accounts:
@@ -690,6 +736,9 @@ def _render(api, projection):
         document["x-semaprax-handlers"] = [
             {key: handler[key] for key in ("id", "handler", "method", "path", "access", "action")}
             for handler in declared]
+    if projected:
+        document["x-semaprax-runtime-policy"] += PROJECTED_POLICY
+        document["x-semaprax-projected"] = projected
     return document
 
 

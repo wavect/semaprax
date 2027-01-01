@@ -54,7 +54,11 @@ origin explicitly. The document specifies a relative server URL.
 
 An app with `WebRoute` declarations publishes each handler at its own path
 and lists them all in `x-semaprax-handlers`. `x-semaprax-access.caller` is
-`public` or `signed-in`. A public operation has an empty `security` list
+`public`, `signed-in` or `projected`. The latter requires a session.
+`x-semaprax-projected` lists entities that return only published fields
+and IDs. They have no generic write, ticket, history or link operations.
+A declared action returns the published row. Its row guard cannot detect a
+change confined to private values. A public operation has an empty `security` list
 and takes no session header. A signed-in read needs the session cookie. A
 signed-in action also needs the CSRF cookie and token.
 

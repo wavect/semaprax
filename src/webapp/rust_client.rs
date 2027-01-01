@@ -155,7 +155,7 @@ pub(super) fn render(
             && model
                 .entities
                 .iter()
-                .filter(|e| !account(model, e) && !e.has_uploads())
+                .filter(|e| !account(model, e) && !e.has_uploads() && !e.projected())
                 .count()
                 > 1,
     };
@@ -318,7 +318,7 @@ impl Shared {
             out.push_str(
                 "macro_rules! __spx_writes { ($($field:ident $(.$copy:ident())?,)*) => {\n",
             );
-            out.push_str(WRITE_BEGIN);
+            write_begin(out);
             out.push_str("            $($field: self.row().$field $(.$copy())?,)*\n");
             out.push_str(WRITE_END);
             out.push_str("} }\npub(super) use __spx_writes;\n");
@@ -640,7 +640,13 @@ pub struct Row {
     }
     uploads::downloads(out, entity);
     routes::views(out, entity);
-    if !read_only {
+    // Published rows are not replacement drafts. Only declared actions write.
+    if !read_only && entity.projected() {
+        if !entity.action_inputs.is_empty() {
+            out.push_str(SNAPSHOTS);
+            actions(out, entity);
+        }
+    } else if !read_only {
         out.push_str(
             "#[derive(Clone, Debug, PartialEq, ::serde::Serialize)]\npub struct Fields {\n",
         );
@@ -653,11 +659,11 @@ pub struct Row {
         if entity.has_uploads() {
             uploads::writes(out, entity);
         } else {
-            out.push_str(if shared.writes {
-                "client::__spx_writes!("
+            if shared.writes {
+                out.push_str("client::__spx_writes!(");
             } else {
-                WRITE_BEGIN
-            });
+                write_begin(out);
+            }
             // Start a draft from the exact stored values. Synthetic id, computed
             // fields and rollups must never enter a replacement request.
             for stored in &entity.fields {
@@ -672,12 +678,16 @@ pub struct Row {
             out.push_str(if shared.writes { ");\n" } else { WRITE_END });
         }
         if !entity.action_inputs.is_empty() {
-            out.push_str("pub mod actions {\n");
-            for (verb, inputs) in &entity.action_inputs {
-                action(out, verb, inputs, routes::action(entity, verb));
-            }
-            out.push_str("}\n");
+            actions(out, entity);
         }
+    }
+    out.push_str("}\n");
+}
+
+fn actions(out: &mut String, entity: &Entity) {
+    out.push_str("pub mod actions {\n");
+    for (verb, inputs) in &entity.action_inputs {
+        action(out, verb, inputs, routes::action(entity, verb));
     }
     out.push_str("}\n");
 }
@@ -706,7 +716,10 @@ pub fn replace(id: i64, fields: &Fields) -> Result<client::Request<Row>, client:
 pub fn delete(id: i64) -> Result<client::Request<()>, client::Error> {
     client::delete(PATH, id)
 }
-pub fn snapshot(id: i64, status: u16, body: &[u8], row_header: Option<&str>)
+"#;
+
+// A projected entity with actions needs the row guard, but none of the writes.
+const SNAPSHOTS: &str = r#"pub fn snapshot(id: i64, status: u16, body: &[u8], row_header: Option<&str>)
     -> Result<client::Snapshot<Row>, client::Error>
 {
     client::snapshot(get(id)?, status, body, row_header)
@@ -722,10 +735,18 @@ pub async fn snapshot_with_async<E>(
 ) -> Result<client::Snapshot<Row>, client::SendError<E>> {
     client::snapshot_with_async(get(id)?, send).await
 }
-impl client::Snapshot<Row> {
+"#;
+
+const DRAFT_BEGIN: &str = r#"impl client::Snapshot<Row> {
     pub fn fields(&self) -> Fields {
         Fields {
 "#;
+
+fn write_begin(out: &mut String) {
+    out.push_str(WRITE_BEGIN);
+    out.push_str(SNAPSHOTS);
+    out.push_str(DRAFT_BEGIN);
+}
 
 const WRITE_END: &str = r#"        }
     }

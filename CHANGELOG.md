@@ -1,3 +1,10 @@
+## Private Web application rows
+
+- Use a [projected view](docs/WEBAPP-ROUTES-V1.md#keep-stored-fields-on-the-server)
+  to publish selected values across the browser, API and generated clients.
+  Stored fields stay on the server and only declared actions can change
+  an existing row (#4131).
+
 ## External identity
 
 - [Verify a signed token](docs/AUTHENTICATION-HOST-V1.md#verify-an-external-identity-before-dispatch)

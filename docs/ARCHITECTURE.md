@@ -5030,6 +5030,12 @@ Read-only commands live in focused modules such as
 and resolves their handler IDs against classified views and actions after
 default policies bind. The generated schema, graph, API inventory and Rust
 client consume that model. The server owns caller and row authorization.
+For [projected reads](WEBAPP-ROUTES-V1.md#keep-stored-fields-on-the-server),
+`webapp/publication.rs` retains the executable model in a server-only module
+and builds a client inventory from the declared result fields and action
+inputs. The translator tracks helper dependencies separately. The server
+checks the deployment digest before storage access and applies the read
+policy before projecting a row for filtering, rendering or transmission.
 
 `src/webapp/runtime/server.mjs` publishes one atomic `state.json` snapshot
 containing DB rows, authentication state and audit entries; the legacy files

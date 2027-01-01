@@ -29,6 +29,7 @@ mod api_contract;
 mod emit;
 mod model;
 mod output;
+mod publication;
 mod rust_client;
 mod translate;
 
@@ -50,6 +51,7 @@ pub const RUNTIME_FILES: [(&str, &str); 7] = [
 struct Features {
     uploads: bool,
     live: bool,
+    projected: bool,
 }
 
 impl Features {
@@ -57,6 +59,7 @@ impl Features {
         Self {
             uploads: model.has_uploads(),
             live: model.has_live(),
+            projected: model.server_module.is_some(),
         }
     }
 
@@ -253,12 +256,13 @@ fn pinned_schema(
     digest: &str,
     options: &ProjectionOptions,
 ) -> (String, Counts, String) {
-    let (body, counts) = emit::schema(model, module, &options.title(module));
-    let pin = projection_digest(
-        digest,
-        &body,
-        &Features::new(model).runtime().collect::<Vec<_>>(),
-    );
+    let (body, mut counts) = emit::schema(model, module, &options.title(module));
+    let mut runtime: Vec<(&str, &str)> = Features::new(model).runtime().collect();
+    if let Some((server, full_counts)) = &model.server_module {
+        runtime.push(("model.mjs", server.as_str()));
+        counts = *full_counts;
+    }
+    let pin = projection_digest(digest, &body, &runtime);
     (body, counts, pin)
 }
 
@@ -300,6 +304,9 @@ pub fn generate_with_options(
                 .runtime()
                 .map(|(name, text)| (name.to_owned(), text.to_owned())),
         );
+        if let Some((server, _)) = &model.server_module {
+            files.push(("model.mjs".to_owned(), server.clone()));
+        }
         Ok(Projection {
             features: Features::new(&model),
             files,
@@ -519,9 +526,10 @@ fn project<T>(
     if !errors.is_empty() {
         return Err(errors);
     }
-    let model = model::build(&program, source)?;
+    let mut model = model::build(&program, source)?;
     let hash = Sha256::digest(source.as_bytes());
     let digest = format!("sha256:{}", crate::digest_hex::encode_bytes(&hash[..]));
+    publication::split(&mut model, &program.module, &digest);
     let result = render(model, &program, &digest)?;
     patch::validate_source_unchanged(&canonical_source_path, &snapshot)?;
     Ok(result)

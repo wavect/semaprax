@@ -83,6 +83,9 @@ fn entity(e: &Entity) -> Value {
         "read_policy": e.can_read.is_some(),
         "write_policy": e.can_write.is_some(),
     });
+    if e.projected() {
+        value["projected"] = Value::Bool(true);
+    }
     if !e.routes.is_empty() {
         value["handlers"] = Value::Array(handlers(e));
     }

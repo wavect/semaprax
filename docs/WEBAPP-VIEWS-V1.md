@@ -112,7 +112,9 @@ change against current data, including constraints the form cannot check.
 
 ## Data, permissions and failure
 
-The browser evaluates views on readable rows. The presentation record has
+For an ordinary view the browser evaluates the view on readable rows.
+To publish only the view, use a [projected route](WEBAPP-ROUTES-V1.md#keep-stored-fields-on-the-server).
+The rest of this section describes ordinary views. The presentation record has
 no collection, storage schema, migration, form field or CSV columns.
 Changing only presentation does not migrate stored rows. Use
 `semaprax webapp examples/webapp/workboard.spx --api` to inspect the data

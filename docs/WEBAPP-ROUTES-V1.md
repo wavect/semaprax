@@ -38,8 +38,54 @@ spellings and trailing slashes are outside the contract. Prefixes `/api`
 and `/assets` are reserved. Each method and path pair is unique. Each
 handler has at most one path. Once routes are declared, every action needs
 a route and the automatic action and guarded action URLs are disabled.
-Entity CRUD, sessions, and other built-in APIs retain their existing paths
-and permissions. Review those permissions separately when publishing a view.
+For ordinary views, entity CRUD and the other built-in APIs retain their
+existing permissions. Use a projected view to restrict the entire entity.
+
+## Keep stored fields on the server
+
+In the [ticket example](../platform-tests/webapp-browser-v1/projected.spx),
+the author publishes the subject as a title, status as a badge and whether
+the customer code matched as a highlight. A reader learns all three facts.
+The code itself, internal notes and severity score stay on the server.
+
+```spx
+@id("projected.route.ticket")
+fn route_ticket() -> WebRoute
+{
+    WebRoute { handler: "projected.ticket.view_fn", method: "GET", path: "/tickets/{id}", access: "projected" }
+}
+```
+
+This GET declaration applies to **every read of Ticket**. Sign-in and an
+effective read policy are required. Setup cannot open these rows. The
+declared path returns just the view. Detail, collections and successful
+actions include the row ID too. Filtering, sorting, text search, labels
+and CSV use the published fields. The dashboard counts readable tickets.
+Row IDs, counts, action outcomes and changes in visibility can all reveal
+information. Review those disclosures alongside the view expressions.
+The audit feed excludes ticket entries, including earlier changes. Gaps in
+sequence numbers can still indicate activity.
+
+A projected entity has no generic create, replace, delete, ticket issuance,
+history or links. Use a separately declared signed-in action with a write
+policy. The server checks permissions again after reading input, verifies
+the proposed row remains readable and evaluates its view before committing.
+The browser offers actions to readers without predicting authorization.
+Row guards cover the ID and **published values only**. A concurrent change
+to a private field can leave a guard valid. Check any private precondition
+inside the action. The example uses an existing store with two seeded rows.
+It does not provide an intake workflow.
+
+The compiler refuses projected accounts, references in either direction,
+computed columns, rollups, dashboards with custom summaries, live feeds,
+uploads and form or table customizations on the projected entity. Pairwise
+constraints are unsupported throughout an app with projections. Keep the
+site directory private and serve it with its generated Node server. The
+private `model.mjs` participates in the deployment digest and is never a
+static route. Keep source, developer graphs, backups and logs private too.
+Treat helpers shared with ordinary entities as public code. Use
+`--require-projection` to reject clients that omit deployment pins.
+A policy change cannot recall data a reader already downloaded.
 
 ## Access and failure behavior
 
@@ -86,6 +132,8 @@ p=platform-tests/webapp-browser-v1
 "$SPX" webapp "$p/routes.spx" -o "$WORK/site"
 python3 "$p/routes.py" "$SPX" "$WORK"
 node "$p/routes.mjs" "$WORK/site"
+python3 "$p/projected.py" "$SPX" "$WORK/publication"
+node "$p/projected.mjs" "$WORK/publication/site" "$WORK/publication/open"
 ```
 
 Use a fresh scratch directory and the browser harness's Playwright

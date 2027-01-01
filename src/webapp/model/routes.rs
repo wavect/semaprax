@@ -9,7 +9,7 @@ const RECORD: &str = "WebRoute";
 const PREFIX: &str = "route_";
 const FIELDS: [&str; 4] = ["handler", "method", "path", "access"];
 
-const HELP: &str = "use `record WebRoute { handler: string, method: string, path: string, access: string }` and a pure zero-argument route_<name> function with its own @id, returning a direct WebRoute literal of string constants: handler is the explicit @id of an <entity>_view (GET) or <entity>_action_<verb> (POST), path is like /catalog/{id}, access is public (GET only) or signed-in; once any route is declared, every action needs exactly one";
+const HELP: &str = "use `record WebRoute { handler: string, method: string, path: string, access: string }` and a pure zero-argument route_<name> function with its own @id, returning a direct WebRoute literal of string constants: handler is the explicit @id of an <entity>_view (GET) or <entity>_action_<verb> (POST), path is like /catalog/{id}, access is public or projected (GET only), or signed-in; once any route is declared, every action needs exactly one";
 
 /// One checked `route_<name>` literal, before its handler is resolved.
 pub(super) struct Declaration<'p> {
@@ -134,9 +134,9 @@ fn declaration(function: &Function) -> Result<Declaration<'_>, Vec<Diagnostic>> 
         return Err(invalid("method must be GET or POST"));
     }
     match (route.access, route.method) {
-        ("signed-in", _) | ("public", "GET") => {}
-        ("public", _) => return Err(invalid("a POST route must be signed-in")),
-        _ => return Err(invalid("access must be public or signed-in")),
+        ("signed-in", _) | ("public" | "projected", "GET") => {}
+        ("public" | "projected", _) => return Err(invalid("a POST route must be signed-in")),
+        _ => return Err(invalid("access must be public, projected or signed-in")),
     }
     path(route.path).map_err(invalid)?;
     Ok(route)
@@ -175,6 +175,47 @@ fn path(path: &str) -> Result<(), &'static str> {
 /// function, even if an entity named `Route` would own its prefix.
 pub(super) fn declares(routes: &[Declaration], function: &Function) -> bool {
     routes.iter().any(|r| std::ptr::eq(r.function, function))
+}
+
+/// Select the correct helper closure before translating any entity functions.
+/// Binding below still validates the identities, methods and handler types.
+pub(super) fn projects(routes: &[Declaration], function: &Function) -> bool {
+    routes
+        .iter()
+        .any(|r| r.access == "projected" && r.handler == function.stable_id.as_str())
+}
+
+fn check_publication(entity: &Entity, entities: &[Entity]) -> Result<(), &'static str> {
+    if entity.can_read.is_none() || (!entity.actions.is_empty() && entity.can_write.is_none()) {
+        return Err(
+            "a projected view requires a read policy and its actions require a write policy",
+        );
+    }
+    if entity.has_uploads()
+        || entity.live.is_some()
+        || entity.dashboard.is_some()
+        || !entity.form.is_empty()
+        || !entity.table.is_empty()
+        || !entity.defaults.is_empty()
+        || !entity.controls.is_empty()
+        || !entity.hints.is_empty()
+        || !entity.rule_messages.is_empty()
+        || !entity.computed.is_empty()
+        || !entity.rollups.is_empty()
+    {
+        return Err("a projected entity supports a single view without forms, tables, computed fields, summaries, uploads or live updates");
+    }
+    if entity.fields.iter().any(|f| f.reference.is_some())
+        || entities.iter().any(|e| {
+            !e.constraints.is_empty()
+                || e.fields
+                    .iter()
+                    .any(|f| f.reference.as_ref() == Some(&entity.path))
+        })
+    {
+        return Err("remove references to or from the projected entity and pairwise constraints in this application");
+    }
+    Ok(())
 }
 
 /// The custom path of an action, for the plain-text listing.
@@ -238,13 +279,19 @@ pub(super) fn bind(
             invalid("account entities cannot have custom routes");
             continue;
         }
-        if route.access == "signed-in" && account.is_none() {
+        if route.access != "public" && account.is_none() {
             invalid("signed-in access needs an `<entity>_account` function");
             continue;
         }
         if route.access == "public" && reads_account[*index] {
             invalid("public access needs a read policy that does not take `me` or `my_<field>`");
             continue;
+        }
+        if route.access == "projected" {
+            if let Err(reason) = check_publication(&entities[*index], entities) {
+                invalid(reason);
+                continue;
+            }
         }
         if !routed.insert(handler.name.as_str()) {
             invalid("another route already serves this handler");

@@ -26,6 +26,16 @@ Read-write modules only
   client::Snapshot<Row> has row(), fields(), replace(&Fields)? and delete()? for guarded writes.
 ";
 
+const PROJECTED: &str = "\
+Projected modules
+  Rows carry only the Published fields. No Fields, create, replace, delete or tickets.
+";
+
+// A line continuation here would strip the indentation.
+const PROJECTED_ACTIONS: &str = "  With actions: snapshot(id, status, body, row_header)? or snapshot_with(id, send)? or snapshot_with_async(id, send).await?
+  The resulting client::Snapshot<Row> has row() and guards listed actions only.
+";
+
 fn fields(out: &mut String, group: &str, members: &[Field]) {
     write!(out, "  {group} {{").unwrap();
     for (i, field) in members.iter().enumerate() {
@@ -77,10 +87,12 @@ pub(in crate::webapp) fn session_reference(
 fn render(model: &Model, module: &str, digest: &str, reads_only: bool, sessions: bool) -> String {
     let extra = if sessions { " --sessions" } else { "" };
     let flag = if reads_only { " --read-only" } else { "" };
-    let stored = if reads_only {
-        "Stored"
-    } else {
-        "Fields (or Stored)"
+    let projected = model.entities.iter().any(Entity::projected);
+    let stored = match (reads_only, projected) {
+        (true, false) => "Stored",
+        (true, true) => "Stored (or Published)",
+        (false, false) => "Fields (or Stored)",
+        (false, true) => "Fields (or Stored or Published)",
     };
     let mut out = format!("Rust API {module} {digest}\nReference only. Generate code with --rust-client{flag}{extra}. The server checks access.\nRow = id:i64 + {stored}{READS}");
     if sessions {
@@ -110,8 +122,24 @@ fn render(model: &Model, module: &str, digest: &str, reads_only: bool, sessions:
     if !reads_only {
         out.push_str("  client::csrf() -> client::CsrfToken   GET /api/session/csrf. Keep the seed cookie and send token.header() on mutations.\n");
     }
-    if !reads_only && model.entities.iter().any(|e| !account(model, e)) {
+    if !reads_only
+        && model
+            .entities
+            .iter()
+            .any(|e| !account(model, e) && !e.projected())
+    {
         out.push_str(WRITES);
+    }
+    if projected {
+        out.push_str(PROJECTED);
+        if !reads_only
+            && model
+                .entities
+                .iter()
+                .any(|e| e.projected() && !e.action_inputs.is_empty())
+        {
+            out.push_str(PROJECTED_ACTIONS);
+        }
     }
     if !reads_only
         && model
@@ -133,7 +161,12 @@ fn render(model: &Model, module: &str, digest: &str, reads_only: bool, sessions:
     }
     for e in &model.entities {
         let read_only = reads_only || account(model, e);
-        let mode = if read_only { "read-only" } else { "read-write" };
+        let mode = match (e.projected(), read_only) {
+            (true, false) if !e.action_inputs.is_empty() => "projected, actions only",
+            (true, _) => "projected, read-only",
+            (false, true) => "read-only",
+            (false, false) => "read-write",
+        };
         let name = ident(&e.path);
         write!(out, "mod {name} [{mode}]").unwrap();
         if name != e.path {
@@ -142,7 +175,13 @@ fn render(model: &Model, module: &str, digest: &str, reads_only: bool, sessions:
         out.push('\n');
         fields(
             &mut out,
-            if read_only { "Stored" } else { "Fields" },
+            if e.projected() {
+                "Published"
+            } else if read_only {
+                "Stored"
+            } else {
+                "Fields"
+            },
             &e.fields,
         );
         if !e.computed_fields.is_empty() {

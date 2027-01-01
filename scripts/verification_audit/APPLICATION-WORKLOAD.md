@@ -59,3 +59,18 @@ Canonical formatting converged. The invalid program produced SPX-T103
 and the stale edit produced SPX-G409. The harness distinguished the
 wrong value, signal exit, timeout and unmeasured target in one run.
 These single observations include process startup.
+
+## First-party input for downstream accounting
+
+The [local run record](pipeline-macos.json) uses the bundled pipeline at
+`2727c64424452bb59cd35c727fd966d653e2634b`. The development compiler
+`c8b56e201844` was built before the final source custody refresh. On macOS
+arm64 the interpreter, native executable and Node WebAssembly all returned
+262668. The interpreter took 118.68 ms, the native build and run 727.64 ms,
+the Wasm build 139.47 ms and Node execution 69.47 ms. These are single
+observations with process startup. All twelve measured cases passed and
+the unavailable control remained unmeasured.
+
+This project contributes two first-party source files and **zero independent
+consumers**. The revision is a local assertion. Use the exact source,
+compiler, library and Node digests in the record to identify this run.

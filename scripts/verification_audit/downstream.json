@@ -1,0 +1,67 @@
+{
+  "schema": "semaprax.downstream-corpus.v1",
+  "refresh_owner": null,
+  "retention_days": null,
+  "entries": [
+    {
+      "id": "base64url",
+      "origin": "first-party",
+      "consent": {
+        "status": "first-party"
+      },
+      "maintainer": "wavect",
+      "domain": "text-encoding",
+      "license": "Apache-2.0",
+      "revision": null,
+      "inclusion": "manifest-and-declared-sources",
+      "targets": [
+        "interpreter",
+        "native",
+        "wasm"
+      ],
+      "expected": 0,
+      "expected_failures": [],
+      "locks": [],
+      "files": {
+        "first-party": [
+          "sha256:c2fa6a5a57eb7f37fa2e9319f9ee358390d477bfcfea0c980c2babff8072c1a3",
+          "sha256:c046ee646bf913d57129572c9c88232c5c6a2c14917f653077babde60be01340",
+          "sha256:3b2450b4084f7cf4ab8f6a2c983db38c0e0474193bc851e4aa6769fc6bf1a9df",
+          "sha256:f6dc54a497b4ead6d8000704e4b9d88e1f3d0f37371261e64f6872609b8d9d77"
+        ],
+        "fixture": [
+          "sha256:20bc4b94cde272a9b47ec6867f39398094ed7b5c63b185714c747b3a65897d36"
+        ]
+      }
+    },
+    {
+      "id": "first-party bundled collection pipeline",
+      "origin": "first-party",
+      "consent": {
+        "status": "first-party"
+      },
+      "maintainer": "wavect",
+      "domain": "collections",
+      "license": "Apache-2.0",
+      "revision": "2727c64424452bb59cd35c727fd966d653e2634b",
+      "inclusion": "manifest-and-declared-sources",
+      "targets": [
+        "interpreter",
+        "native",
+        "wasm"
+      ],
+      "expected": 262668,
+      "expected_failures": [],
+      "locks": [],
+      "files": {
+        "first-party": [
+          "sha256:9a0ae6f975bebe4566babb7fac765433d75d7a041d59ef33dfcbe14f4b69424c",
+          "sha256:54f6428037aff01dfb21a3536433f8187c55ad5514824e31b4d69a1811b1d4d2"
+        ],
+        "fixture": [
+          "sha256:ebdd3a65a9685beb546937a3ff39a9861e928b5ac2b4f44140d4a4e54256e57d"
+        ]
+      }
+    }
+  ]
+}

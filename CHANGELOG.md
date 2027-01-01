@@ -1,3 +1,9 @@
+## Browser agents
+
+- Exchange [typed ticket updates](examples/agent-mailbox/README.md) between
+  workers in two tabs using generated Web bindings, explicit endpoint grants,
+  per-recipient limits, cancellation and offline replay (#4121).
+
 ## Locked extensions
 
 - [Review and select pure hooks](docs/PACKAGE-PUBLISH-V1.md#select-extensions-from-a-locked-project)

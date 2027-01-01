@@ -1754,6 +1754,11 @@ host; no source operation or generated backend authority is added. See
 and binds the exact module, entry and scope. `authentication/broker/lease`
 ties a one-use approval to a particular broker and host-held sink.
 The authorizer supplies the decision. Only the sink holds the credential.
+`authentication/identity/verifier` accepts a host-selected external issuer,
+current key generation and time. Only verified issuer, subject and
+audience reach `authentication/identity/policy`. Its retained, pure
+application function must return true before the host handler runs.
+External tokens create no local session.
 `job_runtime` owns single-job checkpoint persistence and host-driven execution;
 `job_fixture` owns lifecycle decisions and `job_evidence` owns replay validation.
 Payload admission uses a supplied compiled schema; handler implementation and

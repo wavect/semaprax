@@ -3,6 +3,7 @@ use zeroize::Zeroizing;
 
 pub mod audit;
 pub mod broker;
+pub mod identity;
 pub mod password;
 pub mod service;
 pub mod session;

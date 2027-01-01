@@ -715,7 +715,7 @@ fn base64url_encode(input: &[u8], output: &mut String) -> Result<(), AuthError> 
     Ok(())
 }
 
-fn base64url_decode(input: &str) -> Result<Vec<u8>, AuthError> {
+pub(super) fn base64url_decode(input: &str) -> Result<Vec<u8>, AuthError> {
     if input.is_empty() || input.len() > MAX_TOKEN_BYTES || input.len() % 4 == 1 {
         return Err(AuthError::InvalidCredential);
     }

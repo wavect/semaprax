@@ -1,3 +1,10 @@
+## External identity
+
+- [Verify a signed token](docs/AUTHENTICATION-HOST-V1.md#verify-an-external-identity-before-dispatch)
+  against an explicit issuer, audience, type and Ed25519 key snapshot.
+  A checked SEMAPRAX policy decides whether the Rust host may dispatch
+  the request (#4056).
+
 ## Credential approvals
 
 - A checked application can [request one credential use](docs/AUTHENTICATION-HOST-V1.md#approve-one-credential-use)

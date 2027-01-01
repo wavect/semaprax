@@ -89,6 +89,93 @@ transport details and provider errors out of logs and replies. The browser
 has no broker. No implicit environment, keychain, filesystem or network
 lookup occurs.
 
+## Verify an external identity before dispatch
+
+Use `authentication::identity` when a Rust host accepts a signed identity
+token from a configured external issuer. The host chooses the issuer,
+audience, purpose-specific token type and public keys independently of the
+request. The verifier performs no discovery or network requests. Acquiring
+the trusted configuration and authenticating its updates are separate host
+responsibilities. This flow creates no SEMAPRAX session.
+
+The [checked application policy](../tests/interpreter_v1/external_identity.rs)
+receives only the verified issuer, subject and audience. Compile a pure
+function with an explicit ID and exactly these parameters, in order.
+
+```spx
+@id("app.support.allow")
+fn allow(issuer: string, subject: string, audience: string) -> bool
+{
+    issuer == "https://id.example" && subject == "alice" && audience == "support"
+}
+```
+
+A host can retain this policy and a key snapshot across requests. In this
+sketch `trusted` comes from the operator, `current_generation` comes from
+the active configuration and `now` is trusted Unix time in seconds.
+
+```rust
+use semaprax::authentication::identity::{RequestPolicy, Verifier};
+
+let verifier = Verifier::new(
+    "https://id.example", "support", "semaprax-id+jwt",
+    trusted.generation, trusted.valid_until, &trusted.keys,
+)?;
+let policy = RequestPolicy::compile(source, "app.support.allow")?;
+policy.handle(&verifier, bearer, current_generation, now, |claims| {
+    serve_for(claims.issuer(), claims.subject())
+})?;
+```
+
+Use `handle` at each request boundary. A verified identity still needs
+application authorization. The handler runs only on a checked `true`
+result. A failed contract or exhausted 10,000-step policy budget returns
+`Denied`. The standalone policy module is limited to 64 KiB. Bind the
+issuer and subject together when looking up an account.
+
+### Accepted token profile
+
+The verifier applies [JWT best practices](https://www.rfc-editor.org/rfc/rfc8725.html#section-3)
+to a narrow compact JWS profile. It uses the fully specified
+[Ed25519 algorithm identifier](https://www.rfc-editor.org/rfc/rfc9864.html)
+and the existing `ed25519-dalek` strict verifier on the original signing
+input. The payload is decoded only after signature verification.
+
+- A token occupies at most 1,536 bytes in three canonical unpadded base64url
+  segments of at most 768 encoded bytes each. Header and payload must be
+  UTF-8 JSON objects. Unknown and duplicate fields are refused.
+- The header contains exactly `alg`, `typ` and `kid`. Require `Ed25519`
+  and the configured type. Key IDs and types are 1 to 64 visible ASCII
+  bytes excluding double quote and backslash. A key ID only selects a
+  preconfigured public key.
+- The payload requires `iss`, `sub`, `aud`, `iat` and `exp`. Optional
+  `nbf` must be present as an integer if supplied. Times are unsigned
+  integers. Issuer and audience must match exactly. Each label is a single
+  string of 1 to 256 UTF-8 bytes without control characters. Array audiences,
+  extra claims and alternative algorithms are outside this profile.
+- Accept from the later of issue time and not-before time, inclusive, until
+  expiry, exclusive. There is no clock leeway. Follow
+  [RFC 7519](https://www.rfc-editor.org/rfc/rfc7519.html#section-4.1)
+  for claim meanings.
+
+### Replace a key snapshot
+
+Install 1 to 16 distinct keys with unique IDs. Publish a new immutable
+snapshot and advance the nonzero current generation together for each
+change. During planned rotation the next snapshot can contain both keys.
+Remove the old key in a subsequent generation. Capture the active
+configuration for each dispatch. A generation mismatch or a tick at or
+after the snapshot deadline returns `Stale` before reading the token.
+
+The verifier cannot detect stale host inputs or track individual token
+replay and revocation. Keep credentials, raw errors and verified claims
+out of logs. Token failures return `Invalid` without identifying the
+failed check. This is a local Rust embedding with an interpreted policy.
+The [Node fixture producer](../tests/interpreter_v1/external_identity.mjs)
+generates independent signatures offline with disposable keys. Tests use
+the saved public vectors. No provider credentials or live identity service
+are needed.
+
 ## Signed session service
 
 `authentication::session` provides a host-owned session flow with explicit

@@ -32,6 +32,8 @@ mod binding_slots;
 mod call_trace;
 #[path = "interpreter_v1/copy_records.rs"]
 mod copy_records;
+#[path = "interpreter_v1/external_identity.rs"]
+mod external_identity;
 #[path = "interpreter_v1/failure_site.rs"]
 mod failure_site;
 #[path = "interpreter_v1/provided_text.rs"]

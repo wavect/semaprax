@@ -1374,11 +1374,12 @@ fn emit_byte_exports_profile(
         });
     let uses_str_ops = program_uses_str_ops(program);
     let text_helper_count = if uses_str_ops { 2_u32 } else { 0 };
+    // A command reserves six pages even when the linked text pool is empty.
+    // Its literals must follow both private transcript staging pages.
+    let command_text = has_owned_utf8 && command_io.is_some();
     let mut owned_utf8_literals = OwnedUtf8Literals {
         static_pool: static_utf8,
-        base: command_io
-            .filter(|plan| static_utf8 || plan.is_environment_command())
-            .map(|_| 393_216),
+        base: command_text.then_some(393_216),
         ..Default::default()
     };
     if (plans.is_empty() && command_io.is_none() && owned_plans.is_empty())
@@ -1848,18 +1849,17 @@ fn emit_byte_exports_profile(
 
     let mut memory = Vec::new();
     write_u32(&mut memory, 1);
-    let base_memory_pages =
-        if has_owned_utf8 && (environment_io || static_utf8 && command_io.is_some()) {
-            7
-        } else if has_owned_utf8 {
-            4
-        } else if command_io.is_some() {
-            6
-        } else if host_output {
-            super::host_output::MEMORY_PAGES
-        } else {
-            super::data_exports::FIXED_MEMORY_PAGES
-        };
+    let base_memory_pages = if command_text {
+        7
+    } else if has_owned_utf8 {
+        4
+    } else if command_io.is_some() {
+        6
+    } else if host_output {
+        super::host_output::MEMORY_PAGES
+    } else {
+        super::data_exports::FIXED_MEMORY_PAGES
+    };
     let memory_pages = declared.map_or(base_memory_pages, super::declared_io::Image::pages);
     // The list heap of a test follows its other memory and grows.
     let list_heap = declared

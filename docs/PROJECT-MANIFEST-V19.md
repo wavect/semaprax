@@ -73,16 +73,15 @@ filesystem durability claim. The authoritative rename contract is the
 
 Use `std.fs.list-checked` to skip an ordinary unavailable directory and
 continue with another path. The function takes an owned `Path` and a byte
-limit, uses `fs.read` and returns a `Listing` record. Import both
-`std.path.value.path` and `std.fs.listing` as types. Use `match own` to take
-the flag and owned `data: Bytes` together. The [discovery example](../tests/project/standard_library/filesystem_v3_sources/list.spx)
+limit, uses `fs.read` and returns `Option<Bytes>`. Import the type
+`std.path.value.path` directly. Use `match own` to consume the result. The [discovery example](../tests/project/standard_library/filesystem_v3_sources/list.spx)
 visits three directories in order.
 
 | Result | Meaning |
 | --- | --- |
-| `available = false`, zero bytes | The provider positively classified an unavailable entry within its scope. |
-| `available = true`, zero bytes | The directory exists and is empty. |
-| `available = true`, nonempty data | Immediate names in unsigned byte order, each terminated by NUL. |
+| `None` | The provider positively classified an unavailable entry within its scope. |
+| `Some` with zero bytes | The directory exists and is empty. |
+| `Some` with nonempty data | Immediate names in unsigned byte order, each terminated by NUL. |
 | Filesystem failure | The command stops. No later directory is visited. |
 
 The primitive `file_list_checked(path, length, max)` returns owned bytes.
@@ -93,7 +92,7 @@ before validation or provider dispatch. The provider receives the original
 limit, including zero. The one-byte result `[0]` encodes absence. An ordinary
 listing cannot encode a nameless entry, so a provider returning those bytes
 as a successful listing fails validation. The library consumes the marker
-before returning a record. The graph records this distinction
+before returning `None`. The graph records this distinction
 in `filesystem.checked_list`. The existing `file_list` still stops on errors.
 
 ### Providers and policy
@@ -108,6 +107,11 @@ output or unknown code fails with I/O status 5. Status zero supplies a
 canonical listing, subject to the usual ownership and capacity checks.
 All seven ordinary filesystem status codes remain failures, even code 2
 from a provider unable to classify the missing entry.
+
+The Core Wasm command reserves six pages for input, output and staging.
+When the linked code needs the UTF-8 literal pool, the module reserves a
+seventh page at byte offset 393216, even if the pool is empty. Resetting
+either output stream leaves the pool intact.
 
 On Unix, the scoped provider opens directories relative to held descriptors
 with link following disabled. A missing component can yield absence. After

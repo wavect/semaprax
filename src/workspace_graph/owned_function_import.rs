@@ -11,6 +11,13 @@ pub(super) fn admitted_with_layout(
     programs: &[Program],
     layout: &super::expected_projection::private_layout::LayoutClosure<'_>,
 ) -> bool {
+    if let Some(function) = target.function {
+        // The private layout owner index has no fact for a compiler generic
+        // result, so this exact signature is decided before it is consulted.
+        if owned_byte_outcome(&function.return_type) {
+            return outcome_signature(caller, target, function, authored, programs);
+        }
+    }
     match text_collections::admitted(caller, target, authored, programs, layout) {
         Ok(true) => return true,
         Err(()) => return false,
@@ -62,6 +69,49 @@ pub(super) fn admitted_with_layout(
                 || (matches!(parameter.mode, ParamMode::Own | ParamMode::Borrow)
                     && record(&parameter.ty))
         })
+}
+/// The two compiler outcomes an internal import may return while they own
+/// `Bytes`. This is a shape only; `outcome_signature` decides admission.
+pub(super) fn owned_byte_outcome(ty: &Type) -> bool {
+    matches!(ty, Type::Named { name, arguments }
+    if matches!(
+        (name.as_str(), arguments.as_slice()),
+        ("Option", [Type::Bytes]) | ("Result", [Type::Bytes, Type::I64])
+    ))
+}
+/// Admit an owned outcome result over Copy scalars, `own Bytes`, borrowed byte
+/// or text views, and directly imported byte records. The result owns its
+/// payload, so no borrowed parameter can escape through it.
+fn outcome_signature(
+    caller: &Program,
+    target: &AuthoredDeclaration<'_>,
+    function: &Function,
+    authored: &BTreeMap<&str, AuthoredDeclaration<'_>>,
+    programs: &[Program],
+) -> bool {
+    let Type::Named { name, .. } = &function.return_type else {
+        return false;
+    };
+    target.explicit
+        && function.explicit_id
+        && function.type_parameters.is_empty()
+        && function.yields.is_none()
+        && function.follows.is_none()
+        // An authored type of the same name is not the compiler outcome.
+        && resolve_type_id(target.module, name, programs).is_none()
+        && resolve_type_id(&caller.module, name, programs).is_none()
+        && function
+            .params
+            .iter()
+            .all(|parameter| match (parameter.mode, &parameter.ty) {
+                (ParamMode::Value, ty) => scalar(ty),
+                (ParamMode::Own, Type::Bytes)
+                | (ParamMode::Borrow, Type::Str | Type::SliceU8) => true,
+                (ParamMode::Own | ParamMode::Borrow, ty) => {
+                    record_slot(target.module, ty, caller, authored, programs)
+                }
+                _ => false,
+            })
 }
 pub(super) fn text_record_import(
     caller: &Program,

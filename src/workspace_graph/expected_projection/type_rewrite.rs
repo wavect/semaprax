@@ -29,6 +29,7 @@ pub(in crate::workspace_graph) fn runtime_cost_with_layout(
         || crate::map_ops::ast_collection(ty)
         || crate::vec_ops::ast_copy_vec(ty)
         || crate::prelude::ast_copy_outcome(ty)
+        || crate::workspace_graph::owned_function_import::owned_byte_outcome(ty)
     {
         return Ok(());
     }
@@ -90,6 +91,7 @@ pub(in crate::workspace_graph) fn rewrite_with_layout(
         || crate::map_ops::ast_collection(ty)
         || crate::vec_ops::ast_copy_vec(ty)
         || crate::prelude::ast_copy_outcome(ty)
+        || crate::workspace_graph::owned_function_import::owned_byte_outcome(ty)
     {
         return Ok(());
     }

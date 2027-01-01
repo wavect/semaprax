@@ -51,11 +51,17 @@ if (scenario === 'discovery') {
 if(!WebAssembly.validate(wasm))throw Error('invalid wasm');
 const result=await WebAssembly.instantiate(wasm,{env});instance=result.instance;
 if (scenario === 'discovery') {
+  // The bundled command selects the text pool after six command pages.
+  if (memory().length !== 7 * 65536) throw Error('command memory layout');
   for (const [mode,expected] of [[0,0],[1,6],[2,5],[3,5],[4,2],[5,4],[6,5],[7,4],[0,0]]) {
     seed();
     faultMode=mode;
     const value=instance.exports[symbol]();
     const status=instance.exports.__spx_filesystem_status_v3.value;
+    if (instance.exports.__spx_stdout_length_v1.value !== 0 ||
+        instance.exports.__spx_stderr_length_v1.value !== 0 ||
+        memory().subarray(131072,393216).some(byte => byte !== 0))
+      throw Error('unexpected command output or dirty staging memory');
     if (status!==expected || calls!==(mode===0||mode>=6?3:1) || owned.size!==0 ||
         (expected===0 && (value!==1 || instance.exports.__spx_data_status_v1.value!==0)))
       throw Error(JSON.stringify({mode,value,status,calls,owned:[...owned]}));

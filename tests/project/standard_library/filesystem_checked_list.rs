@@ -43,8 +43,20 @@ int main(void) {
 
 #[test]
 fn discovery_distinguishes_empty_from_absence_and_refuses_bad_providers() {
-    let manifest = compact_v3_package("list-checked", COMMAND);
+    // Resolve the checked wrapper from the bundled dependency. The physical
+    // case below also checks the same declaration as local Project source.
+    let manifest = super::filesystem::package("list-checked", COMMAND, true);
     let root = manifest.parent().unwrap();
+    let text = fs::read_to_string(&manifest)
+        .unwrap()
+        .replace("filesystem-io.v1", "filesystem-io.v3");
+    fs::write(&manifest, text).unwrap();
+    fs::write(
+        root.join("src/tests.spx"),
+        include_str!("filesystem_v3_sources/tests.spx"),
+    )
+    .unwrap();
+    assert!(!root.join("src/fs.spx").exists());
     let example = root.join("src/examples.spx");
     let source = include_str!("filesystem_v3_sources/list.spx");
     let parsed = semaprax::parse(source, &example).unwrap();

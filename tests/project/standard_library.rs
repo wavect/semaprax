@@ -47,6 +47,8 @@ mod environment;
 mod formatting;
 #[path = "standard_library/logging.rs"]
 mod logging;
+#[path = "standard_library/owned_byte_outcome_import.rs"]
+mod owned_byte_outcome_import;
 #[path = "standard_library/owned_vec_web.rs"]
 mod owned_vec_web;
 #[path = "standard_library/package_registry.rs"]

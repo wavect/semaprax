@@ -1,17 +1,16 @@
 module std.fs.examples;
 use type @id("std.path.value.path") from std.path.value as Path;
 use function @id("std.path.value.from-bytes") from std.path.value as path_from_bytes;
-use type @id("std.fs.listing") from std.fs as Listing;
 use function @id("std.fs.list-checked") from std.fs as list_checked;
 
 permit { fs.read }
 
 @id("std.fs.examples.visit")
-fn visit(name: u8, limit: usize) -> usize
+fn visit(name: u8, limit: usize) -> i64
     uses { fs.read }
 {
     let path = path_from_bytes(bytes_set(bytes_zeroed(1usize), 0usize, name));
-    match own list_checked(path, limit) { Listing { available, data } => { let view = bytes_as_slice(data); let size = byte_len(view); if !available { if size == 0usize { 1usize } else { 3usize } } else { if size == 0usize { 0usize } else { match byte_get(view, 0usize) { Option::Some { value } => if value == 255u8 && size == 2usize { 2usize } else { 3usize }, Option::None {} => 3usize, } } } }, }
+    match own list_checked(path, limit) { Option::None {} => 1, Option::Some { value: data } => { let view = bytes_as_slice(data); let size = byte_len(view); if size == 0usize { 0 } else { match byte_get(view, 0usize) { Option::Some { value } => if value == 255u8 && size == 2usize { 2 } else { 3 }, Option::None {} => 3, } } }, }
 }
 
 @id("std.fs.examples.discover")
@@ -21,7 +20,7 @@ fn discover() -> bool
     let missing = visit(109u8, 0usize);
     let empty = visit(101u8, 0usize);
     let populated = visit(100u8, 2usize);
-    missing == 1usize && empty == 0usize && populated == 2usize
+    missing == 1 && empty == 0 && populated == 2
 }
 
 @id("std.fs.examples.main")

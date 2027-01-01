@@ -4337,17 +4337,6 @@ variant WriteOutcome {
 }
 ```
 
-### `std.fs.listing`
-
-/ A checked listing distinguishes an unavailable entry from an empty directory.
-
-```semaprax
-record Listing {
-    available: bool,
-    data: Bytes,
-}
-```
-
 ### `std.fs.read`
 
 ```semaprax
@@ -4382,11 +4371,11 @@ fn list(path: own Path, max: usize) -> Reader
 
 ### `std.fs.list-checked`
 
-/ An unavailable entry has available = false and no data.
-/ Every successful listing has available = true, including an empty one.
+/ A missing, non-directory or unreadable entry in scope gives None.
+/ Some holds the canonical listing, including an empty one.
 
 ```semaprax
-fn list_checked(path: own Path, max: usize) -> Listing
+fn list_checked(path: own Path, max: usize) -> Option<Bytes>
     uses { fs.read }
     requires path_valid(path)
 ```

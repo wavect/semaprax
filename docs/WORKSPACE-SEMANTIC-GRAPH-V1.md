@@ -23,6 +23,24 @@ direct call to the published graph. [Editor module review](EDITOR-CALL-SITES-V1.
 reports the reference and resolved local invocations separately.
 Unmatched dependencies still produce `SPX-G173`.
 
+## Imported owned byte results
+
+An ordinary internal Project call can return `Option<Bytes>` or
+`Result<Bytes, i64>`. The function and any nominal byte record in its
+signature need explicit direct imports. Aliases change local spellings while
+the graph retains the provider and parameter identities. A provider can
+consume an owned `Path` and return its bytes on success. The caller can
+match the result with `match own` and take the payload exactly once.
+See the [directory discovery example](../tests/project/standard_library/filesystem_v3_sources/list.spx).
+
+Admission is limited to these compiler-owned result shapes, with ordinary
+scalar parameters, owned bytes, borrowed text or byte slices, or admitted
+byte records. A profile still checks the exact linked closure. This rule
+grants no public Web adapter or permission to return a borrowed view.
+The signature projection uses `None` or `Err { error: 0 }` as a temporary
+allocation-free body during analysis. Execution uses the authenticated
+provider implementation, with its own contracts and cleanup plan.
+
 ## Calls in class methods
 
 A class method that calls an imported function, in its body, `requires`, or

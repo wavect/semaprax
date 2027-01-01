@@ -7556,23 +7556,6 @@
           "requires": 0
         },
         {
-          "description": [
-            "/ A checked listing distinguishes an unavailable entry from an empty directory."
-          ],
-          "effects": [],
-          "ensures": 0,
-          "head": [
-            "record Listing {",
-            "    available: bool,",
-            "    data: Bytes,",
-            "}"
-          ],
-          "id": "std.fs.listing",
-          "kind": "record",
-          "name": "Listing",
-          "requires": 0
-        },
-        {
           "description": [],
           "effects": [
             "fs.read"
@@ -7638,15 +7621,15 @@
         },
         {
           "description": [
-            "/ An unavailable entry has available = false and no data.",
-            "/ Every successful listing has available = true, including an empty one."
+            "/ A missing, non-directory or unreadable entry in scope gives None.",
+            "/ Some holds the canonical listing, including an empty one."
           ],
           "effects": [
             "fs.read"
           ],
           "ensures": 0,
           "head": [
-            "fn list_checked(path: own Path, max: usize) -> Listing",
+            "fn list_checked(path: own Path, max: usize) -> Option<Bytes>",
             "    uses { fs.read }",
             "    requires path_valid(path)"
           ],

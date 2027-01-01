@@ -1,0 +1,452 @@
+//! Issue #4110: ordinary Project calls that return an owned `Option<Bytes>` or
+//! `Result<Bytes, i64>` across a module boundary.
+//!
+//! `consumer.store` consumes the bundled `std.path.value` Path and moves its
+//! storage into the outcome. `consumer.app` imports Path and both functions
+//! under other names and branches on the returned cases directly. Each engine
+//! must agree on the value, or on the selected contract failure, and release
+//! every byte owner exactly once.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use semaprax::hir::{self, OwnershipMode, ResolvedType};
+use semaprax::{codegen, conformance, format, parse, project, wasm};
+
+use super::temporary::temporary;
+
+const MANIFEST: &str = r#"schema = "semaprax.manifest.v1"
+
+[package]
+name = "owned-byte-outcome-import"
+version = "0.1.0"
+profile = "owned-data-api.v1"
+
+[modules]
+entry = "consumer.app"
+sources = ["src/app.spx", "src/store.spx", "src/tests.spx"]
+tests = ["consumer.tests"]
+
+[exports]
+web = []
+
+[dependencies]
+std.path.value = "=0.1.0"
+"#;
+
+const STORE: &str = r#"module consumer.store;
+use type @id("std.path.value.path") from std.path.value as Path;
+use function @id("std.path.value.finish") from std.path.value as path_finish;
+use function @id("std.path.value.length") from std.path.value as path_length;
+
+@id("consumer.store.load")
+fn load(path: own Path, present: bool) -> Option<Bytes>
+{
+    let stored = path_finish(path);
+    if present { Option<Bytes>::Some { value: stored } } else { Option<Bytes>::None {} }
+}
+
+@id("consumer.store.decode")
+fn decode(path: own Path, limit: usize) -> Result<Bytes, i64>
+{
+    let length = path_length(path);
+    let stored = path_finish(path);
+    if length <= limit { Result<Bytes, i64>::Ok { value: stored } } else { Result<Bytes, i64>::Err { error: 17 } }
+}
+"#;
+
+const APP: &str = r#"module consumer.app;
+use type @id("std.path.value.path") from std.path.value as Route;
+use function @id("std.path.value.from-bytes") from std.path.value as route_from_bytes;
+use function @id("consumer.store.load") from consumer.store as fetch;
+use function @id("consumer.store.decode") from consumer.store as parse_blob;
+
+@id("consumer.route-of")
+fn route_of(view: borrow Slice<u8>) -> Route
+{
+    route_from_bytes(bytes_copy(view))
+}
+
+@id("consumer.gate")
+fn gate(open: bool) -> bool
+    requires open
+{
+    open
+}
+
+@id("consumer.score")
+fn score(data: borrow Slice<u8>) -> i64
+{
+    match byte_get(data, 1usize) { Option::Some { value } => if value == 98u8 { 20 } else { 0 }, Option::None {} => if byte_len(data) == 0usize { 3 } else { 0 }, }
+}
+
+@id("consumer.fetched")
+fn fetched(view: borrow Slice<u8>, present: bool) -> i64
+{
+    match own fetch(route_of(view), present) { Option::Some { value: data } => score(bytes_as_slice(data)), Option::None {} => 7, }
+}
+
+@id("consumer.decoded")
+fn decoded(view: borrow Slice<u8>, limit: usize) -> i64
+{
+    match own parse_blob(route_of(view), limit) { Result::Ok { value: data } => score(bytes_as_slice(data)), Result::Err { error } => error, }
+}
+
+@id("consumer.main")
+fn main() -> i64
+{
+    let full = [97u8, 98u8];
+    let empty = [0u8; 0];
+    let some = fetched(array_as_slice(full), gate(true));
+    let some_empty = fetched(array_as_slice(empty), true);
+    let none = fetched(array_as_slice(full), false);
+    let ok = decoded(array_as_slice(full), 2usize);
+    let ok_empty = decoded(array_as_slice(empty), 2usize);
+    let err = decoded(array_as_slice(full), 1usize);
+    some + some_empty * 100 + none * 1000 + ok * 10000 + ok_empty * 1000000 + err * 10000000
+}
+"#;
+
+const TESTS: &str =
+    "module consumer.tests;\n\n@id(\"consumer.tests.main\")\nfn main() -> i64\n{\n    0\n}\n";
+
+/// Some = 20, Some(empty) = 3, None = 7, Ok = 20, Ok(empty) = 3, Err = 17.
+const EXPECTED: i64 = 173_207_320;
+
+const LOAD: &str = "fn load(path: own Path, present: bool) -> Option<Bytes>\n";
+const DECODE: &str = "fn decode(path: own Path, limit: usize) -> Result<Bytes, i64>\n";
+
+fn edited(source: &str, from: &str, to: &str) -> String {
+    assert_eq!(source.matches(from).count(), 1, "edit target: {from}");
+    source.replace(from, to)
+}
+
+fn canonical(source: &str, label: &str) -> String {
+    let program = parse(source, label).unwrap_or_else(|error| panic!("{label}: {error}"));
+    let text = format::canonical(&program);
+    let again = parse(&text, label).unwrap_or_else(|error| panic!("{label}: {error}"));
+    assert_eq!(format::canonical(&again), text, "{label}");
+    text
+}
+
+fn write_project(label: &str, manifest: &str, store: &str, app: &str) -> PathBuf {
+    let root = temporary(label);
+    std::fs::create_dir_all(root.join("src")).unwrap();
+    std::fs::write(root.join("semaprax.toml"), manifest).unwrap();
+    for (name, source) in [("app.spx", app), ("store.spx", store), ("tests.spx", TESTS)] {
+        std::fs::write(root.join("src").join(name), canonical(source, name)).unwrap();
+    }
+    root
+}
+
+/// Count the generated byte allocations and releases. An unbalanced process
+/// exits 99 whether its entry returned or failed.
+const TRACKER: &str = r#"#include <stddef.h>
+#include <stdlib.h>
+static size_t spx_test_live = 0;
+static int spx_test_registered = 0;
+static void spx_test_settled(void) { if (spx_test_live != 0) _Exit(99); }
+static void *spx_test_malloc(size_t size) {
+    if (!spx_test_registered) { if (atexit(spx_test_settled) != 0) _Exit(98); spx_test_registered = 1; }
+    void *value = malloc(size);
+    if (value != NULL) ++spx_test_live;
+    return value;
+}
+static void spx_test_free(void *value) {
+    if (value != NULL) { if (spx_test_live == 0) _Exit(99); --spx_test_live; }
+    free(value);
+}
+"#;
+
+fn run_native(c: &str, root: &Path, optimization: &str) -> std::process::Output {
+    let (allocate, release) = ("malloc((size_t)value.len)", "free(value->ptr)");
+    assert!(c.contains(allocate) && c.contains(release));
+    let tracked = format!(
+        "{TRACKER}{}",
+        c.replace(allocate, "spx_test_malloc((size_t)value.len)")
+            .replace(release, "spx_test_free(value->ptr)")
+    );
+    let binary = root.join(format!("native{optimization}"));
+    let source = binary.with_extension("c");
+    std::fs::write(&source, tracked).unwrap();
+    let compiled = Command::new("clang")
+        .args(["-std=c11", optimization, "-Wall", "-Wextra", "-Werror"])
+        .arg(&source)
+        .arg("-o")
+        .arg(&binary)
+        .output()
+        .unwrap();
+    assert!(
+        compiled.status.success(),
+        "clang {optimization}: {}",
+        String::from_utf8_lossy(&compiled.stderr)
+    );
+    Command::new(&binary).output().unwrap()
+}
+
+const WASM_RUNNER: &str = r#"import {readFile} from "node:fs/promises";
+const [, , path, expected] = process.argv;
+const entries = new Map(); let next = 1, allocated = 0, linked;
+const decode = carrier => {
+  const word = BigInt.asUintN(64, carrier);
+  return {length: Number(word & 0xffffffffn), root: Number(word >> 32n)};
+};
+const read = carrier => {
+  const {length, root} = decode(carrier);
+  if (root >= 0x80000000) {
+    const value = entries.get(root - 0x80000000);
+    if (!value || value.length !== length) throw Error("stale owned carrier");
+    return value;
+  }
+  const memory = (linked.instance.exports.__spx_byte_memory ?? linked.instance.exports.memory).buffer;
+  if (root > memory.byteLength || length > memory.byteLength - root) throw Error("memory range");
+  return new Uint8Array(memory, root, length);
+};
+const checked = f => (...values) => {
+  const value = f(...values);
+  if (BigInt.asIntN(64, value) !== value) throw Error("i64 overflow");
+  return value;
+};
+const unexpected = () => { throw Error("unexpected byte operation"); };
+const env = {
+  spx_add: checked((a, b) => a + b), spx_sub: checked((a, b) => a - b), spx_mul: checked((a, b) => a * b),
+  spx_div: checked((a, b) => a / b), spx_rem: (a, b) => a % b, spx_neg: checked(a => -a),
+  spx_contract_fail: selector => { throw Error(`contract:${selector}`); },
+  spx_bytes_copy: carrier => {
+    const value = new Uint8Array(read(carrier)), token = next++;
+    entries.set(token, value); ++allocated;
+    return BigInt.asIntN(64, ((0x80000000n | BigInt(token)) << 32n) | BigInt(value.length));
+  },
+  spx_bytes_drop: carrier => {
+    read(carrier);
+    const {root} = decode(carrier);
+    if (root < 0x80000000 || !entries.delete(root - 0x80000000)) throw Error("invalid drop");
+  },
+  spx_bytes_get: (carrier, index) => {
+    const value = read(carrier), at = BigInt.asUintN(64, index);
+    return at >= BigInt(value.length) ? -1 : value[Number(at)];
+  },
+  spx_bytes_as_slice: carrier => { read(carrier); return carrier; },
+  spx_bytes_zeroed: unexpected, spx_bytes_set: unexpected, spx_bytes_set5: unexpected,
+  spx_bytes_set1_or5: unexpected, spx_bytes_set1_or6_or48: unexpected,
+};
+linked = await WebAssembly.instantiate(await readFile(path), {env});
+for (let run = 0; run < 2; ++run) {
+  allocated = 0;
+  let observed;
+  try { observed = `value:${linked.instance.exports.semaprax_main()}`; } catch (error) { observed = error.message; }
+  if (observed !== expected) throw Error(`expected ${expected}, got ${observed}`);
+  if (allocated === 0 || entries.size !== 0) throw Error(`allocated ${allocated}, leaked ${entries.size}`);
+}
+"#;
+
+fn run_wasm(bytes: &[u8], root: &Path, expected: &str) {
+    std::fs::write(root.join("entry.wasm"), bytes).unwrap();
+    std::fs::write(root.join("entry.mjs"), WASM_RUNNER).unwrap();
+    let output = Command::new("node")
+        .args(["entry.mjs", "entry.wasm", expected])
+        .current_dir(root)
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "Core Wasm: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+/// The entry returns `Ok(value)` or fails the contract with `Err(code)`.
+fn assert_engines(label: &str, store: &str, app: &str, expected: Result<i64, u32>) {
+    let root = write_project(label, MANIFEST, store, app);
+    project::with_authenticated_project(&root.join("semaprax.toml"), |snapshot| {
+        snapshot.check()?;
+        let options = project::ProjectExecutionOptions::default();
+        for _ in 0..2 {
+            let execution = snapshot.execute_entry(&options)?;
+            match (execution.outcome(), expected) {
+                (project::ProjectExecutionOutcome::Returned(value), Ok(wanted)) => {
+                    assert_eq!(*value, wanted, "{label}");
+                }
+                (project::ProjectExecutionOutcome::LanguageFailure(status), Err(code)) => {
+                    assert_eq!(
+                        status.class(),
+                        conformance::StatusClass::Contract,
+                        "{label}"
+                    );
+                    assert_eq!(status.code(), code, "{label}");
+                }
+                (outcome, _) => panic!("{label}: expected {expected:?}, got {outcome:?}"),
+            }
+        }
+        let c = codegen::emit_hir_c(snapshot.entry_program()).map_err(|error| vec![error])?;
+        for optimization in ["-O0", "-O2"] {
+            let output = run_native(&c, &root, optimization);
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert_ne!(output.status.code(), Some(99), "{label}: owners unbalanced");
+            match expected {
+                Ok(value) => {
+                    assert!(output.status.success(), "{label} {optimization}: {stderr}");
+                    let stdout = String::from_utf8_lossy(&output.stdout);
+                    assert_eq!(stdout.trim(), value.to_string(), "{label} {optimization}");
+                }
+                Err(_) => {
+                    assert!(!output.status.success(), "{label} {optimization}");
+                    assert!(
+                        stderr.contains("SEMAPRAX contract failure"),
+                        "{label} {optimization}: {stderr}"
+                    );
+                }
+            }
+        }
+        let bytes =
+            wasm::emit_resolved_module(snapshot.entry_program()).map_err(|error| vec![error])?;
+        let observed = match expected {
+            Ok(value) => format!("value:{value}"),
+            // Core Wasm selects contract statuses 9 (requires) and 10 (ensures).
+            Err(code) => format!("contract:{}", code + 8),
+        };
+        run_wasm(&bytes, &root, &observed);
+        Ok(())
+    })
+    .unwrap_or_else(|errors| panic!("{label}: {errors:?}"));
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+#[cfg_attr(windows, ignore = "native C11 command-line fixture is Unix-only")]
+fn imported_owned_byte_outcomes_agree_on_every_engine() {
+    assert_engines("byte-outcome-import", STORE, APP, Ok(EXPECTED));
+}
+
+#[test]
+#[cfg_attr(windows, ignore = "native C11 command-line fixture is Unix-only")]
+fn imported_owned_byte_outcome_failures_settle_every_owner() {
+    let requires = conformance::CONTRACT_REQUIRES_FALSE_CODE;
+    let ensures = conformance::CONTRACT_ENSURES_FALSE_CODE;
+    for (label, signature, clause) in [
+        ("byte-outcome-some", LOAD, "ensures false"),
+        ("byte-outcome-none", LOAD, "ensures present"),
+        ("byte-outcome-ok", DECODE, "ensures false"),
+        ("byte-outcome-err", DECODE, "ensures limit > 1usize"),
+    ] {
+        let store = edited(STORE, signature, &format!("{signature}    {clause}\n"));
+        assert_engines(label, &store, APP, Err(ensures));
+    }
+    // The consumer fails while the matched payload is live in its arm.
+    let score = "fn score(data: borrow Slice<u8>) -> i64\n";
+    let app = edited(APP, score, &format!("{score}    requires false\n"));
+    assert_engines("byte-outcome-consumer", STORE, &app, Err(requires));
+    // The first argument is already staged when the second one fails.
+    let app = edited(
+        APP,
+        "fetch(route_of(view), present)",
+        "fetch(route_of(view), gate(false))",
+    );
+    assert_engines("byte-outcome-staged", STORE, &app, Err(requires));
+}
+
+#[test]
+fn imported_owned_byte_outcomes_keep_exact_types_identities_and_private_abi() {
+    let root = write_project("byte-outcome-facts", MANIFEST, STORE, APP);
+    let inspect = || {
+        project::with_authenticated_project(&root.join("semaprax.toml"), |snapshot| {
+            snapshot.check()?;
+            let program = snapshot.entry_program();
+            hir::validate(program).map_err(|error| vec![error])?;
+            for (id, outcome, arguments) in [
+                (
+                    "consumer.store.load",
+                    "core.option",
+                    vec![ResolvedType::Bytes],
+                ),
+                (
+                    "consumer.store.decode",
+                    "core.result",
+                    vec![ResolvedType::Bytes, ResolvedType::I64],
+                ),
+            ] {
+                let function = program
+                    .functions
+                    .iter()
+                    .find(|function| function.id.as_str() == id)
+                    .unwrap_or_else(|| panic!("{id} is not linked"));
+                let ResolvedType::Nominal {
+                    declaration,
+                    arguments: actual,
+                } = &function.return_type
+                else {
+                    panic!("{id} returns {:?}", function.return_type);
+                };
+                assert_eq!(declaration.as_str(), outcome);
+                assert_eq!(actual, &arguments);
+                let path = &function.params[0];
+                assert_eq!(path.ownership, OwnershipMode::Own);
+                let nominal = path.ty.nominal_id().expect("Path is nominal");
+                assert_eq!(nominal.as_str(), "std.path.value.path");
+                assert!(snapshot.semantic_graph().contains(id));
+            }
+            assert!(snapshot.public_api_descriptor().is_err());
+            Ok(snapshot.semantic_graph().to_owned())
+        })
+        .unwrap()
+    };
+    assert_eq!(inspect(), inspect(), "the semantic graph replays exactly");
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn imported_owned_byte_outcomes_refuse_reuse_escape_and_missing_authority() {
+    let reused = edited(
+        APP,
+        "match own fetch(route_of(view), present)",
+        "let route = route_of(view);\n    let first = fetch(route, present);\n    match own fetch(route, present)",
+    );
+    let unnamed = edited(
+        APP,
+        "use type @id(\"std.path.value.path\") from std.path.value as Route;\n",
+        "",
+    );
+    let borrowed = edited(
+        &edited(
+            STORE,
+            LOAD,
+            "fn load(path: borrow Path, present: bool) -> Option<Bytes>\n",
+        ),
+        "let stored = path_finish(path);\n    if present",
+        "let stored = match own path { Path { data, length: _ } => data, };\n    if present",
+    );
+    let stale = edited(APP, "consumer.store.load", "consumer.store.removed");
+    let exported = edited(MANIFEST, "web = []", "web = [\"consumer.store.absent\"]");
+    let extra = format!(
+        "{STORE}\n@id(\"consumer.store.absent\")\nfn absent(path: own Path) -> Option<Bytes>\n{{\n    Option<Bytes>::None {{}}\n}}\n"
+    );
+    for (label, manifest, store, app, code) in [
+        ("reuse", MANIFEST, STORE, reused.as_str(), "SPX-O101"),
+        ("escape", MANIFEST, borrowed.as_str(), APP, "SPX-O118"),
+        ("stale", MANIFEST, STORE, stale.as_str(), "SPX-G172"),
+        ("unnamed", MANIFEST, STORE, unnamed.as_str(), "SPX-G172"),
+        (
+            "exported",
+            exported.as_str(),
+            extra.as_str(),
+            APP,
+            "SPX-J113",
+        ),
+    ] {
+        let root = write_project(&format!("byte-outcome-{label}"), manifest, store, app);
+        let errors = project::with_authenticated_project(&root.join("semaprax.toml"), |snapshot| {
+            snapshot.check()?;
+            if label == "exported" {
+                snapshot.public_api_descriptor().map(drop)
+            } else {
+                Ok(())
+            }
+        })
+        .expect_err(label);
+        assert!(
+            errors.iter().any(|error| error.code == code),
+            "{label}: {errors:?}"
+        );
+        std::fs::remove_dir_all(root).unwrap();
+    }
+}

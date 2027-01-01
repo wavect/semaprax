@@ -29,15 +29,6 @@ variant WriteOutcome {
     Uncertain,
 }
 
-/// A checked listing distinguishes an unavailable entry from an empty directory.
-@id("std.fs.listing")
-record Listing {
-    @id("std.fs.listing.available")
-    available: bool,
-    @id("std.fs.listing.data")
-    data: Bytes,
-}
-
 @id("std.fs.read")
 fn read(path: own Path, max: usize) -> Reader
     uses { fs.read }
@@ -73,15 +64,15 @@ fn list(path: own Path, max: usize) -> Reader
     match own path { Path { data, length } => reader_from_bytes(file_list(bytes_as_slice(data), length, max)), }
 }
 
-/// An unavailable entry has available = false and no data.
-/// Every successful listing has available = true, including an empty one.
+/// A missing, non-directory or unreadable entry in scope gives None.
+/// Some holds the canonical listing, including an empty one.
 @id("std.fs.list-checked")
-fn list_checked(path: own Path, max: usize) -> Listing
+fn list_checked(path: own Path, max: usize) -> Option<Bytes>
     uses { fs.read }
     requires path_valid(path)
 {
     let listing = match own path { Path { data, length } => file_list_checked(bytes_as_slice(data), length, max), };
-    if byte_len(bytes_as_slice(listing)) == 1usize { Listing { available: false, data: bytes_zeroed(0usize) } } else { Listing { available: true, data: listing } }
+    if byte_len(bytes_as_slice(listing)) == 1usize { Option<Bytes>::None {} } else { Option<Bytes>::Some { value: listing } }
 }
 
 @id("std.fs.create-dir")

@@ -3203,6 +3203,12 @@ record or variant request. HIR validation and workspace relinking recheck the
 one-site bound; the interpreter and durable journal consume a canonical
 64 KiB-limited v6 checkpoint. A `Bytes` response and an Agent operation binding
 remain outside this profile.
+[The shared counter](../examples/shared-counter/README.md) uses that
+one-site interpreter channel. `src/shared_state.rs` validates the request
+fields and all four response cases before calling the store. It keeps
+publication separate from the result of resuming the program.
+`src/shared_state/store.rs` owns the host grant, per-session operation limits
+and single-process mutex protecting comparison and publication.
 [Resumable Effects v1](RESUMABLE-EFFECTS-V1.md) owns the bounded contract and
 remaining general-lowering/runtime gaps.
 `src/resumable_effects/continuation.rs` is the public library driver for that

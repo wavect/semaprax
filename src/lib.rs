@@ -476,6 +476,7 @@ pub mod semantic_service_transport;
 )]
 pub mod semantic_task_context;
 pub mod semantic_trace;
+pub mod shared_state;
 pub mod simd_report;
 pub mod source_command;
 pub mod source_grants;

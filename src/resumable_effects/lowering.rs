@@ -457,13 +457,13 @@ fn called_functions(function: &ResolvedFunction) -> Result<Vec<DeclarationId>, D
                     "resumable function reaches generic callee `{callee}`; generic call projection is not admitted"
                 )));
             }
-            // Issue #296, spec section 11.6: a builtin byte operation (e.g.
-            // `bytes_copy`, `byte_len`) is a `Call` node to a compiler-owned
-            // sentinel id the interpreter dispatches directly; it has no
-            // `ResolvedFunction` of its own in `program.functions` and never
-            // itself yields, so it is not a "reachable callee" this closure
-            // check is about.
-            if crate::byte_ops::by_id(callee.as_str()).is_none() {
+            // Registered byte operations and integer conversions dispatch in
+            // the evaluator without a source body. Still visit their operands
+            // below so a conversion cannot hide another suspension.
+            if crate::byte_ops::by_id(callee.as_str()).is_none()
+                && !crate::string_ops::by_id(callee.as_str())
+                    .is_some_and(crate::string_ops::StringOp::is_integer_conversion)
+            {
                 callees.push(callee.clone());
             }
         }

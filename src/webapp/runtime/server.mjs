@@ -30,11 +30,11 @@ const { entities, enums, app } = S, ACCOUNT = S.account ?? null;
 const here = path.dirname(fileURLToPath(import.meta.url));
 const opt = { port: "8080", host: "127.0.0.1", data: "./data" };
 const tlsFlags = ["https-origin", "tls-key", "tls-cert"];
-const flags = new Set(["shared-sqlite", "init-shared", "self-test", "self-test-offline", "setup", "migrate", "render-dashboard", "revalidate-assets", "pin-assets", "cache-pinned-assets", "init-account", "check-https", "self-service-password", "require-row-guards", "require-create-ticket", "require-session-pin", "clear-on-hide", "require-projection", "for-migration", "allow-uploads"]);
+const flags = new Set(["shared-sqlite", "init-shared", "self-test", "self-test-offline", "setup", "migrate", "render-dashboard", "revalidate-assets", "pin-assets", "cache-pinned-assets", "init-account", "check-https", "self-service-password", "require-row-guards", "require-create-ticket", "require-session-pin", "clear-on-hide", "require-projection", "for-migration", "allow-uploads", "live-updates"]);
 const migrationOptions = ["plan-migration", "migrate-from", "expect-migration-sha256", "expect-plan"];
 const optionsSeen = new Set();
 function usage() {
-  console.error("usage: node server.mjs [--host H] [--data DIR] [--shared-sqlite] [--migrate] [--render-dashboard] [--pin-assets] [--revalidate-assets | --cache-pinned-assets] [--self-service-password] [--require-row-guards] [--require-create-ticket] [--require-session-pin] [--clear-on-hide] [--require-projection] [--allow-uploads] [--port N [--setup] | --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE] | --check-https --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE | --data DIR --backup-to NEW_DIR [--for-migration] | --plan-migration BACKUP_DIR --expect-migration-sha256 HEX | --migrate-from BACKUP_DIR --expect-migration-sha256 HEX --expect-plan HEX --data NEW_DIR | --restore-from BACKUP_DIR --expect-sha256 HEX --data NEW_DIR | --init-account [--shared-sqlite] --data EMPTY_DIR | --init-shared --shared-sqlite --data EMPTY_DIR | --self-test [--data DIR] | --self-test-offline");
+  console.error("usage: node server.mjs [--host H] [--data DIR] [--shared-sqlite] [--migrate] [--render-dashboard] [--pin-assets] [--revalidate-assets | --cache-pinned-assets] [--self-service-password] [--require-row-guards] [--require-create-ticket] [--require-session-pin] [--clear-on-hide] [--require-projection] [--allow-uploads] [--live-updates] [--port N [--setup] | --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE] | --check-https --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE | --data DIR --backup-to NEW_DIR [--for-migration] | --plan-migration BACKUP_DIR --expect-migration-sha256 HEX | --migrate-from BACKUP_DIR --expect-migration-sha256 HEX --expect-plan HEX --data NEW_DIR | --restore-from BACKUP_DIR --expect-sha256 HEX --data NEW_DIR | --init-account [--shared-sqlite] --data EMPTY_DIR | --init-shared --shared-sqlite --data EMPTY_DIR | --self-test [--data DIR] | --self-test-offline");
   process.exit(2);
 }
 for (let i = 2; i < process.argv.length; i++) {
@@ -76,6 +76,13 @@ if (CHECK_HTTPS && (optionsSeen.size !== 1 + tlsFlags.length || !tlsFlags.every(
 const SHARED = optionsSeen.has("shared-sqlite");
 const EMPTY = optionsSeen.has("init-shared");
 const INIT = optionsSeen.has("init-account") || EMPTY;
+// A declared feed is served only when the operator also allows it. Another
+// process sharing the database would commit changes this feed cannot see.
+const HAS_LIVE = entities.some((ent) => ent.live);
+const { createLive } = HAS_LIVE ? await import("./live.mjs") : {};
+const LIVE_UPDATES = optionsSeen.has("live-updates");
+if (LIVE_UPDATES && (SHARED || !ACCOUNT || !HAS_LIVE)) usage();
+let live = null;
 if (EMPTY && (!SHARED || ACCOUNT || optionsSeen.size !== 3)) usage();
 if (SHARED && ((!optionsSeen.has("data") && !optionsSeen.has("plan-migration")) || SELF || SELF_OFFLINE || MIGRATE || CHECK_HTTPS)) usage();
 const sha = (s) => crypto.createHash("sha256").update(s).digest("hex");
@@ -200,7 +207,7 @@ function pinAssets() {
   item(S.sourceDigest);
   item(text.slice(end + 1, -footer.length));
   const files = new Map([["schema.js", schema]]);
-  for (const name of ["runtime.js", "server.mjs", "security.mjs", "state.mjs", "index.html", "app.js", "style.css", ...(HAS_UPLOADS ? ["uploads.mjs"] : [])]) {
+  for (const name of ["runtime.js", "server.mjs", "security.mjs", "state.mjs", "index.html", "app.js", "style.css", ...(HAS_UPLOADS ? ["uploads.mjs"] : []), ...(HAS_LIVE ? ["live.mjs"] : [])]) {
     const bytes = read(name);
     item(name);
     item(bytes);
@@ -867,6 +874,7 @@ async function session(req, res) {
     if (!c) return fail(res, 401, "sign in required");
     const headers = { [sessionHeader]: binding(req, c) };
     if (!c.setup) headers["x-semaprax-session-remaining-ms"] = String(c.remaining);
+    if (live) headers["x-semaprax-live"] = live.cursor(liveScope(req, c));
     return send(res, 200, c.setup ? '{"setup":true}' : out(accT, c.u), undefined, headers);
   }
   if (m === "DELETE") {
@@ -990,14 +998,23 @@ function persistState() {
     syncPublication(stateFile);
     storageReady = true;
   } catch (e) { e.committed = committed; throw e; }
-  finally { stages.discard(); }
+  finally {
+    stages.discard();
+    // Any outcome may have ended a session. Streams check again, later.
+    live?.wake();
+  }
 }
 // A failure before publication restores memory. A post-pivot failure is explicit
 // committed uncertainty: restart replays the snapshot, with exactly one audit fact.
-function commit(res, undo, entry, ticketConflict) {
+function commit(res, undo, { old, ...entry }, ticketConflict) {
   log.push(entry); seq++;
-  try { persistState(); return true; }
-  catch (e) {
+  try {
+    persistState();
+    live?.publish(entry.p, entry.id, old);
+    return true;
+  } catch (e) {
+    // Readers already see a committed row, even if its mirrors failed.
+    if (e.committed) live?.publish(entry.p, entry.id, old);
     if (!e.committed) {
       log.pop(); seq--; undo();
       if (e.conflict && ticketConflict) ticketConflict();
@@ -1018,7 +1035,7 @@ function audit(c, t, id, action, old, now, pwSet) {
   }
   if (pwSet) ch.push('"password":[null,"changed"]');
   const line = `{"seq":${seq},"at":${JSON.stringify(new Date().toISOString())},"by":${c.u ? c.u.id : "null"},"entity":${JSON.stringify(t.ent.path)},"id":${id},"action":"${action}","changes":{${ch.join(",")}}}`;
-  return { p: t.ent.path, id, line };
+  return { p: t.ent.path, id, line, old };
 }
 // A leading = + - @ tab or CR would run as a spreadsheet formula; prefix it.
 const csvCell = (s) => {
@@ -1619,6 +1636,27 @@ function dashboardPage(template, c) {
   return Buffer.from(html);
 }
 
+// Permissions depend only on a row and the caller's account row. Binding
+// both the session and that account's values makes a role change end a
+// stream, and makes its old cursors unusable, before another row is sent.
+const liveScope = (req, c) => binding(req, c) + (c.u ? ":" + rowTag(accT, c.u) : ":setup");
+function openLive(req, res, c) {
+  if (req.url !== "/api/~live" || !entities.some((ent) => ent.live)) return fail(res, 404, "not found");
+  if (req.method !== "GET") return send(res, 405, "", undefined, { allow: "GET" });
+  if (!live) return fail(res, 403, "live updates require --live-updates");
+  // A stream outlives its request, so the displayed session is mandatory.
+  if (!c.u || req.headers[sessionHeader] === undefined) return fail(res, 401, "sign in required");
+  if (live.open(req, res, { c, scope: liveScope(req, c) }))
+    return send(res, 503, '{"error":"too many live streams"}', undefined, { "retry-after": "5" });
+}
+if (LIVE_UPDATES && !INIT) live = createLive({
+  tables, canRead: canR, encode: out,
+  access(req) {
+    const c = who(req);
+    return c?.u && matchesSession(req, c) ? { c, scope: liveScope(req, c) } : null;
+  },
+});
+
 async function route(req, res, p) {
   // Check deployment preconditions before issuing a CSRF seed,
   // accepting credentials or dispatching an action. Node joins duplicate
@@ -1664,6 +1702,10 @@ async function route(req, res, p) {
   if (!c) return fail(res, 401, "sign in required");
   if (!["GET", "HEAD"].includes(req.method) && !protection.valid(req)) return fail(res, 403, "invalid CSRF token");
   if (!matchesSession(req, c)) return fail(res, 401, "sign in required");
+  if (p.length === 1 && p[0] === "~live") return openLive(req, res, c);
+  // Every GET below reads synchronously. Following this position cannot
+  // miss a change committed after the response was built.
+  if (live && req.method === "GET") res.setHeader("X-Semaprax-Live", live.cursor(liveScope(req, c)));
   if (p.length === 1 && p[0] === "~labels") {
     if (req.method !== "GET") return fail(res, 405, "method not allowed");
     return labels(req, res, c);
@@ -1756,6 +1798,8 @@ function shutdown() {
     console.error("server shutdown timed out");
     process.exit(1);
   }, 10000);
+  // Open streams would otherwise hold the listener until the timeout.
+  live?.close();
   // A hostname lookup can still be pending. In that case the listening
   // callback closes the server, or listenError reports the startup failure.
   if (server.listening) closeListener();

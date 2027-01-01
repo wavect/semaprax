@@ -1429,6 +1429,10 @@ mod owned_failure_composition;
 
 #[path = "standard_library/ndjson.rs"]
 mod ndjson;
+#[path = "standard_library/xml.rs"]
+mod xml;
+#[path = "standard_library/zip.rs"]
+mod zip;
 
 // One-package selectors avoid repeating the two wider backend audits during
 // work on path and calendar operations. The ordinary suites retain both.

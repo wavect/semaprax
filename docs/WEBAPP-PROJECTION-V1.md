@@ -140,7 +140,7 @@ semaprax webapp workboard.spx --verify-site site
 ```
 
 The compiler regenerates the expected [output](#output) in memory and
-compares all eight direct file names (nine with uploads) and contents byte for byte, including
+compares all eight base file names and each declared optional module and contents byte for byte, including
 the source filename comment in `schema.js`. It loads no JavaScript and
 writes nothing. Only `--title` can accompany this check.
 
@@ -213,7 +213,7 @@ also allows repeat visits to skip the request.
 The `-o` directory (default `webapp`) receives `schema.js`, the only
 generated file, and seven fixed runtime files embedded in the compiler.
 They are `runtime.js`, `server.mjs`, `security.mjs`, `state.mjs`,
-`index.html`, `app.js` and `style.css`. A declared upload adds `uploads.mjs` to the end of the pinned inventory. Use a fresh directory when removing uploads. The
+`index.html`, `app.js` and `style.css`. Upload fields add `uploads.mjs`. Declared live feeds add `live.mjs`. The pinned inventory appends these modules in that order. Use a fresh directory when removing either feature. The
 output is deterministic. The first line of `schema.js` is a fixed header,
 and the second line binds the source file name and SHA-256 digest. The
 basename uses lossy UTF-8. Literal backslashes double. Tabs, carriage

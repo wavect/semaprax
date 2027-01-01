@@ -1,0 +1,14 @@
+schema = "semaprax.manifest.v1"
+
+[package]
+name = "std-zip"
+version = "0.1.0"
+profile = "owned-data-api.v1"
+
+[modules]
+entry = "std.zip.examples"
+sources = ["src/examples.spx", "src/tests.spx", "src/zip.spx"]
+tests = ["std.zip.tests"]
+
+[exports]
+web = []

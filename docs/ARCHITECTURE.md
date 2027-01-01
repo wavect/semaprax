@@ -6115,6 +6115,11 @@ ordinary candidate validation, update and audit path.
 multipart bodies within declared bounds and never touches storage. Only
 `server.mjs` stores an upload, and only with the operator's `--allow-uploads`.
 
+[Live updates](WEBAPP-LIVE-V1.md) are classified in `webapp/model/live.rs`.
+`webapp/runtime/live.mjs` owns the bounded history, cursors and streams. It
+cannot change rows or sessions. `server.mjs` publishes to it only after a
+commit and supplies the session and read-policy checks for every batch.
+
 The [Webapp client](WEBAPP-CLIENT-V1.md) uses the same verified model
 and source snapshot as the application. `webapp/api_contract.rs` projects
 only the exposed HTTP types and routes. `webapp/rust_client.rs` emits the

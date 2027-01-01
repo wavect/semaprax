@@ -1,0 +1,14 @@
+schema = "semaprax.manifest.v1"
+
+[package]
+name = "std-xml"
+version = "0.1.0"
+profile = "owned-data-api.v1"
+
+[modules]
+entry = "std.xml.examples"
+sources = ["src/examples.spx", "src/tests.spx", "src/xml.spx"]
+tests = ["std.xml.tests"]
+
+[exports]
+web = []

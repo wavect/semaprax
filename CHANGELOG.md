@@ -1,3 +1,15 @@
+## Read documents, follow live changes and verify mixed tuples
+
+- Inspect [ZIP entries](std/zip/README.md) and traverse
+  [XML documents](std/xml/README.md) from supplied bytes. Both packages
+  enforce explicit limits and need no file or network access (#3924, #3925).
+- Declare [live Web updates](docs/WEBAPP-LIVE-V1.md) for signed-in readers.
+  The generated browser resumes after a disconnect and the server rechecks
+  each reader's access before sending a row (#3843).
+- Prove mixed tuples with Unicode scalar values and bounded `i32` and `u8`
+  fields, exercise them and replay counterexamples. Floating-point tuples
+  remain outside this proof model (#3939).
+
 ## Inspect callbacks, plan requests and handle Web uploads
 
 - Inspect computed [joined callback bindings](docs/PROJECT-PROGRAM-V1.md)

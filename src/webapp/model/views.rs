@@ -34,6 +34,7 @@ pub(super) fn separate<'p>(
     let mut hints = BTreeMap::new();
     let mut rule_messages = BTreeMap::new();
     let mut uploads = BTreeMap::new();
+    let mut live = BTreeMap::new();
     for function in &program.functions {
         let (role, suffix, record_suffix, help) = if function.name.ends_with("_view") {
             (Presentation::View, "_view", "View", VIEW_HELP)
@@ -83,6 +84,8 @@ pub(super) fn separate<'p>(
                 "Uploads",
                 super::uploads::HELP,
             )
+        } else if function.name.ends_with("_live") {
+            (Presentation::Live, "_live", "Live", super::live::HELP)
         } else {
             continue;
         };
@@ -180,6 +183,9 @@ pub(super) fn separate<'p>(
         if role == Presentation::Uploads {
             uploads.insert(owner.path.clone(), super::uploads::bounds(function, owner)?);
         }
+        if role == Presentation::Live {
+            live.insert(owner.path.clone(), super::live::events(function)?);
+        }
         let options = match role {
             Presentation::Controls => Some(&mut controls),
             Presentation::Hints => Some(&mut hints),
@@ -216,6 +222,10 @@ pub(super) fn separate<'p>(
                     field.ty = super::Ty::Upload(*bound);
                 }
             }
+        }
+        if let Some(events) = live.remove(&e.path) {
+            e.live = Some(events);
+            e.summary.push(format!("live({events})"));
         }
         if let Some(fields) = controls.remove(&e.path) {
             e.controls = fields;

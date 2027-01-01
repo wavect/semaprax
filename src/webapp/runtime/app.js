@@ -39,6 +39,8 @@ class SourceMismatch extends Error {}
 // Once advertised, keep guarded actions for this document. A missing
 // header on a later response cannot silently relax the requirement.
 let requireRowGuards = false;
+const LIVE = new Set(entities.filter((e) => e.live).map((e) => e.path));
+let viewCursor = null; // opaque position of the current view's first read
 const validDigest = value => typeof value === "string" && /^sha256:[0-9a-f]{64}$/.test(value);
 async function sourceFetch(url, options = {}) {
   for (const digest of [S.sourceDigest, S.projectionDigest]) {
@@ -47,7 +49,10 @@ async function sourceFetch(url, options = {}) {
   const headers = { ...options.headers, "x-semaprax-source": S.sourceDigest, "x-semaprax-projection": S.projectionDigest };
   // Give each exchange its own deadline. The signal stays attached
   // through body consumption after fetch has returned the headers.
-  const response = await fetch(url, { ...options, headers, redirect: "error", signal: AbortSignal.timeout(30_000) });
+  const response = await fetch(url, { ...options, headers, redirect: "error", signal: options.signal ?? AbortSignal.timeout(30_000) });
+  // Follow changes from the oldest read of this view. Later reads can
+  // only be newer, and a repeated row is harmless.
+  if (LIVE.size) viewCursor ??= response.headers?.get("x-semaprax-live") ?? null;
   if (response.status === 412 && response.headers?.get("x-semaprax-source-mismatch") === "1") {
     // Consume the server's small refusal before discarding the view.
     // The marker remains authoritative even if the body is interrupted.
@@ -654,8 +659,37 @@ function listView(e, listing, current) {
     }),
     e.fields.filter(filterable).map(filterControl),
     h("span", { class: "grow" }), csv, canNew(e) && link("#/" + e.path + "/new", "+ New " + e.name, "btn pri"));
+  // A live change rereads this window in place. Keep the old rows until the
+  // new ones are checked, and never move focus onto a different row's button.
+  async function refreshLive() {
+    if (!active() || composing || invalidRefs.size || searchTimer !== null) return; // a fresh read follows
+    if (!result) return markLive(); // the read in flight may predate the change
+    const shown = serial;
+    const fresh = () => active() && shown === serial;
+    try {
+      const response = await readWindow(e, S, pin);
+      if (!fresh()) return;
+      if (ACC && response.status === 401) return signIn();
+      const next = decodeWindow(e, S, response);
+      const focus = box.contains(document.activeElement) && document.activeElement;
+      const href = focus && focus.getAttribute("href"), heading = focus && focus.closest("th");
+      const left = box.querySelector(".table-scroll")?.scrollLeft;
+      result = next;
+      I = next.index;
+      draw();
+      if (left) box.querySelector(".table-scroll").scrollLeft = left;
+      if (href) [...box.querySelectorAll("a")].find((a) => a.getAttribute("href") === href)?.focus();
+      else if (heading) box.querySelector(`th:nth-child(${heading.cellIndex + 1}) button`)?.focus();
+    } catch (err) {
+      if (!fresh()) return;
+      if (err instanceof SourceMismatch) return requireReload();
+      markLive(5000);
+    }
+  }
   draw();
-  return h("div", {}, h("h1", {}, e.name + " list"), bar, box);
+  const root = h("div", {}, h("h1", {}, e.name + " list"), bar, box);
+  root.refreshLive = refreshLive;
+  return root;
 }
 
 // One audit entry as a list item: time, actor, action, then field: old -> new.
@@ -1361,6 +1395,8 @@ function watchLifetime(text, wall, monotonic) {
 }
 function clearSession() {
   cancelLifetime();
+  stopLive();
+  liveDirty = false; liveCursor = null;
   for (const password of $main.querySelectorAll('input[type="password"]')) password.value = "";
   for (const key of Object.keys(LS)) delete LS[key];
   D = Object.create(null); I = Object.create(null);
@@ -1568,7 +1604,181 @@ function drawNav(cur) {
   $nav.replaceChildren(link("#/", "Dashboard", cur === "" ? "on" : ""), ...entities.map((e) => link("#/" + e.path, e.name, cur === e.path ? "on" : "")),
     ...(canAudit() ? [link("#/~audit", "Audit", cur === "~audit" ? "on" : "")] : []),
     ...(ME ? [link("#/~sessions", "Sessions", cur === "~sessions" ? "on" : "")] : []));
-  $who.replaceChildren(...(ME ? [h("span", {}, ents[ACC.entity].label === "id" ? `#${ME.id}` : String(ME[ents[ACC.entity].label])), h("button", { onclick: signOut }, "Sign out")] : []));
+  $who.replaceChildren(...(ME ? [h("span", {}, ents[ACC.entity].label === "id" ? `#${ME.id}` : String(ME[ents[ACC.entity].label])), h("button", { onclick: signOut }, "Sign out")] : []), ...($live ? [$live] : []));
+}
+
+// ---- live updates ----
+// One stream per visible tab, for the displayed session only. An event says
+// what changed. The ordinary, checked reads decide what to show.
+let feed = null; // { abort, pin, timer, open }
+let liveCursor = null; // last position applied or queued, null if unknown
+let liveDirty = false; // a received change is not on screen yet
+let liveTimer = null, liveFailures = 0, livePaused = false, liveDenied = false;
+const $live = LIVE.size ? h("span", { class: "live" }, h("span", { role: "status" }), " ",
+  h("button", { type: "button", onclick: () => {
+    livePaused = !livePaused;
+    if (livePaused) stopLive(); else startLive();
+    showLive();
+  } })) : null;
+function showLive() {
+  if (!$live) return;
+  $live.hidden = liveDenied;
+  $live.firstChild.textContent = livePaused ? "Live updates paused" : feed?.open ? "Live" : "Connecting…";
+  $live.lastChild.textContent = livePaused ? "Resume" : "Pause";
+}
+function stopLive() {
+  clearTimeout(liveTimer);
+  liveTimer = null;
+  if (!feed) return;
+  clearTimeout(feed.timer);
+  feed.abort.abort();
+  feed = null;
+}
+function startLive() {
+  if (!LIVE.size) return;
+  if (!feed && !livePaused && !liveDenied && !document.hidden && !suspended && !reloadRequired) {
+    feed = { abort: null, pin: PIN, timer: null, open: false };
+    void readLive(feed);
+    if (liveDirty) markLive();
+  }
+  showLive();
+}
+const liveDelay = () => Math.min(30_000, 500 * 2 ** Math.min(liveFailures++, 6)) * (0.5 + Math.random() / 2);
+async function readLive(mine) {
+  const live = () => feed === mine;
+  const abort = mine.abort = new AbortController();
+  // The server speaks at least every 15 seconds. Silence is a lost link.
+  const heard = () => {
+    clearTimeout(mine.timer);
+    mine.timer = setTimeout(() => abort.abort(), 45_000);
+  };
+  // Without a position, changes since the displayed read are unknown.
+  const gap = liveCursor === null;
+  try {
+    heard();
+    const headers = boundHeaders(mine.pin);
+    if (!gap) headers["last-event-id"] = liveCursor;
+    const response = await sourceFetch("/api/~live", { headers, signal: abort.signal });
+    if (!live()) return;
+    if (response.status === 401) return resetLive();
+    if (response.status === 403 || response.status === 404) {
+      liveDenied = true; // the operator did not enable it
+      stopLive();
+      return showLive();
+    }
+    if (response.status !== 200) throw new Error("live updates unavailable");
+    const reader = response.body.getReader(), decoder = new TextDecoder("utf-8", { fatal: true });
+    let text = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (!live()) return;
+      if (done) throw new Error("live updates interrupted");
+      heard();
+      text += decoder.decode(value, { stream: true });
+      for (let end; (end = text.indexOf("\n\n")) >= 0;) {
+        const { id, event, data } = rt.liveBlock(text.slice(0, end));
+        text = text.slice(end + 2);
+        if (event === "reset") return resetLive();
+        if (event === "ready") {
+          mine.open = true;
+          showLive();
+          // An empty form can open without reading any rows.
+          if (gap && !(visible?.current() && visible.target.kind === "new")) markLive();
+        } else {
+          liveFailures = 0;
+          if (event === "change" && affectsView(rt.parseJSON(data))) markLive();
+        }
+        // Advance only after noting the change, so a retry cannot skip it.
+        if (id) liveCursor = id;
+      }
+      if (text.length > 1 << 20) throw new Error("live event too large");
+    }
+  } catch (err) {
+    if (!live()) return;
+    if (err instanceof SourceMismatch) return requireReload();
+    clearTimeout(mine.timer);
+    abort.abort();
+    mine.open = false;
+    showLive();
+    mine.timer = setTimeout(() => { if (live()) void readLive(mine); }, liveDelay());
+  }
+}
+function affectsView(change) {
+  const entity = Object.hasOwn(ents, change?.entity) && LIVE.has(change.entity) && ents[change.entity];
+  if (!entity || !exactKeys(change, "entity", "id", "row") || !rt.isJSONNumber(change.id)) throw new Error("invalid live event");
+  const [id] = rt.decodeValue({ type: "int" }, enums, change.id);
+  if (change.row !== null && decode(entity, change.row).id !== id) throw new Error("invalid live event");
+  // The next view may already have been read before this change.
+  if (!visible?.current()) return true;
+  const { kind, e, key } = visible.target;
+  if (kind === "dashboard") return true;
+  if (!e) return false;
+  if (e === entity && (kind === "list" || id === key)) return true;
+  return (kind === "list" || kind === "detail") &&
+    (e.fields.some((f) => f.ref === entity.path) || entity.fields.some((f) => f.ref === e.path));
+}
+function markLive(delay = 200) {
+  liveDirty = true;
+  if (feed) liveTimer ??= setTimeout(applyLive, delay);
+}
+const editing = () => {
+  const { kind } = visible.target;
+  return kind === "new" || kind === "edit" || [...$main.querySelectorAll("input,textarea,select")].some((c) =>
+    kind !== "list" && (c === document.activeElement || (c.tagName !== "SELECT" && c.type !== "checkbox" && c.value !== c.defaultValue)));
+};
+function liveNotice(message) {
+  const view = visible;
+  flash(h("div", {}, message, " ", h("button", { type: "button", onclick: () => {
+    if (view === visible && view.current() && !view.busy) void route();
+  } }, "Discard and load latest")));
+}
+function applyLive() {
+  liveTimer = null;
+  if (!liveDirty || !feed) return;
+  // Wait for a navigation or write in progress. Never interrupt it.
+  if (!visible?.current() || visible.busy) return markLive();
+  liveDirty = false;
+  if (editing()) return liveNotice("Newer data is available. Your input is kept.");
+  if (visible.refreshLive) void visible.refreshLive();
+  else void route();
+}
+// The session, role or position is no longer good. Discard the view after a
+// fresh check, but keep a draft if the same session is still signed in.
+function resetLive() {
+  const delay = liveFailures ? liveDelay() : (liveFailures++, 0);
+  stopLive();
+  liveCursor = null;
+  showLive();
+  const my = seq;
+  const check = async () => {
+    if (my !== seq || feed) return;
+    if (!visible?.current() || visible.busy) return void setTimeout(check, 250);
+    if (!editing()) return route();
+    try {
+      if (ACC) {
+        const { status, pin } = await api("GET", "/api/session");
+        if (my !== seq) return;
+        if (status === 401) return signIn();
+        if (status === 200 && pin !== PIN)
+          return sessionNotice("The session changed. Check the current account before continuing.");
+      }
+    } catch (err) {
+      if (my !== seq) return;
+      if (err instanceof SourceMismatch) return requireReload();
+    }
+    startLive(); // without a position, so it reports newer data once open
+  };
+  setTimeout(check, delay);
+}
+if (LIVE.size) {
+  // Browsers allow few connections per site. A hidden tab holds none and
+  // continues from its last position when shown again.
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) stopLive();
+    else if (visible?.current()) startLive();
+  });
+  window.addEventListener("pagehide", stopLive);
+  window.addEventListener("pageshow", (event) => { if (event.persisted && !ACC) void route(); });
 }
 let seq = 0, reloadRequired = false, suspended = false;
 function requireReload() {
@@ -1593,6 +1803,7 @@ async function route() {
   const my = ++seq, hash = location.hash;
   const current = () => my === seq && hash === location.hash && !expireIfDue();
   const target = destination(hash);
+  viewCursor = null;
   let tiles, links, listing, sessions, initial;
   try {
     if (my === 1) initial = takeDashboard(target);
@@ -1641,7 +1852,10 @@ async function route() {
     view = kind === "detail" ? detailView(e, row, links, current) : canW(e, row) ? formView(e, row, current) : h("p", {}, `You may not edit this ${e.name}. `, link(`#/${e.path}/${id}`, "Back"));
   }
   if (!current()) return;
-  visible = { current, busy: false };
+  visible = { current, busy: false, target, refreshLive: view.refreshLive };
+  // A running stream is already at or past this read. Otherwise start there.
+  if (!feed) liveCursor = viewCursor;
+  startLive();
   // Keep the already visible public dashboard only on an exact DOM match.
   if (initial && $main.childNodes.length === 1 && view.isEqualNode($main.firstChild)) return;
   $main.replaceChildren(...(SETUP ? [h("div", { class: "banner", role: "status" }, "Setup mode: no account has a password yet. Create the first " + ents[ACC.entity].name + " with a password, then sign in.")] : []), view);

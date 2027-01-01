@@ -14,6 +14,19 @@ def _scalar(ty, value):
     require(type(value) is str, "invalid scalar literal")
     if ty == "bool":
         require(value in ("true", "false"), "invalid boolean")
+    elif ty == "char":
+        match = re.fullmatch(r"'\\u\{([0-9a-f]{1,6})\}'", value)
+        require(match is not None, "invalid character")
+        require(
+            records.char_literal(int(match.group(1), 16)) == value, "invalid character"
+        )
+    elif ty in ("i32", "u8"):
+        match = re.fullmatch(r"(0|-?[1-9][0-9]*)" + ty, value)
+        require(match is not None, "invalid integer width")
+        require(
+            records.width_literal(ty, int(match.group(1))) == value,
+            "invalid integer width",
+        )
     else:
         require(
             ty == "i64"

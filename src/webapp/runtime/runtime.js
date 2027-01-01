@@ -490,6 +490,17 @@ export const workflowFields = (e) => e.fields.filter((f) => (e.steps || []).some
 export const boardTags = (e, field) => e.view ? [] : e.fields.filter((f) => f !== field && f.name !== e.label &&
   (f.type === "enum" || f.type === "ref")).slice(0, 3);
 
+// One block of an event stream, without its blank line. Comments and
+// unknown fields are ignored. A block can carry only a new position.
+export function liveBlock(text) {
+  const block = { id: null, event: null, data: "" };
+  for (const line of text.split("\n")) {
+    const match = /^(id|event|data): (.*)$/s.exec(line); // U+2028 is data
+    if (match) block[match[1]] = match[2];
+  }
+  return block;
+}
+
 export function windowReferences(e) {
   const refs = e.fields.filter((f) => f.type === "ref");
   if (!e.table || !refs.length) return refs;

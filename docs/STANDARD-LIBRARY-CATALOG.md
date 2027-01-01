@@ -8843,3 +8843,318 @@ discovering the problem after the first uncertain response.
 ```semaprax
 fn delivery_plan_admitted(signature: borrow Slice<u8>, payload_len: usize, signed_at: i64, now: i64, delivery_id: borrow Slice<u8>, idempotency_key: borrow Slice<u8>, intends_retry: bool) -> bool
 ```
+
+## `std.xml`
+
+Package `std/xml`, tier `alloc`, status partial. Required project profile: `owned-data-api.v1`. Dependency: `std.xml = "^0.1.0"`. Targets: `interpreter`, `native-c11`, `core-wasm`.
+
+### `std.xml.limits`
+
+Bounded XML 1.0 reading over bytes the caller supplies. Nothing here opens a
+path, a URL or an external entity. Fault codes: 0 none, 1 malformed UTF-8 or
+forbidden character, 2 limit exceeded, 3 not well formed, 4 document type
+declaration, 5 undeclared entity, 6 namespace error, 7 unsupported version or
+encoding, 8 no such node or attribute.
+Internal functions return an offset or a size, or a negated fault code.
+The limits of one parse. Each may be lowered from `default_limits`; a larger
+value is refused with fault 2. The root element has depth 1. `text` counts
+the decoded bytes of all text nodes together.
+
+```semaprax
+record Limits {
+    bytes: i64,
+    depth: i64,
+    nodes: i64,
+    text: i64,
+}
+```
+
+### `std.xml.tree`
+
+The node table of one document. Read it with the functions below: `position`
+is the node count or, from 16777216, a fault code. `data` holds 21-byte rows
+of seven little-endian fields. Row 0 holds the document length. Row `n + 1`
+holds for node `n` the kind, parent + 1, the first node after its subtree,
+start, end, size and namespace + 1.
+
+```semaprax
+record Tree {
+    data: Bytes,
+    position: usize,
+}
+```
+
+### `std.xml.content`
+
+Decoded bytes, or an empty owner and a nonzero fault.
+
+```semaprax
+record Content {
+    data: Bytes,
+    fault: i64,
+}
+```
+
+### `std.xml.node-count`
+
+The number of nodes, or zero for a refused document.
+
+```semaprax
+fn node_count(tree: borrow Tree) -> i64
+```
+
+### `std.xml.parse-fault`
+
+Zero when the document was admitted.
+
+```semaprax
+fn parse_fault(tree: borrow Tree) -> i64
+```
+
+### `std.xml.default-limits`
+
+The largest limits this package admits.
+
+```semaprax
+fn default_limits() -> Limits
+```
+
+### `std.xml.parse`
+
+Validate the whole document and index its nodes in document order. A refused
+document gives an empty tree; `parse_fault` has the reason. The tree holds
+offsets only, so later calls need the same document bytes again.
+
+```semaprax
+fn parse(document: borrow Slice<u8>, limits: Limits) -> Tree
+```
+
+### `std.xml.node-kind`
+
+1 for an element, 2 for text or a CDATA section, 0 for no such node.
+
+```semaprax
+fn node_kind(tree: borrow Tree, node: i64) -> i64
+    ensures result >= 0 && result <= 2
+```
+
+### `std.xml.parent`
+
+Each navigation function gives a node index or -1.
+
+```semaprax
+fn node_parent(tree: borrow Tree, node: i64) -> i64
+```
+
+### `std.xml.first-child`
+
+```semaprax
+fn first_child(tree: borrow Tree, node: i64) -> i64
+```
+
+### `std.xml.next-sibling`
+
+```semaprax
+fn next_sibling(tree: borrow Tree, node: i64) -> i64
+```
+
+### `std.xml.element-is`
+
+Whether `node` is an element with this expanded name. An empty `space` means
+no namespace.
+
+```semaprax
+fn element_is(document: borrow Slice<u8>, tree: borrow Tree, node: i64, space: borrow Slice<u8>, local: borrow Slice<u8>) -> bool
+```
+
+### `std.xml.find-child`
+
+The first child element with this expanded name, or -1.
+
+```semaprax
+fn find_child(document: borrow Slice<u8>, tree: borrow Tree, parent: i64, space: borrow Slice<u8>, local: borrow Slice<u8>) -> i64
+```
+
+### `std.xml.find-next`
+
+The next sibling element with this expanded name, or -1.
+
+```semaprax
+fn find_next(document: borrow Slice<u8>, tree: borrow Tree, node: i64, space: borrow Slice<u8>, local: borrow Slice<u8>) -> i64
+```
+
+### `std.xml.attribute-count`
+
+Attributes are numbered in document order without namespace declarations.
+
+```semaprax
+fn attribute_count(document: borrow Slice<u8>, tree: borrow Tree, node: i64) -> i64
+```
+
+### `std.xml.attribute-named`
+
+The index of the attribute with this expanded name, or -1. An attribute
+without a prefix matches only an empty `space`.
+
+```semaprax
+fn attribute_named(document: borrow Slice<u8>, tree: borrow Tree, node: i64, space: borrow Slice<u8>, local: borrow Slice<u8>) -> i64
+```
+
+### `std.xml.attribute-value-is`
+
+Compare a decoded attribute value without allocating.
+
+```semaprax
+fn attribute_value_is(document: borrow Slice<u8>, tree: borrow Tree, node: i64, index: i64, expected: borrow Slice<u8>) -> bool
+```
+
+### `std.xml.text-size`
+
+The decoded size of a text node, or -1.
+
+```semaprax
+fn text_size(tree: borrow Tree, node: i64) -> i64
+```
+
+### `std.xml.text-is`
+
+Compare a decoded text node without allocating.
+
+```semaprax
+fn text_is(document: borrow Slice<u8>, tree: borrow Tree, node: i64, expected: borrow Slice<u8>) -> bool
+```
+
+### `std.xml.read-text`
+
+The decoded bytes of a text node. Adjacent text and CDATA stay separate nodes.
+
+```semaprax
+fn read_text(document: borrow Slice<u8>, tree: borrow Tree, node: i64) -> Content
+```
+
+### `std.xml.read-attribute`
+
+```semaprax
+fn read_attribute(document: borrow Slice<u8>, tree: borrow Tree, node: i64, index: i64) -> Content
+```
+
+### `std.xml.element-local`
+
+```semaprax
+fn element_local(document: borrow Slice<u8>, tree: borrow Tree, node: i64) -> Content
+```
+
+### `std.xml.attribute-local`
+
+```semaprax
+fn attribute_local(document: borrow Slice<u8>, tree: borrow Tree, node: i64, index: i64) -> Content
+```
+
+### `std.xml.element-namespace`
+
+The namespace name of an element; empty bytes without a fault mean none.
+
+```semaprax
+fn element_namespace(document: borrow Slice<u8>, tree: borrow Tree, node: i64) -> Content
+```
+
+### `std.xml.attribute-namespace`
+
+```semaprax
+fn attribute_namespace(document: borrow Slice<u8>, tree: borrow Tree, node: i64, index: i64) -> Content
+```
+
+## `std.zip`
+
+Package `std/zip`, tier `alloc`, status partial. Required project profile: `owned-data-api.v1`. Dependency: `std.zip = "^0.1.0"`. Targets: `interpreter`, `native-c11`, `core-wasm`.
+
+### `std.zip.entry`
+
+Bounded ZIP reading over bytes the caller supplies. Nothing here opens a path
+or writes an entry name anywhere. Fault codes: 0 none, 1 malformed record,
+2 limit exceeded, 3 unsupported format, 4 ambiguous name, 5 refused name,
+6 malformed compressed data, 7 CRC mismatch, 8 no such entry.
+The metadata of one entry. Offsets are into the archive view. `fault` is zero
+exactly when the other fields are meaningful.
+
+```semaprax
+record Entry {
+    name_start: usize,
+    name_length: usize,
+    method: usize,
+    compressed: usize,
+    size: usize,
+    crc: usize,
+    content_start: usize,
+    fault: usize,
+}
+```
+
+### `std.zip.content`
+
+Decoded bytes, or an empty owner and a nonzero fault.
+
+```semaprax
+record Content {
+    data: Bytes,
+    fault: usize,
+}
+```
+
+### `std.zip.crc32`
+
+The CRC-32 that ZIP records use (reflected polynomial 0xEDB88320).
+
+```semaprax
+fn crc32(view: borrow Slice<u8>) -> usize
+    ensures result <= 4294967295usize
+```
+
+### `std.zip.inspect`
+
+Validate the whole directory, every local header and every name pair before
+any entry is exposed. Zero means each entry below `entry_count` is readable
+metadata. Name comparison is limited to 2,097,152 work units.
+
+```semaprax
+fn inspect(archive: borrow Slice<u8>) -> usize
+    ensures result <= 5usize
+```
+
+### `std.zip.entry-count`
+
+The number of entries, or zero for an archive `inspect` refuses.
+
+```semaprax
+fn entry_count(archive: borrow Slice<u8>) -> usize
+    ensures result <= 256usize
+```
+
+### `std.zip.entry-at`
+
+Metadata of the entry at `index` in directory order, or its refusal.
+
+```semaprax
+fn entry_at(archive: borrow Slice<u8>, index: usize) -> Entry
+```
+
+### `std.zip.find`
+
+The index of the entry with exactly these name bytes, or a negated fault
+code: -8 when a valid archive has no such entry.
+
+```semaprax
+fn find(archive: borrow Slice<u8>, name: borrow Slice<u8>) -> i64
+    ensures result >= -8 && result < 256
+```
+
+### `std.zip.read`
+
+Decode one entry into a fresh owner of exactly its declared size. Sizes above
+65,536 decoded or 131,072 compressed bytes are refused before the output is
+allocated. The CRC is checked before any byte is published.
+
+```semaprax
+fn read(archive: borrow Slice<u8>, index: usize) -> Content
+    ensures result.fault <= 8usize
+```

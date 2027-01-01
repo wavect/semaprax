@@ -201,6 +201,8 @@ fn run_examples_and_conformance_on_compiler_stack(
                                         | "std.tracing"
                                         | "std.metrics"
                                         | "std.http"
+                                        | "std.xml"
+                                        | "std.zip"
                                 )
                                 || (package.module == "std.format"
                                     && formatting::uses_byte_arena(&manifest))
@@ -283,6 +285,13 @@ fn run_examples_and_conformance_on_compiler_stack(
                         || package.module == "std.encoding.base64"
                     {
                         3
+                    } else if package.module == "std.xml" {
+                        // One node table and the two decoded values under test.
+                        3
+                    } else if package.module == "std.zip" {
+                        // The corrupted archive, one settled empty result, and
+                        // the second read's output and decoder tables.
+                        4
                     } else if arena {
                         1
                     } else {

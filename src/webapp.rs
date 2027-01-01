@@ -46,22 +46,31 @@ pub const RUNTIME_FILES: [(&str, &str); 7] = [
     ("style.css", include_str!("webapp/runtime/style.css")),
 ];
 
-const UPLOAD_RUNTIME: [(&str, &str); 8] = [
-    RUNTIME_FILES[0],
-    RUNTIME_FILES[1],
-    RUNTIME_FILES[2],
-    RUNTIME_FILES[3],
-    RUNTIME_FILES[4],
-    RUNTIME_FILES[5],
-    RUNTIME_FILES[6],
-    ("uploads.mjs", include_str!("webapp/runtime/uploads.mjs")),
-];
+#[derive(Clone, Copy, Debug)]
+struct Features {
+    uploads: bool,
+    live: bool,
+}
 
-fn runtime_files(uploads: bool) -> &'static [(&'static str, &'static str)] {
-    if uploads {
-        &UPLOAD_RUNTIME
-    } else {
-        &RUNTIME_FILES
+impl Features {
+    fn new(model: &model::Model) -> Self {
+        Self {
+            uploads: model.has_uploads(),
+            live: model.has_live(),
+        }
+    }
+
+    fn runtime(self) -> impl Iterator<Item = (&'static str, &'static str)> {
+        RUNTIME_FILES
+            .into_iter()
+            .chain(
+                self.uploads
+                    .then_some(("uploads.mjs", include_str!("webapp/runtime/uploads.mjs"))),
+            )
+            .chain(
+                self.live
+                    .then_some(("live.mjs", include_str!("webapp/runtime/live.mjs"))),
+            )
     }
 }
 
@@ -183,7 +192,7 @@ impl Counts {
 /// What one successful projection produced.
 #[derive(Debug)]
 pub struct Projection {
-    uploads: bool,
+    features: Features,
     pub files: Vec<(String, String)>,
     pub counts: Counts,
     /// The plain-text API listing printed by `semaprax webapp --api`.
@@ -245,7 +254,11 @@ fn pinned_schema(
     options: &ProjectionOptions,
 ) -> (String, Counts, String) {
     let (body, counts) = emit::schema(model, module, &options.title(module));
-    let pin = projection_digest(digest, &body, runtime_files(model.has_uploads()));
+    let pin = projection_digest(
+        digest,
+        &body,
+        &Features::new(model).runtime().collect::<Vec<_>>(),
+    );
     (body, counts, pin)
 }
 
@@ -283,12 +296,12 @@ pub fn generate_with_options(
         schema.push_str(";\n");
         let mut files = vec![("schema.js".to_owned(), schema)];
         files.extend(
-            runtime_files(model.has_uploads())
-                .iter()
-                .map(|(name, text)| ((*name).to_owned(), (*text).to_owned())),
+            Features::new(&model)
+                .runtime()
+                .map(|(name, text)| (name.to_owned(), text.to_owned())),
         );
         Ok(Projection {
-            uploads: model.has_uploads(),
+            features: Features::new(&model),
             files,
             counts,
             api,

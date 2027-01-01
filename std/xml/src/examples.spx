@@ -1,0 +1,24 @@
+module std.xml.examples;
+use type @id("std.xml.limits") from std.xml as Limits;
+use type @id("std.xml.tree") from std.xml as Tree;
+use function @id("std.xml.default-limits") from std.xml as default_limits;
+use function @id("std.xml.find-child") from std.xml as find_child;
+use function @id("std.xml.first-child") from std.xml as first_child;
+use function @id("std.xml.parse") from std.xml as parse;
+use function @id("std.xml.parse-fault") from std.xml as parse_fault;
+use function @id("std.xml.text-is") from std.xml as text_is;
+
+// The prefix in the document is irrelevant: lookup uses the namespace name.
+@id("std.xml.examples.main")
+fn main() -> i64
+{
+    let document_text = str"<x:note xmlns:x='urn:note'><x:to>Ada &amp; Bo</x:to></x:note>";
+    let document = str_as_bytes(document_text);
+    let space_text = str"urn:note";
+    let local_text = str"to";
+    let expected_text = str"Ada & Bo";
+    let tree = parse(document, default_limits());
+    let found = find_child(document, tree, 0, str_as_bytes(space_text), str_as_bytes(local_text));
+    let child = first_child(tree, found);
+    if parse_fault(tree) == 0 && text_is(document, tree, child, str_as_bytes(expected_text)) { 0 } else { 1 }
+}

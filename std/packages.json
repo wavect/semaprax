@@ -56,6 +56,8 @@
     {"directory": "time", "module": "std.time", "tier": "core", "targets": ["interpreter", "native-c11", "core-wasm"], "status": "partial"},
     {"directory": "tracing", "module": "std.tracing", "tier": "portable", "targets": ["interpreter", "native-c11", "core-wasm"], "status": "partial"},
     {"directory": "url", "module": "std.url", "tier": "portable", "targets": ["interpreter", "native-c11", "core-wasm"], "status": "partial"},
-    {"directory": "webhook", "module": "std.webhook", "tier": "portable", "targets": ["interpreter", "native-c11", "core-wasm"], "status": "partial"}
+    {"directory": "webhook", "module": "std.webhook", "tier": "portable", "targets": ["interpreter", "native-c11", "core-wasm"], "status": "partial"},
+    {"directory": "xml", "module": "std.xml", "tier": "alloc", "targets": ["interpreter", "native-c11", "core-wasm"], "status": "partial", "api": ["std.xml.attribute-count", "std.xml.attribute-local", "std.xml.attribute-named", "std.xml.attribute-namespace", "std.xml.attribute-value-is", "std.xml.content", "std.xml.default-limits", "std.xml.element-is", "std.xml.element-local", "std.xml.element-namespace", "std.xml.find-child", "std.xml.find-next", "std.xml.first-child", "std.xml.limits", "std.xml.next-sibling", "std.xml.node-count", "std.xml.node-kind", "std.xml.parent", "std.xml.parse", "std.xml.parse-fault", "std.xml.read-attribute", "std.xml.read-text", "std.xml.text-is", "std.xml.text-size", "std.xml.tree"]},
+    {"directory": "zip", "module": "std.zip", "tier": "alloc", "targets": ["interpreter", "native-c11", "core-wasm"], "status": "partial", "api": ["std.zip.content", "std.zip.crc32", "std.zip.entry", "std.zip.entry-at", "std.zip.entry-count", "std.zip.find", "std.zip.inspect", "std.zip.read"]}
   ]
 }

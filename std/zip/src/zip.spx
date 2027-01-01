@@ -1,0 +1,726 @@
+module std.zip;
+
+// Bounded ZIP reading over bytes the caller supplies. Nothing here opens a path
+// or writes an entry name anywhere. Fault codes: 0 none, 1 malformed record,
+// 2 limit exceeded, 3 unsupported format, 4 ambiguous name, 5 refused name,
+// 6 malformed compressed data, 7 CRC mismatch, 8 no such entry.
+// The metadata of one entry. Offsets are into the archive view. `fault` is zero
+// exactly when the other fields are meaningful.
+@id("std.zip.entry")
+record Entry {
+    @id("std.zip.entry.name-start")
+    name_start: usize,
+    @id("std.zip.entry.name-length")
+    name_length: usize,
+    @id("std.zip.entry.method")
+    method: usize,
+    @id("std.zip.entry.compressed")
+    compressed: usize,
+    @id("std.zip.entry.size")
+    size: usize,
+    @id("std.zip.entry.crc")
+    crc: usize,
+    @id("std.zip.entry.content-start")
+    content_start: usize,
+    @id("std.zip.entry.fault")
+    fault: usize,
+}
+
+// Decoded bytes, or an empty owner and a nonzero fault.
+@id("std.zip.content")
+record Content {
+    @id("std.zip.content.data")
+    data: Bytes,
+    @id("std.zip.content.fault")
+    fault: usize,
+}
+
+// Internal owner: the output under construction, or the 1,056-byte decoder
+// tables. `position` is a count, a bit cursor, a table grade or, from 16777216,
+// a fault code.
+@id("std.zip.internal.buffer")
+record Buffer {
+    @id("std.zip.internal.buffer.data")
+    data: Bytes,
+    @id("std.zip.internal.buffer.position")
+    position: usize,
+}
+
+// Callers establish the extent first; a missing word reads as zero.
+@id("std.zip.internal.word")
+fn word(view: borrow Slice<u8>, offset: usize, width: usize) -> usize
+{
+    match byte_read_le(view, offset, width) { Option::Some { value } => value, Option::None {} => 0usize, }
+}
+
+@id("std.zip.internal.byte")
+fn byte_or_zero(view: borrow Slice<u8>, index: i64) -> i64
+{
+    match byte_get(view, usize_from_i64(index)) { Option::Some { value } => i64_from_u8(value), Option::None {} => 0, }
+}
+
+@id("std.zip.internal.crc-nibble")
+fn crc_nibble(index: i64) -> i64
+{
+    match index { 0 => 0, 1 => 498536548, 2 => 997073096, 3 => 651767980, 4 => 1994146192, 5 => 1802195444, 6 => 1303535960, 7 => 1342533948, 8 => 3988292384, 9 => 4027552580, 10 => 3604390888, 11 => 3412177804, 12 => 2607071920, 13 => 2262029012, 14 => 2685067896, _ => 3183342108, }
+}
+
+// The CRC-32 that ZIP records use (reflected polynomial 0xEDB88320).
+@id("std.zip.crc32")
+fn crc32(view: borrow Slice<u8>) -> usize
+    ensures result <= 4294967295usize
+{
+    let length = i64_from_usize(byte_len(view));
+    let mut crc = 4294967295;
+    let mut index = 0;
+    while index < length {
+        crc = i64_bit_xor(crc, byte_or_zero(view, index));
+        crc = i64_bit_xor(i64_ushr(crc, 4), crc_nibble(i64_bit_and(crc, 15)));
+        crc = i64_bit_xor(i64_ushr(crc, 4), crc_nibble(i64_bit_and(crc, 15)));
+        index = index + 1;
+        0
+    }
+    usize_from_i64(i64_bit_xor(crc, 4294967295))
+}
+
+// The end record is the last 22 bytes. An archive comment, a prefix, a suffix,
+// a second disk and ZIP64 are refused rather than searched for.
+@id("std.zip.internal.directory-fault")
+fn directory_fault(archive: borrow Slice<u8>) -> usize
+{
+    let length = byte_len(archive);
+    let bounded = length >= 22usize && length <= 1048576usize;
+    let at = if bounded { length - 22usize } else { 0usize };
+    let count = word(archive, at + 10usize, 2usize);
+    let size = word(archive, at + 12usize, 4usize);
+    let offset = word(archive, at + 16usize, 4usize);
+    let mut fault = 0usize;
+    if length > 1048576usize { fault = 2usize; }
+    if length < 22usize { fault = 1usize; }
+    if fault == 0usize && (word(archive, at, 4usize) != 101010256usize || word(archive, at + 20usize, 2usize) != 0usize) { fault = 1usize; }
+    if fault == 0usize && (word(archive, at + 4usize, 4usize) != 0usize || count == 65535usize || size == 4294967295usize || offset == 4294967295usize) { fault = 3usize; }
+    if fault == 0usize && count > 256usize { fault = 2usize; }
+    if fault == 0usize && (word(archive, at + 8usize, 2usize) != count || offset + size != at || count * 46usize > size) { fault = 1usize; }
+    fault
+}
+
+@id("std.zip.internal.record-length")
+fn record_length(archive: borrow Slice<u8>, record_at: usize) -> usize
+{
+    46usize + word(archive, record_at + 28usize, 2usize) + word(archive, record_at + 30usize, 2usize) + word(archive, record_at + 32usize, 2usize)
+}
+
+@id("std.zip.internal.content-start")
+fn content_start(archive: borrow Slice<u8>, record_at: usize) -> usize
+{
+    let header = word(archive, record_at + 42usize, 4usize);
+    header + 30usize + word(archive, header + 26usize, 2usize) + word(archive, header + 28usize, 2usize)
+}
+
+// The optional signature makes two data-descriptor layouts; zero means neither.
+@id("std.zip.internal.descriptor-length")
+fn descriptor_length(archive: borrow Slice<u8>, record_at: usize, tail: usize, directory: usize) -> usize
+    requires tail <= directory
+{
+    let crc = word(archive, record_at + 16usize, 4usize);
+    let compressed = word(archive, record_at + 20usize, 4usize);
+    let size = word(archive, record_at + 24usize, 4usize);
+    let room = directory - tail;
+    let signed = room >= 16usize && word(archive, tail, 4usize) == 134695760usize && word(archive, tail + 4usize, 4usize) == crc && word(archive, tail + 8usize, 4usize) == compressed && word(archive, tail + 12usize, 4usize) == size;
+    let bare = room >= 12usize && word(archive, tail, 4usize) == crc && word(archive, tail + 4usize, 4usize) == compressed && word(archive, tail + 8usize, 4usize) == size;
+    if signed { 16usize } else { if bare { 12usize } else { 0usize } }
+}
+
+// One past the last local byte of a record that `record_fault` admitted.
+@id("std.zip.internal.record-end")
+fn record_end(archive: borrow Slice<u8>, record_at: usize, directory: usize) -> usize
+{
+    let tail = content_start(archive, record_at) + word(archive, record_at + 20usize, 4usize);
+    let streamed = word(archive, record_at + 8usize, 2usize) / 8usize % 2usize == 1usize;
+    if streamed { tail + descriptor_length(archive, record_at, tail, directory) } else { tail }
+}
+
+@id("std.zip.internal.same-bytes")
+fn same_bytes(archive: borrow Slice<u8>, left: usize, right: usize, length: usize) -> bool
+{
+    let mut index = 0usize;
+    let mut same = true;
+    while index < length && same {
+        same = word(archive, left + index, 1usize) == word(archive, right + index, 1usize);
+        index = index + 1usize;
+        0
+    }
+    same
+}
+
+@id("std.zip.internal.utf8-tail")
+fn utf8_tail(byte: usize) -> usize
+{
+    if byte >= 194usize && byte <= 223usize { 1usize } else { if byte >= 224usize && byte <= 239usize { 2usize } else { if byte >= 240usize && byte <= 244usize { 3usize } else { 0usize } } }
+}
+
+// Names are strict UTF-8 when flagged and ASCII otherwise. Controls, a
+// backslash, an empty segment, `.`, `..` and a leading slash are refused. One
+// trailing slash marks a directory.
+@id("std.zip.internal.name-admitted")
+fn name_admitted(archive: borrow Slice<u8>, start: usize, length: usize, unicode: bool) -> bool
+{
+    let mut index = 0usize;
+    let mut segment = 0usize;
+    let mut dots = 0usize;
+    let mut pending = 0usize;
+    let mut low = 128usize;
+    let mut high = 191usize;
+    let mut valid = true;
+    while index < length && valid {
+        let byte = word(archive, start + index, 1usize);
+        if pending > 0usize { valid = byte >= low && byte <= high; pending = pending - 1usize; low = 128usize; high = 191usize; } else { if byte == 47usize { valid = segment > 0usize && (segment != dots || dots > 2usize); } else { if byte < 128usize { valid = byte >= 32usize && byte != 92usize && byte != 127usize; } else { pending = utf8_tail(byte); valid = unicode && pending > 0usize; low = if byte == 224usize { 160usize } else { if byte == 240usize { 144usize } else { 128usize } }; high = if byte == 237usize { 159usize } else { if byte == 244usize { 143usize } else { 191usize } }; } } }
+        segment = if byte == 47usize { 0usize } else { segment + 1usize };
+        dots = if byte == 47usize { 0usize } else { if byte == 46usize { dots + 1usize } else { dots } };
+        index = index + 1usize;
+        0
+    }
+    valid && pending == 0usize && (segment == 0usize || segment != dots || dots > 2usize)
+}
+
+// A ZIP64 extra field is unsupported. An Info-ZIP Unicode Path field supplies a
+// second name, which is ambiguous. Other well-formed fields are ignored.
+@id("std.zip.internal.extra-fault")
+fn extra_fault(archive: borrow Slice<u8>, start: usize, end: usize) -> usize
+{
+    let mut at = start;
+    let mut fault = 0usize;
+    while at < end && fault == 0usize {
+        let kind = word(archive, at, 2usize);
+        let next = at + 4usize + word(archive, at + 2usize, 2usize);
+        if next > end { fault = 1usize; } else { if kind == 1usize { fault = 3usize; } else { if kind == 28789usize { fault = 4usize; } } }
+        at = next;
+        0
+    }
+    fault
+}
+
+// The central record owns sizes and CRC. The local header must agree with it;
+// a streamed local header may hold zeros and then needs a matching descriptor.
+@id("std.zip.internal.local-fault")
+fn local_fault(archive: borrow Slice<u8>, record_at: usize, directory: usize) -> usize
+{
+    let header = word(archive, record_at + 42usize, 4usize);
+    let flags = word(archive, record_at + 8usize, 2usize);
+    let crc = word(archive, record_at + 16usize, 4usize);
+    let compressed = word(archive, record_at + 20usize, 4usize);
+    let size = word(archive, record_at + 24usize, 4usize);
+    let name_length = word(archive, record_at + 28usize, 2usize);
+    let streamed = flags / 8usize % 2usize == 1usize;
+    let local_crc = word(archive, header + 14usize, 4usize);
+    let local_compressed = word(archive, header + 18usize, 4usize);
+    let local_size = word(archive, header + 22usize, 4usize);
+    let mut valid = header + 30usize <= directory && word(archive, header, 4usize) == 67324752usize;
+    valid = valid && word(archive, header + 6usize, 2usize) == flags && word(archive, header + 8usize, 2usize) == word(archive, record_at + 10usize, 2usize);
+    valid = valid && (local_crc == crc || streamed && local_crc == 0usize);
+    valid = valid && (local_compressed == compressed || streamed && local_compressed == 0usize);
+    valid = valid && (local_size == size || streamed && local_size == 0usize);
+    valid = valid && word(archive, header + 26usize, 2usize) == name_length && header + 30usize + name_length <= directory;
+    valid = valid && same_bytes(archive, header + 30usize, record_at + 46usize, name_length);
+    let tail = content_start(archive, record_at) + compressed;
+    valid = valid && tail <= directory;
+    valid = valid && (!streamed || descriptor_length(archive, record_at, tail, directory) > 0usize);
+    if valid { 0usize } else { 1usize }
+}
+
+// 63473 masks every flag except the deflate hints, streaming and UTF-8 names.
+@id("std.zip.internal.record-fault")
+fn record_fault(archive: borrow Slice<u8>, record_at: usize, directory: usize, end: usize) -> usize
+{
+    let flags = word(archive, record_at + 8usize, 2usize);
+    let method = word(archive, record_at + 10usize, 2usize);
+    let compressed = word(archive, record_at + 20usize, 4usize);
+    let size = word(archive, record_at + 24usize, 4usize);
+    let name_length = word(archive, record_at + 28usize, 2usize);
+    let extra = record_at + 46usize + name_length;
+    let mut fault = 0usize;
+    if record_at + 46usize > end || word(archive, record_at, 4usize) != 33639248usize || name_length == 0usize { fault = 1usize; }
+    if fault == 0usize && record_at + record_length(archive, record_at) > end { fault = 1usize; }
+    if fault == 0usize && name_length > 255usize { fault = 2usize; }
+    if fault == 0usize && (word(archive, record_at + 6usize, 1usize) > 20usize || i64_bit_and(i64_from_usize(flags), 63473) != 0 || method != 0usize && method != 8usize) { fault = 3usize; }
+    if fault == 0usize && (compressed == 4294967295usize || size == 4294967295usize || word(archive, record_at + 34usize, 2usize) != 0usize || word(archive, record_at + 42usize, 4usize) == 4294967295usize) { fault = 3usize; }
+    if fault == 0usize && method == 0usize && compressed != size { fault = 1usize; }
+    if fault == 0usize { fault = extra_fault(archive, extra, extra + word(archive, record_at + 30usize, 2usize)); }
+    if fault == 0usize { fault = local_fault(archive, record_at, directory); }
+    if fault == 0usize && !name_admitted(archive, record_at + 46usize, name_length, flags / 2048usize % 2usize == 1usize) { fault = 5usize; }
+    fault
+}
+
+// `a` and `a/` name one thing, so names compare without the directory slash.
+@id("std.zip.internal.compared-length")
+fn compared_length(archive: borrow Slice<u8>, record_at: usize) -> usize
+{
+    let length = word(archive, record_at + 28usize, 2usize);
+    if word(archive, record_at + 45usize + length, 1usize) == 47usize { length - 1usize } else { length }
+}
+
+// Compare one record with every earlier one. Below 16777216 the result is the
+// work spent; from there it is a fault code.
+@id("std.zip.internal.clash")
+fn clash(archive: borrow Slice<u8>, directory: usize, record_at: usize, budget: usize) -> usize
+{
+    let length = compared_length(archive, record_at);
+    let start = word(archive, record_at + 42usize, 4usize);
+    let stop = record_end(archive, record_at, directory);
+    let mut other = directory;
+    let mut spent = 0usize;
+    let mut fault = 0usize;
+    while other < record_at && fault == 0usize {
+        let alike = compared_length(archive, other) == length;
+        spent = spent + if alike { length + 1usize } else { 1usize };
+        if spent > budget { fault = 2usize; } else { if alike && same_bytes(archive, record_at + 46usize, other + 46usize, length) { fault = 4usize; } else { if word(archive, other + 42usize, 4usize) < stop && start < record_end(archive, other, directory) { fault = 1usize; } } }
+        other = other + record_length(archive, other);
+        0
+    }
+    if fault == 0usize { spent } else { 16777216usize + fault }
+}
+
+// Validate the whole directory, every local header and every name pair before
+// any entry is exposed. Zero means each entry below `entry_count` is readable
+// metadata. Name comparison is limited to 2,097,152 work units.
+@id("std.zip.inspect")
+fn inspect(archive: borrow Slice<u8>) -> usize
+    ensures result <= 5usize
+{
+    let mut fault = directory_fault(archive);
+    let ready = fault == 0usize;
+    let end = if ready { byte_len(archive) - 22usize } else { 0usize };
+    let count = if ready { word(archive, end + 10usize, 2usize) } else { 0usize };
+    let directory = if ready { word(archive, end + 16usize, 4usize) } else { 0usize };
+    let mut at = directory;
+    let mut index = 0usize;
+    // Checked non-overlap plus exact total coverage excludes prepended
+    // data, gaps and bytes after the last local record in any entry order.
+    let mut covered = 0usize;
+    let mut work = 0usize;
+    while index < count && fault == 0usize {
+        fault = record_fault(archive, at, directory, end);
+        if fault == 0usize { let spent = clash(archive, directory, at, 2097152usize - work); if spent >= 16777216usize { fault = spent - 16777216usize; } else { let start = word(archive, at + 42usize, 4usize); covered = covered + (record_end(archive, at, directory) - start); work = work + spent; at = at + record_length(archive, at); } }
+        index = index + 1usize;
+        0
+    }
+    if ready && fault == 0usize && (at != end || covered != directory) { 1usize } else { fault }
+}
+
+@id("std.zip.internal.declared-count")
+fn declared_count(archive: borrow Slice<u8>) -> usize
+    requires byte_len(archive) >= 22usize
+{
+    word(archive, byte_len(archive) - 12usize, 2usize)
+}
+
+// The number of entries, or zero for an archive `inspect` refuses.
+@id("std.zip.entry-count")
+fn entry_count(archive: borrow Slice<u8>) -> usize
+    ensures result <= 256usize
+{
+    if inspect(archive) == 0usize { declared_count(archive) } else { 0usize }
+}
+
+@id("std.zip.internal.record-at")
+fn nth_record(archive: borrow Slice<u8>, index: usize) -> usize
+    requires byte_len(archive) >= 22usize
+{
+    let mut at = word(archive, byte_len(archive) - 6usize, 4usize);
+    let mut skipped = 0usize;
+    while skipped < index {
+        at = at + record_length(archive, at);
+        skipped = skipped + 1usize;
+        0
+    }
+    at
+}
+
+@id("std.zip.internal.describe")
+fn describe(archive: borrow Slice<u8>, record_at: usize) -> Entry
+{
+    Entry { name_start: record_at + 46usize, name_length: word(archive, record_at + 28usize, 2usize), method: word(archive, record_at + 10usize, 2usize), compressed: word(archive, record_at + 20usize, 4usize), size: word(archive, record_at + 24usize, 4usize), crc: word(archive, record_at + 16usize, 4usize), content_start: content_start(archive, record_at), fault: 0usize }
+}
+
+@id("std.zip.internal.refused")
+fn refused(fault: usize) -> Entry
+{
+    Entry { name_start: 0usize, name_length: 0usize, method: 0usize, compressed: 0usize, size: 0usize, crc: 0usize, content_start: 0usize, fault: fault }
+}
+
+// Metadata of the entry at `index` in directory order, or its refusal.
+@id("std.zip.entry-at")
+fn entry_at(archive: borrow Slice<u8>, index: usize) -> Entry
+{
+    let fault = inspect(archive);
+    if fault != 0usize { refused(fault) } else { if index >= declared_count(archive) { refused(8usize) } else { describe(archive, nth_record(archive, index)) } }
+}
+
+@id("std.zip.internal.name-is")
+fn name_is(archive: borrow Slice<u8>, start: usize, name: borrow Slice<u8>) -> bool
+{
+    let length = byte_len(name);
+    let mut index = 0usize;
+    let mut same = true;
+    while index < length && same {
+        same = word(archive, start + index, 1usize) == word(name, index, 1usize);
+        index = index + 1usize;
+        0
+    }
+    same
+}
+
+// The index of the entry with exactly these name bytes, or a negated fault
+// code: -8 when a valid archive has no such entry.
+@id("std.zip.find")
+fn find(archive: borrow Slice<u8>, name: borrow Slice<u8>) -> i64
+    ensures result >= -8 && result < 256
+{
+    let fault = inspect(archive);
+    let ready = fault == 0usize;
+    let count = if ready { declared_count(archive) } else { 0usize };
+    let mut at = if ready { nth_record(archive, 0usize) } else { 0usize };
+    let mut index = 0usize;
+    let mut found = if ready { -8 } else { 0 - i64_from_usize(fault) };
+    while index < count && found < 0 {
+        if word(archive, at + 28usize, 2usize) == byte_len(name) && name_is(archive, at + 46usize, name) { found = i64_from_usize(index); }
+        at = at + record_length(archive, at);
+        index = index + 1usize;
+        0
+    }
+    found
+}
+
+@id("std.zip.internal.position")
+fn position_of(buffer: borrow Buffer) -> usize
+{
+    buffer.position
+}
+
+@id("std.zip.internal.mark")
+fn mark(buffer: own Buffer, value: usize) -> Buffer
+{
+    match own buffer { Buffer { data, position } => Buffer { data: data, position: value }, }
+}
+
+@id("std.zip.internal.load-1")
+fn load1(buffer: borrow Buffer, offset: i64) -> i64
+{
+    match borrow buffer { Buffer { data, position } => i64_from_usize(word(bytes_as_slice(data), usize_from_i64(offset), 1usize)), }
+}
+
+@id("std.zip.internal.load-2")
+fn load2(buffer: borrow Buffer, offset: i64) -> i64
+{
+    match borrow buffer { Buffer { data, position } => i64_from_usize(word(bytes_as_slice(data), usize_from_i64(offset), 2usize)), }
+}
+
+@id("std.zip.internal.store-1")
+fn store1(buffer: own Buffer, offset: i64, value: i64) -> Buffer
+{
+    match own buffer { Buffer { data, position } => { let mut next = data; next = bytes_set(next, usize_from_i64(offset), u8_from_i64(value)); Buffer { data: next, position: position } }, }
+}
+
+@id("std.zip.internal.store-2")
+fn store2(buffer: own Buffer, offset: i64, value: i64) -> Buffer
+{
+    match own buffer { Buffer { data, position } => { let mut next = data; next = bytes_set(next, usize_from_i64(offset), u8_from_i64(value % 256)); next = bytes_set(next, usize_from_i64(offset + 1), u8_from_i64(value / 256)); Buffer { data: next, position: position } }, }
+}
+
+// Append one decoded byte. The caller checks the declared size first.
+@id("std.zip.internal.emit")
+fn emit(buffer: own Buffer, value: i64) -> Buffer
+{
+    match own buffer { Buffer { data, position } => { let mut next = data; next = bytes_set(next, position, u8_from_i64(value)); Buffer { data: next, position: position + 1usize } }, }
+}
+
+@id("std.zip.internal.behind")
+fn behind(buffer: borrow Buffer, distance: i64) -> i64
+{
+    match borrow buffer { Buffer { data, position } => i64_from_usize(word(bytes_as_slice(data), position - usize_from_i64(distance), 1usize)), }
+}
+
+@id("std.zip.internal.replay")
+fn replay(buffer: own Buffer, distance: i64, length: i64) -> Buffer
+{
+    let mut next = buffer;
+    let mut copied = 0;
+    while copied < length {
+        let value = behind(next, distance);
+        next = emit(next, value);
+        copied = copied + 1;
+        0
+    }
+    next
+}
+
+@id("std.zip.internal.append")
+fn append(buffer: own Buffer, source: borrow Slice<u8>, start: i64, length: i64) -> Buffer
+{
+    let mut next = buffer;
+    let mut copied = 0;
+    while copied < length {
+        let value = byte_or_zero(source, start + copied);
+        next = emit(next, value);
+        copied = copied + 1;
+        0
+    }
+    next
+}
+
+// At most 17 bits, least significant first. Missing bits read as zero, so each
+// caller compares its cursor with the end of the stream.
+@id("std.zip.internal.peek-bits")
+fn peek_bits(source: borrow Slice<u8>, at: i64, count: i64) -> i64
+{
+    let base = at / 8;
+    let bits = byte_or_zero(source, base) + byte_or_zero(source, base + 1) * 256 + byte_or_zero(source, base + 2) * 65536;
+    i64_bit_and(i64_ushr(bits, at % 8), i64_shl(1, count) - 1)
+}
+
+// Decoder tables, all counts and symbols two bytes wide: literal counts at 0,
+// distance counts at 32, literal symbols at 64, distance symbols at 640, code
+// lengths at 704 and placement offsets at 1024.
+// Canonical Huffman decoding. The result is the next bit cursor times 1024 plus
+// the symbol, or -1 for a missing code or a truncated stream.
+@id("std.zip.internal.decode-symbol")
+fn decode_symbol(tables: borrow Slice<u8>, source: borrow Slice<u8>, distance: bool, at: i64, end: i64) -> i64
+{
+    let counts = if distance { 32 } else { 0 };
+    let symbols = if distance { 640 } else { 64 };
+    let mut code = 0;
+    let mut first = 0;
+    let mut index = 0;
+    let mut width = 1;
+    let mut found = -1;
+    while found < 0 && width <= 15 && at + width <= end {
+        let count = i64_from_usize(word(tables, usize_from_i64(counts + width * 2), 2usize));
+        code = code * 2 + peek_bits(source, at + width - 1, 1);
+        if code - count < first { found = (at + width) * 1024 + i64_from_usize(word(tables, usize_from_i64(symbols + (index + code - first) * 2), 2usize)); } else { index = index + count; first = (first + count) * 2; width = width + 1; }
+        0
+    }
+    found
+}
+
+@id("std.zip.internal.next-symbol")
+fn next_symbol(tables: borrow Buffer, source: borrow Slice<u8>, distance: bool, at: i64, end: i64) -> i64
+{
+    match borrow tables { Buffer { data, position } => decode_symbol(bytes_as_slice(data), source, distance, at, end), }
+}
+
+// Build one table from `count` code lengths. The returned position grades it:
+// 0 complete, 1 empty or a single one-bit code, 2 refused.
+@id("std.zip.internal.build")
+fn build(tables: own Buffer, start: i64, count: i64, distance: bool) -> Buffer
+    requires count >= 0 && count <= 288
+{
+    let counts = if distance { 32 } else { 0 };
+    let symbols = if distance { 640 } else { 64 };
+    let mut next = tables;
+    let mut index = 0;
+    while index < 16 {
+        next = store2(next, counts + index * 2, 0);
+        index = index + 1;
+        0
+    }
+    index = 0;
+    while index < count {
+        let slot = counts + load1(next, start + index) * 2;
+        let used = load2(next, slot) + 1;
+        next = store2(next, slot, used);
+        index = index + 1;
+        0
+    }
+    let mut left = 1;
+    let mut offset = 0;
+    index = 1;
+    while index < 16 {
+        let used = load2(next, counts + index * 2);
+        left = if left < 0 { left } else { left * 2 - used };
+        next = store2(next, 1024 + index * 2, offset);
+        offset = offset + used;
+        index = index + 1;
+        0
+    }
+    index = 0;
+    while index < count {
+        let width = load1(next, start + index);
+        if width > 0 { let slot = 1024 + width * 2; let place = load2(next, slot); next = store2(next, symbols + place * 2, index); next = store2(next, slot, place + 1); }
+        index = index + 1;
+        0
+    }
+    let short = load2(next, counts) + load2(next, counts + 2);
+    mark(next, if left == 0 { 0usize } else { if left > 0 && short == count { 1usize } else { 2usize } })
+}
+
+@id("std.zip.internal.fixed-tables")
+fn fixed_tables(tables: own Buffer) -> Buffer
+{
+    let mut next = tables;
+    let mut index = 0;
+    while index < 320 {
+        let width = if index < 144 { 8 } else { if index < 256 { 9 } else { if index < 280 { 7 } else { if index < 288 { 8 } else { 5 } } } };
+        next = store1(next, 704 + index, width);
+        index = index + 1;
+        0
+    }
+    let literals = build(next, 704, 288, false);
+    build(literals, 992, 32, true)
+}
+
+@id("std.zip.internal.length-order")
+fn length_order(index: i64) -> i64
+{
+    match index { 0 => 16, 1 => 17, 2 => 18, 3 => 0, 4 => 8, 5 => 7, 6 => 9, 7 => 6, 8 => 10, 9 => 5, 10 => 11, 11 => 4, 12 => 12, 13 => 3, 14 => 13, 15 => 2, 16 => 14, 17 => 1, _ => 15, }
+}
+
+// Read a dynamic block header. The returned position is the next bit cursor, or
+// zero when the header, a repeat or either code is refused.
+@id("std.zip.internal.dynamic-tables")
+fn dynamic_tables(tables: own Buffer, source: borrow Slice<u8>, at: i64, end: i64) -> Buffer
+{
+    let literals = peek_bits(source, at, 5) + 257;
+    let distances = peek_bits(source, at + 5, 5) + 1;
+    let codes = peek_bits(source, at + 10, 4) + 4;
+    let total = literals + distances;
+    let mut next = tables;
+    let mut cursor = at + 14;
+    let mut valid = cursor + codes * 3 <= end && literals <= 286 && distances <= 32;
+    let mut index = 0;
+    while index < 19 && valid {
+        let width = if index < codes { peek_bits(source, cursor, 3) } else { 0 };
+        next = store1(next, 704 + length_order(index), width);
+        cursor = if index < codes { cursor + 3 } else { cursor };
+        index = index + 1;
+        0
+    }
+    let mut lengths = if valid { build(next, 704, 19, false) } else { next };
+    valid = valid && position_of(lengths) == 0usize;
+    index = 0;
+    let mut previous = 0;
+    while index < total && valid {
+        let step = next_symbol(lengths, source, false, cursor, end);
+        if step < 0 { valid = false; } else { let value = step % 1024; cursor = step / 1024; let mut width = value; let mut repeat = 1; if value > 15 { let extra = if value == 16 { 2 } else { if value == 17 { 3 } else { 7 } }; repeat = peek_bits(source, cursor, extra) + if value == 18 { 11 } else { 3 }; width = if value == 16 { previous } else { 0 }; cursor = cursor + extra; valid = cursor <= end && (value != 16 || index > 0); } valid = valid && repeat <= total - index; let mut copied = 0; while copied < repeat && valid { lengths = store1(lengths, 704 + index, width); index = index + 1; copied = copied + 1; 0 } previous = width; }
+        0
+    }
+    valid = valid && load1(lengths, 960) > 0;
+    let distance_table = if valid { build(lengths, 704 + literals, distances, true) } else { lengths };
+    valid = valid && position_of(distance_table) <= 1usize;
+    let both = if valid { build(distance_table, 704, literals, false) } else { distance_table };
+    valid = valid && position_of(both) <= 1usize;
+    mark(both, if valid { usize_from_i64(cursor) } else { 0usize })
+}
+
+@id("std.zip.internal.length-extra")
+fn length_extra(index: i64) -> i64
+{
+    if index < 8 || index == 28 { 0 } else { (index - 4) / 4 }
+}
+
+@id("std.zip.internal.length-base")
+fn length_base(index: i64) -> i64
+{
+    if index < 8 { index + 3 } else { if index == 28 { 258 } else { i64_shl(4 + index % 4, length_extra(index)) + 3 } }
+}
+
+@id("std.zip.internal.distance-extra")
+fn distance_extra(index: i64) -> i64
+{
+    if index < 4 { 0 } else { (index - 2) / 2 }
+}
+
+@id("std.zip.internal.distance-base")
+fn distance_base(index: i64) -> i64
+{
+    if index < 4 { index + 1 } else { i64_shl(2 + index % 2, distance_extra(index)) + 1 }
+}
+
+// RFC 1951 decoding into an output of exactly `size` bytes. Each block costs
+// 1,024 work units, each symbol 16 and each copied byte one; the total is
+// limited to 2,097,152. Every write is checked against `size` beforehand, and
+// the last block must end in the last source byte.
+@id("std.zip.internal.inflate")
+fn inflate(output: own Buffer, source: borrow Slice<u8>, size: i64) -> Buffer
+{
+    let end = i64_from_usize(byte_len(source)) * 8;
+    let storage = bytes_zeroed(1056usize);
+    let mut tables = Buffer { data: storage, position: 0usize };
+    let mut next = output;
+    let mut at = 0;
+    let mut count = 0;
+    // Reserve all possible output copies up front, including stored
+    // blocks. Every write also checks the remaining output length.
+    let mut work = size;
+    let mut fault = 0usize;
+    let mut open = true;
+    while open && fault == 0usize {
+        let closing = peek_bits(source, at, 1) == 1;
+        let kind = peek_bits(source, at + 1, 2);
+        at = at + 3;
+        // Each dynamic code-length symbol emits at least one of at
+        // most 286 literal/length and 32 distance lengths.
+        work = work + 1024 + if kind == 2 { 5088 } else { 0 };
+        if at > end || kind == 3 { fault = 6usize; } else { if work > 2097152 { fault = 2usize; } }
+        if fault == 0usize && kind == 0 { at = (at + 7) / 8 * 8; let span = peek_bits(source, at, 16); let check = peek_bits(source, at + 16, 16); at = at + 32; if at + span * 8 > end || span + check != 65535 || span > size - count { fault = 6usize; } else { next = append(next, source, at / 8, span); at = at + span * 8; count = count + span; } }
+        if fault == 0usize && kind == 1 { tables = fixed_tables(tables); }
+        if fault == 0usize && kind == 2 { tables = dynamic_tables(tables, source, at, end); at = i64_from_usize(position_of(tables)); if at == 0 { fault = 6usize; } }
+        let mut decoding = fault == 0usize && kind != 0;
+        while decoding {
+            work = work + 16;
+            let step = if work <= 2097152 { next_symbol(tables, source, false, at, end) } else { -1 };
+            if work > 2097152 { fault = 2usize; } else { if step < 0 { fault = 6usize; } else { let value = step % 1024; at = step / 1024; if value < 256 { if count < size { next = emit(next, value); count = count + 1; } else { fault = 6usize; } } else { if value == 256 { decoding = false; } else { if value > 285 { fault = 6usize; } else { let span = length_base(value - 257) + peek_bits(source, at, length_extra(value - 257)); work = work + 16; let far = if work <= 2097152 { next_symbol(tables, source, true, at + length_extra(value - 257), end) } else { -1 }; let choice = if far < 0 { 30 } else { far % 1024 }; if choice > 29 { fault = if work > 2097152 { 2usize } else { 6usize }; } else { let distance = distance_base(choice) + peek_bits(source, far / 1024, distance_extra(choice)); at = far / 1024 + distance_extra(choice); if at > end || distance > count || span > size - count { fault = 6usize; } else { next = replay(next, distance, span); count = count + span; } } } } } } }
+            decoding = decoding && fault == 0usize;
+            0
+        }
+        open = !closing;
+        0
+    }
+    if fault == 0usize && (at + 7) / 8 * 8 != end { fault = 6usize; }
+    if fault == 0usize { next } else { mark(next, 16777216usize + fault) }
+}
+
+@id("std.zip.internal.decode")
+fn decode(output: own Buffer, source: borrow Slice<u8>, method: usize, size: i64) -> Buffer
+{
+    if method == 8usize { inflate(output, source, size) } else { append(output, source, 0, size) }
+}
+
+@id("std.zip.internal.output-fault")
+fn output_fault(output: borrow Buffer, size: usize, crc: usize) -> usize
+{
+    match borrow output { Buffer { data, position } => if position >= 16777216usize { position - 16777216usize } else { if position != size { 6usize } else { if crc32(bytes_as_slice(data)) == crc { 0usize } else { 7usize } } }, }
+}
+
+// Consumes a partial output and publishes none of it.
+@id("std.zip.internal.discard")
+fn discard(data: own Bytes, fault: usize) -> Content
+{
+    let empty = bytes_zeroed(0usize);
+    Content { data: empty, fault: fault }
+}
+
+@id("std.zip.internal.settle")
+fn settle(output: own Buffer, fault: usize) -> Content
+{
+    match own output { Buffer { data, position } => if fault == 0usize { Content { data: data, fault: 0usize } } else { discard(data, fault) }, }
+}
+
+// Decode one entry into a fresh owner of exactly its declared size. Sizes above
+// 65,536 decoded or 131,072 compressed bytes are refused before the output is
+// allocated. The CRC is checked before any byte is published.
+@id("std.zip.read")
+fn read(archive: borrow Slice<u8>, index: usize) -> Content
+    ensures result.fault <= 8usize
+{
+    let item = entry_at(archive, index);
+    let oversized = item.size > 65536usize || item.compressed > 131072usize;
+    let refusal = if item.fault != 0usize { item.fault } else { if oversized { 2usize } else { 0usize } };
+    let admitted = refusal == 0usize;
+    let size = if admitted { item.size } else { 0usize };
+    let method = if admitted { item.method } else { 0usize };
+    let source = byte_range(archive, item.content_start, item.content_start + item.compressed);
+    let storage = bytes_zeroed_bounded(size, 65536usize);
+    let output = decode(Buffer { data: storage, position: 0usize }, source, method, i64_from_usize(size));
+    let fault = if admitted { output_fault(output, size, item.crc) } else { refusal };
+    settle(output, fault)
+}

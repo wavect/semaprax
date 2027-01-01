@@ -148,6 +148,9 @@ pub(super) fn schema(model: &Model, module: &str, title: &str) -> (String, Count
         if entity.view.is_some() {
             optional(&mut out, "view", &entity.view);
         }
+        if let Some(events) = entity.live {
+            out.push_str(&format!(",\n    live: {events}"));
+        }
         out.push_str(",\n  },");
     }
     out.push_str("\n];\n");
@@ -174,6 +177,9 @@ pub(super) fn api(model: &Model) -> String {
     }
     if model.has_uploads() {
         out.push_str("uploads (--allow-uploads): send multipart/form-data with one ~row JSON part and one file part per upload field. POST /api/<entity>/once needs X-Semaprax-Create-Ticket and PUT /api/<entity>/<id> needs X-Semaprax-If-Row; GET /api/<entity>/<id>/uploads/<field> returns the bytes\n");
+    }
+    if model.has_live() {
+        out.push_str("live (--live-updates): GET /api/~live streams text/event-stream changes to readable rows of live entities. Reads return X-Semaprax-Live; send it, or the last event id, as Last-Event-ID to continue. After a reset event, read again\n");
     }
     for entity in &model.entities {
         let fields: Vec<String> = entity

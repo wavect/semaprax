@@ -372,6 +372,12 @@ def _simplifications(values):
                 )
                 yield values[:index] + [replacement] + values[index + 1 :]
         else:
+            # Character literals are already canonical; keep them intact while
+            # reducing other fields. They are not decimal integer witnesses.
+            if isinstance(value, str) and (
+                value.startswith("'\\u{") or value.endswith(("i32", "u8"))
+            ):
+                continue
             if value in ("false", "0"):
                 continue
             if value == "true":

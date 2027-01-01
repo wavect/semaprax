@@ -1,0 +1,168 @@
+module std.xml.tests;
+use type @id("std.xml.content") from std.xml as Content;
+use type @id("std.xml.limits") from std.xml as Limits;
+use type @id("std.xml.tree") from std.xml as Tree;
+use function @id("std.xml.attribute-count") from std.xml as attribute_count;
+use function @id("std.xml.attribute-local") from std.xml as attribute_local;
+use function @id("std.xml.attribute-named") from std.xml as attribute_named;
+use function @id("std.xml.attribute-namespace") from std.xml as attribute_namespace;
+use function @id("std.xml.attribute-value-is") from std.xml as attribute_value_is;
+use function @id("std.xml.default-limits") from std.xml as default_limits;
+use function @id("std.xml.element-is") from std.xml as element_is;
+use function @id("std.xml.element-local") from std.xml as element_local;
+use function @id("std.xml.element-namespace") from std.xml as element_namespace;
+use function @id("std.xml.find-child") from std.xml as find_child;
+use function @id("std.xml.find-next") from std.xml as find_next;
+use function @id("std.xml.first-child") from std.xml as first_child;
+use function @id("std.xml.next-sibling") from std.xml as next_sibling;
+use function @id("std.xml.node-count") from std.xml as node_count;
+use function @id("std.xml.node-kind") from std.xml as node_kind;
+use function @id("std.xml.parent") from std.xml as node_parent;
+use function @id("std.xml.parse") from std.xml as parse;
+use function @id("std.xml.parse-fault") from std.xml as parse_fault;
+use function @id("std.xml.read-attribute") from std.xml as read_attribute;
+use function @id("std.xml.read-text") from std.xml as read_text;
+use function @id("std.xml.text-is") from std.xml as text_is;
+use function @id("std.xml.text-size") from std.xml as text_size;
+
+@id("std.xml.tests.same")
+fn same(left: borrow Slice<u8>, right: borrow Slice<u8>) -> bool
+{
+    let length = byte_len(left);
+    let mut index = 0usize;
+    let mut equal = length == byte_len(right);
+    while index < length && equal {
+        let first = match byte_get(left, index) { Option::Some { value } => value, Option::None {} => 0u8, };
+        let second = match byte_get(right, index) { Option::Some { value } => value, Option::None {} => 1u8, };
+        equal = first == second;
+        index = index + 1usize;
+        0
+    }
+    equal
+}
+
+@id("std.xml.tests.holds")
+fn holds(content: borrow Content, expected: borrow str) -> bool
+{
+    match borrow content { Content { data, fault } => fault == 0 && same(bytes_as_slice(data), str_as_bytes(expected)), }
+}
+
+@id("std.xml.tests.refuses")
+fn refuses(content: borrow Content) -> bool
+{
+    match borrow content { Content { data, fault } => fault == 8 && byte_len(bytes_as_slice(data)) == 0usize, }
+}
+
+@id("std.xml.tests.structure")
+fn structure(tree: borrow Tree) -> i64
+{
+    let kinds = node_kind(tree, 0) == 1 && node_kind(tree, 2) == 2 && node_kind(tree, 3) == 2 && node_kind(tree, 5) == 0;
+    let links = first_child(tree, 0) == 1 && next_sibling(tree, 1) == 4 && next_sibling(tree, 4) == -1 && node_parent(tree, 3) == 1 && node_parent(tree, 0) == -1;
+    let sizes = text_size(tree, 2) == 2 && text_size(tree, 3) == 1 && text_size(tree, 1) == -1;
+    if node_count(tree) == 5 && kinds && links && sizes { 0 } else { 1 }
+}
+
+@id("std.xml.tests.lookup")
+fn lookup(document: borrow Slice<u8>, tree: borrow Tree) -> i64
+{
+    let first_text = str"u";
+    let first_space = str_as_bytes(first_text);
+    let second_text = str"d";
+    let second_space = str_as_bytes(second_text);
+    let root_text = str"r";
+    let local_text = str"c";
+    let local = str_as_bytes(local_text);
+    let named = element_is(document, tree, 0, first_space, str_as_bytes(root_text));
+    let children = find_child(document, tree, 0, second_space, local) == 1 && find_child(document, tree, 0, first_space, local) == 4;
+    let siblings = find_next(document, tree, 1, first_space, local) == 4 && find_next(document, tree, 1, second_space, local) == -1;
+    if named && children && siblings { 0 } else { 2 }
+}
+
+@id("std.xml.tests.attributes")
+fn attributes(document: borrow Slice<u8>, tree: borrow Tree) -> i64
+{
+    let none_text = str"";
+    let none = str_as_bytes(none_text);
+    let space_text = str"u";
+    let space = str_as_bytes(space_text);
+    let first_text = str"a";
+    let first = str_as_bytes(first_text);
+    let second_text = str"b";
+    let second = str_as_bytes(second_text);
+    let value_text = str"x";
+    let found = attribute_named(document, tree, 0, none, first) == 0 && attribute_named(document, tree, 0, space, second) == 1;
+    let absent = attribute_named(document, tree, 0, none, second) == -1 && attribute_named(document, tree, 0, space, first) == -1;
+    if attribute_count(document, tree, 0) == 2 && found && absent && attribute_value_is(document, tree, 0, 1, str_as_bytes(value_text)) { 0 } else { 4 }
+}
+
+@id("std.xml.tests.names")
+fn names(document: borrow Slice<u8>, tree: borrow Tree) -> i64
+{
+    let local = element_local(document, tree, 0);
+    let space = element_namespace(document, tree, 1);
+    let local_text = str"r";
+    let space_text = str"d";
+    if holds(local, local_text) && holds(space, space_text) { 0 } else { 8 }
+}
+
+@id("std.xml.tests.attribute_names")
+fn attribute_names(document: borrow Slice<u8>, tree: borrow Tree) -> i64
+{
+    let local = attribute_local(document, tree, 0, 1);
+    let space = attribute_namespace(document, tree, 0, 1);
+    let local_text = str"b";
+    let space_text = str"u";
+    if holds(local, local_text) && holds(space, space_text) { 0 } else { 16 }
+}
+
+@id("std.xml.tests.values")
+fn values(document: borrow Slice<u8>, tree: borrow Tree) -> i64
+{
+    let characters = read_text(document, tree, 2);
+    let value = read_attribute(document, tree, 0, 0);
+    let characters_text = str"T&";
+    let value_text = str"1 \n";
+    let expected_text = str"<";
+    if holds(characters, characters_text) && holds(value, value_text) && text_is(document, tree, 3, str_as_bytes(expected_text)) { 0 } else { 32 }
+}
+
+@id("std.xml.tests.absent")
+fn absent(document: borrow Slice<u8>, tree: borrow Tree) -> i64
+{
+    let characters = read_text(document, tree, 0);
+    let value = read_attribute(document, tree, 0, 2);
+    if refuses(characters) && refuses(value) { 0 } else { 64 }
+}
+
+@id("std.xml.tests.refused")
+fn refused(document: borrow Slice<u8>, limits: Limits, expected: i64) -> bool
+{
+    let tree = parse(document, limits);
+    parse_fault(tree) == expected && node_count(tree) == 0
+}
+
+@id("std.xml.tests.faults")
+fn faults() -> i64
+{
+    let crossed_text = str"<a><b></a></b>";
+    let crossed = refused(str_as_bytes(crossed_text), default_limits(), 3);
+    let doctype_text = str"<!DOCTYPE a SYSTEM 'x'><a/>";
+    let doctype = refused(str_as_bytes(doctype_text), default_limits(), 4);
+    let entity_text = str"<a>&x;</a>";
+    let entity = refused(str_as_bytes(entity_text), default_limits(), 5);
+    let prefix_text = str"<p:a/>";
+    let prefix = refused(str_as_bytes(prefix_text), default_limits(), 6);
+    let deep_text = str"<a><b/></a>";
+    let shallow = Limits { bytes: 11, depth: 1, nodes: 2, text: 0 };
+    let deep = refused(str_as_bytes(deep_text), shallow, 2);
+    if crossed && doctype && entity && prefix && deep { 0 } else { 128 }
+}
+
+@id("std.xml.tests.main")
+fn main() -> i64
+{
+    let document_text = str"<p:r xmlns:p='u' xmlns='d' a='1\t&#10;' p:b='x'><c>T&amp;<![CDATA[<]]></c><p:c/></p:r>";
+    let document = str_as_bytes(document_text);
+    let tree = parse(document, default_limits());
+    if parse_fault(tree) == 0 { structure(tree) + lookup(document, tree) + attributes(document, tree) + names(document, tree) + attribute_names(document, tree) + values(document, tree) + absent(document, tree) + faults() } else { 256 + parse_fault(tree) }
+}

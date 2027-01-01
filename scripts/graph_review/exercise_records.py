@@ -4,6 +4,7 @@ This produces model expectations only. The caller must independently execute
 and bind the generated literal to the actual interpreter before using a case.
 """
 
+import re
 import z3
 import record_contracts as records
 import record_induction
@@ -19,7 +20,9 @@ def select(nodes, node, quota, probes=None, *, draws=None):
         if not isinstance(inputs, records.Input):
             return [], "unsupported_record"
         fields = [nodes[key] for key in inputs.row["fields"]]
-        if any(f["type_id"] not in ("i64", "bool") for f in fields):
+        if any(
+            f["type_id"] not in ("i64", "bool", "char", "i32", "u8") for f in fields
+        ):
             return exercise_record_values.select(
                 nodes, node, inputs, quota, probes, draws
             )
@@ -50,6 +53,12 @@ def select(nodes, node, quota, probes=None, *, draws=None):
             choices = (
                 ("true",)
                 if field["type_id"] == "bool"
+                else ("1", "127", "55295", "57344", "128512", "1114111")
+                if field["type_id"] == "char"
+                else ("1", "127", "255")
+                if field["type_id"] == "u8"
+                else ("1", "2", "-1", str(2**31 - 1), str(-(2**31)))
+                if field["type_id"] == "i32"
                 else ("1", "2", "-1", str(records.HI), str(records.LO))
             )
             for choice in choices:
@@ -58,7 +67,20 @@ def select(nodes, node, quota, probes=None, *, draws=None):
                 proposals.append((case, "field_boundary"))
         proposals.append((witness, "solver"))
         if probes is not None:
-            proposals = [(values, "reduction") for values in probes]
+            proposals = [
+                (
+                    [
+                        str(records.char_value(value))
+                        if f["type_id"] == "char"
+                        else str(int(value[: -len(f["type_id"])]))
+                        if f["type_id"] in ("i32", "u8")
+                        else value
+                        for f, value in zip(fields, values, strict=True)
+                    ],
+                    "reduction",
+                )
+                for values in probes
+            ]
         elif draws is not None:
             seeded = [
                 (
@@ -77,6 +99,31 @@ def select(nodes, node, quota, probes=None, *, draws=None):
             if key in seen:
                 continue
             seen.add(key)
+            if any(
+                f["type_id"] == "char"
+                and (
+                    type(v) is not str
+                    or not v.isdecimal()
+                    or str(int(v)) != v
+                    or int(v) > 0x10FFFF
+                    or 0xD800 <= int(v) <= 0xDFFF
+                )
+                for f, v in zip(fields, values, strict=True)
+            ):
+                continue
+            if any(
+                f["type_id"] in ("i32", "u8")
+                and (
+                    type(v) is not str
+                    or re.fullmatch(r"0|-?[1-9][0-9]*", v) is None
+                    or str(int(v)) != v
+                    or not records.WIDTH_BOUNDS[f["type_id"]][0]
+                    <= int(v)
+                    <= records.WIDTH_BOUNDS[f["type_id"]][1]
+                )
+                for f, v in zip(fields, values, strict=True)
+            ):
+                continue
             terms = {}
             for field, value in zip(fields, values, strict=True):
                 literal = (
@@ -135,7 +182,14 @@ def select(nodes, node, quota, probes=None, *, draws=None):
                     expected=expected,
                     origin=origin,
                     fields=[
-                        dict(id=f["id"], value=v)
+                        dict(
+                            id=f["id"],
+                            value=records.char_literal(int(v))
+                            if f["type_id"] == "char"
+                            else records.width_literal(f["type_id"], int(v))
+                            if f["type_id"] in ("i32", "u8")
+                            else v,
+                        )
                         for f, v in zip(fields, values, strict=True)
                     ],
                 )

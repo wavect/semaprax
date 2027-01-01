@@ -576,8 +576,15 @@ access uses a v69 graph. The checker requires persistent explicit function and r
 one to eight fields of type `bool`, `i64` or `string` (optionally wrapped in
 `Option`), a scalar `bool` or `i64` result, and at least one postcondition
 per selected function. Acyclic functions may also return a canonical
-two- through four-field tuple of `bool` and `i64` when their single
-argument is one of these scalars or such a tuple. Use immutable locals, field reads, direct record
+two- through four-field tuple of `bool`, `i64`, `i32`, `u8` and `char` when their single
+argument is an admitted scalar or such a tuple. Tuple `char` fields are modeled
+as Unicode scalar integers from U+0000 through U+10FFFF, excluding surrogates;
+their equality and ordering use scalar values. This character model is not
+combined with byte-level text operations. Concrete tuple witnesses use canonical
+`\u{...}` character literals and independently checked field identities. Tuple `i32` and `u8` values retain their exact machine bounds, and checked
+addition, subtraction and multiplication select the original arithmetic fault.
+Tuple uniqueness with these additional types, `usize`, conversions and floating-point tuple fields
+remain unsupported; they are incomplete, not modeled as mathematical reals. Use immutable locals, field reads, direct record
 bindings, exhaustive unguarded option cases, conditionals, logical operators
 and scalar comparisons. Arithmetic supports signed `+`, `-` and `*`.
 Use `string_len`, `string_starts_with(text, literal)`, and equality or

@@ -91,6 +91,8 @@ fn declared_owners() -> Vec<(&'static str, Owner)> {
         ("std.tracing", Test("tracing_backend_audit::tracing_executes_on_all_three_backends")),
         ("std.url", Test("data_encoding_backend_audit::data_encoding_url_path_execute_on_all_three_backends")),
         ("std.webhook", Test("webhook_backend_audit::webhook_executes_on_all_three_backends")),
+        ("std.xml", Test("xml::xml_executes_on_all_three_backends")),
+        ("std.zip", Test("zip::zip_executes_on_all_three_backends")),
     ]
 }
 

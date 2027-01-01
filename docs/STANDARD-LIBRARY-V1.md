@@ -1,7 +1,7 @@
 # Standard Library v1
 
-- Status: versioned reference; 56 packages are listed in `std/packages.json`:
-  twelve `core`, thirty `portable`, eight `alloc`, three `hosted`, one
+- Status: versioned reference; 58 packages are listed in `std/packages.json`:
+  twelve `core`, thirty `portable`, ten `alloc`, three `hosted`, one
   `agent`, and two `test`. Every package remains
   Partial until its complete required scope and promotion evidence exist; every
   other module in the required set is Missing.
@@ -307,6 +307,30 @@ boundaries and the RFC 4231 HMAC-SHA-256 cases.
 It is not an audited cryptographic module and no operation is claimed to run in
 constant time. The [package guide](../std/crypto/README.md) states the rest.
 
+### ZIP entries from supplied bytes
+
+`std.zip` is a Partial alloc package written in SEMAPRAX. Its focused
+execution checks passed locally on all three engines. `inspect`, `entry_count`, `entry_at` and `find` list an
+archive held in a `borrow Slice<u8>`, and `read` decodes one stored or deflated
+entry into an owned `Content`. It has no effects and no path access. Fixed limits
+cover the archive, entries, names, compressed and decoded bytes, and work;
+malformed, unsupported, ambiguous and corrupt input gives a stable fault code and
+no bytes. Consume it through `[dependencies] std.zip = "^0.1.0"` with the
+`owned-data-api.v1` profile. The [package guide](../std/zip/README.md) owns the
+limits and fault codes.
+
+### XML documents from supplied bytes
+
+`std.xml` is a Partial alloc package written in SEMAPRAX. Its focused
+execution checks passed locally on all three engines. `parse` validates a UTF-8 document held in a
+`borrow Slice<u8>` under document, depth, node and decoded text limits and
+returns a node table. Further functions walk ordered elements, text and
+attributes, compare expanded names and decode one value at a time. Document type
+declarations, undeclared entities and undeclared prefixes give a stable fault
+code and no nodes; nothing external is ever opened. Consume it through
+`[dependencies] std.xml = "^0.1.0"` with the `owned-data-api.v1` profile. The
+[package guide](../std/xml/README.md) owns the limits and fault codes.
+
 ### Exact unsigned decimal integers
 
 `std.int.decimal` is an additive Partial alloc package for unrestricted digit
@@ -414,6 +438,8 @@ lanes in [Architecture](ARCHITECTURE.md#compiler-and-execution-lanes).
 | `std.encoding` | Base encodings, hex, UTF, and safe binary conversion | Partial: ASCII-byte classification, hexadecimal nibble conversion, byte-pair decoding, lowercase/uppercase hex digit encoding, and standard Base64 digit conversion plus unpadded quad decoding; buffer codecs, padded/streaming base encodings, and UTF conversion are Missing |
 | `std.encoding.base64` | Padded standard Base64 encoding over a borrowed view | Partial: additive sibling package depending on `std.encoding`. `len` is the padded output length and `byte` is its byte at one index, computed from the input alone with no buffer, so a caller writes the digits into any capacity it owns. A short final group pads with `=`, and the encoding matches the standard alphabet byte for byte on the empty input and every residue class. It is a sibling package because `std.encoding` is on the default Project v1 route, which rejects a borrowed-view parameter. Its gates are hosted-green at 78ee5107. Strict padded decoding now validates the complete input with stable error kinds and exact offsets, rejects nonzero unused pad bits, reports exact decoded length, provides random-access decoded bytes, and copies into a caller-owned `std.io.Writer` only after full capacity preflight. Empty, full, one-pad, and two-pad inputs round-trip, including all 256 byte values; invalid input and short capacity write nothing. Streaming and URL-safe or unpadded alphabets are Missing. [Base64 v1](BASE64-V1.md) owns the additive contract |
 | `std.url` | URL parsing, normalization, and query handling | Partial: RFC-style ASCII scheme and unreserved-byte classification plus percent-triplet validation and decoding through `std.encoding`; structured URLs, parsing, normalization, resolution, query handling, and encoding are Missing |
+| `std.xml` | Bounded XML parsing and namespace-aware lookup | Partial. The focused local checks cover validation, traversal and decoding of one supplied UTF-8 document with fixed ceilings and stable fault codes. DTDs are refused; other encodings, streaming, XPath, schemas and writing are Missing. [Package guide](../std/xml/README.md) |
+| `std.zip` | Bounded archive listing and entry decoding | Partial. The focused local checks cover listing and stored/deflate decoding of one entry from supplied bytes, with fixed limits and stable fault codes. ZIP64, encryption, archive comments, streaming and writing are Missing. [Package guide](../std/zip/README.md) |
 | `std.regex` | Bounded regular-expression API or a first-party bundled package | Missing |
 | `std.sync` | Mutexes, read/write locks, atomics, and synchronization contracts | Missing |
 | `std.task` | Structured tasks, cancellation, scheduling, and channels | Missing; [Scoped Task Model v1](SCOPED-TASKS-V1.md) is the design. `std.async` holds the pure bounded-readiness-loop helpers (timeout clamping, exponential backoff, retry policy, round-robin handle selection, stream-end detection) for `net_wait`-driven loops |

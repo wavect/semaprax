@@ -1,0 +1,102 @@
+module std.zip.tests;
+use type @id("std.zip.content") from std.zip as Content;
+use type @id("std.zip.entry") from std.zip as Entry;
+use function @id("std.zip.crc32") from std.zip as crc32;
+use function @id("std.zip.entry-at") from std.zip as entry_at;
+use function @id("std.zip.entry-count") from std.zip as entry_count;
+use function @id("std.zip.find") from std.zip as find;
+use function @id("std.zip.inspect") from std.zip as inspect;
+use function @id("std.zip.read") from std.zip as read;
+
+@id("std.zip.tests.holds")
+fn holds(content: borrow Content, length: usize, crc: usize) -> bool
+{
+    match borrow content { Content { data, fault } => fault == 0usize && byte_len(bytes_as_slice(data)) == length && crc32(bytes_as_slice(data)) == crc, }
+}
+
+@id("std.zip.tests.refuses")
+fn refuses(content: borrow Content, expected: usize) -> bool
+{
+    match borrow content { Content { data, fault } => fault == expected && byte_len(bytes_as_slice(data)) == 0usize, }
+}
+
+@id("std.zip.tests.check_values")
+fn check_values() -> i64
+{
+    let empty_text = str"";
+    let digits_text = str"123456789";
+    if crc32(str_as_bytes(empty_text)) == 0usize && crc32(str_as_bytes(digits_text)) == 3421780262usize { 0 } else { 1 }
+}
+
+@id("std.zip.tests.empty_archive")
+fn empty_archive() -> i64
+{
+    let raw = [80u8, 75u8, 5u8, 6u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8];
+    let archive = array_as_slice(raw);
+    let item = entry_at(archive, 0usize);
+    if inspect(archive) == 0usize && entry_count(archive) == 0usize && item.fault == 8usize { 0 } else { 2 }
+}
+
+@id("std.zip.tests.listing")
+fn listing(archive: borrow Slice<u8>) -> i64
+{
+    let name_text = str"é.xml";
+    let name = str_as_bytes(name_text);
+    let other_text = str"missing";
+    let other = str_as_bytes(other_text);
+    let item = entry_at(archive, 1usize);
+    let named = find(archive, name) == 1 && find(archive, other) == -8;
+    let described = item.fault == 0usize && item.name_length == 6usize && item.method == 8usize && item.compressed == 13usize && item.size == 11usize && item.crc == 222957957usize;
+    if inspect(archive) == 0usize && entry_count(archive) == 2usize && named && described { 0 } else { 4 }
+}
+
+@id("std.zip.tests.stored")
+fn stored(archive: borrow Slice<u8>) -> i64
+{
+    let content = read(archive, 0usize);
+    if holds(content, 9usize, 3421780262usize) { 0 } else { 8 }
+}
+
+@id("std.zip.tests.deflated")
+fn deflated(archive: borrow Slice<u8>) -> i64
+{
+    let content = read(archive, 1usize);
+    if holds(content, 11usize, 222957957usize) { 0 } else { 16 }
+}
+
+@id("std.zip.tests.absent")
+fn absent(archive: borrow Slice<u8>) -> i64
+{
+    let content = read(archive, 2usize);
+    if refuses(content, 8usize) { 0 } else { 32 }
+}
+
+@id("std.zip.tests.truncated")
+fn truncated(archive: borrow Slice<u8>) -> i64
+{
+    let short = byte_range(archive, 0usize, byte_len(archive) - 1usize);
+    let name_text = str"a.txt";
+    let name = str_as_bytes(name_text);
+    if inspect(short) == 1usize && entry_count(short) == 0usize && find(short, name) == -1 { 0 } else { 64 }
+}
+
+// Byte 35 is the first stored content byte and byte 80 opens the deflate data.
+@id("std.zip.tests.corrupted")
+fn corrupted(archive: borrow Slice<u8>) -> i64
+{
+    let mut raw = bytes_copy(archive);
+    raw = bytes_set(raw, 35usize, 50u8);
+    raw = bytes_set(raw, 80usize, 207u8);
+    let view = bytes_as_slice(raw);
+    let first = read(view, 0usize);
+    let second = read(view, 1usize);
+    if refuses(first, 7usize) && refuses(second, 6usize) { 0 } else { 128 }
+}
+
+@id("std.zip.tests.main")
+fn main() -> i64
+{
+    let raw = [80u8, 75u8, 3u8, 4u8, 20u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 38u8, 57u8, 244u8, 203u8, 9u8, 0u8, 0u8, 0u8, 9u8, 0u8, 0u8, 0u8, 5u8, 0u8, 0u8, 0u8, 97u8, 46u8, 116u8, 120u8, 116u8, 49u8, 50u8, 51u8, 52u8, 53u8, 54u8, 55u8, 56u8, 57u8, 80u8, 75u8, 3u8, 4u8, 20u8, 0u8, 0u8, 8u8, 8u8, 0u8, 0u8, 0u8, 0u8, 0u8, 133u8, 17u8, 74u8, 13u8, 13u8, 0u8, 0u8, 0u8, 11u8, 0u8, 0u8, 0u8, 6u8, 0u8, 0u8, 0u8, 195u8, 169u8, 46u8, 120u8, 109u8, 108u8, 203u8, 72u8, 205u8, 201u8, 201u8, 87u8, 40u8, 207u8, 47u8, 202u8, 73u8, 1u8, 0u8, 80u8, 75u8, 1u8, 2u8, 20u8, 0u8, 20u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 38u8, 57u8, 244u8, 203u8, 9u8, 0u8, 0u8, 0u8, 9u8, 0u8, 0u8, 0u8, 5u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 97u8, 46u8, 116u8, 120u8, 116u8, 80u8, 75u8, 1u8, 2u8, 20u8, 0u8, 20u8, 0u8, 0u8, 8u8, 8u8, 0u8, 0u8, 0u8, 0u8, 0u8, 133u8, 17u8, 74u8, 13u8, 13u8, 0u8, 0u8, 0u8, 11u8, 0u8, 0u8, 0u8, 6u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 44u8, 0u8, 0u8, 0u8, 195u8, 169u8, 46u8, 120u8, 109u8, 108u8, 80u8, 75u8, 5u8, 6u8, 0u8, 0u8, 0u8, 0u8, 2u8, 0u8, 2u8, 0u8, 103u8, 0u8, 0u8, 0u8, 93u8, 0u8, 0u8, 0u8, 0u8, 0u8];
+    let archive = array_as_slice(raw);
+    check_values() + empty_archive() + listing(archive) + stored(archive) + deflated(archive) + absent(archive) + truncated(archive) + corrupted(archive)
+}

@@ -380,6 +380,18 @@ const PACKAGES: &[BundledPackage] = &[
         source: include_str!("../../std/url/src/url.spx"),
         dependencies: &["std.encoding"],
     },
+    BundledPackage {
+        name: "std.xml",
+        path: "dependencies/std.xml/0.1.0/xml.spx",
+        source: include_str!("../../std/xml/src/xml.spx"),
+        dependencies: &[],
+    },
+    BundledPackage {
+        name: "std.zip",
+        path: "dependencies/std.zip/0.1.0/zip.spx",
+        source: include_str!("../../std/zip/src/zip.spx"),
+        dependencies: &[],
+    },
 ];
 
 pub(super) fn extend_sources(

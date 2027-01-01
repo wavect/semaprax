@@ -7,6 +7,7 @@ mod actions;
 mod dashboard;
 mod defaults;
 mod forms;
+mod live;
 mod uploads;
 mod v3;
 mod views;
@@ -61,6 +62,8 @@ pub(super) struct Entity {
     pub(super) rollups: Vec<Rollup>,
     pub(super) can_read: Option<String>,
     pub(super) can_write: Option<String>,
+    /// Retained changes for an entity with a live feed.
+    pub(super) live: Option<u32>,
     /// Plain-text facts for `webapp --api`: computed names with types,
     /// key fields, and workflow fields.
     pub(super) summary: Vec<String>,
@@ -75,6 +78,10 @@ impl Entity {
 impl Model {
     pub(super) fn has_uploads(&self) -> bool {
         self.entities.iter().any(Entity::has_uploads)
+    }
+
+    pub(super) fn has_live(&self) -> bool {
+        self.entities.iter().any(|entity| entity.live.is_some())
     }
 }
 
@@ -128,6 +135,7 @@ pub(super) enum Presentation {
     Errors,
     Summary,
     Uploads,
+    Live,
 }
 
 impl Presentation {
@@ -142,6 +150,7 @@ impl Presentation {
             Self::Errors => "errors",
             Self::Summary => "summary",
             Self::Uploads => "uploads",
+            Self::Live => "live",
         }
     }
 
@@ -150,7 +159,8 @@ impl Presentation {
             (Self::Form | Self::Table | Self::Controls | Self::Hints | Self::Errors, _) => {
                 Some(Ty::Str)
             }
-            (Self::Uploads, _) => Some(Ty::Int),
+            (Self::Uploads, _) | (Self::Live, "events") => Some(Ty::Int),
+            (Self::Live, _) => None,
             (Self::Defaults, _) => None, // matched against the stored declaration
             (_, "title") | (Self::View, "subtitle" | "badge") | (Self::Summary, "detail") => {
                 Some(Ty::Str)
@@ -418,6 +428,19 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
         ));
     }
     let account_entity = accounts.first().map(|(_, index, _, _)| *index);
+    if account_entity.is_none() && entities.iter().any(|e| e.live.is_some()) {
+        for function in program
+            .functions
+            .iter()
+            .filter(|f| f.name.ends_with("_live"))
+        {
+            errors.push(shape_error(
+                format!("`{}` needs an `<entity>_account` function", function.name),
+                function.name_span,
+                "live updates require a signed-in account",
+            ));
+        }
+    }
     let mut windows = vec![views::WindowFields::default(); entities.len()];
     for (function, index, suffix, kind) in &classified {
         if let Kind::Step(field) = kind {
@@ -637,7 +660,8 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
                 | Presentation::Controls
                 | Presentation::Hints
                 | Presentation::Errors
-                | Presentation::Uploads,
+                | Presentation::Uploads
+                | Presentation::Live,
             ) => Ok(()),
             Kind::Presentation(Presentation::Summary) => {
                 unreachable!("aggregate binding handled above")

@@ -795,6 +795,7 @@ Audience: all documentation readers.
 - [Webapp client v1](WEBAPP-CLIENT-V1.md)
 - [Typed webapp views](WEBAPP-VIEWS-V1.md)
 - [Webapp uploads](WEBAPP-UPLOADS-V1.md)
+- [Webapp live updates](WEBAPP-LIVE-V1.md)
 - [Conformance trace](CONFORMANCE-TRACE-V1.md)
 
 # Internal development documentation

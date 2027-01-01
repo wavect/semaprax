@@ -107,7 +107,7 @@ def replay(
         len(calls[0]["args"]) == 1
         and calls[0]["args"][0]["type_id"] == node["params"][0]["type_id"]
         and calls[0]["args"][0].get("kind")
-        in ("construct_record", "int", "unary", "bool"),
+        in ("construct_record", "int", "int32", "uint8", "unary", "bool", "char"),
         "invalid record literal",
     )
     # Reject executable expressions hidden inside the argument, including
@@ -124,6 +124,9 @@ def replay(
                     "construct_record",
                     "construct_variant",
                     "bool",
+                    "char",
+                    "int32",
+                    "uint8",
                     "int",
                     "string",
                     "unary",
@@ -133,7 +136,7 @@ def replay(
             if kind == "unary":
                 require(
                     item.get("op") == "-"
-                    and item.get("value", {}).get("kind") == "int",
+                    and item.get("value", {}).get("kind") in ("int", "int32"),
                     "nonliteral negative",
                 )
             pending.extend(item.values())
@@ -293,7 +296,7 @@ def _check_tuple_wrapper(
             and field.get("owner") == result_record["id"]
             and type(field.get("index")) is int
             and field["index"] == index
-            and field.get("type_id") in ("i64", "bool")
+            and field.get("type_id") in ("i64", "bool", "char", "i32", "u8")
             and field.get("name") == ("first", "second", "third", "fourth")[index],
             "invalid tuple result layout",
         )
@@ -375,6 +378,31 @@ def _check_tuple_wrapper(
                 "invalid boolean literal",
             )
             return "true" if value["value"] else "false"
+        if ty == "char":
+            import record_contracts
+
+            require(
+                value.get("kind") == "char" and type(value.get("value")) is int,
+                "invalid character literal",
+            )
+            return record_contracts.char_literal(value["value"])
+        if ty in ("i32", "u8"):
+            import record_contracts
+
+            kind = "int32" if ty == "i32" else "uint8"
+            sign = 1
+            if value.get("kind") == "unary":
+                require(ty == "i32" and value.get("op") == "-", "invalid sign")
+                value, sign = value.get("value"), -1
+            require(
+                type(value) is dict
+                and value.get("kind") == kind
+                and value.get("type_id") == ty
+                and value.get("ownership_mode") == "value"
+                and type(value.get("value")) is int,
+                "invalid width literal",
+            )
+            return record_contracts.width_literal(ty, sign * value["value"])
         require(ty == "i64", "unsupported literal type")
         if value.get("kind") == "unary":
             require(value.get("op") == "-", "invalid negative literal")
@@ -452,7 +480,7 @@ def _check_tuple_wrapper(
                 and field.get("owner") == record["id"]
                 and type(field.get("index")) is int
                 and field["index"] == index
-                and field.get("type_id") in ("i64", "bool")
+                and field.get("type_id") in ("i64", "bool", "char", "i32", "u8")
                 and type(field.get("name")) is str
                 and field["name"].isascii()
                 and field["name"].isidentifier(),

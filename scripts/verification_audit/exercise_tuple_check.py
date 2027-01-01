@@ -4,6 +4,30 @@ import re
 from backends import require, review
 
 
+def width_value(ty, text):
+    require(ty in ("i32", "u8") and type(text) is str, "invalid integer width")
+    match = re.fullmatch(r"(0|-?[1-9][0-9]*)" + ty, text)
+    require(match is not None, "invalid integer width")
+    number = int(match.group(1))
+    lo, hi = (-(2**31), 2**31 - 1) if ty == "i32" else (0, 255)
+    require(lo <= number <= hi, "integer width out of range")
+    return number
+
+
+def char_value(text):
+    require(type(text) is str, "invalid character")
+    match = re.fullmatch(r"'\\u\{([0-9a-f]{1,6})\}'", text)
+    require(match is not None, "invalid character")
+    code = int(match.group(1), 16)
+    require(
+        0 <= code <= 0x10FFFF
+        and not 0xD800 <= code <= 0xDFFF
+        and format(code, "x") == match.group(1),
+        "invalid Unicode scalar",
+    )
+    return code
+
+
 def validate(graph, node, helper, case, source):
     try:
         return _validate(graph, node, helper, case, source)
@@ -54,7 +78,7 @@ def _validate(graph, node, helper, case, source):
                 and field["owner"] == record["id"]
                 and type(field["index"]) is int
                 and field["index"] == i
-                and field["type_id"] in ("i64", "bool")
+                and field["type_id"] in ("i64", "bool", "char", "i32", "u8")
                 and field["persistent"] is True
                 and field["identity_origin"] == "explicit"
                 and field["name"] == ("first", "second", "third", "fourth")[i]
@@ -75,6 +99,10 @@ def _validate(graph, node, helper, case, source):
         require(type(text) is str, "invalid scalar")
         if ty == "bool":
             require(text in ("true", "false"), "invalid boolean")
+        elif ty == "char":
+            char_value(text)
+        elif ty in ("i32", "u8"):
+            width_value(ty, text)
         else:
             require(
                 ty == "i64"
@@ -183,6 +211,24 @@ def _validate(graph, node, helper, case, source):
             require(
                 type(value["value"]) is bool and value["value"] == (text == "true"),
                 "boolean drift",
+            )
+        elif ty == "char":
+            value = expr(value, "char", ty)
+            require(
+                type(value.get("value")) is int and value["value"] == char_value(text),
+                "character drift",
+            )
+        elif ty in ("i32", "u8"):
+            sign = 1
+            if value.get("kind") == "unary":
+                value = expr(value, "unary", ty)
+                require(ty == "i32" and value["op"] == "-", "invalid sign")
+                value, sign = value["value"], -1
+            value = expr(value, "int32" if ty == "i32" else "uint8", ty)
+            require(
+                type(value.get("value")) is int
+                and sign * value["value"] == width_value(ty, text),
+                "integer width drift",
             )
         else:
             if value.get("kind") == "unary":

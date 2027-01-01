@@ -211,6 +211,24 @@ pub(super) fn render(model: &Model, module: &str, digest: &str, scoped: bool) ->
             "concurrent":4,"malformed":400,"too_large":413,"storage_full":507,"busy":503
         });
     }
+    if model.has_live() {
+        let entities: serde_json::Map<String, Value> = model
+            .entities
+            .iter()
+            .filter_map(|e| e.live.map(|events| (e.path.clone(), json!(events))))
+            .collect();
+        contract["live"] = json!({
+            "enabled_by":"--live-updates","disabled":403,
+            "method":"GET","path":"/api/~live","status":200,"content_type":"text/event-stream",
+            "entities":entities,
+            "requires":["X-Semaprax-Session"],
+            "cursor":{"from":"X-Semaprax-Live","resume":"Last-Event-ID","format":"opaque"},
+            "events":{"ready":"{}","change":["entity","id","row_or_null"],"reset":"read_again"},
+            "delivery":"current_state_at_least_once",
+            "max_frame_bytes":262144,"max_streams":64,"max_account_streams":8,
+            "stall_ms":10000,"keep_alive_ms":15000,"busy":503
+        });
+    }
     if scoped {
         contract["selection"] = model.entities.iter().map(|e| json!(e.path)).collect();
     }

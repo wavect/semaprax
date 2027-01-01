@@ -15218,6 +15218,541 @@
         "core-wasm"
       ],
       "tier": "portable"
+    },
+    {
+      "declarations": [
+        {
+          "description": [
+            "Bounded XML 1.0 reading over bytes the caller supplies. Nothing here opens a",
+            "path, a URL or an external entity. Fault codes: 0 none, 1 malformed UTF-8 or",
+            "forbidden character, 2 limit exceeded, 3 not well formed, 4 document type",
+            "declaration, 5 undeclared entity, 6 namespace error, 7 unsupported version or",
+            "encoding, 8 no such node or attribute.",
+            "Internal functions return an offset or a size, or a negated fault code.",
+            "The limits of one parse. Each may be lowered from `default_limits`; a larger",
+            "value is refused with fault 2. The root element has depth 1. `text` counts",
+            "the decoded bytes of all text nodes together."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "record Limits {",
+            "    bytes: i64,",
+            "    depth: i64,",
+            "    nodes: i64,",
+            "    text: i64,",
+            "}"
+          ],
+          "id": "std.xml.limits",
+          "kind": "record",
+          "name": "Limits",
+          "requires": 0
+        },
+        {
+          "description": [
+            "The node table of one document. Read it with the functions below: `position`",
+            "is the node count or, from 16777216, a fault code. `data` holds 21-byte rows",
+            "of seven little-endian fields. Row 0 holds the document length. Row `n + 1`",
+            "holds for node `n` the kind, parent + 1, the first node after its subtree,",
+            "start, end, size and namespace + 1."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "record Tree {",
+            "    data: Bytes,",
+            "    position: usize,",
+            "}"
+          ],
+          "id": "std.xml.tree",
+          "kind": "record",
+          "name": "Tree",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Decoded bytes, or an empty owner and a nonzero fault."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "record Content {",
+            "    data: Bytes,",
+            "    fault: i64,",
+            "}"
+          ],
+          "id": "std.xml.content",
+          "kind": "record",
+          "name": "Content",
+          "requires": 0
+        },
+        {
+          "description": [
+            "The number of nodes, or zero for a refused document."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn node_count(tree: borrow Tree) -> i64"
+          ],
+          "id": "std.xml.node-count",
+          "kind": "function",
+          "name": "node_count",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Zero when the document was admitted."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn parse_fault(tree: borrow Tree) -> i64"
+          ],
+          "id": "std.xml.parse-fault",
+          "kind": "function",
+          "name": "parse_fault",
+          "requires": 0
+        },
+        {
+          "description": [
+            "The largest limits this package admits."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn default_limits() -> Limits"
+          ],
+          "id": "std.xml.default-limits",
+          "kind": "function",
+          "name": "default_limits",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Validate the whole document and index its nodes in document order. A refused",
+            "document gives an empty tree; `parse_fault` has the reason. The tree holds",
+            "offsets only, so later calls need the same document bytes again."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn parse(document: borrow Slice<u8>, limits: Limits) -> Tree"
+          ],
+          "id": "std.xml.parse",
+          "kind": "function",
+          "name": "parse",
+          "requires": 0
+        },
+        {
+          "description": [
+            "1 for an element, 2 for text or a CDATA section, 0 for no such node."
+          ],
+          "effects": [],
+          "ensures": 1,
+          "head": [
+            "fn node_kind(tree: borrow Tree, node: i64) -> i64",
+            "    ensures result >= 0 && result <= 2"
+          ],
+          "id": "std.xml.node-kind",
+          "kind": "function",
+          "name": "node_kind",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Each navigation function gives a node index or -1."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn node_parent(tree: borrow Tree, node: i64) -> i64"
+          ],
+          "id": "std.xml.parent",
+          "kind": "function",
+          "name": "node_parent",
+          "requires": 0
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn first_child(tree: borrow Tree, node: i64) -> i64"
+          ],
+          "id": "std.xml.first-child",
+          "kind": "function",
+          "name": "first_child",
+          "requires": 0
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn next_sibling(tree: borrow Tree, node: i64) -> i64"
+          ],
+          "id": "std.xml.next-sibling",
+          "kind": "function",
+          "name": "next_sibling",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Whether `node` is an element with this expanded name. An empty `space` means",
+            "no namespace."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn element_is(document: borrow Slice<u8>, tree: borrow Tree, node: i64, space: borrow Slice<u8>, local: borrow Slice<u8>) -> bool"
+          ],
+          "id": "std.xml.element-is",
+          "kind": "function",
+          "name": "element_is",
+          "requires": 0
+        },
+        {
+          "description": [
+            "The first child element with this expanded name, or -1."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn find_child(document: borrow Slice<u8>, tree: borrow Tree, parent: i64, space: borrow Slice<u8>, local: borrow Slice<u8>) -> i64"
+          ],
+          "id": "std.xml.find-child",
+          "kind": "function",
+          "name": "find_child",
+          "requires": 0
+        },
+        {
+          "description": [
+            "The next sibling element with this expanded name, or -1."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn find_next(document: borrow Slice<u8>, tree: borrow Tree, node: i64, space: borrow Slice<u8>, local: borrow Slice<u8>) -> i64"
+          ],
+          "id": "std.xml.find-next",
+          "kind": "function",
+          "name": "find_next",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Attributes are numbered in document order without namespace declarations."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn attribute_count(document: borrow Slice<u8>, tree: borrow Tree, node: i64) -> i64"
+          ],
+          "id": "std.xml.attribute-count",
+          "kind": "function",
+          "name": "attribute_count",
+          "requires": 0
+        },
+        {
+          "description": [
+            "The index of the attribute with this expanded name, or -1. An attribute",
+            "without a prefix matches only an empty `space`."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn attribute_named(document: borrow Slice<u8>, tree: borrow Tree, node: i64, space: borrow Slice<u8>, local: borrow Slice<u8>) -> i64"
+          ],
+          "id": "std.xml.attribute-named",
+          "kind": "function",
+          "name": "attribute_named",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Compare a decoded attribute value without allocating."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn attribute_value_is(document: borrow Slice<u8>, tree: borrow Tree, node: i64, index: i64, expected: borrow Slice<u8>) -> bool"
+          ],
+          "id": "std.xml.attribute-value-is",
+          "kind": "function",
+          "name": "attribute_value_is",
+          "requires": 0
+        },
+        {
+          "description": [
+            "The decoded size of a text node, or -1."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn text_size(tree: borrow Tree, node: i64) -> i64"
+          ],
+          "id": "std.xml.text-size",
+          "kind": "function",
+          "name": "text_size",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Compare a decoded text node without allocating."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn text_is(document: borrow Slice<u8>, tree: borrow Tree, node: i64, expected: borrow Slice<u8>) -> bool"
+          ],
+          "id": "std.xml.text-is",
+          "kind": "function",
+          "name": "text_is",
+          "requires": 0
+        },
+        {
+          "description": [
+            "The decoded bytes of a text node. Adjacent text and CDATA stay separate nodes."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn read_text(document: borrow Slice<u8>, tree: borrow Tree, node: i64) -> Content"
+          ],
+          "id": "std.xml.read-text",
+          "kind": "function",
+          "name": "read_text",
+          "requires": 0
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn read_attribute(document: borrow Slice<u8>, tree: borrow Tree, node: i64, index: i64) -> Content"
+          ],
+          "id": "std.xml.read-attribute",
+          "kind": "function",
+          "name": "read_attribute",
+          "requires": 0
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn element_local(document: borrow Slice<u8>, tree: borrow Tree, node: i64) -> Content"
+          ],
+          "id": "std.xml.element-local",
+          "kind": "function",
+          "name": "element_local",
+          "requires": 0
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn attribute_local(document: borrow Slice<u8>, tree: borrow Tree, node: i64, index: i64) -> Content"
+          ],
+          "id": "std.xml.attribute-local",
+          "kind": "function",
+          "name": "attribute_local",
+          "requires": 0
+        },
+        {
+          "description": [
+            "The namespace name of an element; empty bytes without a fault mean none."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn element_namespace(document: borrow Slice<u8>, tree: borrow Tree, node: i64) -> Content"
+          ],
+          "id": "std.xml.element-namespace",
+          "kind": "function",
+          "name": "element_namespace",
+          "requires": 0
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn attribute_namespace(document: borrow Slice<u8>, tree: borrow Tree, node: i64, index: i64) -> Content"
+          ],
+          "id": "std.xml.attribute-namespace",
+          "kind": "function",
+          "name": "attribute_namespace",
+          "requires": 0
+        }
+      ],
+      "dependency": "std.xml = \"^0.1.0\"",
+      "module": "std.xml",
+      "package": "std/xml",
+      "required_profile": "owned-data-api.v1",
+      "status": "partial",
+      "targets": [
+        "interpreter",
+        "native-c11",
+        "core-wasm"
+      ],
+      "tier": "alloc"
+    },
+    {
+      "declarations": [
+        {
+          "description": [
+            "Bounded ZIP reading over bytes the caller supplies. Nothing here opens a path",
+            "or writes an entry name anywhere. Fault codes: 0 none, 1 malformed record,",
+            "2 limit exceeded, 3 unsupported format, 4 ambiguous name, 5 refused name,",
+            "6 malformed compressed data, 7 CRC mismatch, 8 no such entry.",
+            "The metadata of one entry. Offsets are into the archive view. `fault` is zero",
+            "exactly when the other fields are meaningful."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "record Entry {",
+            "    name_start: usize,",
+            "    name_length: usize,",
+            "    method: usize,",
+            "    compressed: usize,",
+            "    size: usize,",
+            "    crc: usize,",
+            "    content_start: usize,",
+            "    fault: usize,",
+            "}"
+          ],
+          "id": "std.zip.entry",
+          "kind": "record",
+          "name": "Entry",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Decoded bytes, or an empty owner and a nonzero fault."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "record Content {",
+            "    data: Bytes,",
+            "    fault: usize,",
+            "}"
+          ],
+          "id": "std.zip.content",
+          "kind": "record",
+          "name": "Content",
+          "requires": 0
+        },
+        {
+          "description": [
+            "The CRC-32 that ZIP records use (reflected polynomial 0xEDB88320)."
+          ],
+          "effects": [],
+          "ensures": 1,
+          "head": [
+            "fn crc32(view: borrow Slice<u8>) -> usize",
+            "    ensures result <= 4294967295usize"
+          ],
+          "id": "std.zip.crc32",
+          "kind": "function",
+          "name": "crc32",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Validate the whole directory, every local header and every name pair before",
+            "any entry is exposed. Zero means each entry below `entry_count` is readable",
+            "metadata. Name comparison is limited to 2,097,152 work units."
+          ],
+          "effects": [],
+          "ensures": 1,
+          "head": [
+            "fn inspect(archive: borrow Slice<u8>) -> usize",
+            "    ensures result <= 5usize"
+          ],
+          "id": "std.zip.inspect",
+          "kind": "function",
+          "name": "inspect",
+          "requires": 0
+        },
+        {
+          "description": [
+            "The number of entries, or zero for an archive `inspect` refuses."
+          ],
+          "effects": [],
+          "ensures": 1,
+          "head": [
+            "fn entry_count(archive: borrow Slice<u8>) -> usize",
+            "    ensures result <= 256usize"
+          ],
+          "id": "std.zip.entry-count",
+          "kind": "function",
+          "name": "entry_count",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Metadata of the entry at `index` in directory order, or its refusal."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn entry_at(archive: borrow Slice<u8>, index: usize) -> Entry"
+          ],
+          "id": "std.zip.entry-at",
+          "kind": "function",
+          "name": "entry_at",
+          "requires": 0
+        },
+        {
+          "description": [
+            "The index of the entry with exactly these name bytes, or a negated fault",
+            "code: -8 when a valid archive has no such entry."
+          ],
+          "effects": [],
+          "ensures": 1,
+          "head": [
+            "fn find(archive: borrow Slice<u8>, name: borrow Slice<u8>) -> i64",
+            "    ensures result >= -8 && result < 256"
+          ],
+          "id": "std.zip.find",
+          "kind": "function",
+          "name": "find",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Decode one entry into a fresh owner of exactly its declared size. Sizes above",
+            "65,536 decoded or 131,072 compressed bytes are refused before the output is",
+            "allocated. The CRC is checked before any byte is published."
+          ],
+          "effects": [],
+          "ensures": 1,
+          "head": [
+            "fn read(archive: borrow Slice<u8>, index: usize) -> Content",
+            "    ensures result.fault <= 8usize"
+          ],
+          "id": "std.zip.read",
+          "kind": "function",
+          "name": "read",
+          "requires": 0
+        }
+      ],
+      "dependency": "std.zip = \"^0.1.0\"",
+      "module": "std.zip",
+      "package": "std/zip",
+      "required_profile": "owned-data-api.v1",
+      "status": "partial",
+      "targets": [
+        "interpreter",
+        "native-c11",
+        "core-wasm"
+      ],
+      "tier": "alloc"
     }
   ],
   "schema": "semaprax.standard-library-catalog.v1"

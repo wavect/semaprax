@@ -1,0 +1,17 @@
+module std.zip.examples;
+use type @id("std.zip.content") from std.zip as Content;
+use function @id("std.zip.crc32") from std.zip as crc32;
+use function @id("std.zip.find") from std.zip as find;
+use function @id("std.zip.read") from std.zip as read;
+
+// The caller supplies the archive bytes: one stored entry `a.txt`.
+@id("std.zip.examples.main")
+fn main() -> i64
+{
+    let raw = [80u8, 75u8, 3u8, 4u8, 20u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 38u8, 57u8, 244u8, 203u8, 9u8, 0u8, 0u8, 0u8, 9u8, 0u8, 0u8, 0u8, 5u8, 0u8, 0u8, 0u8, 97u8, 46u8, 116u8, 120u8, 116u8, 49u8, 50u8, 51u8, 52u8, 53u8, 54u8, 55u8, 56u8, 57u8, 80u8, 75u8, 1u8, 2u8, 20u8, 0u8, 20u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 38u8, 57u8, 244u8, 203u8, 9u8, 0u8, 0u8, 0u8, 9u8, 0u8, 0u8, 0u8, 5u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 97u8, 46u8, 116u8, 120u8, 116u8, 80u8, 75u8, 5u8, 6u8, 0u8, 0u8, 0u8, 0u8, 1u8, 0u8, 1u8, 0u8, 51u8, 0u8, 0u8, 0u8, 44u8, 0u8, 0u8, 0u8, 0u8, 0u8];
+    let archive = array_as_slice(raw);
+    let name_text = str"a.txt";
+    let name = str_as_bytes(name_text);
+    let index = find(archive, name);
+    if index < 0 { 1 } else { let content = read(archive, usize_from_i64(index)); match borrow content { Content { data, fault } => if fault == 0usize && crc32(bytes_as_slice(data)) == 3421780262usize { 0 } else { 2 }, } }
+}

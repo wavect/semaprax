@@ -1,0 +1,26 @@
+module success.app;
+
+@id("success.countdown")
+fn countdown(count: i64) -> i64
+{
+    let mut remaining = count;
+    let mut total = 0;
+    while remaining > 0 {
+        total = total + remaining % 2;
+        remaining = remaining - 1;
+        0
+    }
+    total
+}
+
+@id("success.combine")
+fn combine(left: i64, right: i64) -> i64
+{
+    left + right
+}
+
+@id("success.main")
+fn main() -> i64
+{
+    tasks { let left = countdown(2000000); let right = countdown(2000002); let subtotal = combine(left, right); let answer = combine(subtotal, 41); join answer }
+}

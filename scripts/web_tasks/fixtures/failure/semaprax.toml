@@ -1,0 +1,6 @@
+schema = "semaprax.project.v1"
+name = "web-tasks-failure"
+entry = "failure.app"
+sources = ["src/app.spx", "src/tests.spx"]
+web_exports = ["failure.combine", "failure.divide"]
+tests = ["failure.tests"]

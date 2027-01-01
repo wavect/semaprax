@@ -1,0 +1,19 @@
+module failure.app;
+
+@id("failure.divide")
+fn divide(left: i64, right: i64) -> i64
+{
+    left / right
+}
+
+@id("failure.combine")
+fn combine(left: i64, right: i64) -> i64
+{
+    left + right
+}
+
+@id("failure.main")
+fn main() -> i64
+{
+    tasks { let first = divide(17, 0); let second = divide(23, 0); let answer = combine(first, second); join answer }
+}

@@ -1,3 +1,7 @@
+## Browser task workers
+
+- [Generate a typed browser worker client](scripts/web_tasks/README.md) for checked i64 task graphs (#4147).
+
 ## Native task scheduling
 
 - [Record, replay and reduce](scripts/task_schedule/README.md) native task schedules (#4149).

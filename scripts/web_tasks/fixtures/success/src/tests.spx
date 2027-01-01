@@ -1,0 +1,9 @@
+module success.tests;
+use function @id("success.combine") from success.app as combine;
+use function @id("success.countdown") from success.app as countdown;
+
+@id("success.tests.main")
+fn main() -> i64
+{
+    if combine(countdown(4), countdown(5)) == 5 { 0 } else { 1 }
+}

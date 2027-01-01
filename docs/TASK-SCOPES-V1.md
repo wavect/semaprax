@@ -66,6 +66,14 @@ this schedule. Native code can overlap eligible calls as described below.
 The [native pair](SCOPED-PAIR-V1.md) and the [scripted model](SCOPED-TASKS-V1.md)
 have their own execution rules.
 
+## Browser workers
+
+The [opt-in Project generator](../scripts/web_tasks/README.md) dispatches
+a closed graph of exported i64 calls across isolated Wasm workers.
+The embedding page grants queue, worker, module and message bounds.
+See the [local Chromium results](../scripts/web_tasks/chromium.json) for
+overlap, input handling and cancellation (#4147).
+
 ## Native scheduling
 
 On Unix and macOS, the native emitter can run bounded pure scalar work

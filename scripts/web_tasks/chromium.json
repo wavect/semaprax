@@ -1,0 +1,254 @@
+{
+  "schema": "semaprax.web-tasks-browser-test.v1",
+  "status": "passed",
+  "evidence": "local headless Chromium on a loopback origin",
+  "nonclaims": [
+    "the queue reserves the full graph before startup, with no external submissions",
+    "the expected result is supplied by the caller, and this script does not run the interpreter",
+    "no other browser engine, physical device or hosted deployment was tested",
+    "message bytes are UTF-8 JSON sizes, not structured-clone sizes",
+    "the injected crash happens after the Wasm call and before its reply, not inside a Wasm instruction",
+    "times and memory are observations of one machine, not limits"
+  ],
+  "cases": [
+    {
+      "name": "repeated_generations",
+      "generations": 10,
+      "value": "2000042",
+      "workers": 4,
+      "overlappedGenerations": 10,
+      "overlappedTaskPairs": [
+        [
+          0,
+          1
+        ]
+      ],
+      "maxConcurrency": 2,
+      "overlapMs": {
+        "samples": 10,
+        "min": 7.10009765625,
+        "median": 7.800048828125,
+        "p95": 9.10009765625,
+        "max": 9.10009765625
+      }
+    },
+    {
+      "name": "one_worker",
+      "value": "2000042",
+      "overlapped": false
+    },
+    {
+      "name": "two_generations_at_once",
+      "values": [
+        "2000042",
+        "2000042"
+      ]
+    },
+    {
+      "name": "input_during_work",
+      "handledDuringTask": 6
+    },
+    {
+      "name": "queue_saturated",
+      "code": "web_tasks.queue_limit",
+      "workersCreated": 0
+    },
+    {
+      "name": "transfer_limit",
+      "code": "web_tasks.transfer_limit",
+      "workersCreated": 0
+    },
+    {
+      "name": "missing_worker_grant",
+      "code": "web_tasks.invalid_options",
+      "workersCreated": 0
+    },
+    {
+      "name": "cancelled_before_start",
+      "code": "web_tasks.cancelled",
+      "workersCreated": 0
+    },
+    {
+      "name": "workers_unavailable",
+      "code": "web_tasks.unsupported",
+      "workersCreated": 0
+    },
+    {
+      "name": "memory_limit",
+      "code": "web_tasks.memory_limit",
+      "workersCreated": 0
+    },
+    {
+      "name": "run_after_refusals",
+      "value": "2000042"
+    },
+    {
+      "name": "cancel_during_task",
+      "code": "web_tasks.cancelled",
+      "attempts": 1,
+      "interruptedTask": 0,
+      "sinceDispatchMs": 2.7999999821186066,
+      "tasksCompleted": 0,
+      "workerCleanupObservedMs": 11.144624999998996,
+      "nextGeneration": "2000042"
+    },
+    {
+      "name": "stale_request_revision",
+      "code": "protocol"
+    },
+    {
+      "name": "navigation_during_task",
+      "code": "web_tasks.navigated",
+      "attempts": 1,
+      "workerCleanupObservedMs": 0.0016660000001138542,
+      "afterReturn": "2000042"
+    },
+    {
+      "name": "worker_crash_during_task",
+      "code": "web_tasks.worker_failed",
+      "taskIndex": 0,
+      "generations": 2,
+      "otherPageAfter": "2000042"
+    },
+    {
+      "name": "stale_worker_revision",
+      "code": "web_tasks.revision_mismatch",
+      "tasksDispatched": 0
+    },
+    {
+      "name": "wrong_module_digest",
+      "code": "web_tasks.startup_failed",
+      "tasksDispatched": 0
+    },
+    {
+      "name": "worker_script_missing",
+      "code": "web_tasks.startup_failed",
+      "tasksDispatched": 0
+    },
+    {
+      "name": "each_task_fails_alone",
+      "codes": [
+        "semaprax.arithmetic.v1:4",
+        "semaprax.arithmetic.v1:4"
+      ]
+    },
+    {
+      "name": "first_failure_selected",
+      "code": "semaprax.arithmetic.v1:4",
+      "taskIndex": 0,
+      "generations": 3
+    },
+    {
+      "name": "first_failure_with_one_worker",
+      "code": "semaprax.arithmetic.v1:4",
+      "taskIndex": 0,
+      "generations": 3
+    },
+    {
+      "name": "later_failure_arrives_first",
+      "code": "semaprax.arithmetic.v1:4",
+      "taskIndex": 0,
+      "generations": 3
+    }
+  ],
+  "browser": "Chromium 151.0.7922.34",
+  "host": {
+    "platform": "darwin",
+    "arch": "arm64",
+    "node": "v24.15.0",
+    "hardwareConcurrency": 11
+  },
+  "plan": {
+    "revision": "sha256:ffa0b5ff9d0d69a489988c5f656db7ab761962a00496f6df729cbf5a434f9d39",
+    "wasmSha256": "85ef767c71de55319559ac1f1b3fb2bab6b0160ff36051a60af6c034210be6eb",
+    "tasks": 4,
+    "join": 3,
+    "memoryBytesPerWorker": 611
+  },
+  "latency": {
+    "driverReadyMs": 88.09999999403954,
+    "firstStartupMs": 40.60000002384186,
+    "firstTotalMs": 52.5,
+    "repeatStartupMs": {
+      "samples": 9,
+      "min": 6.4000000059604645,
+      "median": 7.5,
+      "p95": 127.90000000596046,
+      "max": 127.90000000596046
+    },
+    "repeatTotalMs": {
+      "samples": 9,
+      "min": 14.300000011920929,
+      "median": 15.799999982118607,
+      "p95": 136.09999999403954,
+      "max": 136.09999999403954
+    },
+    "afterStartupMs": {
+      "samples": 9,
+      "min": 7.4000000059604645,
+      "median": 8.300000011920929,
+      "p95": 8.699999988079071,
+      "max": 8.699999988079071
+    },
+    "workerCleanupObservedMs": {
+      "samples": 10,
+      "min": 0.0018749999999272404,
+      "median": 6.345916000000216,
+      "p95": 6.4994580000002316,
+      "max": 6.4994580000002316
+    },
+    "note": "every generation starts new workers, so repeats include worker startup",
+    "oneWorkerTotalMs": 8.799999982118607
+  },
+  "messageBytes": {
+    "sent": 523,
+    "received": {
+      "samples": 10,
+      "min": 1097,
+      "median": 1107,
+      "p95": 1125,
+      "max": 1125
+    },
+    "note": "replies carry timestamps, so their size varies"
+  },
+  "input": {
+    "attempts": 1,
+    "sent": 24,
+    "handledDuringTask": 6,
+    "peakWorkersObserved": 4,
+    "handlerDelayMs": {
+      "samples": 6,
+      "min": 0,
+      "median": 0,
+      "p95": 0.10000002384185791,
+      "max": 0.10000002384185791
+    },
+    "nextFrameMs": {
+      "samples": 6,
+      "min": 2.0999999940395355,
+      "median": 5.399999976158142,
+      "p95": 6.600000023841858,
+      "max": 6.600000023841858
+    },
+    "maxMainThreadGapMs": {
+      "samples": 1,
+      "min": 42.5,
+      "median": 42.5,
+      "p95": 42.5,
+      "max": 42.5
+    },
+    "longTasks": {
+      "count": 0,
+      "longestMs": 0
+    },
+    "note": "timer gaps include browser timer clamping, and long tasks start at 50 ms"
+  },
+  "memory": {
+    "idleRendererRssKiB": 127872,
+    "peakRendererRssKiB": 129680,
+    "samples": 7,
+    "failedSamples": 0,
+    "reservedModuleBytes": 2444,
+    "note": "sampled sum over all renderer processes, so a short peak can be missed and shared pages count more than once"
+  }
+}

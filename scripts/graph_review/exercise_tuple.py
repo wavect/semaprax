@@ -6,12 +6,16 @@ import re
 import record_contracts as records
 import regression
 import review
+import tuple_float
 
 require = regression.require
 
 
 def _scalar(ty, value):
+    """Validate one receipt value and return its source spelling."""
     require(type(value) is str, "invalid scalar literal")
+    if ty in tuple_float.KINDS:
+        return tuple_float.spelling(ty, value)
     if ty == "bool":
         require(value in ("true", "false"), "invalid boolean")
     elif ty == "char":
@@ -20,7 +24,7 @@ def _scalar(ty, value):
         require(
             records.char_literal(int(match.group(1), 16)) == value, "invalid character"
         )
-    elif ty in ("i32", "u8"):
+    elif ty in ("i32", "u8", "usize"):
         match = re.fullmatch(r"(0|-?[1-9][0-9]*)" + ty, value)
         require(match is not None, "invalid integer width")
         require(
@@ -35,6 +39,13 @@ def _scalar(ty, value):
             "invalid integer",
         )
     return value
+
+
+def _guard(field, value):
+    place = f"spxTuple.{field['name']}"
+    if field["type_id"] in tuple_float.KINDS:
+        return tuple_float.guard(place, field["type_id"], value)
+    return f"{place} == {value}"
 
 
 def run(compiler, work, data, binary, graph, node, case):
@@ -100,6 +111,7 @@ def run(compiler, work, data, binary, graph, node, case):
             type(fields) is list and len(fields) == len(input_layout),
             "invalid tuple input",
         )
+        spelled = []
         for field, value in zip(input_layout, fields, strict=True):
             require(
                 type(value) is dict
@@ -107,7 +119,7 @@ def run(compiler, work, data, binary, graph, node, case):
                 and value["id"] == field["id"],
                 "invalid input field",
             )
-            _scalar(field["type_id"], value["value"])
+            spelled.append(_scalar(field["type_id"], value["value"]))
         owners = [
             n
             for n in nodes.values()
@@ -120,8 +132,8 @@ def run(compiler, work, data, binary, graph, node, case):
             owner
             + " { "
             + ", ".join(
-                f"{f['name']}: {v['value']}"
-                for f, v in zip(input_layout, fields, strict=True)
+                f"{f['name']}: {text}"
+                for f, text in zip(input_layout, spelled, strict=True)
             )
             + " }"
         )
@@ -130,7 +142,7 @@ def run(compiler, work, data, binary, graph, node, case):
             "tuple input differs",
         )
     conditions = " && ".join(
-        f"spxTuple.{field['name']} == {value['value']}"
+        _guard(field, value["value"])
         for field, value in zip(output, expected, strict=True)
     )
     require(

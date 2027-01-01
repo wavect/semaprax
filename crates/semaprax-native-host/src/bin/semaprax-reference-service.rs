@@ -23,6 +23,9 @@ mod real {
     use std::path::PathBuf;
 
     use semaprax::network_provider::TcpNetworkProvider;
+    use semaprax::project::service_host_adapter_request::{
+        ServiceDatabaseAdapter, ServiceHostAdapterRequestV1,
+    };
     use semaprax::project::with_authenticated_project;
     use semaprax_native_host::outbound_delivery_store::OutboundCheckpointSyncMode;
     use semaprax_native_host::reference_service::bundle;
@@ -33,6 +36,9 @@ mod real {
     };
     use semaprax_native_host::reference_service::secrets;
     use semaprax_native_host::reference_service::serve;
+    use semaprax_native_host::reference_service::sqlite_store::{
+        self, SqliteAccess, SqliteRefusal, SqliteStateStore,
+    };
     use semaprax_native_rust_interop_platform as platform;
 
     const DEFAULT_DEPLOYMENT: &str = "reference-service-local-v1";
@@ -55,7 +61,7 @@ mod real {
             "       semaprax-reference-service check-package --project <dir> --config <file>"
         );
         eprintln!(
-            "usage: semaprax-reference-service serve --project <dir> --config <service.config.json> --state-dir <dir> --outbound-dir <dir> --secrets-dir <dir> --bundle-dir <dir> --port <1-65535> [--state <sha256:hex>] [--deployment <id>] [--max-steps <n>] [--session-idle-seconds <n>] [--session-absolute-seconds <n>] [--sync-namespace] [--tls-certificate-secret <ref> --tls-private-key-secret <ref>] [--telemetry-root-certificate-secret <ref>]"
+            "usage: semaprax-reference-service serve --project <dir> --config <service.config.json> --state-dir <dir> --outbound-dir <dir> --secrets-dir <dir> --bundle-dir <dir> --port <1-65535> [--state <sha256:hex>] [--sqlite-database <name.sqlite> [--sqlite-migrate]] [--deployment <id>] [--max-steps <n>] [--session-idle-seconds <n>] [--session-absolute-seconds <n>] [--sync-namespace] [--tls-certificate-secret <ref> --tls-private-key-secret <ref>] [--telemetry-root-certificate-secret <ref>]"
         );
         eprintln!(
             "       semaprax-reference-service bundle --config <service.config.json> --bundle-dir <dir>"
@@ -73,6 +79,10 @@ mod real {
             return 2;
         };
         match semaprax::project::derive_service_host_adapter_request_v1(&configuration) {
+            Ok(intent) if wants_sqlite(&intent) && !sqlite_store::DRIVER_AVAILABLE => {
+                eprintln!("refused: {}", SqliteRefusal::DriverUnavailable.message());
+                return 2;
+            }
             Ok(intent) if !intent.requirements().is_empty() => {}
             _ => {
                 eprintln!("refused: package needs valid host-mode configuration");
@@ -99,6 +109,33 @@ mod real {
         0
     }
 
+    fn wants_sqlite(intent: &ServiceHostAdapterRequestV1) -> bool {
+        intent
+            .database()
+            .is_some_and(|database| database.adapter() == ServiceDatabaseAdapter::Sqlite)
+    }
+
+    /// Refuse a configuration and database grant that disagree, before any
+    /// project, secret, or directory is touched.
+    fn check_database_grant(
+        intent: &ServiceHostAdapterRequestV1,
+        name: Option<&str>,
+    ) -> Result<(), &'static str> {
+        match (wants_sqlite(intent), name) {
+            (false, None) => Ok(()),
+            (true, None) => Err("sqlite configuration needs an explicit --sqlite-database grant"),
+            (false, Some(_)) => Err("--sqlite-database needs a configuration that selects sqlite"),
+            (true, Some(name)) => {
+                sqlite_store::validate_name(name).map_err(SqliteRefusal::message)?;
+                if sqlite_store::DRIVER_AVAILABLE {
+                    Ok(())
+                } else {
+                    Err(SqliteRefusal::DriverUnavailable.message())
+                }
+            }
+        }
+    }
+
     struct ServeArgs {
         project: PathBuf,
         config: PathBuf,
@@ -108,6 +145,11 @@ mod real {
         bundle_dir: PathBuf,
         port: u16,
         state: Option<String>,
+        /// One file name inside `--state-dir`. Only this flag grants a
+        /// database; the configuration can request one but not name it.
+        sqlite_database: Option<String>,
+        /// Also allow creating the database and applying pending migrations.
+        sqlite_migrate: bool,
         deployment: String,
         max_steps: usize,
         session_idle_seconds: u64,
@@ -143,6 +185,8 @@ mod real {
         let mut bundle_dir = None;
         let mut port = None;
         let mut state = None;
+        let mut sqlite_database = None;
+        let mut sqlite_migrate = false;
         let mut deployment = DEFAULT_DEPLOYMENT.to_owned();
         let mut max_steps = DECISION_MAX_STEPS;
         let mut session_idle_seconds = DEFAULT_SESSION_IDLE_SECONDS;
@@ -171,6 +215,10 @@ mod real {
                     }
                 }
                 "--state" => state = take_value(args, &mut index, "--state"),
+                "--sqlite-database" => {
+                    sqlite_database = Some(take_value(args, &mut index, "--sqlite-database")?)
+                }
+                "--sqlite-migrate" => sqlite_migrate = true,
                 "--deployment" => deployment = take_value(args, &mut index, "--deployment")?,
                 "--max-steps" => {
                     let text = take_value(args, &mut index, "--max-steps")?;
@@ -244,6 +292,10 @@ mod real {
                 return None;
             }
         }
+        if sqlite_migrate && sqlite_database.is_none() {
+            eprintln!("error: --sqlite-migrate needs --sqlite-database");
+            return None;
+        }
         if tls_certificate_secret.is_some() != tls_private_key_secret.is_some() {
             eprintln!(
                 "error: --tls-certificate-secret and --tls-private-key-secret must both be given, or neither"
@@ -265,6 +317,8 @@ mod real {
             bundle_dir: PathBuf::from(bundle_dir.unwrap()),
             port: port.unwrap(),
             state,
+            sqlite_database,
+            sqlite_migrate,
             deployment,
             max_steps,
             session_idle_seconds,
@@ -315,6 +369,10 @@ mod real {
         };
         if intent.requirements().is_empty() {
             eprintln!("refused: fixture-mode configuration has no host runner; use semaprax run");
+            return 2;
+        }
+        if let Err(detail) = check_database_grant(&intent, options.sqlite_database.as_deref()) {
+            eprintln!("refused: {detail}");
             return 2;
         }
         let manifest = if options.project.is_dir() {
@@ -435,6 +493,23 @@ mod real {
                 return 2;
             }
         };
+        let grants = match &options.sqlite_database {
+            Some(name) => {
+                let access = if options.sqlite_migrate {
+                    SqliteAccess::Migrate
+                } else {
+                    SqliteAccess::Existing
+                };
+                match SqliteStateStore::open(&state_directory, &options.state_dir, name, access) {
+                    Ok(database) => grants.with_database(database),
+                    Err(refusal) => {
+                        eprintln!("refused: {}", refusal.message());
+                        return 2;
+                    }
+                }
+            }
+            None => grants,
+        };
         let initial = match options.state {
             Some(digest) => InitialState::Digest(digest),
             None => InitialState::Genesis,
@@ -449,6 +524,14 @@ mod real {
             }
             Err(BindRefusal::IncompleteRequirements) => {
                 eprintln!("refused: host intent requirements are incomplete");
+                return 2;
+            }
+            Err(BindRefusal::MissingDatabaseGrant | BindRefusal::UnexpectedDatabaseGrant) => {
+                eprintln!("refused: database grant does not match the configuration");
+                return 2;
+            }
+            Err(BindRefusal::DatabaseRefused(refusal)) => {
+                eprintln!("refused: {}", refusal.message());
                 return 2;
             }
             Err(BindRefusal::InvalidDeployment) => {

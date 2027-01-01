@@ -1,3 +1,25 @@
+## Run SQLite services, install tools and verify returned data
+
+- Select the [SQLite service adapter](docs/REFERENCE-SERVICE-HOST-V1.md#sqlite-state)
+  for a private state directory and grant migrations separately (#3850).
+- Install, inspect, upgrade and remove a [package command](docs/PACKAGE-COMMANDS-V1.md)
+  from a pinned source catalog under an explicit destination (#3909).
+- Compute with [signed decimals](std/decimal/README.md) at a chosen scale
+  using one of seven rounding policies (#3867).
+- Borrow an `Option<string>` result in a postcondition before publication
+  (#4002). Prove and replay optional and text results of record functions
+  with separate tag and payload checks (#3934).
+- Verify tuple fields with 64-bit `usize` and IEEE `f32` and `f64` semantics,
+  including signed zero and NaN (#3939).
+- Evaluate a sequence of typed expressions over a checked module with
+  [versioned session requests](docs/EVAL-SESSION-V1.md) (#3883).
+- Pass a fixed pure callback through a [decreasing recursive call](docs/FUNCTION-VALUES-V1.md#bounded-recursion-with-a-fixed-callback)
+  while retaining the depth and fuel limits (#3818).
+- Check all CLI help entries for graph examples, package impact, private
+  files and example selection against the usage inventory (#4003).
+- Group quoted fields in the finite source-history page and reconstruct them
+  in both readers without changing the existing size limits (#4004).
+
 ## Compare Copy values and check command boundaries
 
 - Declare [structural equality](docs/RECORD-INVARIANTS-V1.md#derived-equality-on-copy-records-and-payload-variants)

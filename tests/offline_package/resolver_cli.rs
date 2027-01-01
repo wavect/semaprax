@@ -146,6 +146,10 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
     // Authenticate the new usage lines and invert just that extension
     // before comparing every byte with the previous full catalog.
     for (current, previous) in [
+        ("semaprax graph --examples <file>\n", ""),
+        ("semaprax package impact BASE.json CANDIDATE.json --scratch DIR CONSUMER_DIR [CONSUMER_DIR ...]\n", ""),
+        ("semaprax test PROJECT --private-files DIR --private-access read|write|read-write --private-timeout-ms N [--case ID] [--json]\n", ""),
+        ("semaprax test <file.spx> --case <stable-id>... (--json|--summary) [--max-steps N]\n", ""),
         (PACKET, ""),
         ("semaprax context <project> <stable-id> --indexed [--direction forward|reverse|both] [--depth N] [--max-bytes N] [--max-nodes N]\n", ""),
         (
@@ -207,6 +211,7 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
         ("semaprax run [<file>|<dir>|semaprax.toml|--manifest-path path] --step-profile N [--json] [--max-steps N] [--max-bytes N] [-- <arg>...]\n", ""),
         ("semaprax test [<dir>|semaprax.toml|--manifest-path path] --coverage [--summary] [--max-steps N] [--max-bytes N]\n", ""),
         ("semaprax interpret <file> --function <stable-id> [--arg <literal>]... --failure-site [--max-steps N] [--max-bytes N] [--verify <receipt>]\n", ""),
+        ("semaprax interpret --session-json\n", ""),
         ("semaprax properties <file> --instance <template-id> <type[,type...]> [--instance <template-id> <type[,type...]>]... [--max-cases N] [--seed N] [--strict] [--verify <receipt>]\n", ""),
         ("semaprax properties <file> --guided <stable-id> [--mutate-results] [--max-cases N] [--seed N] [--max-probes N] [--strict] [--verify <receipt>] [--brief|--expand <sha256>]\n", ""),
         ("semaprax properties <file> [--max-cases N] [--max-functions N] [--max-bytes N] [--seed N] [--strict] [--brief]\n", "semaprax properties <file> [--max-cases N] [--max-functions N] [--max-bytes N] [--seed N]\n"),
@@ -292,7 +297,11 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
             "semaprax webapp <file> --rust-client --pin-projection [--title text] [--read-only] [--sessions] [--entity <path>]...\n",
             "",
         ),
-        ("semaprax package catalog --out DIR --issued N --expires N SUBJECT...\n", ""),
+        ("semaprax package catalog --out DIR --issued N --expires N SUBJECT... [--command FILE]...\n", ""),
+        ("semaprax package command install DEST PACKAGE@X.Y.Z NAME --entry ID --target native64 [--allow-capability NAME]... (--directory DIR | --registry HTTPS_ORIGIN) --pin sha256:HEX --at N [--ca-der FILE] [--allow-network]\n", ""),
+        ("semaprax package command inspect DEST NAME [--receipt sha256:HEX] [(--directory DIR | --registry HTTPS_ORIGIN) --pin sha256:HEX --at N [--ca-der FILE] [--allow-network]]\n", ""),
+        ("semaprax package command upgrade DEST PACKAGE@X.Y.Z NAME [--receipt sha256:HEX] --entry ID --target native64 [--allow-capability NAME]... (--directory DIR | --registry HTTPS_ORIGIN) --pin sha256:HEX --at N [--ca-der FILE] [--allow-network]\n", ""),
+        ("semaprax package command remove DEST NAME [--receipt sha256:HEX]\n", ""),
         ("semaprax package search QUERY (--directory DIR | --registry HTTPS_ORIGIN) --pin sha256:HEX --at N [--ca-der FILE] [--allow-network]\n", ""),
         ("semaprax package install PROJECT PACKAGE@X.Y.Z --out NEW_DIR (--directory DIR | --registry HTTPS_ORIGIN) --pin sha256:HEX --at N [--ca-der FILE] [--allow-network]\n", ""),
         ("semaprax package update PROJECT PACKAGE@X.Y.Z --out NEW_DIR (--directory DIR | --registry HTTPS_ORIGIN) --pin sha256:HEX --at N [--ca-der FILE] [--allow-network] [--index FILE] [--approve sha256:HEX]\n", ""),

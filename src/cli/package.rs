@@ -8,6 +8,8 @@ mod inspect;
 mod source_catalog;
 pub(crate) use inspect::inspect;
 #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+mod command;
+#[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
 mod impact;
 #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
 mod source_install;
@@ -39,6 +41,7 @@ pub(crate) fn sources(args: &[String]) -> Result<(), u8> {
         [verb, tail @ ..] if verb == "impact" => impact::run(tail),
         [verb, tail @ ..] if verb == "update" => update::run(tail),
         [verb, tail @ ..] if verb == "install" => source_install::install(tail),
+        [verb, tail @ ..] if verb == "command" => command::run(tail),
         _ => Err("expected a search fragment or package arguments".into()),
     };
     let receipt = result.map_err(|message| {
@@ -59,7 +62,7 @@ pub(crate) fn sources(args: &[String]) -> Result<(), u8> {
 }
 
 const USAGE: &str =
-    "package accepts exactly `subject|instances|inspect|catalog|search|install|update|report|lock|resolve <arguments>`; see `semaprax help package`";
+    "package accepts exactly `subject|instances|inspect|catalog|search|install|update|command|report|lock|resolve <arguments>`; see `semaprax help package`";
 
 /// The long-form command a `package` subcommand stands for.
 pub(crate) const SUBCOMMANDS: &[(&str, &str)] = &[

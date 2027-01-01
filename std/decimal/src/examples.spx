@@ -1,0 +1,42 @@
+module std.decimal.examples;
+use type @id("std.decimal.value") from std.decimal as Decimal;
+use function @id("std.decimal.divide") from std.decimal as divide;
+use function @id("std.decimal.multiply") from std.decimal as multiply;
+use function @id("std.decimal.order") from std.decimal as order;
+
+@id("std.decimal.examples.equals")
+fn equals(value: borrow Decimal, expected: borrow Slice<u8>) -> bool
+{
+    match borrow value { Decimal { text, fault } => fault == 0usize && order(bytes_as_slice(text), expected) == 0, }
+}
+
+@id("std.decimal.examples.share")
+fn share(total: borrow Slice<u8>, people: borrow Slice<u8>, expected: borrow Slice<u8>) -> bool
+{
+    let each = divide(total, people, 2, 4);
+    equals(each, expected)
+}
+
+// Check the fault before a result becomes the next operand.
+@id("std.decimal.examples.split")
+fn split(total: borrow Decimal, people: borrow Slice<u8>, expected: borrow Slice<u8>) -> bool
+{
+    match borrow total { Decimal { text, fault } => fault == 0usize && share(bytes_as_slice(text), people, expected), }
+}
+
+// Three items at 19.99 are exactly 59.97; a quarter of that, to cents with ties
+// to even, is 14.99.
+@id("std.decimal.examples.main")
+fn main() -> i64
+{
+    let price_text = str"19.99";
+    let price = str_as_bytes(price_text);
+    let items_text = str"3";
+    let items = str_as_bytes(items_text);
+    let people_text = str"4";
+    let people = str_as_bytes(people_text);
+    let expected_text = str"14.99";
+    let expected = str_as_bytes(expected_text);
+    let total = multiply(price, items, 2, 0);
+    if split(total, people, expected) { 0 } else { 1 }
+}

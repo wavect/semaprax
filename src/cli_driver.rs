@@ -29,6 +29,8 @@ mod doc_examples;
 mod edit_scope;
 #[path = "cli_driver/effect_comparison.rs"]
 mod effect_comparison;
+#[path = "cli_driver/eval_session.rs"]
+mod eval_session;
 #[path = "cli_driver/graph_batch.rs"]
 mod graph_batch;
 #[path = "cli_driver/help_dispatch.rs"]
@@ -410,7 +412,7 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
         }
         CommandId::Package => {
             match args.get(1).map(String::as_str) {
-                Some("catalog" | "search" | "install" | "update" | "impact") => {
+                Some("catalog" | "search" | "install" | "update" | "impact" | "command") => {
                     return cli::package::sources(&args[1..])
                 }
                 Some("subject") => return supply_chain::package_subject(&args[2..]),
@@ -1293,6 +1295,7 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
             println!("{envelope}");
             Ok(())
         }
+        CommandId::Interpret if eval_session::selected(&args) => eval_session::run(&args),
         CommandId::Interpret | CommandId::InterpretStrings => run_interpret(&args),
         CommandId::PluginManifest => {
             let path = required_path(&args, 1)?;

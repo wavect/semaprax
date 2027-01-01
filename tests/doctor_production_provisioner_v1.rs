@@ -150,6 +150,7 @@ impl Sources {
                     read(repository, "src/cli_driver/doc_examples.rs"),
                     read(repository, "src/cli_driver/edit_scope.rs"),
                     read(repository, "src/cli_driver/effect_comparison.rs"),
+                    read(repository, "src/cli_driver/eval_session.rs"),
                     read(repository, "src/cli_driver/graph_batch.rs"),
                     read(repository, "src/cli_driver/help_dispatch.rs"),
                 ]

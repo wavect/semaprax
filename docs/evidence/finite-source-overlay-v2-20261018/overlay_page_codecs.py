@@ -1499,7 +1499,8 @@ V27_SCHEMA = 'semaprax.finite-source-overlay-page.v27'
 V28_SCHEMA = 'semaprax.finite-source-overlay-page.v28'
 V29_SCHEMA = 'semaprax.finite-source-overlay-page.v29'
 V30_SCHEMA = 'semaprax.finite-source-overlay-page.v30'
-COMPRESSED_SCHEMAS = (V21_SCHEMA,V22_SCHEMA,V23_SCHEMA,V24_SCHEMA,V25_SCHEMA,V26_SCHEMA,V27_SCHEMA,V28_SCHEMA,V29_SCHEMA,V30_SCHEMA)
+V31_SCHEMA = 'semaprax.finite-source-overlay-page.v31'
+COMPRESSED_SCHEMAS = (V21_SCHEMA,V22_SCHEMA,V23_SCHEMA,V24_SCHEMA,V25_SCHEMA,V26_SCHEMA,V27_SCHEMA,V28_SCHEMA,V29_SCHEMA,V30_SCHEMA,V31_SCHEMA)
 V21_OUTPUT_CAP = 524288
 
 # Encode thirteen bytes in sixteen JSON-safe ASCII digits. Each shorter group
@@ -1766,6 +1767,38 @@ def _expand_v30_ordinals(packed, length):
  output.extend(tail[used:])
  return bytes(output)
 
+# V31 groups the runs between pairs of quote bytes so names and structural
+# markers compress separately. The ordinal, digit and digest tails are opaque.
+def try_encode_v31(page, compress=None):
+ return _encode_references(page, compress, V31_SCHEMA)
+
+def _pack_v31_strings(packed):
+ frame, vt, tail = packed.partition(b'\v')
+ parts = frame.split(b'"')
+ assert vt and len(parts) >= 3 and len(parts) % 2 and b'\0' not in frame, 'v31 quote pairs'
+ return b'"'.join(parts[::2]) + vt + b''.join(value + b'"' for value in parts[1::2]) + tail
+
+def _expand_v31_strings(packed, length):
+ assert len(packed) <= length, 'v31 packed bound'
+ frame, vt, tail = packed.partition(b'\v')
+ assert vt and b'\0' not in frame and b'"' in frame, 'v31 missing markers'
+ result = bytearray()
+ used = start = 0
+ for marker in re.finditer(b'"', frame):
+  end = tail.find(b'"', used)
+  assert end >= 0, 'v31 truncated column'
+  value = tail[used:end+1]
+  assert b'\0' not in value and vt not in value, 'v31 invalid column'
+  result.extend(frame[start:marker.end()])
+  result.extend(value)
+  used = end + 1
+  start = marker.end()
+ result.extend(frame[start:])
+ result.extend(vt)
+ result.extend(tail[used:])
+ assert len(result) == len(packed), 'v31 string column size'
+ return bytes(result)
+
 def _encode_references(page, compress, schema):
  import zlib
  assert page.get('schema') == V20_SCHEMA, 'v25 complete v20 page'
@@ -1785,7 +1818,7 @@ def _encode_references(page, compress, schema):
    return match[0]
   return b'\2' + f'{index:04x}'.encode('ascii')
  skeleton = re.sub(rb'[0-9a-f]{64}', reference, skeleton)
- if schema in (V26_SCHEMA,V27_SCHEMA,V28_SCHEMA,V29_SCHEMA,V30_SCHEMA):
+ if schema in (V26_SCHEMA,V27_SCHEMA,V28_SCHEMA,V29_SCHEMA,V30_SCHEMA,V31_SCHEMA):
   def filename(match):
    digest = base64.urlsafe_b64decode(match[0] + b'=')
    index = indices.get(digest.hex().encode('ascii'))
@@ -1795,18 +1828,20 @@ def _encode_references(page, compress, schema):
   skeleton = re.sub(rb'[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048](?=\.txt)', filename, skeleton)
   if b'\3' not in skeleton:
    return None
-  if schema in (V27_SCHEMA,V28_SCHEMA,V29_SCHEMA,V30_SCHEMA):
+  if schema in (V27_SCHEMA,V28_SCHEMA,V29_SCHEMA,V30_SCHEMA,V31_SCHEMA):
    skeleton = _pack_v27_paths(skeleton)
    if b'\4' not in skeleton:
     return None
-   if schema in (V28_SCHEMA,V29_SCHEMA,V30_SCHEMA):
+   if schema in (V28_SCHEMA,V29_SCHEMA,V30_SCHEMA,V31_SCHEMA):
     skeleton = _pack_v28_digits(skeleton, len(raw) - 1 - len(trailer))
     if skeleton is None:
      return None
-    if schema in (V29_SCHEMA,V30_SCHEMA):
+    if schema in (V29_SCHEMA,V30_SCHEMA,V31_SCHEMA):
      skeleton = _pack_v29_deltas(skeleton)
-    if schema == V30_SCHEMA:
+    if schema in (V30_SCHEMA,V31_SCHEMA):
      skeleton = _pack_v30_ordinals(skeleton)
+     if schema == V31_SCHEMA:
+      skeleton = _pack_v31_strings(skeleton)
  elif b'\2' not in skeleton:
   return None
  if compress is None:
@@ -1839,17 +1874,19 @@ def expand_compressed_page(page):
  else:
   compressed=decode_base92(encoded.encode('utf-8'))
  stream=zlib.decompressobj()
- raw=stream.decompress(compressed,length if page['schema'] in (V28_SCHEMA,V29_SCHEMA,V30_SCHEMA) else length+1)
+ raw=stream.decompress(compressed,length if page['schema'] in (V28_SCHEMA,V29_SCHEMA,V30_SCHEMA,V31_SCHEMA) else length+1)
  assert stream.eof and not stream.unused_data and not stream.unconsumed_tail, 'v21 complete single stream'
- if page['schema']==V30_SCHEMA:
+ if page['schema']==V31_SCHEMA:
+  raw=_expand_v31_strings(raw,length)
+ if page['schema'] in (V30_SCHEMA,V31_SCHEMA):
   raw=_expand_v30_ordinals(raw,length)
- if page['schema'] in (V29_SCHEMA,V30_SCHEMA):
+ if page['schema'] in (V29_SCHEMA,V30_SCHEMA,V31_SCHEMA):
   raw=_expand_v29_deltas(raw,length)
- if page['schema'] in (V28_SCHEMA,V29_SCHEMA,V30_SCHEMA):
+ if page['schema'] in (V28_SCHEMA,V29_SCHEMA,V30_SCHEMA,V31_SCHEMA):
   raw=_expand_v28_digits(raw,length)
- if page['schema'] in (V27_SCHEMA,V28_SCHEMA,V29_SCHEMA,V30_SCHEMA):
+ if page['schema'] in (V27_SCHEMA,V28_SCHEMA,V29_SCHEMA,V30_SCHEMA,V31_SCHEMA):
   raw=_expand_v27_paths(raw,length)
- if page['schema'] in (V25_SCHEMA,V26_SCHEMA,V27_SCHEMA,V28_SCHEMA,V29_SCHEMA,V30_SCHEMA):
+ if page['schema'] in (V25_SCHEMA,V26_SCHEMA,V27_SCHEMA,V28_SCHEMA,V29_SCHEMA,V30_SCHEMA,V31_SCHEMA):
   raw=_expand_v25_references(raw,length,page['schema']!=V25_SCHEMA)
  elif page['schema']==V24_SCHEMA:
   raw=_expand_v24_digest_trailer(raw,length)
@@ -1882,6 +1919,10 @@ def try_encode_v24(page):
 
 def encode_compressed_page(page,schema=V22_SCHEMA):
  import zlib
+ if schema==V31_SCHEMA:
+  result=try_encode_v31(page)
+  assert result is not None, 'v31 missing fields or exceeds the page bounds'
+  return result
  if schema==V30_SCHEMA:
   result=try_encode_v30(page)
   assert result is not None, 'v30 missing references, digits or exceeds the page bounds'

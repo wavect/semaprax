@@ -67,16 +67,10 @@ pub(super) fn decode(bytes: &[u8]) -> Result<ServiceConfigV1, String> {
     let database_adapter = text(database, "adapter")?;
     let dsn = reference(database, "dsn_secret_ref")?;
     match (mode, database_adapter) {
-        (Mode::Fixture, "fixture") | (Mode::Host, "snapshot") => {}
-        (_, "sqlite") => {
-            return Err(
-                "service database adapter sqlite is unsupported; service-config.v1 admits snapshot only"
-                    .into(),
-            );
-        }
+        (Mode::Fixture, "fixture") | (Mode::Host, "snapshot" | "sqlite") => {}
         (_, "postgresql") => {
             return Err(
-                "service database adapter postgresql is unsupported; service-config.v1 admits snapshot only"
+                "service database adapter postgresql is unsupported; service-config.v1 admits snapshot and sqlite only"
                     .into(),
             );
         }
@@ -84,7 +78,7 @@ pub(super) fn decode(bytes: &[u8]) -> Result<ServiceConfigV1, String> {
     }
     if dsn.is_some() {
         return Err(
-            "service database dsn_secret_ref is unsupported; snapshot mode stores state under --state-dir"
+            "service database dsn_secret_ref is unsupported; the host stores state under --state-dir"
                 .into(),
         );
     }
@@ -121,7 +115,7 @@ pub(super) fn decode(bytes: &[u8]) -> Result<ServiceConfigV1, String> {
         && webhook.is_none()
         && telemetry_adapter == "fixture"
         && telemetry_origin.is_none();
-    let host = database_adapter == "snapshot"
+    let host = matches!(database_adapter, "snapshot" | "sqlite")
         && dsn.is_none()
         && http_adapter == "native"
         && listen_origin.is_some()
@@ -196,7 +190,7 @@ fn adapter_request(
         Mode::Host => {
             if dsn.is_some() {
                 return Err(
-                    "service database dsn_secret_ref is unsupported; snapshot mode stores state under --state-dir"
+                    "service database dsn_secret_ref is unsupported; the host stores state under --state-dir"
                         .into(),
                 );
             }
@@ -206,14 +200,18 @@ fn adapter_request(
             let webhook = webhook.ok_or("service host request lacks webhook reference")?;
             let telemetry_origin =
                 telemetry_origin.ok_or("service host request lacks telemetry origin")?;
+            let mut capabilities = vec![
+                "semaprax.service.http.serve-tls.v1",
+                "semaprax.service.secrets.resolve.v1",
+                "semaprax.service.telemetry.emit.v1",
+            ];
+            if database_adapter == "sqlite" {
+                capabilities.insert(0, "semaprax.service.database.sqlite.v1");
+            }
             serde_json::json!({
                 "schema": ADAPTER_REQUEST_SCHEMA,
                 "mode": "host",
-                "capabilities": [
-                    "semaprax.service.http.serve-tls.v1",
-                    "semaprax.service.secrets.resolve.v1",
-                    "semaprax.service.telemetry.emit.v1",
-                ],
+                "capabilities": capabilities,
                 "database": {
                     "adapter": database_adapter,
                     "migration_table": migration_table,
@@ -429,16 +427,30 @@ mod tests {
         let request: Value = serde_json::from_slice(decoded.adapter_request_bytes()).unwrap();
         assert_eq!(request["telemetry"]["adapter"], "otlp-http-json");
 
+        let mut sqlite = canonical_host.clone();
+        sqlite["database"]["adapter"] = Value::String("sqlite".into());
+        sqlite.sort_all_objects();
+        let mut sqlite = serde_json::to_vec(&sqlite).unwrap();
+        sqlite.push(b'\n');
+        let decoded = decode(&sqlite).unwrap();
+        // The independent request decoder accepts exactly what this renders.
+        let request =
+            crate::project::service_host_adapter_request::decode(decoded.adapter_request_bytes())
+                .unwrap();
+        assert_eq!(
+            request.database().unwrap().adapter(),
+            crate::project::service_host_adapter_request::ServiceDatabaseAdapter::Sqlite
+        );
+        assert_eq!(
+            request.requirements()[0].name(),
+            "semaprax.service.database.sqlite.v1"
+        );
+
         for (field, legacy_label, expected) in [
             (
                 "database",
-                "sqlite",
-                "service database adapter sqlite is unsupported; service-config.v1 admits snapshot only",
-            ),
-            (
-                "database",
                 "postgresql",
-                "service database adapter postgresql is unsupported; service-config.v1 admits snapshot only",
+                "service database adapter postgresql is unsupported; service-config.v1 admits snapshot and sqlite only",
             ),
             ("telemetry", "otlp", "service configuration mode and adapter selections disagree"),
         ] {
@@ -460,7 +472,7 @@ mod tests {
         dsn.push(b'\n');
         assert_eq!(
             decode(&dsn).unwrap_err(),
-            "service database dsn_secret_ref is unsupported; snapshot mode stores state under --state-dir"
+            "service database dsn_secret_ref is unsupported; the host stores state under --state-dir"
         );
     }
 

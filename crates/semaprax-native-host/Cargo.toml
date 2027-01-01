@@ -10,6 +10,9 @@ repository = "https://github.com/wavect/semaprax"
 
 [features]
 default = []
+# Link the operating system's sqlite3 library for the reference service's
+# explicitly authorized SQLite adapter. Linux needs its development files.
+system-sqlite = []
 unstable-android-emulator-harness = []
 unstable-android-jni-harness = []
 unstable-apple-swift-harness = []

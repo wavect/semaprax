@@ -3187,14 +3187,18 @@ fn profile_signature_is_admitted(
 ) -> bool {
     match profile {
         SourceProfile::Legacy => {
-            resolved_signature_is_admitted(function, &program.declarations)
+            (resolved_signature_is_admitted(function, &program.declarations)
                 // Shared data admission also serves additive host profiles;
                 // direct String signatures require the explicit source profile.
                 && function.return_type != ResolvedType::String
                 && function
                     .params
                     .iter()
-                    .all(|parameter| parameter.ty != ResolvedType::String)
+                    .all(|parameter| parameter.ty != ResolvedType::String))
+                || internal_strings::record_string_result_is_admitted(
+                    function,
+                    &program.declarations,
+                )
         }
         SourceProfile::InternalStrings => {
             function.effects.is_empty()

@@ -1,0 +1,524 @@
+module std.decimal;
+
+// Exact signed decimals as ASCII text: an optional `-`, digits, and optionally
+// a point with more digits. A value has at most 64 digits. Every operation takes
+// the scale of its result and a rounding policy: 0 exact or refuse, 1 toward
+// zero, 2 away from zero, 3 nearest with ties away from zero, 4 nearest with
+// ties to even, 5 toward negative infinity, 6 toward positive infinity.
+// Fault codes: 0 none, 1 malformed text, 2 limit exceeded, 3 scale or rounding
+// outside its range, 4 division by zero, 5 inexact under policy 0.
+// Canonical text at the requested scale, or an empty owner and a nonzero fault.
+@id("std.decimal.value")
+record Decimal {
+    @id("std.decimal.value.text")
+    text: Bytes,
+    @id("std.decimal.value.fault")
+    fault: usize,
+}
+
+// Internal owner of division digits, least significant first. `position` is one
+// when the last reduction borrowed past the top of its window.
+@id("std.decimal.internal.buffer")
+record Buffer {
+    @id("std.decimal.internal.buffer.data")
+    data: Bytes,
+    @id("std.decimal.internal.buffer.position")
+    position: usize,
+}
+
+@id("std.decimal.internal.larger")
+fn larger(left: i64, right: i64) -> i64
+{
+    if left > right { left } else { right }
+}
+
+@id("std.decimal.internal.smaller")
+fn smaller(left: i64, right: i64) -> i64
+{
+    if left < right { left } else { right }
+}
+
+// A byte outside the view reads as zero.
+@id("std.decimal.internal.cell")
+fn cell(view: borrow Slice<u8>, index: i64) -> i64
+{
+    if index < 0 { 0 } else { match byte_get(view, usize_from_i64(index)) { Option::Some { value } => i64_from_u8(value), Option::None {} => 0, } }
+}
+
+@id("std.decimal.internal.sign")
+fn sign_of(text: borrow Slice<u8>) -> i64
+{
+    if cell(text, 0) == 45 { -1 } else { 1 }
+}
+
+// Zero when `text` is an admitted decimal, else 1 or 2. Leading zeros and a
+// negative zero are admitted here and never written by an operation.
+@id("std.decimal.inspect")
+fn inspect(text: borrow Slice<u8>) -> usize
+    ensures result <= 2usize
+{
+    let length = i64_from_usize(byte_len(text));
+    let mut index = if sign_of(text) < 0 { 1 } else { 0 };
+    let mut digits = 0;
+    let mut run = 0;
+    let mut points = 0;
+    let mut valid = length <= 66;
+    while index < length && valid {
+        let byte = cell(text, index);
+        if byte == 46 { valid = points == 0 && run > 0; points = points + 1; run = 0; } else { valid = byte >= 48 && byte <= 57; digits = digits + 1; run = run + 1; }
+        index = index + 1;
+        0
+    }
+    if length > 66 { 2usize } else { if !valid || run == 0 { 1usize } else { if digits > 64 { 2usize } else { 0usize } } }
+}
+
+// The index of the point, or the length of a text without one.
+@id("std.decimal.internal.point")
+fn point_of(text: borrow Slice<u8>) -> i64
+{
+    let length = i64_from_usize(byte_len(text));
+    let mut index = 0;
+    let mut scanning = true;
+    while index < length && scanning {
+        scanning = cell(text, index) != 46;
+        if scanning { index = index + 1; }
+        0
+    }
+    index
+}
+
+@id("std.decimal.internal.fraction")
+fn fraction_of(text: borrow Slice<u8>, point: i64) -> i64
+{
+    let length = i64_from_usize(byte_len(text));
+    if point < length { length - point - 1 } else { 0 }
+}
+
+// The digit worth ten to the power `place`, and zero beyond either end.
+@id("std.decimal.internal.digit")
+fn digit_at(text: borrow Slice<u8>, point: i64, place: i64) -> i64
+{
+    let index = if place >= 0 { point - 1 - place } else { point - place };
+    let byte = cell(text, index);
+    if byte >= 48 { byte - 48 } else { 0 }
+}
+
+// Significant digits of the magnitude read as one integer without its point.
+// The result is zero exactly for a zero value.
+@id("std.decimal.internal.magnitude-digits")
+fn magnitude_digits(text: borrow Slice<u8>, point: i64) -> i64
+{
+    let fraction = fraction_of(text, point);
+    let mut place = point - 1;
+    let mut scanning = true;
+    while place >= 0 - fraction && scanning {
+        scanning = digit_at(text, point, place) == 0;
+        if scanning { place = place - 1; }
+        0
+    }
+    place + fraction + 1
+}
+
+// Compare magnitudes from the highest place down, at any pair of scales.
+@id("std.decimal.internal.magnitude-order")
+fn magnitude_order(left: borrow Slice<u8>, left_point: i64, right: borrow Slice<u8>, right_point: i64) -> i64
+{
+    let low = 0 - larger(fraction_of(left, left_point), fraction_of(right, right_point));
+    let mut place = larger(left_point, right_point) - 1;
+    let mut difference = 0;
+    while place >= low && difference == 0 {
+        difference = digit_at(left, left_point, place) - digit_at(right, right_point, place);
+        place = place - 1;
+        0
+    }
+    if difference < 0 { -1 } else { if difference > 0 { 1 } else { 0 } }
+}
+
+// Exact numeric comparison: -1, 0 or 1. Scales may differ and both zeros are
+// equal. Call `inspect` first for untrusted text.
+@id("std.decimal.order")
+fn order(left: borrow Slice<u8>, right: borrow Slice<u8>) -> i64
+    requires inspect(left) == 0usize && inspect(right) == 0usize
+    ensures result >= -1 && result <= 1
+{
+    let left_point = point_of(left);
+    let right_point = point_of(right);
+    let sign = sign_of(left);
+    let difference = magnitude_order(left, left_point, right, right_point);
+    if sign == sign_of(right) { difference * sign } else { if difference == 0 && magnitude_digits(left, left_point) == 0 { 0 } else { sign } }
+}
+
+// The number of fraction digits written in an admitted decimal.
+@id("std.decimal.scale-of")
+fn scale_of(text: borrow Slice<u8>) -> i64
+    requires inspect(text) == 0usize
+    ensures result >= 0 && result <= 63
+{
+    fraction_of(text, point_of(text))
+}
+
+// Whether `text` is exactly what an operation writes at its own scale: admitted,
+// no redundant leading zero and no negative zero.
+@id("std.decimal.is-canonical")
+fn is_canonical(text: borrow Slice<u8>) -> bool
+{
+    let admitted = inspect(text) == 0usize;
+    let point = if admitted { point_of(text) } else { 0 };
+    let negative = sign_of(text) < 0;
+    let first = if negative { 1 } else { 0 };
+    admitted && (point - first == 1 || cell(text, first) != 48) && (!negative || magnitude_digits(text, point) > 0)
+}
+
+@id("std.decimal.internal.refusal")
+fn refusal(left: borrow Slice<u8>, right: borrow Slice<u8>, scale: i64, rounding: i64) -> usize
+{
+    let first = inspect(left);
+    let second = inspect(right);
+    if first != 0usize { first } else { if second != 0usize { second } else { if scale < 0 || scale > 63 || rounding < 0 || rounding > 6 { 3usize } else { 0usize } } }
+}
+
+// Class of the digits below `cut` against half a unit: 0 zero, 1 below half,
+// 2 exactly half, 3 above half.
+@id("std.decimal.internal.digit-tail")
+fn digit_tail(digits: borrow Slice<u8>, cut: i64) -> i64
+{
+    let top = cell(digits, cut - 1);
+    let mut index = 0;
+    let mut rest = false;
+    while index < cut - 1 {
+        rest = rest || cell(digits, index) != 0;
+        index = index + 1;
+        0
+    }
+    if top == 0 && !rest { 0 } else { if top < 5 { 1 } else { if top == 5 && !rest { 2 } else { 3 } } }
+}
+
+// Significant digits of the integer kept at and above `cut`. A negative `cut`
+// appends that many zeros to a nonzero value.
+@id("std.decimal.internal.kept-digits")
+fn kept_digits(digits: borrow Slice<u8>, cut: i64) -> i64
+{
+    let bottom = larger(cut, 0);
+    let mut index = larger(i64_from_usize(byte_len(digits)), bottom);
+    let mut scanning = true;
+    while index > bottom && scanning {
+        scanning = cell(digits, index - 1) == 0;
+        if scanning { index = index - 1; }
+        0
+    }
+    if index > bottom { index - cut } else { 0 }
+}
+
+@id("std.decimal.internal.all-nines")
+fn all_nines(digits: borrow Slice<u8>, cut: i64, count: i64) -> bool
+{
+    let mut index = 0;
+    let mut nines = true;
+    while index < count && nines {
+        nines = cell(digits, cut + index) == 9;
+        index = index + 1;
+        0
+    }
+    nines
+}
+
+// Whether the kept magnitude grows by one.
+@id("std.decimal.internal.rounds-up")
+fn rounds_up(rounding: i64, tail: i64, odd: bool, sign: i64) -> bool
+{
+    let away = rounding == 2 && tail > 0 || rounding == 3 && tail >= 2;
+    let even = rounding == 4 && (tail == 3 || tail == 2 && odd);
+    let directed = rounding == 5 && tail > 0 && sign < 0 || rounding == 6 && tail > 0 && sign > 0;
+    away || even || directed
+}
+
+// Round the digits at and above `cut` and write them with `scale` fraction
+// digits. `known` is the class of a division remainder, or -1 to classify the
+// discarded digits here. Callers pass scale zero with a fault, so a refused scale
+// never reaches arithmetic. The size is settled before the text is allocated.
+@id("std.decimal.internal.render")
+fn render(digits: borrow Slice<u8>, cut: i64, known: i64, sign: i64, scale: i64, rounding: i64, fault: usize) -> Decimal
+{
+    let ready = fault == 0usize;
+    let tail = if ready { if known >= 0 { known } else { digit_tail(digits, cut) } } else { 0 };
+    let kept = if ready { kept_digits(digits, cut) } else { 0 };
+    let up = ready && rounds_up(rounding, tail, cell(digits, cut) % 2 == 1, sign);
+    let grown = if up && all_nines(digits, cut, kept) { 1 } else { 0 };
+    let size = larger(kept + grown, scale + 1);
+    let settled = if ready { if size > 64 { 2usize } else { if rounding == 0 && tail > 0 { 5usize } else { 0usize } } } else { fault };
+    let minus = settled == 0usize && sign < 0 && kept + grown > 0;
+    let extra = if scale > 0 { 1 } else { 0 };
+    let marks = if minus { extra + 1 } else { extra };
+    let length = if settled == 0usize { size + marks } else { 0 };
+    let mut text = bytes_zeroed_bounded(usize_from_i64(length), 66usize);
+    let mut carry = if up { 1 } else { 0 };
+    let mut offset = 0;
+    // `offset` counts from the last byte; the point sits above `scale` digits.
+    while offset < length {
+        let place = if scale > 0 && offset > scale { offset - 1 } else { offset };
+        let mut byte = 46;
+        if scale == 0 || offset != scale { let value = cell(digits, cut + place) + carry; byte = 48 + value % 10; carry = value / 10; }
+        if minus && offset == length - 1 { byte = 45; }
+        text = bytes_set(text, usize_from_i64(length - 1 - offset), u8_from_i64(byte));
+        offset = offset + 1;
+        0
+    }
+    Decimal { text: text, fault: settled }
+}
+
+// Add `right` times `factor`, which is 1 or -1. One pass writes the digits of the
+// exact sum or of the larger magnitude minus the smaller one.
+@id("std.decimal.internal.combine")
+fn combine(left: borrow Slice<u8>, right: borrow Slice<u8>, factor: i64, scale: i64, rounding: i64) -> Decimal
+{
+    let fault = refusal(left, right, scale, rounding);
+    let ready = fault == 0usize;
+    let left_point = if ready { point_of(left) } else { 0 };
+    let right_point = if ready { point_of(right) } else { 0 };
+    let low = if ready { larger(fraction_of(left, left_point), fraction_of(right, right_point)) } else { 0 };
+    let count = if ready { low + larger(left_point, right_point) + 1 } else { 0 };
+    let left_sign = sign_of(left);
+    let right_sign = sign_of(right) * factor;
+    let swapped = ready && magnitude_order(left, left_point, right, right_point) < 0;
+    let mut digits = bytes_zeroed_bounded(usize_from_i64(count), 192usize);
+    let mut index = 0;
+    let mut carry = 0;
+    while index < count {
+        let first = digit_at(left, left_point, index - low);
+        let second = digit_at(right, right_point, index - low);
+        let pair = if left_sign == right_sign { first + second } else { if swapped { second - first } else { first - second } };
+        let value = pair + carry + 10;
+        digits = bytes_set(digits, usize_from_i64(index), u8_from_i64(value % 10));
+        carry = value / 10 - 1;
+        index = index + 1;
+        0
+    }
+    let view = bytes_as_slice(digits);
+    let places = if ready { scale } else { 0 };
+    let sign = if swapped { right_sign } else { left_sign };
+    render(view, low - places, -1, sign, places, rounding, fault)
+}
+
+// Canonical text of one decimal at `scale`.
+@id("std.decimal.parse")
+fn parse(text: borrow Slice<u8>, scale: i64, rounding: i64) -> Decimal
+    ensures result.fault <= 5usize
+{
+    let zero = [48u8];
+    let nothing = array_as_slice(zero);
+    combine(text, nothing, 1, scale, rounding)
+}
+
+@id("std.decimal.add")
+fn add(left: borrow Slice<u8>, right: borrow Slice<u8>, scale: i64, rounding: i64) -> Decimal
+    ensures result.fault <= 5usize
+{
+    combine(left, right, 1, scale, rounding)
+}
+
+@id("std.decimal.subtract")
+fn subtract(left: borrow Slice<u8>, right: borrow Slice<u8>, scale: i64, rounding: i64) -> Decimal
+    ensures result.fault <= 5usize
+{
+    combine(left, right, -1, scale, rounding)
+}
+
+// Each column sums at most 64 digit products, so it stays far below i64. The
+// exact product is complete before it is rounded once.
+@id("std.decimal.multiply")
+fn multiply(left: borrow Slice<u8>, right: borrow Slice<u8>, scale: i64, rounding: i64) -> Decimal
+    ensures result.fault <= 5usize
+{
+    let fault = refusal(left, right, scale, rounding);
+    let ready = fault == 0usize;
+    let left_point = if ready { point_of(left) } else { 0 };
+    let right_point = if ready { point_of(right) } else { 0 };
+    let left_fraction = if ready { fraction_of(left, left_point) } else { 0 };
+    let right_fraction = if ready { fraction_of(right, right_point) } else { 0 };
+    let left_digits = if ready { magnitude_digits(left, left_point) } else { 0 };
+    let right_digits = if ready { magnitude_digits(right, right_point) } else { 0 };
+    let count = left_digits + right_digits;
+    let mut digits = bytes_zeroed_bounded(usize_from_i64(count), 192usize);
+    let mut column = 0;
+    let mut carry = 0;
+    while column < count {
+        let last = smaller(column, left_digits - 1);
+        let mut index = larger(0, column - right_digits + 1);
+        let mut total = carry;
+        while index <= last {
+            total = total + digit_at(left, left_point, index - left_fraction) * digit_at(right, right_point, column - index - right_fraction);
+            index = index + 1;
+            0
+        }
+        digits = bytes_set(digits, usize_from_i64(column), u8_from_i64(total % 10));
+        carry = total / 10;
+        column = column + 1;
+        0
+    }
+    let view = bytes_as_slice(digits);
+    let places = if ready { scale } else { 0 };
+    let sign = sign_of(left) * sign_of(right);
+    render(view, left_fraction + right_fraction - places, -1, sign, places, rounding, fault)
+}
+
+@id("std.decimal.internal.load")
+fn load(buffer: borrow Buffer, index: i64) -> i64
+{
+    match borrow buffer { Buffer { data, position } => cell(bytes_as_slice(data), index), }
+}
+
+@id("std.decimal.internal.store")
+fn store(buffer: own Buffer, index: i64, value: i64) -> Buffer
+{
+    match own buffer { Buffer { data, position } => { let mut next = data; next = bytes_set(next, usize_from_i64(index), u8_from_i64(value)); Buffer { data: next, position: position } }, }
+}
+
+@id("std.decimal.internal.mark")
+fn mark(buffer: own Buffer, value: usize) -> Buffer
+{
+    match own buffer { Buffer { data, position } => Buffer { data: data, position: value }, }
+}
+
+@id("std.decimal.internal.borrowed")
+fn borrowed(buffer: borrow Buffer) -> bool
+{
+    buffer.position > 0usize
+}
+
+// Copy `count` digits of the scaled dividend; `base` is the place of the first.
+@id("std.decimal.internal.seed")
+fn seed(work: own Buffer, text: borrow Slice<u8>, point: i64, base: i64, count: i64) -> Buffer
+{
+    let mut next = work;
+    let mut index = 0;
+    while index < count {
+        let value = digit_at(text, point, base + index);
+        next = store(next, index, value);
+        index = index + 1;
+        0
+    }
+    next
+}
+
+// Subtract `factor` times the divisor from the window at `at`; -1 adds it back.
+@id("std.decimal.internal.reduce")
+fn reduce(work: own Buffer, divisor: borrow Slice<u8>, point: i64, base: i64, at: i64, width: i64, factor: i64) -> Buffer
+{
+    let mut next = work;
+    let mut index = 0;
+    let mut carry = 0;
+    while index <= width {
+        let held = load(next, at + index);
+        let value = held - factor * digit_at(divisor, point, base + index) + carry + 100;
+        next = store(next, at + index, value % 10);
+        carry = value / 10 - 10;
+        index = index + 1;
+        0
+    }
+    mark(next, if carry < 0 { 1usize } else { 0usize })
+}
+
+@id("std.decimal.internal.window")
+fn window(work: borrow Buffer, top: i64, count: i64) -> i64
+{
+    let mut index = 0;
+    let mut value = 0;
+    while index < count {
+        value = value * 10 + load(work, top - index);
+        index = index + 1;
+        0
+    }
+    value
+}
+
+@id("std.decimal.internal.divisor-head")
+fn divisor_head(divisor: borrow Slice<u8>, point: i64, top: i64, count: i64) -> i64
+{
+    let mut index = 0;
+    let mut value = 0;
+    while index < count {
+        value = value * 10 + digit_at(divisor, point, top - index);
+        index = index + 1;
+        0
+    }
+    value
+}
+
+// Long division in place. The leading 16 window digits over the leading 15
+// divisor digits give the quotient digit or one more; a borrow detects the
+// latter. Afterwards the remainder is below `width` and the quotient starts
+// there, in the cells the division has already cleared.
+@id("std.decimal.internal.long-divide")
+fn long_divide(work: own Buffer, divisor: borrow Slice<u8>, point: i64, base: i64, count: i64, width: i64) -> Buffer
+{
+    let span = smaller(width, 15);
+    let head = divisor_head(divisor, point, base + width - 1, span);
+    let mut next = work;
+    let mut at = count - width;
+    while at >= 0 {
+        let guess = window(next, at + width, span + 1) / head;
+        if guess > 0 { next = reduce(next, divisor, point, base, at, width, guess); }
+        let over = guess > 0 && borrowed(next);
+        if over { next = reduce(next, divisor, point, base, at, width, -1); }
+        let digit = if over { guess - 1 } else { guess };
+        next = store(next, at + width, digit);
+        at = at - 1;
+        0
+    }
+    next
+}
+
+// Classify the remainder like `digit_tail` by comparing its double with the
+// divisor. Once `lead` leaves -1..0 the lower digits cannot change its sign.
+@id("std.decimal.internal.remainder-tail")
+fn remainder_tail(work: borrow Buffer, divisor: borrow Slice<u8>, point: i64, base: i64, width: i64) -> i64
+{
+    let mut index = width - 1;
+    let mut lead = 0;
+    let mut present = false;
+    while index >= 0 {
+        let held = load(work, index);
+        present = present || held != 0;
+        if lead == 0 || lead == -1 { lead = lead * 10 + held * 2 - digit_at(divisor, point, base + index); }
+        index = index - 1;
+        0
+    }
+    if !present { 0 } else { if lead < 0 { 1 } else { if lead == 0 { 2 } else { 3 } } }
+}
+
+@id("std.decimal.internal.finish")
+fn finish(digits: own Bytes, cut: i64, tail: i64, sign: i64, scale: i64, rounding: i64, fault: usize) -> Decimal
+{
+    let view = bytes_as_slice(digits);
+    render(view, cut, tail, sign, scale, rounding, fault)
+}
+
+// The dividend or the divisor is extended with zeros so that the integer
+// quotient already has the requested scale. The remainder alone decides rounding.
+@id("std.decimal.divide")
+fn divide(dividend: borrow Slice<u8>, divisor: borrow Slice<u8>, scale: i64, rounding: i64) -> Decimal
+    ensures result.fault <= 5usize
+{
+    let refused = refusal(dividend, divisor, scale, rounding);
+    let admitted = refused == 0usize;
+    let point = if admitted { point_of(dividend) } else { 0 };
+    let divisor_point = if admitted { point_of(divisor) } else { 0 };
+    let divisor_digits = if admitted { magnitude_digits(divisor, divisor_point) } else { 0 };
+    let fault = if admitted && divisor_digits == 0 { 4usize } else { refused };
+    let ready = fault == 0usize;
+    let fraction = if ready { fraction_of(dividend, point) } else { 0 };
+    let divisor_fraction = if ready { fraction_of(divisor, divisor_point) } else { 0 };
+    let places = if ready { scale } else { 0 };
+    let shift = divisor_fraction - fraction + places;
+    let over = larger(shift, 0);
+    let under = larger(0 - shift, 0);
+    let count = if ready { magnitude_digits(dividend, point) + over } else { 0 };
+    let width = if ready { divisor_digits + under } else { 1 };
+    let base = 0 - divisor_fraction - under;
+    let storage = bytes_zeroed_bounded(usize_from_i64(count + 1), 192usize);
+    let seeded = seed(Buffer { data: storage, position: 0usize }, dividend, point, 0 - fraction - over, count);
+    let divided = long_divide(seeded, divisor, divisor_point, base, count, width);
+    let tail = if ready { remainder_tail(divided, divisor, divisor_point, base, width) } else { 0 };
+    let sign = sign_of(dividend) * sign_of(divisor);
+    match own divided { Buffer { data, position } => finish(data, width, tail, sign, places, rounding, fault), }
+}

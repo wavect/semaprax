@@ -160,6 +160,12 @@ const PACKAGES: &[BundledPackage] = &[
         dependencies: &[],
     },
     BundledPackage {
+        name: "std.decimal",
+        path: "dependencies/std.decimal/0.1.0/decimal.spx",
+        source: include_str!("../../std/decimal/src/decimal.spx"),
+        dependencies: &[],
+    },
+    BundledPackage {
         name: "std.email",
         path: "dependencies/std.email/0.1.0/policy.spx",
         source: include_str!("../../std/email/src/policy.spx"),

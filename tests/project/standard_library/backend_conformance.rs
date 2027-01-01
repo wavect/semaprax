@@ -189,6 +189,7 @@ fn run_examples_and_conformance_on_compiler_stack(
                                     package.module.as_str(),
                                     "std.data.json.dec"
                                         | "std.data.csv"
+                                        | "std.decimal"
                                         | "std.encoding.base64"
                                         | "std.io"
                                         | "std.io.lines"
@@ -285,6 +286,10 @@ fn run_examples_and_conformance_on_compiler_stack(
                         || package.module == "std.encoding.base64"
                     {
                         3
+                    } else if package.module == "std.decimal" {
+                        // Three settled refusals beside the digits and text of
+                        // the fourth operation.
+                        5
                     } else if package.module == "std.xml" {
                         // One node table and the two decoded values under test.
                         3

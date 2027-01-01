@@ -20,7 +20,6 @@ fn current_pin(value: &Value) -> Result<(usize, &str), &'static str> {
     );
     Ok((length, sha))
 }
-
 fn tuple_entry(value: &Value) -> Result<Value, &'static str> {
     let values = value.as_array().ok_or("v19 successor tuple")?;
     require!(
@@ -62,7 +61,6 @@ fn tuple_entry(value: &Value) -> Result<Value, &'static str> {
         "registration":{"owner":OWNER,"current":{"length":owner_length,"sha256":values[5],"archive":format!("e/{}",values[5].as_str().unwrap())},"start":start,"text":DECLARATION}
     }))
 }
-
 fn header(page: &Value) -> Result<Cow<'_, Value>, &'static str> {
     require!(canonical(page).len() <= PAGE_CAP, "v19 same one-page cap");
     require!(
@@ -123,11 +121,9 @@ fn header(page: &Value) -> Result<Cow<'_, Value>, &'static str> {
     );
     Ok(successor)
 }
-
 fn current_row(source: &str, current: &Value) -> Value {
     serde_json::json!({"source":source,"compiled":true,"current":current,"views":[]})
 }
-
 // The fixed ordinary readers acquire all three source channels. The wire only
 // supplies checked descriptors; it cannot choose a source or grant a role.
 fn authenticate_with<'a>(
@@ -324,6 +320,7 @@ const SCHEMA_V27: &str = "semaprax.finite-source-overlay-page.v27";
 const SCHEMA_V28: &str = "semaprax.finite-source-overlay-page.v28";
 const SCHEMA_V29: &str = "semaprax.finite-source-overlay-page.v29";
 const SCHEMA_V30: &str = "semaprax.finite-source-overlay-page.v30";
+const SCHEMA_V31: &str = "semaprax.finite-source-overlay-page.v31";
 const V21_OUTPUT_CAP: usize = 524_288;
 
 fn is_compressed(page: &Value) -> bool {
@@ -340,6 +337,7 @@ fn is_compressed(page: &Value) -> bool {
                 | SCHEMA_V28
                 | SCHEMA_V29
                 | SCHEMA_V30
+                | SCHEMA_V31
         )
     )
 }
@@ -449,6 +447,7 @@ pub(super) fn is_successor20(page: &Value) -> bool {
                 | SCHEMA_V28
                 | SCHEMA_V29
                 | SCHEMA_V30
+                | SCHEMA_V31
         )
     )
 }
@@ -583,7 +582,9 @@ fn expand_references(raw: &[u8], length: usize, filenames: bool) -> Result<Vec<u
     framed.extend_from_slice(trailer);
     expand_digest_trailer(&framed, length)
 }
-
+#[path = "main_e177_overlay_compiled_successor_v19/quoted.rs"]
+mod quoted;
+use quoted::expand_quoted_columns;
 // V30 moves reference ordinals to a per-marker wrapping delta column.
 fn expand_ordinals(raw: &[u8], length: usize) -> Result<Vec<u8>, &'static str> {
     const INVALID: &str = "v30 ordinal column";
@@ -841,6 +842,7 @@ pub(super) fn decoded20(page: &Value) -> Result<(Cow<'_, Value>, usize), &'stati
                 | SCHEMA_V28
                 | SCHEMA_V29
                 | SCHEMA_V30
+                | SCHEMA_V31
         )
     ) {
         decode_base92(encoded)?
@@ -866,17 +868,25 @@ pub(super) fn decoded20(page: &Value) -> Result<(Cow<'_, Value>, usize), &'stati
         || page["schema"] == SCHEMA_V28
         || page["schema"] == SCHEMA_V29
         || page["schema"] == SCHEMA_V30
+        || page["schema"] == SCHEMA_V31
     {
         raw.truncate(decoder.total_out() as usize);
-        if page["schema"] == SCHEMA_V30 {
+        if page["schema"] == SCHEMA_V31 {
+            raw = expand_quoted_columns(&raw, length)?;
+        }
+        if page["schema"] == SCHEMA_V30 || page["schema"] == SCHEMA_V31 {
             raw = expand_ordinals(&raw, length)?;
         }
-        if page["schema"] == SCHEMA_V29 || page["schema"] == SCHEMA_V30 {
+        if page["schema"] == SCHEMA_V29
+            || page["schema"] == SCHEMA_V30
+            || page["schema"] == SCHEMA_V31
+        {
             raw = expand_deltas(&raw, length)?;
         }
         if page["schema"] == SCHEMA_V28
             || page["schema"] == SCHEMA_V29
             || page["schema"] == SCHEMA_V30
+            || page["schema"] == SCHEMA_V31
         {
             raw = expand_decimals(&raw, length)?;
         }

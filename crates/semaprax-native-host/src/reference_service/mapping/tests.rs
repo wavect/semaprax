@@ -10,6 +10,12 @@ mod enqueue_policy;
 mod log_policy;
 #[path = "tests/session_policy.rs"]
 mod session_policy;
+#[cfg(all(
+    feature = "system-sqlite",
+    any(target_os = "linux", target_os = "macos")
+))]
+#[path = "tests/sqlite_service.rs"]
+mod sqlite_service;
 #[path = "tests/trace_policy.rs"]
 mod trace_policy;
 #[path = "tests/update_policy.rs"]

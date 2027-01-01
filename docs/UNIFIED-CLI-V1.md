@@ -314,7 +314,11 @@ Neither route performs writes or grants source authority.
 ## `semaprax package`
 
 ```sh
-semaprax package catalog --out DIR --issued N --expires N SUBJECT...
+semaprax package catalog --out DIR --issued N --expires N SUBJECT... [--command FILE]...
+semaprax package command install DEST PACKAGE@X.Y.Z NAME --entry ID --target native64 [--allow-capability NAME]... (--directory DIR | --registry HTTPS_ORIGIN) --pin sha256:HEX --at N [--ca-der FILE] [--allow-network]
+semaprax package command inspect DEST NAME [--receipt sha256:HEX] [(--directory DIR | --registry HTTPS_ORIGIN) --pin sha256:HEX --at N [--ca-der FILE] [--allow-network]]
+semaprax package command upgrade DEST PACKAGE@X.Y.Z NAME [--receipt sha256:HEX] --entry ID --target native64 [--allow-capability NAME]... (--directory DIR | --registry HTTPS_ORIGIN) --pin sha256:HEX --at N [--ca-der FILE] [--allow-network]
+semaprax package command remove DEST NAME [--receipt sha256:HEX]
 semaprax package search QUERY (--directory DIR | --registry HTTPS_ORIGIN) --pin sha256:HEX --at N [--ca-der FILE] [--allow-network]
 semaprax package install PROJECT PACKAGE@X.Y.Z --out NEW_DIR (--directory DIR | --registry HTTPS_ORIGIN) --pin sha256:HEX --at N [--ca-der FILE] [--allow-network]
 semaprax package subject FILE --version X.Y.Z [--minimum-compiler SEMVER]
@@ -328,6 +332,8 @@ Use the [source catalog workflow](PACKAGE-SOURCE-CATALOG-V1.md) for a
 fresh consumer. Choose an independent raw index digest and a trusted time
 in Unix seconds. Only the HTTPS form requires and accepts `--allow-network`.
 `install` creates a new locked project. It exposes no package executables.
+Only [`package command`](PACKAGE-COMMANDS-V1.md) installs a declared command,
+by name and with an explicit grant.
 
 `package subject` packages one self-contained source file as a verified
 [Subject v3](OFFLINE-SEMANTIC-PACKAGE-LOCK-V3.md). It derives the package

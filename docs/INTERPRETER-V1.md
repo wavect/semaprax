@@ -58,6 +58,9 @@ semaprax interpret <file> --function name|stable-id [--arg literal]... [--max-by
   bounds the whole envelope. Overflow fails closed with `SPX-F104`; output is
   never truncated.
 
+To evaluate several expressions and named values against one module, use the
+opt-in [expression session](EVAL-SESSION-V1.md).
+
 ## Locate a failed contract
 
 Use `--failure-site` to find the exact clause and arguments for one
@@ -386,6 +389,16 @@ result keeps all other fields. Existing bindings retain their earlier
 values even if a later statement mutates the base or result. Synthesized
 [record invariant checks](RECORD-INVARIANTS-V1.md) also apply to updates
 inside other clauses.
+
+A pure internal call may return an owned `string` from a single record
+parameter when that parameter already meets the interpreter's bounded record
+admission and ownership rules. This includes Copy records and admitted owned
+records containing String or sealed Option/Result leaves. The selected public
+entry boundary is unchanged; String-only parameters and other String-returning
+signatures remain in the explicit internal-strings profile. Contracts and
+cleanup are evaluated in their normal order. The focused record replay test
+passed locally for both Copy and owned inputs, a failed postcondition and
+an unsupported direct String parameter.
 
 Carriers with owned leaves keep their separate transfer restrictions. For
 example, updating a flat non-generic record with one `Bytes` field and one

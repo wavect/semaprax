@@ -34,7 +34,8 @@ repository's existing machinery and adds no new authority:
 
 | Requirement (decoded intent) | Bound adapter |
 | --- | --- |
-| `snapshot` | Durable snapshot store under `--state-dir`. `sqlite` and `postgresql` are refused with stable adapter-specific diagnostics during both configuration and independent request decoding; non-null `dsn_secret_ref` is refused rather than reinterpreted as a state path. |
+| `snapshot` | Durable snapshot store under `--state-dir`. `postgresql` is refused with a stable diagnostic during both configuration and independent request decoding; non-null `dsn_secret_ref` is refused rather than reinterpreted as a state path. |
+| `sqlite` | One SQLite file under `--state-dir`, only when the operator also passes `--sqlite-database`. See [SQLite state](#sqlite-state). |
 | `native` + `modern` TLS + listen origin | Loopback HTTP/1.1 on `--port`, plaintext by default. The listen origin is intent only and never itself provisions TLS; `--tls-certificate-secret`/`--tls-private-key-secret` opt in (see below). |
 | Three secret refs | Exact files under `--secrets-dir`, resolved before serving. |
 | `semaprax-json-events` + endpoint origin | Canonical `semaprax.json-event.v1` HTTPS POST to `<origin>/v1/events` through `deliver_http_durable`. The closed completion envelope carries `schema`, `event: "job.completed"`, `job_id`, `owner`, `desc`, and an HMAC commitment; its `x-semaprax-event-schema` header repeats the schema identifier. An operator may separately select one held private provider root with `--telemetry-root-certificate-secret`; absent that flag, the adapter retains its public-root TLS policy. |
@@ -98,10 +99,10 @@ The `mark_job_succeeded` wrapper is contract-free and explicitly selects the
 same successful status as `std.jobs.retry.next_state_after_outcome(0, …)`;
 the standard helper remains outside this public seam because its declared
 postcondition is not admitted there. The only scaffold decision that remains
-fixture-only is `migration_is_admitted`: the accepted `snapshot` profile
-supplies no SQL migration history, while every SQL adapter label is refused
-before host binding. It is therefore outside this host's claimed route
-vocabulary. `method_is_rejected` is covered by the checked
+fixture-only is `migration_is_admitted`: the `snapshot` profile supplies no
+SQL migration history, and the `sqlite` adapter checks its own compiled-in
+history before any route is served. It is therefore outside this host's claimed
+route vocabulary. `method_is_rejected` is covered by the checked
 `request_is_admitted` decision on every exchange and by its direct
 decision-engine unit assertion; it does not need a second host route
 invocation.
@@ -163,6 +164,95 @@ fresh-enough prior intent can complete with `Uncertain`; a stale timestamp or
 body conflict preserves Pending without redispatch. V1 bytes remain unchanged.
 Older v1/OTLP projects may omit the new source adapter; selecting v2 without
 that decision fails before any delivery mutation.
+
+## SQLite state
+
+This opt-in adapter passed the focused driver, generated-service and
+two-process tests below on macOS with system SQLite. Linux and power-loss
+recovery remain unverified in this run.
+
+Use this profile when service state must live in a database file, or when two
+service processes on one machine share it. Build the host with the
+`system-sqlite` feature on Linux or macOS. It links the operating system's
+`sqlite3` library (3.31 or newer) and adds no Cargo dependency; Linux also
+needs the library's development files. Other builds refuse `sqlite`.
+
+1. Set `database.adapter` to `sqlite` in the host configuration.
+2. Start once with migration authority, which creates the file with owner-only
+   permissions:
+
+   ```sh
+   semaprax-reference-service serve ... --state-dir <dir> \
+     --sqlite-database service.sqlite --sqlite-migrate
+   ```
+
+3. Afterwards, start without `--sqlite-migrate`. A missing database or a
+   pending migration is then refused instead of being created or changed.
+
+The database name is one file name ending in `.sqlite`, directly inside
+`--state-dir`. Paths, symbolic links and files with more than one hard link are
+refused. The configuration cannot name a database, and the name does not appear
+in the run bundle, HTTP responses or refusals. The file holds password hashes
+and session identifiers. The state directory and its ancestors must remain
+trusted and protected from outside modification for the entire service lifetime.
+The state directory must belong to the current user and have mode 0700.
+The operator must also control ACLs and ancestor permissions.
+SQLite's `-journal`, `-wal` and `-shm` names must be absent or single-link
+regular files. The host checks these names before opening and before each read
+or write; legitimate journals are left for SQLite recovery. These path-based
+checks do not isolate concurrent replacement by another process with the same
+user's authority. Keep those processes trusted, and protect and back up the
+directory accordingly.
+
+No `--state` digest is needed after a restart, because the database selects its
+own current state. If you pass one, it must match.
+
+### What a write does
+
+Each exchange first reads the current state. A mutation then takes SQLite's
+writer lock, checks that the state has not changed since that read, and writes
+only the changed rows. All values are bound parameters.
+
+| Response | Meaning |
+| --- | --- |
+| `409 state_conflict` | Another process committed first. Nothing was written. Read again and retry. |
+| `503 store_busy` | The lock was unavailable for 2 seconds. Nothing was written. |
+| `503 store_unavailable` | The database failed and any write was rolled back. |
+| `503 store_uncertain` | `COMMIT` failed without proving either outcome. Read the state before retrying. |
+
+Migrations run in one transaction and record a name and checksum. A changed or
+unknown history, tables from another application, and rows that do not match the
+stored state digest are all refused.
+
+### SQLite limits
+
+- **One machine.** SQLite serializes processes that share a local file. Do not
+  put the file on a network filesystem. Replication, failover and coordinating
+  writers across machines are separate work, tracked in #3826.
+- **Conflicts are service-wide.** Two writes to unrelated rows can still
+  conflict. A client that read an old value and then writes is not detected;
+  the last write wins, as with snapshots.
+- **Same size bounds.** State is still limited to 192 KiB and the existing row
+  counts, and is held in memory.
+- **Webhooks are outside the transaction.** Processes sharing a database must
+  also share `--outbound-dir` and `--deployment`, or a job can be delivered
+  twice. If two processes complete the same job together, the recorded result
+  can be `uncertain` although delivery succeeded.
+- **No snapshot import, and no online backup command.** Stop every process
+  before copying the file.
+- The journal mode is left as SQLite's default. Power-loss durability has not
+  been tested.
+- Packaged OCI images are built without this feature and refuse `sqlite`.
+
+```sh
+cargo test --locked -p semaprax-native-host --features system-sqlite --lib sqlite -- --test-threads=1
+cargo test --locked -p semaprax-native-host --features system-sqlite --test runtime_host reference_service_acceptance::sqlite -- --test-threads=1
+```
+
+The first command covers authority refusals, migration rollback, corruption,
+parameter binding, a conflicting update, an injected write failure, lock
+contention and restart. The second runs two real processes against one file,
+then stops one between its row writes and `COMMIT`.
 
 ## Run bundle
 
@@ -244,7 +334,7 @@ material only.
 
 ## Non-claims
 
-No SQL adapter label is accepted, no hosted/public/production support, no
+No PostgreSQL or remote database adapter, no hosted/public/production support, no
 graceful shutdown, and no per-request decisions outside the
 frozen invocation vocabulary. TLS server provisioning is now available but
 only from operator-held certificate/key material named on the command

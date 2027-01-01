@@ -62,8 +62,47 @@ and cycle analysis; a callback name must never be mistaken for an unrelated
 same-named global direct call.
 
 A dependency cycle is refused (`SPX-H006`) when a function value can enter it or
-one of its members takes, creates or invokes one. Other direct recursion in the
-same program keeps its ordinary run-time bound.
+one of its members takes, creates or invokes one, except for the self call
+described next. Other direct recursion in the same program keeps its ordinary
+run-time bound.
+
+### Bounded recursion with a fixed callback
+
+A function may call itself while it carries a callback:
+
+```semaprax
+module example.recursive_callback;
+@id("example.increment") fn increment(value:i64)->i64 { value + 1 }
+@id("example.sum") fn sum(callback:fn(i64)->i64, n:i64)->i64 {
+    if n <= 0 { 0 } else { callback(n) + sum(callback, n - 1) }
+}
+@id("example.main") fn main()->i64 { sum(increment, 3) }
+```
+
+HIR validation admits the self call only when all of these hold:
+
+- The function is monomorphic and effect-free, with at most eight parameters.
+  Exactly one parameter is a plain function value. The others and the result
+  are scalars.
+- Every self call passes that callback parameter itself, in the same position.
+  The body invokes only that parameter and creates no function value.
+- One `i64` parameter, the same one for every self call, is passed as
+  `n - k` with an integer literal `k` above zero. Each such call is in the
+  `else` branch of `if n <= 0` or the first branch of `if n > 0`.
+- The contracts of the function neither call it nor use a function value.
+- No other path leads back to the function. A callback target or closure that
+  can reach it is refused, and so is mutual recursion.
+
+Anything else keeps `SPX-H006`. The check reads only these forms: a guard such
+as `n == 0`, an early `return`, an alias of `n` or of the callback, and a
+`usize` counter are refused even where the recursion would end.
+
+The proof adds no stack space. Every self call takes a frame of the 256-frame
+call-depth limit, also in tail position, because
+[self tail calls](SELF-TAIL-CALLS-V1.md) admit only scalar parameters. The
+callback takes a frame while it runs. Interpreter fuel, callback contracts and
+checked arithmetic apply on each call. A public owned-data export on Wasm still
+refuses a cycle in its call graph, since its stack bound needs one longest path.
 
 Graph v36 adds callable types, reference identities, indirect operands and
 candidate edges. Earlier graph versions and programs without function values

@@ -31,6 +31,8 @@ mod diagnostic_pages;
 mod doc_projection;
 #[path = "projections/editor_buffer.rs"]
 mod editor_buffer;
+#[path = "projections/eval_session.rs"]
+mod eval_session;
 #[path = "projections/fmt_comments.rs"]
 mod fmt_comments;
 #[path = "projections/freestanding_object.rs"]

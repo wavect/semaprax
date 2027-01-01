@@ -1135,12 +1135,12 @@ fn service_scaffold_configuration_is_closed_and_credential_free() {
     }
     assert_eq!(
         schema["properties"]["database"]["properties"]["adapter"]["enum"],
-        serde_json::json!(["fixture", "snapshot"])
+        serde_json::json!(["fixture", "snapshot", "sqlite"])
     );
     assert_eq!(
-        schema["allOf"][1]["then"]["properties"]["database"]["properties"]["adapter"]["const"],
-        "snapshot",
-        "host configuration selects the named snapshot profile"
+        schema["allOf"][1]["then"]["properties"]["database"]["properties"]["adapter"]["enum"],
+        serde_json::json!(["snapshot", "sqlite"]),
+        "host configuration selects one of the named state profiles"
     );
     assert_eq!(
         schema["allOf"][1]["then"]["properties"]["database"]["properties"]["dsn_secret_ref"]
@@ -1195,7 +1195,7 @@ fn service_scaffold_configuration_is_closed_and_credential_free() {
     ] {
         assert!(!file("service.config.json").contains(forbidden));
     }
-    for refused in ["sqlite", "postgresql", "otlp-grpc"] {
+    for refused in ["postgresql", "otlp-grpc"] {
         assert!(
             !schema.to_string().contains(refused),
             "unsupported adapter label `{refused}` must not enter the generated configuration vocabulary"

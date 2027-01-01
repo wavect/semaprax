@@ -500,7 +500,8 @@ pub(super) fn require_bool_with_signature_ref<'p>(
         if ty == &function.payload().return_type
             && (matches!(ty, Type::Bytes | Type::String)
                 || matches!(ty, Type::Named { name, arguments }
-                if name == "Result" && arguments.as_slice() == [Type::Bytes, Type::Bytes]))
+                if (name == "Result" && arguments.as_slice() == [Type::Bytes, Type::Bytes])
+                    || (name == "Option" && arguments.as_slice() == [Type::String])))
         {
             contract_variables.insert(
                 "result".to_owned(),

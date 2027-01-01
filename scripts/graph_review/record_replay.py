@@ -38,6 +38,9 @@ def replay(
         type(argument) is str and 0 < len(argument.encode()) <= 4096,
         "invalid record argument",
     )
+    import record_results
+
+    owned = tuple_fields is None and record_results.admitted(node["return_type_id"])
     name = node["name"]
     require(
         type(name) is str and name.isascii() and name.isidentifier(),
@@ -45,7 +48,7 @@ def replay(
     )
     require(
         (
-            node["return_type_id"] in ("i64", "bool")
+            owned or node["return_type_id"] in ("i64", "bool")
             if tuple_fields is None
             else type(tuple_fields) is list and 2 <= len(tuple_fields) <= 4
         )
@@ -53,7 +56,7 @@ def replay(
         "invalid target signature",
     )
     original = None
-    if tuple_fields is not None:
+    if owned or tuple_fields is not None:
         raw, found = review.compile_snapshot(compiler, data)
         require(found == binary, "compiler changed")
         original = review.decode(raw)
@@ -84,6 +87,11 @@ def replay(
         "wrapper changed helper",
     )
     helper = helper[0]
+    if owned:
+        record_results.check_replay(original, graph, node, helper, selector)
+        record_results.check_argument(
+            original, node, helper["body"]["statements"][0]["value"], argument
+        )
     if tuple_fields is not None:
         _check_tuple_wrapper(
             original, graph, node, helper, selector, argument, tuple_fields
@@ -112,11 +120,19 @@ def replay(
     )
     # Reject executable expressions hidden inside the argument, including
     # arithmetic and arbitrary branches; a witness is data, not code.
+    # Load the solver-backed float model only once the installation is selected.
+    import tuple_float
+
+    tuple_float.bind_argument(calls[0]["args"][0], argument)
     pending = [calls[0]["args"][0]]
     while pending:
         item = pending.pop()
         if type(item) is dict:
             kind = item.get("kind")
+            if kind is not None and item.get("type_id") in tuple_float.KINDS:
+                # Only an exact finite, infinite or NaN constructor decodes.
+                tuple_float.render(item, item["type_id"])
+                continue
             require(
                 kind is None
                 or kind
@@ -127,6 +143,7 @@ def replay(
                     "char",
                     "int32",
                     "uint8",
+                    "usize",
                     "int",
                     "string",
                     "unary",
@@ -296,7 +313,8 @@ def _check_tuple_wrapper(
             and field.get("owner") == result_record["id"]
             and type(field.get("index")) is int
             and field["index"] == index
-            and field.get("type_id") in ("i64", "bool", "char", "i32", "u8")
+            and field.get("type_id")
+            in ("i64", "bool", "char", "i32", "u8", "usize", "f32", "f64")
             and field.get("name") == ("first", "second", "third", "fourth")[index],
             "invalid tuple result layout",
         )
@@ -378,6 +396,10 @@ def _check_tuple_wrapper(
                 "invalid boolean literal",
             )
             return "true" if value["value"] else "false"
+        if ty in ("f32", "f64"):
+            import tuple_float
+
+            return tuple_float.render(value, ty)
         if ty == "char":
             import record_contracts
 
@@ -386,6 +408,19 @@ def _check_tuple_wrapper(
                 "invalid character literal",
             )
             return record_contracts.char_literal(value["value"])
+        if ty == "usize":
+            import record_contracts
+
+            raw = value.get("value")
+            require(
+                value.get("kind") == "usize"
+                and type(raw) is str
+                and raw.isascii()
+                and raw.isdecimal()
+                and str(int(raw)) == raw,
+                "invalid usize literal",
+            )
+            return record_contracts.width_literal(ty, int(raw))
         if ty in ("i32", "u8"):
             import record_contracts
 
@@ -480,7 +515,8 @@ def _check_tuple_wrapper(
                 and field.get("owner") == record["id"]
                 and type(field.get("index")) is int
                 and field["index"] == index
-                and field.get("type_id") in ("i64", "bool", "char", "i32", "u8")
+                and field.get("type_id")
+                in ("i64", "bool", "char", "i32", "u8", "usize", "f32", "f64")
                 and type(field.get("name")) is str
                 and field["name"].isascii()
                 and field["name"].isidentifier(),

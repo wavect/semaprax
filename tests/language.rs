@@ -193,6 +193,8 @@ mod owned_byte_buffer_v1;
 mod owned_match;
 #[path = "language/owned_match_handoffs.rs"]
 mod owned_match_handoffs;
+#[path = "language/owned_postcondition_results.rs"]
+mod owned_postcondition_results;
 #[path = "language/owned_prelude_loops.rs"]
 mod owned_prelude_loops;
 #[path = "language/owned_prelude_strings.rs"]

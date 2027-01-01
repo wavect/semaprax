@@ -7,6 +7,8 @@
 use super::{Diagnostic, Interpretation, InterpreterOptions, SourceProfile};
 use std::path::Path;
 
+pub mod expression;
+
 pub fn interpret(
     source_path: &Path,
     entry_id: &str,

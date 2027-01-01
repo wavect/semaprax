@@ -227,6 +227,7 @@ pub(crate) fn error(message: &str) -> Diagnostic {
     Diagnostic::io("SPX-H006", message)
 }
 
+mod recursive;
 pub(crate) mod resolve;
 
 pub(crate) static INVOKE_ID: std::sync::LazyLock<DeclarationId> = std::sync::LazyLock::new(|| {
@@ -377,11 +378,19 @@ pub(crate) fn validate_program(program: &ResolvedProgram) -> Result<(), Diagnost
         .filter(|(execution, function)| {
             by_value.contains(execution) || function_uses_value(function)
         })
-        .map(|(execution, _)| execution)
         .collect::<Vec<_>>();
-    for root in &checked {
+    for (root, function) in &checked {
         let mut visited = BTreeSet::new();
-        let mut pending = edges[root].iter().collect::<Vec<_>>();
+        // A proved self call drops only its own edge. Every longer way back to
+        // the function, also through a callback target, is still a cycle.
+        let own_edge = edges[root].contains(root)
+            && !by_value.contains(root)
+            && matches!(root, FunctionExecutionId::Monomorphic(_))
+            && recursive::admits(function);
+        let mut pending = edges[root]
+            .iter()
+            .filter(|next| !own_edge || *next != root)
+            .collect::<Vec<_>>();
         while let Some(next) = pending.pop() {
             if next == root {
                 return Err(error(

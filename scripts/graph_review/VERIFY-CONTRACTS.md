@@ -574,17 +574,19 @@ and quantified v15 modules with no permits. The literal suffix profile
 also accepts a v77 graph with the checked helper described below. Character
 access uses a v69 graph. The checker requires persistent explicit function and record IDs,
 one to eight fields of type `bool`, `i64` or `string` (optionally wrapped in
-`Option`), a scalar `bool` or `i64` result, and at least one postcondition
-per selected function. Acyclic functions may also return a canonical
-two- through four-field tuple of `bool`, `i64`, `i32`, `u8` and `char` when their single
+`Option`), a scalar `bool` or `i64` result or an
+[`Option` or string result](#prove-an-option-or-string-result), and at least one
+postcondition per selected function. Acyclic functions may also return a canonical
+two- through four-field tuple of `bool`, `i64`, `i32`, `u8`, `usize`, `char`, `f32` and `f64` when their single
 argument is an admitted scalar or such a tuple. Tuple `char` fields are modeled
 as Unicode scalar integers from U+0000 through U+10FFFF, excluding surrogates;
 their equality and ordering use scalar values. This character model is not
 combined with byte-level text operations. Concrete tuple witnesses use canonical
-`\u{...}` character literals and independently checked field identities. Tuple `i32` and `u8` values retain their exact machine bounds, and checked
+`\u{...}` character literals and independently checked field identities. Tuple `i32`, `u8` and 64-bit `usize` values retain their exact machine bounds, and checked
 addition, subtraction and multiplication select the original arithmetic fault.
-Tuple uniqueness with these additional types, `usize`, conversions and floating-point tuple fields
-remain unsupported; they are incomplete, not modeled as mathematical reals. Use immutable locals, field reads, direct record
+Tuple uniqueness with these additional types and conversions between types
+remain unsupported and give no proof. See [float tuple fields](#float-tuple-fields)
+for IEEE semantics and limits. Use immutable locals, field reads, direct record
 bindings, exhaustive unguarded option cases, conditionals, logical operators
 and scalar comparisons. Arithmetic supports signed `+`, `-` and `*`.
 Use `string_len`, `string_starts_with(text, literal)`, and equality or
@@ -595,6 +597,65 @@ It admits scalar-field record constructors. Direct recursion and explicitly rank
 groups of Copy record functions use the induction profiles below. Other recursive calls, user calls
 inside clauses and helpers lacking a postcondition are refused.
 Unrecognized shapes, extra proof options and unsupported calls fail closed.
+
+### Float tuple fields
+
+Tuple `f32` and `f64` fields are IEEE-754 values, never real numbers. An input
+ranges over every bit pattern. The model covers literals, negation, `+`, `-`,
+`*`, `/` rounded to nearest even, and all six comparisons. `+0.0 == -0.0` holds
+and NaN differs from itself, so `ensures result.0 == t.0` is refuted by NaN
+unless a precondition excludes it. Proof rows carry `float_model`.
+
+Receipts store a float as tagged bits, for example `f64:8000000000000000`
+for negative zero, or as `f64:nan`. The language leaves NaN sign and payload
+unspecified, so NaN is one class and a payload in a receipt is refused. The
+exercise helper tests the sign of a zero through its reciprocal and tests NaN by
+self-inequality. Other values use `==`, which is exact for them. The
+[backend audit](../verification_audit/exercise_tuple_check.py) decodes the bits
+and checks these comparisons with separate code.
+
+These cases remain incomplete: a scalar `f32` or `f64` parameter with a tuple
+result, a scalar float result, calls such as `f64_abs`, conversions, and float
+fields in ordinary records. A float tuple with a `bool` or `i64` result can be
+proved, but its exercise reports `unsupported_float_scalar_result`. Float
+queries use `float_rlimit`. Arithmetic that exceeds it or the one-second solver
+timeout reports `solver_unknown`. Reduction leaves float fields unchanged.
+
+The [float regression](test_tuple_float_contracts.py) covers both zeros, NaN,
+a wrong order, a lost zero sign and forged receipts.
+
+### Prove an Option or string result
+
+An acyclic function of one flat record may return `Option<i64>`,
+`Option<bool>`, `string` or `Option<string>`. The body can project a field
+or construct the result in a conditional or an `Option` match. State what the
+caller may observe with `match result` for a Copy payload and
+`match borrow result` for text.
+
+```semaprax
+@id("m.label") fn label(f: Flag) -> Option<string>
+    ensures match borrow result { Some(t) => f.flag && t == "é", None => !f.flag, }
+{ if f.flag { Some("é") } else { None } }
+```
+
+The proof tracks the tag apart from the payload, so `None` and `Some("")`
+differ. Text results always use the `utf8_bytes` model. A matching length or
+prefix does not establish equality, and `"zz"` cannot stand in for `"é"`.
+`owned_result` records the result type, whether it has a tag and its payload
+type. A proof covers the written postconditions only.
+
+With `--exercise`, a checked helper calls the original function once and
+compares the returned tag and bytes. `expected` holds
+`{"case":"core.option.none"}`, `{"case":"core.option.some","value":...}` or
+`{"text":...}`. Read `exact_result_match` for the outcome. On a difference,
+`result_mismatch` is `tag` or `payload`.
+
+An encountered result exceeding 256 bytes makes the exercise incomplete with
+`unsupported_result_text`, even if shorter cases were selected. Recursive functions,
+scalar parameters, `Result`, other payload types, direct comparison
+of two `Option` values, uniqueness and the separate native and Wasm exercise
+audit are unsupported for these results. See the
+[focused regression](test_record_results.py).
 
 ### Prove a recursive countdown on a record
 

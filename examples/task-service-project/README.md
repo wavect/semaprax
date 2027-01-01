@@ -13,15 +13,17 @@ and every secret is represented only by a nullable host-owned reference. A
 host deployment may select the durable `snapshot` store, native HTTP/TLS, and
 either `semaprax-json-events` or `otlp-http-json` only by supplying a
 separately validated configuration and resolving its secret references outside
-Semaprax source. SQLite and PostgreSQL labels are refused. The former telemetry
+Semaprax source. It may select `sqlite` instead of `snapshot`. The former telemetry
 profile emits its signed `semaprax.json-event.v1` body at `/v1/events`; the
 latter emits OTLP/HTTP JSON-Protobuf logs at `/v1/logs`. Neither generated file carries
 credentials or grants database, network, telemetry, or secret-store authority.
-`sqlite` and `postgresql` fail during checked configuration and independent
-host-request decoding with adapter-specific diagnostics, before the host opens
-or writes a state directory. A non-null `dsn_secret_ref` is likewise refused:
-the `snapshot` profile persists under the operator-provided `--state-dir` and
-does not reinterpret a DSN as a filesystem path.
+Selecting `sqlite` is only a request: the operator must also name the database
+with `--sqlite-database`, and the host must be built with its `system-sqlite`
+feature. See the [host guide](../../docs/REFERENCE-SERVICE-HOST-V1.md#sqlite-state).
+`postgresql` fails during checked configuration and independent host-request
+decoding, before the host opens or writes a state directory. A non-null
+`dsn_secret_ref` is likewise refused: both profiles persist under the
+operator-provided `--state-dir` and never read a DSN as a filesystem path.
 
 `service-host-adapter-request.json` is the canonical bounded handoff derived
 from that fixture configuration. It declares an empty capability list, so it

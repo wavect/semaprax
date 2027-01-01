@@ -116,7 +116,11 @@ class Concrete(records.Lower):
         return super().expr(node, env)
 
     def branch(self, condition, node, env, ty):
+        if records.record_results.admitted(ty):
+            raise Incomplete("unsupported_replay_result")
         if z3.is_false(z3.simplify(condition)):
+            if ty in records.tuple_float.KINDS:
+                return records.constant(ty, records.tuple_float.zero(ty))
             return z3.BoolVal(False) if ty == "bool" else z3.IntVal(0)
         if not z3.is_true(z3.simplify(condition)):
             raise Incomplete("unresolved_replay_branch")
@@ -140,8 +144,7 @@ def reproduce(node, nodes, inputs, values):
     fields = {}
     for key, value in zip(inputs.row["fields"], values, strict=True):
         ty = nodes[key]["type_id"]
-        literal = z3.BoolVal(value == "true") if ty == "bool" else z3.IntVal(value)
-        fields[key] = records.Term(ty, literal)
+        fields[key] = records.Term(ty, records.constant(ty, value))
     lower = Concrete(nodes, node)
     env = {node["params"][0]["id"]: records.Term(inputs.term.kind, fields)}
     try:

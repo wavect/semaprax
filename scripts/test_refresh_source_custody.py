@@ -710,11 +710,11 @@ class OverlayV24Tests(unittest.TestCase):
                 subject = self.page
                 if schema == self.codec['V25_SCHEMA']:
                     subject = subject | {'alias': self.digests[0].hex()}
-                if schema in (self.codec['V26_SCHEMA'], self.codec['V27_SCHEMA'], self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA']):
+                if schema in (self.codec['V26_SCHEMA'], self.codec['V27_SCHEMA'], self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA'], self.codec['V31_SCHEMA']):
                     subject = subject | {'filename': base64.urlsafe_b64encode(self.digests[0]).decode()[:-1] + '.txt'}
-                if schema in (self.codec['V27_SCHEMA'], self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA']):
+                if schema in (self.codec['V27_SCHEMA'], self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA'], self.codec['V31_SCHEMA']):
                     subject['sources'] = ['src/owner.rs'] * 2
-                if schema in (self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA']):
+                if schema in (self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA'], self.codec['V31_SCHEMA']):
                     subject['numbers'] = [123]
                 wire = self.codec['encode_compressed_page'](subject, schema)
                 self.assertEqual(wire['schema'], schema)
@@ -891,6 +891,33 @@ class OverlayV24Tests(unittest.TestCase):
         ):
             with self.subTest(data=invalid), self.assertRaises(AssertionError):
                 unpack(invalid + (trailer if b"\0" in invalid else b""), 1024)
+
+    def test_dense_v31_retries_only_after_page_overflow(self):
+        self.check_dense_retries("V31_SCHEMA")
+
+    def test_v31_quote_column_and_opaque_trailer(self):
+        pack = self.codec["_pack_v31_strings"]
+        expand = self.codec["_expand_v31_strings"]
+        opaque = b'\0"\v\xff\1\2\3'
+        raw = b'["abc","","\2.txt"]\v' + opaque
+        packed = pack(raw)
+        self.assertEqual(packed, b'[",","]\vabc""\2.txt"' + opaque)
+        self.assertEqual(expand(packed, len(raw)), raw)
+        with self.assertRaises(AssertionError):
+            expand(packed, len(raw)-1)
+        for malformed in (b'', b'\v', b'"\v', b'"\0\v"', b'"\v\0"', b'"\v\v"', b'""\vx"'):
+            with self.subTest(data=malformed), self.assertRaises(AssertionError):
+                expand(malformed, 256)
+        page = self.page | {"archive": self.page["pins"][0] + ".txt",
+                            "paths": ["src/owner.rs"] * 2, "numbers": [123, 150]}
+        wire = self.codec["try_encode_v31"](page, zlib.compress)
+        self.assertEqual(self.codec["expand_compressed_page"](wire), page)
+        frame = zlib.decompress(self.codec["decode_base92"](wire["payload"].encode()))
+        start = frame.index(b"\v") + 1
+        for bad in (frame[:start], frame[:start]+b"\0"+frame[start+1:], frame[:-1]):
+            payload = self.codec["encode_base92"](zlib.compress(bad)).decode()
+            with self.assertRaises(AssertionError):
+                self.codec["expand_compressed_page"](wire | {"payload": payload})
 
     def test_v30_ordinal_column_and_opaque_trailer(self):
         pack = self.codec["_pack_v30_ordinals"]

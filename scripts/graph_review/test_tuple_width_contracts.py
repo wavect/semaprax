@@ -40,6 +40,8 @@ class WidthWire(unittest.TestCase):
             ("i32", 2**31 - 1),
             ("u8", 0),
             ("u8", 255),
+            ("usize", 0),
+            ("usize", 2**64 - 1),
         ):
             text = records.width_literal(ty, value)
             self.assertEqual(exercise_tuple._scalar(ty, text), text)
@@ -50,6 +52,9 @@ class WidthWire(unittest.TestCase):
             ("u8", "-1u8"),
             ("u8", "256u8"),
             ("u8", "01u8"),
+            ("usize", "-1usize"),
+            ("usize", "18446744073709551616usize"),
+            ("usize", "01usize"),
         ):
             for parse in (
                 lambda s: exercise_tuple._scalar(ty, s),
@@ -131,3 +136,61 @@ class WidthProof(unittest.TestCase):
                 "semaprax.arithmetic.v1",
             )
             self.assertEqual(row["witness"]["replay"]["status"]["code"], 1)
+
+
+@unittest.skipUnless(
+    SPX and Path(SPX).is_absolute() and importlib.util.find_spec("z3"),
+    "absolute SPX and local z3-solver required",
+)
+class UsizeTupleProof(unittest.TestCase):
+    def test_usize_tuple_boundary_receipt_and_wrong_order(self):
+        source_text = """module usizes;
+@id(\"usizes.swap\") fn swap(t:(usize,usize))->(usize,usize)
+    requires t.0 == 18446744073709551615usize && t.1 == 0usize
+    ensures result.0 == t.0 ensures result.1 == t.1
+{ let (a, b) = t; (a, b) }
+@id(\"usizes.main\") fn main()->i64 { 0 }
+"""
+        with tempfile.TemporaryDirectory(
+            prefix="tuple-usize-", dir=os.environ.get("TMPDIR")
+        ) as work:
+            root = Path(work).resolve()
+            source, receipt = root / "input.spx", root / "proof.json"
+
+            def run(text, code, *extra):
+                source.write_text(text)
+                result = subprocess.run(
+                    [
+                        SPX,
+                        "verify",
+                        "--contracts",
+                        str(source),
+                        "--solver",
+                        SOLVER,
+                        "--scratch",
+                        str(root),
+                        "--full",
+                        *map(str, extra),
+                    ],
+                    cwd=root,
+                    capture_output=True,
+                    timeout=120,
+                )
+                self.assertEqual(
+                    result.returncode, code, (result.stdout[-1500:], result.stderr)
+                )
+                return result.stdout, json.loads(result.stdout)
+
+            args = ("--exercise", "--exercise-limit", "5", "--strict-coverage")
+            raw, good = run(source_text, 0, *args)
+            self.assertEqual(good["exercise"]["status"], "passed")
+            receipt.write_bytes(raw)
+            self.assertEqual(run(source_text, 0, *args, "--replay", receipt)[0], raw)
+            wrong = source_text.replace("(a, b) }", "(b, a) }")
+            _, bad = run(wrong, 3)
+            row = next(
+                row
+                for row in bad["analysis"]["functions"]
+                if row["id"] == "usizes.swap"
+            )
+            self.assertEqual(row["witness"]["replay"]["mode"], "interpreter_trace")

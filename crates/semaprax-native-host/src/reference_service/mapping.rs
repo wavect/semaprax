@@ -35,6 +35,7 @@ use super::delivery::{self, DeliveryRefusal, ProviderHttpsAdapter, ProviderHttps
 use super::json::{self, JsonValue};
 use super::secrets::HeldServiceSecrets;
 use super::serve::HttpExchange;
+use super::sqlite_store::{SqliteCommit, SqliteRefusal, SqliteStateStore};
 use super::state::{
     Account, Job, JobState, ServiceState, Session, Task, TaskStatus, WebhookSettlement,
     MAX_ACCOUNTS, MAX_STATE_BYTES,
@@ -68,6 +69,8 @@ const COMPLETED_JOB_METRIC_LABEL: &[u8] = b"job_state";
 const COMPLETED_JOB_METRIC_VALUE: &[u8] = b"succeeded";
 // std.log uses 0 = trace through 5 = fatal; this profile exports INFO logs.
 const COMPLETION_LOG_THRESHOLD: u8 = 2;
+/// How often a settled completion is recorded again after concurrent writes.
+const MAX_COMPLETION_COMMITS: usize = 8;
 /// The local reference profile's bounded session policy. Configuration bytes
 /// never select clock policy.
 pub const DEFAULT_SESSION_IDLE_SECONDS: u64 = 15 * 60;
@@ -79,8 +82,14 @@ pub const MAX_SESSION_LIFETIME_SECONDS: u64 = 7 * 24 * 60 * 60;
 pub enum BindRefusal {
     /// Fixture-mode intent declares no capabilities and has no host runner.
     FixtureMode,
-    /// The decoded requirements are not exactly the four host capabilities.
+    /// The decoded requirements are not exactly the selected profile's.
     IncompleteRequirements,
+    /// `sqlite` was requested without an operator database grant.
+    MissingDatabaseGrant,
+    /// A database was granted to a configuration that did not request it.
+    UnexpectedDatabaseGrant,
+    /// The granted database could not be read as valid service state.
+    DatabaseRefused(SqliteRefusal),
     /// The deployment binding is not a valid outbound identity.
     InvalidDeployment,
     /// The operator-selected session deadline window is not bounded or ordered.
@@ -100,6 +109,7 @@ pub enum BindRefusal {
 pub struct HostGrants<'directory> {
     state_directory: &'directory HeldDirectory,
     outbound_directory: &'directory HeldDirectory,
+    database: Option<SqliteStateStore>,
     secrets: HeldServiceSecrets,
     telemetry_root_certificate_der: Option<Vec<u8>>,
     deployment_binding: String,
@@ -138,6 +148,7 @@ impl<'directory> HostGrants<'directory> {
         Ok(Self {
             state_directory,
             outbound_directory,
+            database: None,
             secrets,
             telemetry_root_certificate_der,
             deployment_binding,
@@ -146,10 +157,19 @@ impl<'directory> HostGrants<'directory> {
             session_absolute_seconds,
         })
     }
+
+    /// Also grant one opened database. [`bind`] refuses it unless the decoded
+    /// configuration requests `sqlite`.
+    #[must_use]
+    pub fn with_database(mut self, database: SqliteStateStore) -> Self {
+        self.database = Some(database);
+        self
+    }
 }
 
 /// How the operator starts state: empty genesis, or one exact digest the
-/// operator retained from an earlier accepted mutation.
+/// operator retained from an earlier accepted mutation. A database selects its
+/// own current state, so there `Genesis` accepts it and `Digest` must match it.
 pub enum InitialState {
     Genesis,
     Digest(String),
@@ -159,6 +179,8 @@ pub enum InitialState {
 pub struct BoundHost<'revision, 'directory> {
     decisions: DecisionEngine<'revision>,
     state_store: OutboundDeliveryStore<'directory>,
+    /// Replaces `state_store` for service state when the profile is `sqlite`.
+    database: Option<SqliteStateStore>,
     outbound_store: OutboundDeliveryStore<'directory>,
     adapter: ProviderHttpsAdapter,
     secrets: HeldServiceSecrets,
@@ -178,17 +200,28 @@ pub fn bind<'revision, 'directory>(
     grants: HostGrants<'directory>,
     initial: InitialState,
 ) -> Result<(BoundHost<'revision, 'directory>, CommittedState), BindRefusal> {
-    if intent.requirements().len() != 3 {
-        if intent.requirements().is_empty() {
-            return Err(BindRefusal::FixtureMode);
-        }
+    if intent.requirements().is_empty() {
+        return Err(BindRefusal::FixtureMode);
+    }
+    // Intent and grant must agree on the state profile. Neither one alone
+    // selects a database, and no profile accepts a DSN.
+    let profile = intent
+        .database()
+        .ok_or(BindRefusal::IncompleteRequirements)?
+        .adapter();
+    let expected_requirements = match profile {
+        ServiceDatabaseAdapter::Snapshot => 3,
+        ServiceDatabaseAdapter::Sqlite => 4,
+    };
+    if intent.requirements().len() != expected_requirements {
         return Err(BindRefusal::IncompleteRequirements);
     }
-    // The reference deployment binds the decoded snapshot profile to the
-    // durable snapshot store. It accepts no SQL adapter or DSN.
-    match intent.database().map(|database| database.adapter()) {
-        Some(ServiceDatabaseAdapter::Snapshot) => {}
-        None => return Err(BindRefusal::IncompleteRequirements),
+    match (profile, &grants.database) {
+        (ServiceDatabaseAdapter::Snapshot, None) | (ServiceDatabaseAdapter::Sqlite, Some(_)) => {}
+        (ServiceDatabaseAdapter::Snapshot, Some(_)) => {
+            return Err(BindRefusal::UnexpectedDatabaseGrant)
+        }
+        (ServiceDatabaseAdapter::Sqlite, None) => return Err(BindRefusal::MissingDatabaseGrant),
     }
     // The decoded TLS listen origin is intent only: this host binds
     // loopback plaintext from an explicit operator grant (see `serve`).
@@ -227,6 +260,19 @@ pub fn bind<'revision, 'directory>(
     let outbound_store =
         OutboundDeliveryStore::with_sync_mode(grants.outbound_directory, grants.sync_mode);
     let committed = match initial {
+        initial if grants.database.is_some() => {
+            let (state, digest) = grants
+                .database
+                .as_ref()
+                .ok_or(BindRefusal::MissingDatabaseGrant)?
+                .load_if_changed(None)
+                .map_err(BindRefusal::DatabaseRefused)?
+                .ok_or(BindRefusal::UnknownState)?;
+            if matches!(&initial, InitialState::Digest(expected) if *expected != digest) {
+                return Err(BindRefusal::UnknownState);
+            }
+            CommittedState { state, digest }
+        }
         InitialState::Genesis => {
             let state = ServiceState::empty();
             let rendered = state.render();
@@ -252,6 +298,7 @@ pub fn bind<'revision, 'directory>(
         BoundHost {
             decisions,
             state_store,
+            database: grants.database,
             outbound_store,
             adapter,
             secrets: grants.secrets,
@@ -321,6 +368,10 @@ fn handle_with_clock(
         Err(_) => return error(500, "decision_failed", None),
     }
     if let Err(response) = trace_admission::admit(&host.decisions, exchange) {
+        return response;
+    }
+    // Another process may have committed since the last exchange.
+    if let Err(response) = refresh(host, committed) {
         return response;
     }
     if exchange.method == "GET" && exchange.target == "/v1/health" {
@@ -588,6 +639,51 @@ fn json(status: u16, value: JsonValue) -> PendingResponse {
     }
 }
 
+/// Adopt the database's current state. The snapshot profile has one owner and
+/// nothing to re-read.
+fn refresh(
+    host: &BoundHost<'_, '_>,
+    committed: &mut CommittedState,
+) -> Result<(), PendingResponse> {
+    let Some(database) = &host.database else {
+        return Ok(());
+    };
+    match database.load_if_changed(Some(&committed.digest)) {
+        Ok(None) => Ok(()),
+        Ok(Some((state, digest))) => {
+            *committed = CommittedState { state, digest };
+            Ok(())
+        }
+        Err(SqliteRefusal::Busy) => Err(error(503, "store_busy", None)),
+        Err(_) => Err(error(503, "store_unavailable", None)),
+    }
+}
+
+/// Commit one candidate built from `committed`, or report why the database
+/// kept its own state. A conflict also adopts the state that won.
+fn commit_to_database(
+    host: &BoundHost<'_, '_>,
+    database: &SqliteStateStore,
+    committed: &mut CommittedState,
+    state: ServiceState,
+    digest: String,
+) -> Result<(), PendingResponse> {
+    match database.commit(&committed.state, &committed.digest, &state, &digest) {
+        SqliteCommit::Committed => {
+            *committed = CommittedState { state, digest };
+            Ok(())
+        }
+        SqliteCommit::Conflict => {
+            refresh(host, committed)?;
+            Err(error(409, "state_conflict", Some(&committed.digest)))
+        }
+        SqliteCommit::Busy => Err(error(503, "store_busy", Some(&committed.digest))),
+        SqliteCommit::RolledBack => Err(error(503, "store_unavailable", Some(&committed.digest))),
+        // The next exchange re-reads the database and learns the outcome.
+        SqliteCommit::Uncertain => Err(error(503, "store_uncertain", Some(&committed.digest))),
+    }
+}
+
 fn commit(
     host: &mut BoundHost<'_, '_>,
     committed: &mut CommittedState,
@@ -599,6 +695,9 @@ fn commit(
         return Err(error(500, "state_too_large", Some(&committed.digest)));
     }
     let digest = ServiceState::digest(&rendered);
+    if let Some(database) = &host.database {
+        return commit_to_database(host, database, committed, state, digest);
+    }
     match host.state_store.commit_service_state(&digest, &rendered) {
         CheckpointCommit::Committed => {
             committed.state = state;
@@ -1317,16 +1416,27 @@ fn complete_job_with_clock(
         }
     };
     crash_after_delivery_for_acceptance_test(job.id);
-    let mut state = committed.state.clone();
-    let stored = state
-        .jobs
-        .iter_mut()
-        .find(|candidate| candidate.id == id)
-        .expect("job present");
-    stored.state = JobState::Completed;
-    stored.webhook = settlement;
-    if let Err(response) = commit(host, committed, state) {
-        return response;
+    // Delivery already happened, so an unrelated concurrent write must not
+    // discard its settlement. Record it again on top of the winning state,
+    // unless another instance completed this job first.
+    let mut attempts = 0;
+    loop {
+        let mut state = committed.state.clone();
+        let Some(stored) = state.jobs.iter_mut().find(|candidate| candidate.id == id) else {
+            return error(404, "unknown_job", None);
+        };
+        if stored.state == JobState::Completed {
+            return error(409, "already_completed", Some(&committed.digest));
+        }
+        stored.state = JobState::Completed;
+        stored.webhook = settlement.clone();
+        attempts += 1;
+        match commit(host, committed, state) {
+            Ok(()) => break,
+            // Only a database conflict answers 409 here.
+            Err(response) if response.status == 409 && attempts < MAX_COMPLETION_COMMITS => {}
+            Err(response) => return response,
+        }
     }
     let job = committed.state.job_by_id(id).expect("job present");
     json(

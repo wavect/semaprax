@@ -28,6 +28,9 @@ mod linked_scalar_wasm_build;
 mod lock;
 #[path = "offline_package/multi_source_capsule.rs"]
 mod multi_source_capsule;
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
+#[path = "offline_package/package_command.rs"]
+mod package_command;
 #[path = "offline_package/package_namespace.rs"]
 mod package_namespace;
 #[path = "offline_package/ranges.rs"]

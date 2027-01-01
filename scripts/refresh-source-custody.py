@@ -694,11 +694,12 @@ def encode_overlay_page(overlay, page, schema, *, retry_v24=False):
     dense_v28 = 'V28_SCHEMA' in overlay and schema == overlay['V28_SCHEMA']
     dense_v29 = 'V29_SCHEMA' in overlay and schema == overlay['V29_SCHEMA']
     dense_v30 = 'V30_SCHEMA' in overlay and schema == overlay['V30_SCHEMA']
-    if not (dense_v28 or dense_v29 or dense_v30) and schema not in (overlay['V22_SCHEMA'], overlay['V23_SCHEMA']):
+    dense_v31 = 'V31_SCHEMA' in overlay and schema == overlay['V31_SCHEMA']
+    if not (dense_v28 or dense_v29 or dense_v30 or dense_v31) and schema not in (overlay['V22_SCHEMA'], overlay['V23_SCHEMA']):
         return overlay['encode_compressed_page'](page, schema)
     from importlib.metadata import PackageNotFoundError, version
 
-    required = ('Dense V24/V28/V29/V30 and V22/V23 repacking requires zopfli==0.4.3; run with '
+    required = ('Dense V24/V28/V29/V30/V31 and V22/V23 repacking requires zopfli==0.4.3; run with '
                 'uv run --no-project --with zopfli==0.4.3 python')
     try:
         installed = version('zopfli')
@@ -723,6 +724,11 @@ def encode_overlay_page(overlay, page, schema, *, retry_v24=False):
             if compact is not None:
                 return compact
         return None
+
+    if dense_v31:
+        compact = dense_references('try_encode_v31')
+        assert compact is not None, 'v31 missing fields or over page cap'
+        return compact
 
     if dense_v30:
         compact = dense_references('try_encode_v30')
@@ -983,7 +989,9 @@ def refresh_overlay_v21(repo, guard, before, policy, wire, original, label, admi
     encode_v24 = ov.get('try_encode_v24')
     # A changed dense page advances to differential columns. An unchanged
     # page returned above without rewriting its historical representation.
-    if 'V30_SCHEMA' in ov and wire['schema'] in (ov['V29_SCHEMA'], ov['V30_SCHEMA']):
+    if 'V31_SCHEMA' in ov and wire['schema'] in (ov['V30_SCHEMA'], ov['V31_SCHEMA']):
+        encoded = encode_overlay_page(ov, v20, ov['V31_SCHEMA'])
+    elif 'V30_SCHEMA' in ov and wire['schema'] in (ov['V29_SCHEMA'], ov['V30_SCHEMA']):
         encoded = encode_overlay_page(ov, v20, ov['V30_SCHEMA'])
     elif 'V29_SCHEMA' in ov and wire['schema'] in (ov['V28_SCHEMA'], ov['V29_SCHEMA']):
         encoded = encode_overlay_page(ov, v20, ov['V29_SCHEMA'])

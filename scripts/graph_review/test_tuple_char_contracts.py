@@ -35,12 +35,6 @@ SOURCE = r"""module glyphs;
 { let (a, b) = t; (a, a < b) }
 @id("glyphs.main") fn main()->i64 { 0 }
 """
-FLOAT = r"""module floats;
-@id("floats.pair") fn pair(t:(f64,bool))->(f64,bool)
-    ensures result.1 == t.1
-{ let (a, b) = t; (a, b) }
-@id("floats.main") fn main()->i64 { 0 }
-"""
 
 
 @unittest.skipUnless(importlib.util.find_spec("z3"), "local z3-solver required")
@@ -140,5 +134,3 @@ class CharProofs(unittest.TestCase):
             )
             self.assertEqual(row["status"], "refuted")
             self.assertEqual(row["witness"]["replay"]["mode"], "interpreter_trace")
-            _, incomplete = run(FLOAT, 4)
-            self.assertEqual(incomplete["status"], "incomplete")

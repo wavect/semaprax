@@ -219,7 +219,8 @@ original lock remain in the original directory.
 ## Bounds and trust
 
 - The catalog is compact UTF-8 JSON with ordered fields `schema`, `issued`,
-  `expires`, `packages`. Its schema is `semaprax.source-catalog.v1`.
+  `expires`, `packages` and, when nonempty, [`commands`](PACKAGE-COMMANDS-V1.md).
+  Its schema is `semaprax.source-catalog.v1`. Library installs ignore commands.
   The pin is `sha256:` plus the lowercase digest of the exact
   `index.json` bytes. Times are caller-supplied Unix seconds with
   `issued <= at < expires` and a maximum seven-day window.

@@ -2912,6 +2912,111 @@ fn limits_within_bounds(rows: usize, max_rows: usize, bytes: usize, max_bytes: u
 fn limits_should_stop(consumed_rows: usize, max_rows: usize) -> bool
 ```
 
+## `std.decimal`
+
+Package `std/decimal`, tier `alloc`, status partial. Required project profile: `owned-data-api.v1`. Dependency: `std.decimal = "^0.1.0"`. Targets: `interpreter`, `native-c11`, `core-wasm`.
+
+### `std.decimal.value`
+
+Exact signed decimals as ASCII text: an optional `-`, digits, and optionally
+a point with more digits. A value has at most 64 digits. Every operation takes
+the scale of its result and a rounding policy: 0 exact or refuse, 1 toward
+zero, 2 away from zero, 3 nearest with ties away from zero, 4 nearest with
+ties to even, 5 toward negative infinity, 6 toward positive infinity.
+Fault codes: 0 none, 1 malformed text, 2 limit exceeded, 3 scale or rounding
+outside its range, 4 division by zero, 5 inexact under policy 0.
+Canonical text at the requested scale, or an empty owner and a nonzero fault.
+
+```semaprax
+record Decimal {
+    text: Bytes,
+    fault: usize,
+}
+```
+
+### `std.decimal.inspect`
+
+Zero when `text` is an admitted decimal, else 1 or 2. Leading zeros and a
+negative zero are admitted here and never written by an operation.
+
+```semaprax
+fn inspect(text: borrow Slice<u8>) -> usize
+    ensures result <= 2usize
+```
+
+### `std.decimal.order`
+
+Exact numeric comparison: -1, 0 or 1. Scales may differ and both zeros are
+equal. Call `inspect` first for untrusted text.
+
+```semaprax
+fn order(left: borrow Slice<u8>, right: borrow Slice<u8>) -> i64
+    requires inspect(left) == 0usize && inspect(right) == 0usize
+    ensures result >= -1 && result <= 1
+```
+
+### `std.decimal.scale-of`
+
+The number of fraction digits written in an admitted decimal.
+
+```semaprax
+fn scale_of(text: borrow Slice<u8>) -> i64
+    requires inspect(text) == 0usize
+    ensures result >= 0 && result <= 63
+```
+
+### `std.decimal.is-canonical`
+
+Whether `text` is exactly what an operation writes at its own scale: admitted,
+no redundant leading zero and no negative zero.
+
+```semaprax
+fn is_canonical(text: borrow Slice<u8>) -> bool
+```
+
+### `std.decimal.parse`
+
+Canonical text of one decimal at `scale`.
+
+```semaprax
+fn parse(text: borrow Slice<u8>, scale: i64, rounding: i64) -> Decimal
+    ensures result.fault <= 5usize
+```
+
+### `std.decimal.add`
+
+```semaprax
+fn add(left: borrow Slice<u8>, right: borrow Slice<u8>, scale: i64, rounding: i64) -> Decimal
+    ensures result.fault <= 5usize
+```
+
+### `std.decimal.subtract`
+
+```semaprax
+fn subtract(left: borrow Slice<u8>, right: borrow Slice<u8>, scale: i64, rounding: i64) -> Decimal
+    ensures result.fault <= 5usize
+```
+
+### `std.decimal.multiply`
+
+Each column sums at most 64 digit products, so it stays far below i64. The
+exact product is complete before it is rounded once.
+
+```semaprax
+fn multiply(left: borrow Slice<u8>, right: borrow Slice<u8>, scale: i64, rounding: i64) -> Decimal
+    ensures result.fault <= 5usize
+```
+
+### `std.decimal.divide`
+
+The dividend or the divisor is extended with zeros so that the integer
+quotient already has the requested scale. The remainder alone decides rounding.
+
+```semaprax
+fn divide(dividend: borrow Slice<u8>, divisor: borrow Slice<u8>, scale: i64, rounding: i64) -> Decimal
+    ensures result.fault <= 5usize
+```
+
 ## `std.email`
 
 Package `std/email`, tier `portable`, status partial. Required project profile: `useful-data.v2`. Dependency: `std.email = "^0.1.0"`. Targets: `interpreter`, `native-c11`, `core-wasm`.

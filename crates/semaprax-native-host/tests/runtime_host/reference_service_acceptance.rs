@@ -13,6 +13,8 @@ use std::time::{Duration, Instant};
 use semaprax::network_provider::{client_tls_config_trusting, NetworkProvider, TcpNetworkProvider};
 #[path = "reference_service_acceptance/local_provider.rs"]
 mod local_provider;
+#[path = "reference_service_acceptance/sqlite.rs"]
+mod sqlite;
 
 const SERVER: &str = env!("CARGO_BIN_EXE_semaprax-reference-service");
 const READY_TIMEOUT: Duration = Duration::from_secs(300);
@@ -744,11 +746,11 @@ fn sql_configurations_refuse_before_host_binding() {
     for (adapter, diagnostic) in [
         (
             "sqlite",
-            "service database adapter sqlite is unsupported; service-config.v1 admits snapshot only",
+            "sqlite configuration needs an explicit --sqlite-database grant",
         ),
         (
             "postgresql",
-            "service database adapter postgresql is unsupported; service-config.v1 admits snapshot only",
+            "service database adapter postgresql is unsupported; service-config.v1 admits snapshot and sqlite only",
         ),
     ] {
         let workdir = Workdir::create(adapter);

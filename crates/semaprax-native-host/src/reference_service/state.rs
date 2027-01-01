@@ -56,7 +56,7 @@ pub enum TaskStatus {
 }
 
 impl TaskStatus {
-    fn decode(value: &str) -> Option<Self> {
+    pub(super) fn decode(value: &str) -> Option<Self> {
         match value {
             "open" => Some(Self::Open),
             "done" => Some(Self::Done),
@@ -64,7 +64,7 @@ impl TaskStatus {
         }
     }
 
-    fn encode(self) -> &'static str {
+    pub(super) fn encode(self) -> &'static str {
         match self {
             Self::Open => "open",
             Self::Done => "done",
@@ -89,7 +89,7 @@ impl JobState {
         }
     }
 
-    fn decode(value: &str) -> Option<Self> {
+    pub(super) fn decode(value: &str) -> Option<Self> {
         match value {
             "pending" => Some(Self::Pending),
             "completed" => Some(Self::Completed),
@@ -97,7 +97,7 @@ impl JobState {
         }
     }
 
-    fn encode(self) -> &'static str {
+    pub(super) fn encode(self) -> &'static str {
         match self {
             Self::Pending => "pending",
             Self::Completed => "completed",
@@ -117,7 +117,7 @@ pub enum WebhookSettlement {
 }
 
 impl WebhookSettlement {
-    fn decode(value: &JsonValue) -> Result<Self, StateRefusal> {
+    pub(super) fn decode(value: &JsonValue) -> Result<Self, StateRefusal> {
         let text = value.as_str().ok_or(StateRefusal::Malformed)?;
         if text == "none" {
             return Ok(Self::None);
@@ -144,7 +144,7 @@ impl WebhookSettlement {
         }
     }
 
-    fn encode(&self) -> String {
+    pub(super) fn encode(&self) -> String {
         match self {
             Self::None => "none".to_owned(),
             Self::Failed => "failed".to_owned(),

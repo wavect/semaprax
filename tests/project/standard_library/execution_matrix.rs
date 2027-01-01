@@ -55,6 +55,7 @@ fn declared_owners() -> Vec<(&'static str, Owner)> {
         ("std.data.ndjson", Test("ndjson::bounded_ndjson_framing_and_structured_faults_execute_on_all_three_backends")),
         ("std.data.toml", Test("toml_cursors::toml_cursors_execute_on_all_three_backends")),
         ("std.db", Test("db_jobs_backend_audit::db_and_jobs_execute_on_all_three_backends")),
+        ("std.decimal", Test("decimal::signed_decimal_executes_on_all_three_backends")),
         ("std.email", Test("email_backend_audit::email_executes_on_all_three_backends")),
         ("std.encoding", Test("data_encoding_backend_audit::data_encoding_url_path_execute_on_all_three_backends")),
         ("std.encoding.base64", Test("base64::base64_encoding_executes_on_all_three_backends")),

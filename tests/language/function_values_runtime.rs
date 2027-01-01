@@ -300,6 +300,145 @@ fn recursion_beside_a_callback_runs_on_every_engine() {
     }
 }
 
+const RECURSIVE_CALLBACKS: &str = r#"module test.recursive_callbacks;
+@id("r.inc") fn inc(value: i64) -> i64 { value + 1 }
+@id("r.dec") fn dec(value: i64) -> i64 { value - 1 }
+@id("r.before") fn before(value: i64) -> i64 requires value > 2 { value }
+@id("r.after") fn after(value: i64) -> i64 ensures result > 2 { value }
+@id("r.sum") fn sum(callback: fn(i64) -> i64, n: i64) -> i64 {
+    if n <= 0 { 0 } else { callback(n) + sum(callback, n - 1) }
+}
+@id("r.odds") fn odds(n: i64, callback: fn(i64) -> i64) -> i64 {
+    if n > 0 { odds(n - 2, callback) + callback(n) } else { 0 }
+}
+@id("r.run") fn run(callback: fn(i64) -> i64, n: i64, total: i64) -> i64 {
+    if n <= 0 { total } else { run(callback, n - 1, callback(total)) }
+}
+"#;
+
+fn recursive_callbacks(main: &str) -> String {
+    format!("{RECURSIVE_CALLBACKS}@id(\"app.main\") fn main() -> i64 {{ {main} }}\n")
+}
+
+fn interpreted(program: &semaprax::ast::Program, options: &InterpreterOptions) -> String {
+    let fixture = crate::temp_dir::TempDir::new("recursive-callback");
+    let path = fixture.join("source.spx");
+    std::fs::write(&path, format::canonical(program)).unwrap();
+    let envelope = interpreter::interpret(&path, "app.main", &[], options)
+        .unwrap()
+        .envelope;
+    interpreter::verify_envelope(&envelope).unwrap();
+    envelope
+}
+
+/// A function may forward one fixed callback to itself below a positive guard
+/// (#3818). Each self call still takes a frame, also one in tail position.
+#[test]
+fn bounded_recursion_carries_a_fixed_callback_on_every_engine() {
+    let source = recursive_callbacks(
+        "let more = 5; sum(inc, 0) + sum(inc, 0 - 9) + sum(inc, 4) + sum(inc, 4) * 100 \
+         + sum(|x: i64| x * more, 3) * 1000 + odds(5, dec) * 100000 + run(inc, 200, 0) * 1000000",
+    );
+    let checked = semaprax::check(&source, "recursive.spx").unwrap();
+    let text = format::canonical(&checked);
+    let again = semaprax::check(&text, "recursive.spx").unwrap();
+    assert_eq!(format::canonical(&again), text);
+    let graph = semaprax::graph::to_json(&checked).unwrap();
+    assert_eq!(graph, semaprax::graph::to_json(&again).unwrap());
+    semaprax::graph::verify_json(&checked, &graph).unwrap();
+    // sum 14, closure 30, odds 4 + 2 + 0, run 200.
+    super::copy_try_engines::engines_return(&source, "recursive", 200_631_414);
+    // `main`, 255 activations of `sum`: exactly 256 frames.
+    super::copy_try_engines::engines_return(
+        &recursive_callbacks("sum(inc, 254)"),
+        "recursive-deepest",
+        32_639,
+    );
+}
+
+#[test]
+fn recursive_callback_failures_and_limits_agree_on_every_engine() {
+    for (main, code) in [("sum(before, 4)", 1), ("sum(after, 4)", 2)] {
+        let program = semaprax::check(&recursive_callbacks(main), "recursive.spx").unwrap();
+        let envelope: serde_json::Value =
+            serde_json::from_str(&interpreted(&program, &InterpreterOptions::default())).unwrap();
+        let outcome = &envelope["payload"]["outcome"];
+        assert_eq!(outcome["kind"], "failed", "{main}: {outcome}");
+        assert_eq!(outcome["status"]["domain_id"], "semaprax.contract.v1");
+        assert_eq!(outcome["status"]["code"], code);
+        failure_backends(&program, "semaprax.contract.v1", code);
+    }
+    for main in ["sum(inc, 255)", "run(inc, 255, 0)"] {
+        let program = semaprax::check(&recursive_callbacks(main), "recursive.spx").unwrap();
+        let envelope = interpreted(&program, &InterpreterOptions::default());
+        assert!(
+            envelope.contains("\"outcome\":{\"kind\":\"call_depth_exceeded\"}"),
+            "{main}: {envelope}"
+        );
+        failure_backends(&program, "semaprax.runtime.v1", 1);
+    }
+    let program = semaprax::check(&recursive_callbacks("sum(inc, 200)"), "recursive.spx").unwrap();
+    let envelope = interpreted(&program, &InterpreterOptions::new(65_536, 40).unwrap());
+    assert!(
+        envelope.contains("\"outcome\":{\"kind\":\"fuel_exhausted\"}"),
+        "{envelope}"
+    );
+}
+
+#[test]
+fn unproved_recursion_with_a_callback_stays_refused() {
+    let body = |body: &str| {
+        format!("@id(\"r.f\") fn f(callback: fn(i64) -> i64, n: i64) -> i64 {{ {body} }}\n")
+    };
+    let over = |text: &str| (body(text), "f(inc, 3)");
+    for (functions, main) in [
+        // No positive guard over the self call.
+        over("if n == 0 { 0 } else { f(callback, n - 1) }"),
+        over("if n <= 0 { f(callback, n - 1) } else { 0 }"),
+        over("if n <= 1 { 0 } else { f(callback, n - 1) }"),
+        over("f(callback, n - 1)"),
+        // No proved decrease.
+        over("if n <= 0 { 0 } else { f(callback, n) }"),
+        over("if n <= 0 { 0 } else { f(callback, n + 1) }"),
+        over("if n <= 0 { 0 } else { f(callback, n - 0) }"),
+        over("if n <= 0 { 0 } else { f(callback, n - n) }"),
+        over("if n <= 0 { 0 } else { f(callback, n - 1) + f(callback, n) }"),
+        // The callback is not fixed.
+        over("if n <= 0 { 0 } else { f(dec, n - 1) }"),
+        over("if n <= 0 { 0 } else { let other = callback; f(other, n - 1) }"),
+        // A longer cycle, through a helper or through the callback.
+        (
+            body("if n <= 0 { 0 } else { g(callback, n - 1) }")
+                + "@id(\"r.g\") fn g(callback: fn(i64) -> i64, n: i64) -> i64 { f(callback, n) }\n",
+            "f(inc, 3)",
+        ),
+        (
+            body("if n <= 0 { 0 } else { callback(n) + f(callback, n - 1) }")
+                + "@id(\"r.back\") fn back(n: i64) -> i64 { f(inc, n) }\n",
+            "f(back, 3)",
+        ),
+        (
+            body("if n <= 0 { 0 } else { callback(n) + f(callback, n - 1) }")
+                + "@id(\"r.back\") fn back(n: i64) -> i64 { f(inc, n) }\n",
+            "f(|x: i64| back(x), 3)",
+        ),
+    ] {
+        let source = recursive_callbacks(main)
+            .replace("@id(\"app.main\")", &(functions + "@id(\"app.main\")"));
+        let program = semaprax::check(&source, "unproved.spx").unwrap();
+        let errors = semaprax::hir::resolve(&program).unwrap_err();
+        assert!(
+            errors.iter().any(|error| error.code == "SPX-H006"
+                && error
+                    .message
+                    .contains("candidate dependencies contain a cycle")),
+            "{source}\n{errors:?}"
+        );
+        assert!(codegen::emit_c(&program).is_err(), "{source}");
+        assert!(wasm::emit_module(&program).is_err(), "{source}");
+    }
+}
+
 const LOOP_CALLBACKS: &str = r#"module test.loop_callbacks;
 
 @id("c.inc")
@@ -371,4 +510,31 @@ fn main() -> i64
 fn a_loop_body_passes_a_callback_on_every_engine() {
     // named 10, scaled 15, held 40.
     super::copy_try_engines::engines_return(LOOP_CALLBACKS, "loop-callbacks", 401_510);
+}
+
+#[test]
+fn recursive_callback_target_substitution_is_rejected_before_emission() {
+    use semaprax::hir::{self, DeclarationId, ResolvedExprKind};
+    let checked = semaprax::check(&recursive_callbacks("sum(inc, 3)"), "forged.spx").unwrap();
+    for target in ["missing.target", "r.sum"] {
+        let mut program = hir::resolve(&checked).unwrap();
+        hir::validate(&program).unwrap();
+        let entry = program
+            .functions
+            .iter_mut()
+            .find(|f| f.id.as_str() == "app.main")
+            .unwrap();
+        let ResolvedExprKind::Block { tail, .. } = &mut entry.body.kind else {
+            panic!("entry block")
+        };
+        let ResolvedExprKind::Call { args, .. } = &mut tail.kind else {
+            panic!("sum call")
+        };
+        args[0].kind = ResolvedExprKind::FunctionReference {
+            target: DeclarationId::new(target),
+        };
+        assert_eq!(hir::validate(&program).unwrap_err().code, "SPX-H006");
+        assert!(semaprax::codegen::emit_hir_c(&program).is_err());
+        assert!(semaprax::wasm::emit_resolved_module(&program).is_err());
+    }
 }

@@ -343,7 +343,7 @@ fn in_file(program: &semaprax::ast::Program, mut error: Diagnostic) -> Vec<Diagn
 /// The C source of a checked program that `build` publishes. A program that
 /// writes files or reads the environment takes `--allow-write`, `--allow-read`
 /// and `--allow-env` itself.
-fn native_source(program: &semaprax::ast::Program) -> Result<String, Diagnostic> {
+pub(super) fn native_source(program: &semaprax::ast::Program) -> Result<String, Diagnostic> {
     or_what_main_reaches(program, native_source_of)
 }
 

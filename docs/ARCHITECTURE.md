@@ -620,6 +620,10 @@ These observations grant no tool, import or package authority.
 retain one private source. Each replacement checks the prior raw source digest
 and UTF-8 boundaries, then parses and analyzes the reconstructed buffer.
 No resolved declarations cross frame boundaries.
+`src/cli_driver/eval_session.rs` owns the [expression session](EVAL-SESSION-V1.md).
+It keeps source text and a version, and composes a new module for each request.
+`src/interpreter/source_entry/expression.rs` evaluates that checked module
+without a file or an effect provider.
 One edit frame can [replace disjoint ranges](DIAGNOSTIC-WRITER-V1.md#several-replacements-in-one-frame)
 against a single base and request a full batch reply. The
 [local client](../scripts/check_edits/README.md) owns the explicit file
@@ -2634,7 +2638,8 @@ authored gates, not yet qualified execution evidence.
 `src/source_verify/function_value_inventory.rs` owns lexical bare-reference
 inventory and conservative callback dependency candidates for Function Values
 v1; `src/hir/function_value.rs` independently authenticates the admitted target
-universe and signatures. `src/graph/function_values.rs` owns the additive Graph
+universe and signatures, and its `recursive.rs` proves the one self call that
+may carry a callback. `src/graph/function_values.rs` owns the additive Graph
 v36 callable type, reference, invocation, candidate-target, and target-universe
 facts. `src/project/canonical_workspace_revision/generic_instances.rs` retains
 their exact graph strings in SemanticProgram v3. These modules keep function
@@ -5147,6 +5152,12 @@ verifies the ordinary project lock. Only the private staging module can
 publish that tree. These files supply no signed artifact or registry
 checkpoint and never enter the held trust store.
 
+`src/cli/package/command.rs` owns [package commands](PACKAGE-COMMANDS-V1.md).
+It replays a cataloged declaration against the verified source, requires an
+equal operator grant, builds through the ordinary single-file native route and
+publishes one directory through the same staging module. Library installation
+never calls it.
+
 `trust::registry_v3::verify_mirror_update` separately binds one exact acquired
 metadata-path set back into the existing signed Registry-v3 proof. It retains
 independent root/bridge-checkpoint/time and producer-sealed registry requirements,
@@ -5281,7 +5292,12 @@ comparing the independent interpreter and backend observations.
 These areas are deliberately outside the public compiler contract:
 
 - `crates/semaprax-native-loader`: unsafe dynamic-loader boundary;
-- `crates/semaprax-native-host`: connected callable and settlement host;
+- `crates/semaprax-native-host`: connected callable and settlement host.
+  Its opt-in [reference service SQLite adapter](REFERENCE-SERVICE-HOST-V1.md#sqlite-state)
+  isolates system SQLite calls in `src/reference_service/sqlite_store/connection.rs`.
+  The adjacent `driver.rs` checks the held private directory, database and
+  sidecars and applies migrations under explicit authority. The operator
+  controls ancestor access, ACLs and same-user replacement throughout use.
 - `src/host_ownership/session_endpoint.rs`: private bounded fresh-cell
   acquisition certificates using the existing owner slots and generations;
   actual backing stays in the registry through rollback or retirement. Its

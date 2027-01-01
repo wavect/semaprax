@@ -72,6 +72,44 @@ other generic type gains a `string` argument.
   its end and at `continue`, `break` and `return`. `match borrow` may also
   read a value made before the loop.
 
+## Reading the result in a postcondition
+
+Status: implemented in source; the engine tests below have not run yet.
+
+A postcondition of a function that returns `Option<string>` can read the
+result before the caller receives it:
+
+```semaprax
+module example.label;
+
+@id("example.label")
+fn label(present: bool) -> Option<string>
+    ensures match borrow result { Some(text) => present && text == "é", None => !present, }
+{
+    if present { Some("é") } else { None }
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    match own label(true) { Some(text) => string_len(text), None => 0, }
+}
+```
+
+The function keeps the value while its postconditions run. Each arm holds a
+shared loan on `result`, which the graph lists as `match_borrow`. Several
+clauses may read the result, and a clause may lend it to a function with a
+`borrow Option<string>` parameter. If a clause is false or an arm fails, the
+function releases the value once and the caller receives only the first failure.
+
+| Postcondition | Refusal |
+| --- | --- |
+| `match own result`, or passing `result` to an `own` parameter | `SPX-O105` |
+| Passing the borrowed text to a parameter that takes ownership | `SPX-O102` |
+| Assigning to the borrowed text | `SPX-U106` |
+| Returning the borrowed text from the arm | `SPX-T216` |
+| `match borrow result` on a `Result` with a `string`, a declared variant or a record | `SPX-O117` |
+
 ## Cleanup
 
 These types use the conditional-case cleanup of
@@ -175,3 +213,9 @@ postcondition. The native probe aborts on a second or foreign free and requires
 zero live allocations after each call at `-O0` and `-O2`. The Web ledger must be
 empty after each of 32 entries, and the text toolkit arena must settle after
 each call.
+
+`cargo test --locked -p semaprax --test language -- owned_postcondition_results`
+covers postconditions that borrow the result on the same four routes: `None`,
+`Some("")`, multibyte text, a wrong tag, a wrong payload of equal length, an
+early `return`, a failing arm and a sticky first failure. It also checks the
+graph loans, the canonical round trip and the refusals above.

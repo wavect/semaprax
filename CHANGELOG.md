@@ -1,3 +1,8 @@
+## Web search
+
+- [Search and cite HTML pages](examples/web-search/README.md) with a host-supplied
+  provider, checked per-hop URL grants and offline replay (#4044).
+
 ## Local agent execution
 
 - Select an [adopted local model](docs/SOURCE-LIVE-CLI-V1.md#run-a-checked-agent-with-an-adopted-local-model)

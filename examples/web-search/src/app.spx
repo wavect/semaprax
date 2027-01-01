@@ -1,0 +1,17 @@
+module web_search.app;
+use function @id("web.authorize") from web_search.web as authorize;
+use function @id("web.publish") from web_search.web as publish;
+
+@id("app.main")
+fn main() -> i64
+{
+    let ok_data = [200u8];
+    let ok = array_as_slice(ok_data);
+    let url_data = [97u8];
+    let grants_data = [0u8, 0u8, 97u8, 10u8];
+    let text_data = [111u8, 107u8];
+    let url = array_as_slice(url_data);
+    let grants = array_as_slice(grants_data);
+    let text = array_as_slice(text_data);
+    if authorize(url, grants) == 1 && publish(ok, text) == 1 { 0 } else { 1 }
+}

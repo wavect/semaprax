@@ -1,0 +1,52 @@
+module web_search.web;
+
+@id("web.byte")
+fn byte(input: borrow Slice<u8>, at: usize) -> i64
+{
+    match byte_get(input, at) { Option::Some { value } => i64_from_u8(value), Option::None {} => -1, }
+}
+
+// Validate the entire grant list even after finding a match.
+@id("web.authorize")
+fn authorize(url: borrow Slice<u8>, grants: borrow Slice<u8>) -> i64
+{
+    let url_len = byte_len(url);
+    let grants_len = byte_len(grants);
+    let mut valid = url_len > 0usize && url_len <= 2048usize && grants_len >= 3usize && grants_len <= 16394usize;
+    let mut at = 0usize;
+    while valid && at < url_len {
+        let value = byte(url, at);
+        valid = value >= 33 && value <= 126;
+        at = at + 1usize;
+        valid && at < url_len
+    }
+    valid = valid && byte(grants, 0usize) <= 3 && byte(grants, 1usize) < 8;
+    let mut index = 2usize;
+    let mut length = 0usize;
+    let mut count = 0usize;
+    let mut same = true;
+    let mut found = false;
+    while valid && index < grants_len {
+        let value = byte(grants, index);
+        if value == 10 { valid = length > 0usize && length <= 2048usize; count = count + 1usize; valid = valid && count <= 8usize; found = found || same && length == url_len; length = 0usize; same = true; } else { valid = value >= 33 && value <= 126 && length < 2048usize; if length >= url_len { same = false; } else { same = same && byte(url, length) == value; } length = length + 1usize; }
+        index = index + 1usize;
+        valid && index < grants_len
+    }
+    if valid && count > 0usize && length == 0usize && found { 1 } else { 0 }
+}
+
+// The host validates UTF-8 before calling this export.
+@id("web.publish")
+fn publish(status: borrow Slice<u8>, text: borrow Slice<u8>) -> i64
+{
+    let length = byte_len(text);
+    let mut index = 0usize;
+    let mut content = false;
+    while index < length && length <= 32768usize {
+        let value = byte(text, index);
+        content = content || value != 32 && (value < 9 || value > 13);
+        index = index + 1usize;
+        index < length && length <= 32768usize
+    }
+    if byte_len(status) == 1usize && byte(status, 0usize) == 200 && length > 0usize && length <= 32768usize && content { 1 } else { 0 }
+}

@@ -1,4 +1,4 @@
-# Check every scalar contract encoding against execution
+# Compare contract encodings with checked execution
 
 A contract proof trusts the translation from checked source to solver terms.
 This tool looks for operations whose translation has no concrete test, and for
@@ -98,11 +98,42 @@ for a native or Wasm entry. Replay refuses a report whose form has changed.
 You can also save `source` as `case.spx` and run
 `semaprax interpret case.spx --function ops.case.c0 --contract-trace`.
 
+## Text, vector and map operations
+
+[`operation_data.py`](operation_data.py) checks concrete data operations
+separately. It discovers builtin IDs in the record text, borrowed vector lookup
+and map encoders and requires a returning example for each. The module checks
+both integer and UTF-8 map keys. It binds the interpreter trace to the same
+source, revision and function used to generate solver inputs.
+
+```sh
+"$PYTHON" -B scripts/graph_review/operation_data.py --inventory
+"$PYTHON" -B scripts/graph_review/operation_data.py --compiler "$SPX" --native "$CLANG" --wasm "$NODE"
+"$PYTHON" -B scripts/graph_review/operation_data.py --compiler "$SPX" --only split-byte
+```
+
+The observation is a signed integer or a predicate encoded as 0 or 1. Cases
+include empty inputs, an embedded zero, combining marks, four-byte characters,
+overlapping search, skipped reads, duplicate inserts and exhausted capacity.
+Each failing case has a body fault. For text operations the encoder supplies
+the ordered guards and adapter codes. For collections the checker maps safety
+conditions to the corresponding vector or map operation's status. It compares
+the selected domain and code with the interpreter. This cannot tell apart two
+sites that would select identical statuses.
+
+The `rows` output identifies each case by name. An inconclusive or disagreeing
+row includes a standalone source example. Use its name with `--only` to
+regenerate the example from the checked-in table. A report cannot inject source
+into replay. Native and Wasm each exercise a successful representative of
+each family. Optional host paths must point to trusted executables.
+
 ## Limits
 
-- Text, list, map, record, variant, float, fold and induction encoders are
-  excluded. Empty data, UTF-8 boundaries and out-of-range access belong to
-  those encoders and are **not** checked here.
+- The scalar inventory and data inventory cover different parts of the
+  encoders. Data rows cover builtin IDs for the listed types and handpicked
+  boundary values. They do not enumerate every expression or minimize new
+  counterexamples. Other record operations, quantified lists, variants,
+  floats, folds and induction need separate coverage.
 - Encoders are found by naming and import convention. One that follows neither
   is not detected.
 - Operators are read from comparisons and dispatch tables on the encoder's
@@ -118,6 +149,7 @@ You can also save `source` as `case.spx` and run
 
 ```sh
 "$PYTHON" -B scripts/graph_review/test_operation_coverage.py
+"$PYTHON" -B scripts/graph_review/test_operation_data.py
 ```
 
 Without `SPX` this runs the offline controls: a missing row, a stale row, a new

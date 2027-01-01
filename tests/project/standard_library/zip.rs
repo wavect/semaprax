@@ -1,5 +1,7 @@
-//! Bounded ZIP reading over supplied bytes (#3924). Every archive is built in
-//! memory; expected digests come from the original content, not from a decoder.
+//! Bounded ZIP reading over supplied bytes (#3924) and deterministic stored
+//! exports. Every archive is built in memory; expected digests come from the
+//! original content, not from a decoder, and expected exports from a literal
+//! that Python's `zipfile` reads and reproduces.
 use super::{
     compile_c, interpreter_i64, packages, run_and_capture_i64, run_examples_and_conformance,
     temporary, wasm_host,
@@ -179,8 +181,12 @@ fn literal(bytes: &[u8]) -> String {
 fn consumer(cases: &[Case]) -> String {
     let mut source = r#"module consumer.app;
 use type @id("std.zip.content") from std.zip as Content;
+use type @id("std.zip.draft") from std.zip as Draft;
+use function @id("std.zip.add-entry") from std.zip as add_entry;
 use function @id("std.zip.find") from std.zip as find;
+use function @id("std.zip.finish") from std.zip as finish;
 use function @id("std.zip.inspect") from std.zip as inspect;
+use function @id("std.zip.new-draft") from std.zip as new_draft;
 use function @id("std.zip.read") from std.zip as read;
 
 @id("consumer.digest")
@@ -202,6 +208,28 @@ fn digest(view: borrow Slice<u8>) -> i64
 fn measure(content: borrow Content) -> i64
 {
     match borrow content { Content { data, fault } => if fault == 0usize { digest(bytes_as_slice(data)) } else { 0 - i64_from_usize(fault) }, }
+}
+
+@id("consumer.difference")
+fn difference(actual: borrow Slice<u8>, expected: borrow Slice<u8>) -> i64
+{
+    let length = byte_len(actual);
+    let mut index = 0usize;
+    let mut same = length == byte_len(expected);
+    while index < length && same {
+        let left = match byte_get(actual, index) { Option::Some { value } => i64_from_u8(value), Option::None {} => -1, };
+        let right = match byte_get(expected, index) { Option::Some { value } => i64_from_u8(value), Option::None {} => -2, };
+        same = left == right;
+        index = index + 1usize;
+        0
+    }
+    if same { 0 } else { 1 + i64_from_usize(index) }
+}
+
+@id("consumer.agreement")
+fn agreement(content: borrow Content, expected: borrow Slice<u8>) -> i64
+{
+    match borrow content { Content { data, fault } => if fault == 0usize { difference(bytes_as_slice(data), expected) } else { if byte_len(bytes_as_slice(data)) == 0usize { 0 - i64_from_usize(fault) } else { -100 } }, }
 }
 "#
     .to_owned();
@@ -541,6 +569,241 @@ fn hostile_content_and_decoded_limits_publish_nothing() {
             // byte before the output.
             reading("distance before output", raw(&[3, 2, 0], 3), 0, -6),
             reading("no such entry", archive(&[text]).bytes, 1, -8),
+        ],
+        false,
+    );
+}
+
+type Named<'a> = (&'a [u8], &'a [u8]);
+
+/// A checked export whose value is 0 when it equals `expected` byte for byte,
+/// or the negated fault of a refusal that published no bytes.
+fn export_case(
+    label: &'static str,
+    (entry_limit, output_limit): (usize, usize),
+    items: &[Named],
+    expected: Result<Vec<u8>, i64>,
+) -> Case {
+    let mut expression =
+        format!("{{ let draft_0 = new_draft({entry_limit}usize, {output_limit}usize); ");
+    for (index, (name, data)) in items.iter().enumerate() {
+        for (kind, bytes) in [("name", name), ("data", data)] {
+            expression.push_str(&if bytes.is_empty() {
+                format!("let {kind}_view_{index} = byte_range(view, 0usize, 0usize); ")
+            } else {
+                let array = literal(bytes);
+                format!("let {kind}_{index} = {array}; let {kind}_view_{index} = array_as_slice({kind}_{index}); ")
+            });
+        }
+        expression.push_str(&format!(
+            "let draft_{} = add_entry(draft_{index}, name_view_{index}, data_view_{index}); ",
+            index + 1
+        ));
+    }
+    expression.push_str(&format!(
+        "let content = finish(draft_{}); agreement(content, view) }}",
+        items.len()
+    ));
+    let (bytes, expected) = match expected {
+        Ok(bytes) => (bytes, 0),
+        Err(fault) => (vec![0], -fault),
+    };
+    Case {
+        label,
+        bytes,
+        expression,
+        expected,
+    }
+}
+
+/// The export profile on top of this file's own archive layout: name order, a
+/// 1980-01-01 date, Unix as the creator and fixed modes.
+fn exported(items: &[Named]) -> Vec<u8> {
+    let mut sorted = items.to_vec();
+    sorted.sort_unstable();
+    let parts = sorted
+        .iter()
+        .map(|(name, data)| stored(std::str::from_utf8(name).unwrap(), data))
+        .collect::<Vec<_>>();
+    let mut shape = archive(&parts);
+    for &local in &shape.locals {
+        shape.bytes[local + 12] = 0x21;
+    }
+    for (&record, (name, _)) in shape.records.iter().zip(&sorted) {
+        let mode: u32 = if name.ends_with(b"/") {
+            (0o040_755 << 16) | 0x10
+        } else {
+            0o100_644 << 16
+        };
+        shape.bytes[record + 5] = 3;
+        shape.bytes[record + 14] = 0x21;
+        shape.bytes[record + 38..record + 42].copy_from_slice(&mode.to_le_bytes());
+    }
+    shape.bytes
+}
+
+/// A report, an empty file and a binary attachment with a non-ASCII path.
+fn export_items() -> [Named<'static>; 3] {
+    [
+        (b"report.txt", b"123456789"),
+        (b"empty.txt", b""),
+        ("größe.bin".as_bytes(), &[0xff; 4]),
+    ]
+}
+
+/// Written out by hand, so neither builder is its own oracle.
+fn export_fixture() -> Vec<u8> {
+    let parts: [&[u8]; 16] = [
+        b"PK\x03\x04\x14\0\0\0\0\0\0\0\x21\0",
+        b"\0\0\0\0\0\0\0\0\0\0\0\0\x09\0\0\0empty.txt",
+        b"PK\x03\x04\x14\0\0\x08\0\0\0\0\x21\0",
+        b"\xff\xff\xff\xff\x04\0\0\0\x04\0\0\0\x0b\0\0\0gr\xc3\xb6\xc3\x9fe.bin",
+        b"\xff\xff\xff\xff",
+        b"PK\x03\x04\x14\0\0\0\0\0\0\0\x21\0",
+        b"\x26\x39\xf4\xcb\x09\0\0\0\x09\0\0\0\x0a\0\0\0report.txt",
+        b"123456789",
+        b"PK\x01\x02\x14\x03\x14\0\0\0\0\0\0\0\x21\0",
+        b"\0\0\0\0\0\0\0\0\0\0\0\0\x09\0\0\0\0\0\0\0\0\0\0\0\xa4\x81\0\0\0\0empty.txt",
+        b"PK\x01\x02\x14\x03\x14\0\0\x08\0\0\0\0\x21\0",
+        b"\xff\xff\xff\xff\x04\0\0\0\x04\0\0\0\x0b\0\0\0\0\0\0\0\0\0\0\0\xa4\x81\x27\0\0\0gr\xc3\xb6\xc3\x9fe.bin",
+        b"PK\x01\x02\x14\x03\x14\0\0\0\0\0\0\0\x21\0",
+        b"\x26\x39\xf4\xcb\x09\0\0\0\x09\0\0\0\x0a\0\0\0\0\0\0\0\0\0\0\0\xa4\x81\x54\0\0\0report.txt",
+        b"PK\x05\x06\0\0\0\0\x03\0\x03\0",
+        b"\xa8\0\0\0\x85\0\0\0\0\0",
+    ];
+    parts.concat()
+}
+
+#[test]
+fn export_fixture_matches_python_zipfile() {
+    let fixture = export_fixture();
+    assert_eq!(exported(&export_items()), fixture);
+    // 13 content bytes; the rest is 22, and 76 and two names for each entry.
+    assert_eq!(fixture.len() - 13, 22 + 3 * 76 + 2 * (9 + 11 + 10));
+    let script = r#"
+import io, sys, zipfile
+raw = bytes.fromhex(sys.argv[1])
+expected = [("empty.txt", b""), ("gr\u00f6\u00dfe.bin", b"\xff" * 4), ("report.txt", b"123456789")]
+def check(condition, label):
+    if not condition:
+        sys.exit("zipfile disagrees: " + label)
+with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+    check(archive.testzip() is None, "CRC")
+    check([(item.filename, archive.read(item)) for item in archive.infolist()] == expected, "entries")
+    for item in archive.infolist():
+        check(item.date_time == (1980, 1, 1, 0, 0, 0), "date")
+        check(item.compress_type == zipfile.ZIP_STORED, "method")
+        check(item.external_attr >> 16 == 0o100644, "mode")
+rebuilt = io.BytesIO()
+with zipfile.ZipFile(rebuilt, "w") as archive:
+    for name, data in expected:
+        item = zipfile.ZipInfo(name)
+        item.create_system = 3
+        item.external_attr = 0o100644 << 16
+        archive.writestr(item, data)
+check(rebuilt.getvalue() == raw, "rebuilt bytes")
+"#;
+    let hex = fixture
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    let output = Command::new("python3")
+        .args(["-I", "-c", script, &hex])
+        .output()
+        .expect("python3 runs the independent ZIP oracle");
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+/// The fixture at its exact budget in two insertion orders, then read back by
+/// `std.zip`, and an archive whose order depends on complete names.
+fn export_cases() -> Vec<Case> {
+    let fixture = export_fixture();
+    let items = export_items();
+    let mut reversed = items;
+    reversed.reverse();
+    let exact = (items.len(), fixture.len());
+    let binary = (0..=255).collect::<Vec<u8>>();
+    let tree: [Named; 4] = [
+        (b"a/b", &binary),
+        (b"a/", b""),
+        (b"B", b"upper"),
+        (b"a-b", b"dash"),
+    ];
+    let nested = exported(&tree);
+    vec![
+        export_case("export", exact, &items, Ok(fixture.clone())),
+        export_case("reversed export", exact, &reversed, Ok(fixture.clone())),
+        inspected("export inspection", fixture.clone(), 0),
+        reading("exported empty file", fixture.clone(), 0, digest(b"")),
+        reading(
+            "exported attachment",
+            fixture.clone(),
+            1,
+            digest(&[0xff; 4]),
+        ),
+        reading("exported report", fixture, 2, digest(b"123456789")),
+        export_case("directories", (256, 131_072), &tree, Ok(nested.clone())),
+        reading("nested attachment", nested, 3, digest(&binary)),
+        export_case("no entries", (0, 22), &[], Ok(exported(&[]))),
+    ]
+}
+
+#[test]
+fn exports_are_byte_identical_on_every_engine() {
+    run_everywhere("zip-export", export_cases(), false);
+}
+
+#[test]
+#[ignore = "prints export timing and peak memory; run after the correctness gates"]
+fn export_measurement() {
+    run_everywhere("zip-export-measured", export_cases(), true);
+}
+
+// One execution path admits 2 MiB of owned bytes and an export counts as
+// 262,144, so each refusal program holds at most seven exports.
+#[test]
+fn export_budgets_are_refused_without_output() {
+    let items = export_items();
+    let refused =
+        |label, limits, items: &[Named], fault| export_case(label, limits, items, Err(fault));
+    let long = [b'a'; 256];
+    run_everywhere(
+        "zip-export-budgets",
+        vec![
+            refused("one byte short", (3, 322), &items, 2),
+            refused("one entry short", (2, 4096), &items, 2),
+            refused("long name", (1, 4096), &[(&long, b"")], 2),
+            refused("entry limit above 256", (257, 4096), &[], 2),
+            refused("output limit above 131072", (1, 131_073), &[], 2),
+            refused("output limit below 22", (1, 21), &[], 2),
+            refused(
+                "the first refusal sticks",
+                (1, 4096),
+                &[(b"../a", b""), (b"b", b""), (b"c", b"")],
+                5,
+            ),
+        ],
+        false,
+    );
+}
+
+#[test]
+fn export_names_are_refused_without_output() {
+    let refused = |label, items: &[Named], fault| export_case(label, (4, 4096), items, Err(fault));
+    run_everywhere(
+        "zip-export-names",
+        vec![
+            refused("duplicate", &[(b"a", b"1"), (b"a", b"2")], 4),
+            refused("file and directory", &[(b"a", b"1"), (b"a/", b"")], 4),
+            refused("parent segment", &[(b"x/../a", b"1")], 5),
+            refused("backslash", &[(b"x\\a", b"1")], 5),
+            refused("truncated UTF-8", &[(b"\xc3", b"1")], 5),
+            refused("empty name", &[(b"", b"1")], 5),
+            refused("directory with content", &[(b"a/", b"1")], 5),
         ],
         false,
     );

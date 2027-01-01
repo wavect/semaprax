@@ -1,12 +1,15 @@
-# Bounded ZIP entry reading
+# Bounded ZIP reading and export
 
-Status: Partial alloc-tier package, source implementation for
-[#3924](https://github.com/wavect/semaprax/issues/3924). Its focused tests passed
-locally on the interpreter, native C11 and Core Wasm.
+This Partial alloc-tier package passed focused local checks for
+[reading](https://github.com/wavect/semaprax/issues/3924) and
+[stored export](https://github.com/wavect/semaprax/issues/4065)
+on the interpreter, native C11 and Core Wasm. Python's `zipfile` reproduced
+the 323-byte export fixture byte for byte.
 
-`std.zip` lists an archive and decodes one selected entry from a
-`borrow Slice<u8>` the caller supplies. It is ordinary checked source with no
-effects: it opens no path and writes no entry name anywhere.
+`std.zip` lists an archive, decodes one selected entry from a
+`borrow Slice<u8>` the caller supplies, and builds a new archive from supplied
+names and bytes. It is ordinary checked source with no effects. It opens no path
+and creates no file. Saving or sending an export is a separate step.
 
 Use it from an `owned-data-api.v1` project with `std.zip = "^0.1.0"` in
 `[dependencies]`. [examples.spx](src/examples.spx) is a complete caller.
@@ -19,9 +22,44 @@ Use it from an `owned-data-api.v1` project with `std.zip = "^0.1.0"` in
 | `find(archive, name)` | `i64` index of the exact name bytes, or the negated fault code |
 | `read(archive, index)` | `Content { data, fault }`: exactly the decoded bytes, or empty data and a fault |
 | `crc32(bytes)` | `usize` CRC-32 |
+| `new_draft(entry_limit, output_limit)` | `Draft` that admits at most that many entries and archive bytes |
+| `add_entry(draft, name, content)` | The `Draft` with a copy of one entry |
+| `finish(draft)` | `Content { data, fault }`: exactly the archive bytes, or empty data and the first fault |
 
 The name of an entry is
 `byte_range(archive, item.name_start, item.name_start + item.name_length)`.
+
+## Export
+
+```text
+let blank = new_draft(8usize, 4096usize);
+let first = add_entry(blank, report_name, report);
+let second = add_entry(first, image_name, image);
+let archive = finish(second);
+```
+
+Names and contents are `borrow Slice<u8>`. Import the `Draft` type
+(`std.zip.draft`) with the functions and treat its fields as opaque. The first
+refusal sticks. Later `add_entry` calls change nothing, and `finish` returns its
+fault with no bytes.
+
+The same set of names and contents gives the same bytes in any insertion order.
+
+| Subject | Value |
+| --- | --- |
+| Order | Unsigned byte order of complete names, for local and central records |
+| Method | Stored, version 2.0, sizes and CRC in both headers, no data descriptor |
+| Name encoding | UTF-8. Flag bit 11 is set only for a name that is not ASCII |
+| Timestamp | 1980-01-01 00:00:00 |
+| Permissions | Made by Unix. Regular file 0644, directory 0755 with the DOS directory bit |
+| Extra fields, comments | None |
+
+An archive takes 22 bytes, plus 76 bytes, two copies of the name and the content
+for each entry. `output_limit` covers all of it, so a limit one byte below that
+sum is refused.
+
+A name ending in one slash is a directory and takes no content. Names follow the
+rules below, and `inspect` admits every archive that `finish` publishes.
 
 ## Faults
 
@@ -39,6 +77,9 @@ The name of an entry is
 A directory fault (1 to 5) refuses the whole archive. An entry above a size
 limit stays listed and only its `read` gives 2.
 
+`finish` reports only 2, 4 and 5. Fault 5 includes an empty name and a directory
+name with content.
+
 ## Limits
 
 | Subject | Limit |
@@ -50,6 +91,10 @@ limit stays listed and only its `read` gives 2.
 | Decoded entry | 65,536 bytes |
 | Name comparison | 2,097,152 units: one per pair, plus the name length when lengths match |
 | Decoding | 2,097,152 units: 1,024 per block, 5,088 reserved per dynamic header, 16 per data or distance symbol, one per declared output byte |
+| Exported archive | `output_limit`, from 22 to 131,072 bytes |
+| Exported entries | `entry_limit`, from 0 to 256 |
+| Exported content | 65,536 bytes for each entry, so that `read` can decode it |
+| Export name comparison | 2,097,152 units: one per pair, plus its shorter name. 256 names of up to 63 bytes always fit |
 
 Sizes are checked before the output is allocated. `read` allocates the declared
 size and, for deflate, 1,056 bytes of tables. Each write is checked against the
@@ -74,8 +119,26 @@ Unicode are distinct names.
   which leaves about ten reads per path.
 - The interpreter's default budget of 1,000,000 steps suits small entries.
   Raise `--max-steps` for larger ones.
-- Writing archives, streaming input and other compression methods are outside
+- An export counts as two allocations and 262,144 bytes, whatever its limits.
+  One execution path admits 2,097,152 bytes, so at most eight exports. Only
+  `new_draft` and `finish` allocate.
+- Exports are not compressed. A file `a` beside an entry `a/b` is not refused,
+  nor are names that collide only on a case-insensitive file system.
+- Streaming input, streaming output and other compression methods are outside
   this package.
+
+## Export checks
+
+`standard_library::zip::exports_are_byte_identical_on_every_engine` compares
+checked exports with a literal archive on the interpreter, native C11 and Core
+Wasm, then reads them with `std.zip`. That archive holds a report, an empty file
+and a binary attachment with a non-ASCII path: 13 content bytes in 323.
+`export_fixture_matches_python_zipfile` needs `python3`. Its standard `zipfile`
+reads the same literal and must write identical bytes from the same entries. The
+ignored `export_measurement` prints timing and native peak memory.
+
+The tests do not reach the largest output, content, entry count or comparison
+work.
 
 ## Local measurement
 

@@ -120,6 +120,7 @@ EXCLUDED = {
     ),
     **dict.fromkeys(("periodic", "smt_compare"), _COMPARISON),
     "operation_coverage": "this differential checker",
+    "operation_data": "differential checks for text, vector and map terms",
 }
 
 

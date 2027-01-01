@@ -62,6 +62,14 @@ with an explicit identity. Inspect its concrete types with
 
 ## Integer ranges and list pipelines
 
+`std.list.fold_until` consumes a `Vec<i64>` and returns `FoldStopResult`,
+whose `total` is the updated accumulator and whose `stopped` distinguishes a
+predicate stop from exhaustion, including empty input. Each element is passed
+in order to `step`; `stop` then receives the updated accumulator. A true
+predicate stops before the next element. The vector remainder is settled
+before the result is published. Both callbacks are pure scalar function values;
+the operation currently accepts `i64` elements and accumulators only.
+
 Add `std.list = "^0.1.0"` under `[dependencies]` and omit the package
 profile. The [example consumer](../benchmarks/cross-language-v1/ailang/pipeline/bundled/src/app.spx)
 imports the four functions by stable ID. The [joined program](PROJECT-PROGRAM-V1.md)
@@ -337,9 +345,11 @@ labeled-corpus measurement.
 `std.zip` is a Partial alloc package written in SEMAPRAX. Its focused
 execution checks passed locally on all three engines. `inspect`, `entry_count`, `entry_at` and `find` list an
 archive held in a `borrow Slice<u8>`, and `read` decodes one stored or deflated
-entry into an owned `Content`. It has no effects and no path access. Fixed limits
-cover the archive, entries, names, compressed and decoded bytes, and work;
-malformed, unsupported, ambiguous and corrupt input gives a stable fault code and
+entry into an owned `Content`. To export stored entries, use `new_draft`,
+`add_entry` and `finish`. Output is ordered by name bytes and limited to
+256 entries and 131072 bytes. No operation has effects or path access. Fixed limits
+cover the archive, entries, names, compressed and decoded bytes, and work.
+Malformed, unsupported, ambiguous and corrupt input gives a stable fault code and
 no bytes. Consume it through `[dependencies] std.zip = "^0.1.0"` with the
 `owned-data-api.v1` profile. The [package guide](../std/zip/README.md) owns the
 limits and fault codes.
@@ -509,7 +519,7 @@ lanes in [Architecture](ARCHITECTURE.md#compiler-and-execution-lanes).
 | `std.tar` | Bounded tar.gz inspection and GZIP round trips | Partial. Local interpreter, native and Wasm checks cover one GZIP member, and ustar or GNU-magic files and directories from supplied bytes. Pax, GNU long names, links, multi-member GZIP, streaming, size-reducing compression and TAR writing are Missing. [Package guide](../std/tar/README.md) |
 | `std.xml` | Bounded XML parsing and namespace-aware lookup | Partial. The focused local checks cover validation, traversal and decoding of one supplied UTF-8 document with fixed ceilings and stable fault codes. The chunk cursor distinguishes an intentional stop from a completed validation. DTDs are refused. Other encodings, stream handles, XPath, schemas and writing are Missing. [Package guide](../std/xml/README.md) |
 | `std.yaml` | Bounded YAML configuration reading and writing | Partial. Local interpreter, native and Wasm checks cover a block-style YAML 1.2 subset with source offsets for faults, core schema scalar types with exact number text, single-scalar replacement and one canonical encoding. Folded blocks, scalars over several lines, filled flow mappings, tags, aliases, merge keys, several documents and a document builder are Missing. [Package guide](../std/yaml/README.md) |
-| `std.zip` | Bounded archive listing and entry decoding | Partial. The focused local checks cover listing and stored/deflate decoding of one entry from supplied bytes, with fixed limits and stable fault codes. ZIP64, encryption, archive comments, streaming and writing are Missing. [Package guide](../std/zip/README.md) |
+| `std.zip` | Bounded archive listing, decoding and stored export | Partial. The focused local checks cover listing and stored/deflate decoding of one entry from supplied bytes, with fixed limits and stable fault codes. The same engines produce identical stored exports. ZIP64, encryption, archive comments, streaming and compressed writing are Missing. [Package guide](../std/zip/README.md) |
 | `std.regex` | Bounded regular expressions | Partial. [Dialect and limits](../std/regex/README.md) cover UTF-8 search, extraction, replacement and splitting. |
 | `std.sync` | Mutexes, read/write locks, atomics, and synchronization contracts | Missing |
 | `std.task` | Structured tasks, cancellation, scheduling, and channels | Missing; [Scoped Task Model v1](SCOPED-TASKS-V1.md) is the design. `std.async` holds the pure bounded-readiness-loop helpers (timeout clamping, exponential backoff, retry policy, round-robin handle selection, stream-end detection) for `net_wait`-driven loops |

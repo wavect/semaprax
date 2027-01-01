@@ -1,7 +1,7 @@
 module std.zip;
 
-// Bounded ZIP reading over bytes the caller supplies. Nothing here opens a path
-// or writes an entry name anywhere. Fault codes: 0 none, 1 malformed record,
+// Bounded ZIP reading and stored ZIP writing over bytes the caller supplies.
+// Nothing here opens a path or creates a file. Fault codes: 0 none, 1 malformed record,
 // 2 limit exceeded, 3 unsupported format, 4 ambiguous name, 5 refused name,
 // 6 malformed compressed data, 7 CRC mismatch, 8 no such entry.
 // The metadata of one entry. Offsets are into the archive view. `fault` is zero
@@ -43,6 +43,19 @@ record Buffer {
     @id("std.zip.internal.buffer.data")
     data: Bytes,
     @id("std.zip.internal.buffer.position")
+    position: usize,
+}
+
+// An archive under construction. Treat both fields as opaque. `data` opens with
+// a 16-byte header: entry count at 0, entry limit at 2, comparison work at 4,
+// final archive size at 8 and the rank of the newest entry at 12. Each staged
+// entry follows as rank, name length, content size, CRC, name and content.
+// `position` is the staged length or, from 16777216, a fault code.
+@id("std.zip.draft")
+record Draft {
+    @id("std.zip.draft.data")
+    data: Bytes,
+    @id("std.zip.draft.position")
     position: usize,
 }
 
@@ -723,4 +736,327 @@ fn read(archive: borrow Slice<u8>, index: usize) -> Content
     let output = decode(Buffer { data: storage, position: 0usize }, source, method, i64_from_usize(size));
     let fault = if admitted { output_fault(output, size, item.crc) } else { refusal };
     settle(output, fault)
+}
+
+// Append `width` bytes, least significant first.
+@id("std.zip.internal.push")
+fn push(output: own Buffer, value: usize, width: i64) -> Buffer
+{
+    let mut next = output;
+    let mut rest = i64_from_usize(value);
+    let mut index = 0;
+    while index < width {
+        let byte = rest % 256;
+        next = emit(next, byte);
+        rest = rest / 256;
+        index = index + 1;
+        0
+    }
+    next
+}
+
+@id("std.zip.internal.store-4")
+fn store4(buffer: own Buffer, offset: i64, value: i64) -> Buffer
+{
+    let low = store2(buffer, offset, value % 65536);
+    store2(low, offset + 2, value / 65536)
+}
+
+@id("std.zip.internal.load-4")
+fn load4(buffer: borrow Buffer, offset: i64) -> i64
+{
+    match borrow buffer { Buffer { data, position } => i64_from_usize(word(bytes_as_slice(data), usize_from_i64(offset), 4usize)), }
+}
+
+// The name length without one directory slash, as `inspect` compares names.
+@id("std.zip.internal.bare-length")
+fn bare_length(view: borrow Slice<u8>, start: usize, length: usize) -> usize
+    requires length > 0usize
+{
+    if word(view, start + length - 1usize, 1usize) == 47usize { length - 1usize } else { length }
+}
+
+// One unit plus the shorter name. This is symmetric, so the total does not
+// depend on insertion order, and never less than what `inspect` spends.
+@id("std.zip.internal.pair-cost")
+fn pair_cost(state: borrow Slice<u8>, at: usize, name: borrow Slice<u8>) -> i64
+{
+    let left = bare_length(state, at + 12usize, word(state, at + 2usize, 2usize));
+    let right = bare_length(name, 0usize, byte_len(name));
+    let shorter = if left < right { left } else { right };
+    i64_from_usize(shorter) + 1
+}
+
+// The staged name against `name` in unsigned byte order: -1, 1, or 0 when both
+// name one thing.
+@id("std.zip.internal.name-order")
+fn name_order(state: borrow Slice<u8>, at: usize, name: borrow Slice<u8>) -> i64
+{
+    let left = word(state, at + 2usize, 2usize);
+    let right = byte_len(name);
+    let common = if left < right { left } else { right };
+    let mut index = 0usize;
+    let mut order = 0;
+    while index < common && order == 0 {
+        let first = word(state, at + 12usize + index, 1usize);
+        let second = word(name, index, 1usize);
+        order = if first < second { -1 } else { if first > second { 1 } else { 0 } };
+        index = index + 1usize;
+        0
+    }
+    let longer_name = left + 1usize == right && word(name, left, 1usize) == 47usize;
+    let longer_staged = right + 1usize == left && word(state, at + 12usize + right, 1usize) == 47usize;
+    if order != 0 || left == right || longer_name || longer_staged { order } else { if left < right { -1 } else { 1 } }
+}
+
+@id("std.zip.internal.staged-cost")
+fn staged_cost(buffer: borrow Buffer, at: i64, name: borrow Slice<u8>) -> i64
+{
+    match borrow buffer { Buffer { data, position } => pair_cost(bytes_as_slice(data), usize_from_i64(at), name), }
+}
+
+@id("std.zip.internal.staged-order")
+fn staged_order(buffer: borrow Buffer, at: i64, name: borrow Slice<u8>) -> i64
+{
+    match borrow buffer { Buffer { data, position } => name_order(bytes_as_slice(data), usize_from_i64(at), name), }
+}
+
+// An archive spends 76 bytes and two names beyond the content of an entry.
+@id("std.zip.internal.entry-fault")
+fn entry_fault(state: borrow Slice<u8>, position: usize, name: borrow Slice<u8>, content: borrow Slice<u8>) -> usize
+{
+    let length = byte_len(name);
+    let size = byte_len(content);
+    let mut fault = if position >= 16777216usize { position - 16777216usize } else { 0usize };
+    if fault == 0usize && (word(state, 0usize, 2usize) >= word(state, 2usize, 2usize) || length > 255usize || size > 65536usize) { fault = 2usize; }
+    if fault == 0usize && (length == 0usize || !name_admitted(name, 0usize, length, true)) { fault = 5usize; }
+    if fault == 0usize && size > 0usize && word(name, length - 1usize, 1usize) == 47usize { fault = 5usize; }
+    if fault == 0usize && word(state, 8usize, 4usize) + 76usize + length * 2usize + size > byte_len(state) { fault = 2usize; }
+    fault
+}
+
+@id("std.zip.internal.admission")
+fn admission(buffer: borrow Buffer, name: borrow Slice<u8>, content: borrow Slice<u8>) -> usize
+{
+    match borrow buffer { Buffer { data, position } => entry_fault(bytes_as_slice(data), position, name, content), }
+}
+
+// Compare the new name with every staged one, raising the rank of each that
+// sorts after it. The work is charged before a comparison runs.
+@id("std.zip.internal.rank-entry")
+fn rank_entry(buffer: own Buffer, name: borrow Slice<u8>) -> Buffer
+{
+    let used = i64_from_usize(position_of(buffer));
+    let mut next = buffer;
+    let mut at = 16;
+    let mut rank = 0;
+    let mut work = load4(next, 4);
+    let mut fault = 0usize;
+    while at < used && fault == 0usize {
+        work = work + staged_cost(next, at, name);
+        let order = if work <= 2097152 { staged_order(next, at, name) } else { 0 };
+        if order == 0 { fault = if work > 2097152 { 2usize } else { 4usize }; }
+        if order < 0 { rank = rank + 1; }
+        if order > 0 { let raised = load2(next, at) + 1; next = store2(next, at, raised); }
+        at = at + 12 + load2(next, at + 2) + load4(next, at + 4);
+        0
+    }
+    let charged = store4(next, 4, work);
+    let ranked = store2(charged, 12, rank);
+    if fault == 0usize { ranked } else { mark(ranked, 16777216usize + fault) }
+}
+
+@id("std.zip.internal.write-entry")
+fn write_entry(buffer: own Buffer, name: borrow Slice<u8>, content: borrow Slice<u8>) -> Buffer
+{
+    let length = i64_from_usize(byte_len(name));
+    let size = i64_from_usize(byte_len(content));
+    let crc = crc32(content);
+    let count = load2(buffer, 0) + 1;
+    let total = load4(buffer, 8) + 76 + length * 2 + size;
+    let rank = usize_from_i64(load2(buffer, 12));
+    let counted = store2(buffer, 0, count);
+    let sized = store4(counted, 8, total);
+    let ranked = push(sized, rank, 2);
+    let named = push(ranked, byte_len(name), 2);
+    let measured = push(named, byte_len(content), 4);
+    let checked = push(measured, crc, 4);
+    let labeled = append(checked, name, 0, length);
+    append(labeled, content, 0, size)
+}
+
+@id("std.zip.internal.stage")
+fn stage(buffer: own Buffer, name: borrow Slice<u8>, content: borrow Slice<u8>) -> Buffer
+{
+    let ranked = rank_entry(buffer, name);
+    if position_of(ranked) >= 16777216usize { ranked } else { write_entry(ranked, name, content) }
+}
+
+@id("std.zip.internal.opened")
+fn opened(draft: own Draft) -> Buffer
+{
+    match own draft { Draft { data, position } => Buffer { data: data, position: position }, }
+}
+
+@id("std.zip.internal.closed")
+fn closed(buffer: own Buffer) -> Draft
+{
+    match own buffer { Buffer { data, position } => Draft { data: data, position: position }, }
+}
+
+// Start an archive of at most `entry_limit` entries and `output_limit` bytes,
+// every header included. Limits outside 0..=256 and 22..=131072 are fault 2,
+// which `finish` reports.
+@id("std.zip.new-draft")
+fn new_draft(entry_limit: usize, output_limit: usize) -> Draft
+{
+    let admitted = entry_limit <= 256usize && output_limit >= 22usize && output_limit <= 131072usize;
+    let capacity = if admitted { output_limit } else { 22usize };
+    let entries = if admitted { i64_from_usize(entry_limit) } else { 0 };
+    let storage = bytes_zeroed_bounded(capacity, 131072usize);
+    let limited = store2(Buffer { data: storage, position: 16usize }, 2, entries);
+    let sized = store4(limited, 8, 22);
+    closed(mark(sized, if admitted { 16usize } else { 16777218usize }))
+}
+
+// Copy one entry into the draft. The first refusal sticks: later calls change
+// nothing and `finish` reports it. A name ending in a slash is a directory and
+// takes no content. This function allocates nothing.
+@id("std.zip.add-entry")
+fn add_entry(draft: own Draft, name: borrow Slice<u8>, content: borrow Slice<u8>) -> Draft
+{
+    let buffer = opened(draft);
+    let fault = admission(buffer, name, content);
+    let next = if fault == 0usize { stage(buffer, name, content) } else { mark(buffer, 16777216usize + fault) };
+    closed(next)
+}
+
+// The staged entry of this rank. Each rank below the entry count occurs once.
+@id("std.zip.internal.ranked-at")
+fn ranked_at(state: borrow Slice<u8>, rank: usize) -> usize
+{
+    let end = byte_len(state);
+    let mut at = 16usize;
+    let mut found = 0usize;
+    while at < end && found == 0usize {
+        if word(state, at, 2usize) == rank { found = at; }
+        at = at + 12usize + word(state, at + 2usize, 2usize) + word(state, at + 4usize, 4usize);
+        0
+    }
+    found
+}
+
+// Bit 11 declares a UTF-8 name and is set only for a name that is not ASCII.
+@id("std.zip.internal.name-flags")
+fn name_flags(state: borrow Slice<u8>, start: usize, length: usize) -> usize
+{
+    let mut index = 0usize;
+    let mut flags = 0usize;
+    while index < length && flags == 0usize {
+        if word(state, start + index, 1usize) >= 128usize { flags = 2048usize; }
+        index = index + 1usize;
+        0
+    }
+    flags
+}
+
+// The fields both headers share: version 2.0, flags, the stored method, the
+// time 1980-01-01 00:00:00, CRC, both sizes, name length and no extra field.
+@id("std.zip.internal.push-fields")
+fn push_fields(output: own Buffer, state: borrow Slice<u8>, at: usize) -> Buffer
+{
+    let length = word(state, at + 2usize, 2usize);
+    let size = word(state, at + 4usize, 4usize);
+    let crc = word(state, at + 8usize, 4usize);
+    let flags = name_flags(state, at + 12usize, length);
+    let versioned = push(output, 20usize, 2);
+    let flagged = push(versioned, flags, 2);
+    let stored = push(flagged, 0usize, 4);
+    let dated = push(stored, 33usize, 2);
+    let checked = push(dated, crc, 4);
+    let compressed = push(checked, size, 4);
+    let measured = push(compressed, size, 4);
+    let named = push(measured, length, 2);
+    push(named, 0usize, 2)
+}
+
+@id("std.zip.internal.push-local")
+fn push_local(output: own Buffer, state: borrow Slice<u8>, at: usize) -> Buffer
+{
+    let length = word(state, at + 2usize, 2usize);
+    let size = word(state, at + 4usize, 4usize);
+    let signature = push(output, 67324752usize, 4);
+    let header = push_fields(signature, state, at);
+    append(header, state, i64_from_usize(at + 12usize), i64_from_usize(length + size))
+}
+
+// Made by version 2.0 on Unix. The external attributes are mode 0100644, or
+// 040755 and the DOS directory bit for a directory.
+@id("std.zip.internal.push-central")
+fn push_central(output: own Buffer, state: borrow Slice<u8>, at: usize, offset: usize) -> Buffer
+{
+    let length = word(state, at + 2usize, 2usize);
+    let directory = word(state, at + 11usize + length, 1usize) == 47usize;
+    let attributes = if directory { 1106051088usize } else { 2175008768usize };
+    let signature = push(output, 33639248usize, 4);
+    let creator = push(signature, 788usize, 2);
+    let header = push_fields(creator, state, at);
+    let padded = push(header, 0usize, 6);
+    let mode = push(padded, attributes, 4);
+    let located = push(mode, offset, 4);
+    append(located, state, i64_from_usize(at + 12usize), i64_from_usize(length))
+}
+
+@id("std.zip.internal.push-archive")
+fn push_archive(output: own Buffer, state: borrow Slice<u8>) -> Buffer
+{
+    let count = word(state, 0usize, 2usize);
+    let mut next = output;
+    let mut rank = 0usize;
+    while rank < count {
+        let at = ranked_at(state, rank);
+        next = push_local(next, state, at);
+        rank = rank + 1usize;
+        0
+    }
+    let directory = position_of(next);
+    let mut offset = 0usize;
+    rank = 0usize;
+    while rank < count {
+        let at = ranked_at(state, rank);
+        next = push_central(next, state, at, offset);
+        offset = offset + 30usize + word(state, at + 2usize, 2usize) + word(state, at + 4usize, 4usize);
+        rank = rank + 1usize;
+        0
+    }
+    let span = position_of(next) - directory;
+    let signature = push(next, 101010256usize, 4);
+    let disks = push(signature, 0usize, 4);
+    let local_count = push(disks, count, 2);
+    let full_count = push(local_count, count, 2);
+    let sized = push(full_count, span, 4);
+    let located = push(sized, directory, 4);
+    push(located, 0usize, 2)
+}
+
+@id("std.zip.internal.assemble")
+fn assemble(staged: own Bytes, position: usize) -> Content
+{
+    let state = bytes_as_slice(staged);
+    let admitted = position < 16777216usize;
+    let total = if admitted { word(state, 8usize, 4usize) } else { 0usize };
+    let outcome = if admitted { 0usize } else { position - 16777216usize };
+    let storage = bytes_zeroed_bounded(total, 131072usize);
+    let blank = Buffer { data: storage, position: 0usize };
+    let output = if admitted { push_archive(blank, state) } else { blank };
+    match own output { Buffer { data, position: written } => Content { data: data, fault: outcome }, }
+}
+
+// The finished archive in a fresh owner of exactly its size, with entries in
+// unsigned byte order of their names, or empty data and the first fault.
+@id("std.zip.finish")
+fn finish(draft: own Draft) -> Content
+    ensures result.fault <= 5usize
+{
+    match own draft { Draft { data, position } => assemble(data, position), }
 }

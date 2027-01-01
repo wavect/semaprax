@@ -1,3 +1,12 @@
+## Stop a fold early and export a ZIP archive
+
+- Use `std.list.fold_until` to stop after the first matching accumulator.
+  The step callback never sees the remaining elements (#4060).
+- Build [stored ZIP archives](std/zip/README.md) with deterministic entry
+  order, explicit size limits and no filesystem access (#4065).
+- Compare [concrete verifier cases](scripts/graph_review/OPERATION_COVERAGE.md)
+  for text, vectors and maps against execution (#4049).
+
 ## Search UTF-8 text and preserve Rust callback grants
 
 - [Compile a pattern once](std/regex/README.md) and reuse it for byte spans,

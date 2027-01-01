@@ -1,17 +1,44 @@
 module std.zip.examples;
 use type @id("std.zip.content") from std.zip as Content;
+use type @id("std.zip.draft") from std.zip as Draft;
+use function @id("std.zip.add-entry") from std.zip as add_entry;
 use function @id("std.zip.crc32") from std.zip as crc32;
 use function @id("std.zip.find") from std.zip as find;
+use function @id("std.zip.finish") from std.zip as finish;
+use function @id("std.zip.new-draft") from std.zip as new_draft;
 use function @id("std.zip.read") from std.zip as read;
 
-// The caller supplies the archive bytes: one stored entry `a.txt`.
+// Look one attachment up by name and check its decoded bytes.
+@id("std.zip.examples.attachment")
+fn attachment(archive: borrow Slice<u8>) -> i64
+{
+    let name_text = str"größe.bin";
+    let name = str_as_bytes(name_text);
+    let index = find(archive, name);
+    if index < 0 { 1 } else { let content = read(archive, usize_from_i64(index)); match borrow content { Content { data, fault } => if fault == 0usize && crc32(bytes_as_slice(data)) == 4294967295usize { 0 } else { 2 }, } }
+}
+
+// Export a report, an empty file and a binary attachment as one archive of at
+// most eight entries and 4,096 bytes. The caller decides where it goes.
 @id("std.zip.examples.main")
 fn main() -> i64
 {
-    let raw = [80u8, 75u8, 3u8, 4u8, 20u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 38u8, 57u8, 244u8, 203u8, 9u8, 0u8, 0u8, 0u8, 9u8, 0u8, 0u8, 0u8, 5u8, 0u8, 0u8, 0u8, 97u8, 46u8, 116u8, 120u8, 116u8, 49u8, 50u8, 51u8, 52u8, 53u8, 54u8, 55u8, 56u8, 57u8, 80u8, 75u8, 1u8, 2u8, 20u8, 0u8, 20u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 38u8, 57u8, 244u8, 203u8, 9u8, 0u8, 0u8, 0u8, 9u8, 0u8, 0u8, 0u8, 5u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 97u8, 46u8, 116u8, 120u8, 116u8, 80u8, 75u8, 5u8, 6u8, 0u8, 0u8, 0u8, 0u8, 1u8, 0u8, 1u8, 0u8, 51u8, 0u8, 0u8, 0u8, 44u8, 0u8, 0u8, 0u8, 0u8, 0u8];
-    let archive = array_as_slice(raw);
-    let name_text = str"a.txt";
-    let name = str_as_bytes(name_text);
-    let index = find(archive, name);
-    if index < 0 { 1 } else { let content = read(archive, usize_from_i64(index)); match borrow content { Content { data, fault } => if fault == 0usize && crc32(bytes_as_slice(data)) == 3421780262usize { 0 } else { 2 }, } }
+    let report_name_text = str"report.txt";
+    let report_name = str_as_bytes(report_name_text);
+    let report_text = str"123456789";
+    let report = str_as_bytes(report_text);
+    let empty_name_text = str"empty.txt";
+    let empty_name = str_as_bytes(empty_name_text);
+    let empty_text = str"";
+    let empty = str_as_bytes(empty_text);
+    let binary_name_text = str"größe.bin";
+    let binary_name = str_as_bytes(binary_name_text);
+    let raw = [255u8, 255u8, 255u8, 255u8];
+    let binary = array_as_slice(raw);
+    let blank = new_draft(8usize, 4096usize);
+    let first = add_entry(blank, report_name, report);
+    let second = add_entry(first, empty_name, empty);
+    let third = add_entry(second, binary_name, binary);
+    let archive = finish(third);
+    match borrow archive { Content { data, fault } => if fault == 0usize { attachment(bytes_as_slice(data)) } else { 3 }, }
 }

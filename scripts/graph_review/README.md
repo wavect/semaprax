@@ -62,7 +62,7 @@ domains with an optional trusted Z3 installation. Supply a baseline to check
 both the implementation and contract preservation. Reproduce failures
 through the interpreter and inspect the first affected clause.
 
-[Check scalar contract encodings against execution](OPERATION_COVERAGE.md)
+[Check scalar, text and collection contract encodings against execution](OPERATION_COVERAGE.md)
 to find operations without a concrete test row and inputs where the solver
 terms and the program differ.
 

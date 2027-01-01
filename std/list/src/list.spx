@@ -1,5 +1,13 @@
 module std.list;
 
+@id("std.list.fold-stop-result")
+record FoldStopResult {
+    @id("std.list.fold-stop-result.total")
+    total: i64,
+    @id("std.list.fold-stop-result.stopped")
+    stopped: bool,
+}
+
 @id("std.list.map")
 fn map<T>(values: own Vec<T>, callback: fn(T) -> T) -> Vec<T>
 {
@@ -41,6 +49,22 @@ fn fold<T>(values: own Vec<T>, initial: T, callback: fn(T, T) -> T) -> T
         index < length
     }
     total
+}
+
+@id("std.list.fold_until")
+fn fold_until(values: own Vec<i64>, initial: i64, step: fn(i64, i64) -> i64, stop: fn(i64) -> bool) -> FoldStopResult
+{
+    let length = vec_len<i64>(values);
+    let mut total = initial;
+    let mut index = 0usize;
+    let mut stopped = false;
+    while index < length && !stopped {
+        total = step(total, vec_get<i64>(values, index));
+        stopped = stop(total);
+        index = index + 1usize;
+        index < length && !stopped
+    }
+    FoldStopResult { total: total, stopped: stopped }
 }
 
 @id("std.list.range")

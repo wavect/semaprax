@@ -5449,6 +5449,15 @@ fn budget_reserve_is_legal(reserved_cost: usize, this_attempt_cost: usize, max_c
 
 Package `std/list`, tier `alloc`, status partial. Required project profile: `scalar`. Dependency: `std.list = "^0.1.0"`. Targets: `interpreter`, `native-c11`, `core-wasm`.
 
+### `std.list.fold-stop-result`
+
+```semaprax
+record FoldStopResult {
+    total: i64,
+    stopped: bool,
+}
+```
+
 ### `std.list.map`
 
 ```semaprax
@@ -5465,6 +5474,12 @@ fn filter<T>(values: own Vec<T>, callback: fn(T) -> bool) -> Vec<T>
 
 ```semaprax
 fn fold<T>(values: own Vec<T>, initial: T, callback: fn(T, T) -> T) -> T
+```
+
+### `std.list.fold_until`
+
+```semaprax
+fn fold_until(values: own Vec<i64>, initial: i64, step: fn(i64, i64) -> i64, stop: fn(i64) -> bool) -> FoldStopResult
 ```
 
 ### `std.list.range`
@@ -10113,8 +10128,8 @@ Package `std/zip`, tier `alloc`, status partial. Required project profile: `owne
 
 ### `std.zip.entry`
 
-Bounded ZIP reading over bytes the caller supplies. Nothing here opens a path
-or writes an entry name anywhere. Fault codes: 0 none, 1 malformed record,
+Bounded ZIP reading and stored ZIP writing over bytes the caller supplies.
+Nothing here opens a path or creates a file. Fault codes: 0 none, 1 malformed record,
 2 limit exceeded, 3 unsupported format, 4 ambiguous name, 5 refused name,
 6 malformed compressed data, 7 CRC mismatch, 8 no such entry.
 The metadata of one entry. Offsets are into the archive view. `fault` is zero
@@ -10141,6 +10156,21 @@ Decoded bytes, or an empty owner and a nonzero fault.
 record Content {
     data: Bytes,
     fault: usize,
+}
+```
+
+### `std.zip.draft`
+
+An archive under construction. Treat both fields as opaque. `data` opens with
+a 16-byte header: entry count at 0, entry limit at 2, comparison work at 4,
+final archive size at 8 and the rank of the newest entry at 12. Each staged
+entry follows as rank, name length, content size, CRC, name and content.
+`position` is the staged length or, from 16777216, a fault code.
+
+```semaprax
+record Draft {
+    data: Bytes,
+    position: usize,
 }
 ```
 
@@ -10200,4 +10230,34 @@ allocated. The CRC is checked before any byte is published.
 ```semaprax
 fn read(archive: borrow Slice<u8>, index: usize) -> Content
     ensures result.fault <= 8usize
+```
+
+### `std.zip.new-draft`
+
+Start an archive of at most `entry_limit` entries and `output_limit` bytes,
+every header included. Limits outside 0..=256 and 22..=131072 are fault 2,
+which `finish` reports.
+
+```semaprax
+fn new_draft(entry_limit: usize, output_limit: usize) -> Draft
+```
+
+### `std.zip.add-entry`
+
+Copy one entry into the draft. The first refusal sticks: later calls change
+nothing and `finish` reports it. A name ending in a slash is a directory and
+takes no content. This function allocates nothing.
+
+```semaprax
+fn add_entry(draft: own Draft, name: borrow Slice<u8>, content: borrow Slice<u8>) -> Draft
+```
+
+### `std.zip.finish`
+
+The finished archive in a fresh owner of exactly its size, with entries in
+unsigned byte order of their names, or empty data and the first fault.
+
+```semaprax
+fn finish(draft: own Draft) -> Content
+    ensures result.fault <= 5usize
 ```

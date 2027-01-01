@@ -65,7 +65,10 @@ impl<'a> FunctionRef<'a> {
             if let ExprKind::Block { statements, .. } = &node.kind {
                 for statement in statements {
                     remaining = remaining.checked_sub(1)?;
-                    if let Statement::Let { declared, value, .. } = statement {
+                    if let Statement::Let {
+                        declared, value, ..
+                    } = statement
+                    {
                         if std::ptr::eq(value, call) {
                             return declared.as_ref();
                         }

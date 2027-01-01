@@ -82,7 +82,7 @@ mod next_construct_query;
 mod npm;
 mod oci;
 mod package_inspect;
-pub use package_inspect::{inspect_packages,with_locked_package_inputs};
+pub use package_inspect::{inspect_packages, with_locked_package_inputs};
 mod prepared_interpreter;
 mod process;
 mod profile;

@@ -83,10 +83,13 @@ pub(super) fn has_owned_record_composition(
 }
 
 pub(super) fn record_expression_admitted(
-    program: &ResolvedProgram, template: &ResolvedFunctionTemplate, path: &str,
+    program: &ResolvedProgram,
+    template: &ResolvedFunctionTemplate,
+    path: &str,
 ) -> bool {
     has_owned_record_composition(program, template)
-        || (path == "body.tail" && super::super::copy_record_collection::match_profile(&program.declarations, template))
+        || (path == "body.tail"
+            && super::super::copy_record_collection::match_profile(&program.declarations, template))
 }
 
 pub(super) fn is_owned_record_expression(expression: &ResolvedExpr) -> bool {
@@ -959,7 +962,11 @@ impl HirValidator<'_> {
             };
             if let [field] = fields.as_slice() {
                 self.validate_template_expr(
-                    template, execution, &field.value, values, "body.tail.field.0.value",
+                    template,
+                    execution,
+                    &field.value,
+                    values,
+                    "body.tail.field.0.value",
                 )?;
             }
             return Ok(());

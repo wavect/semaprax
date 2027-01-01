@@ -10,8 +10,8 @@
 //! comments that describe each declaration.
 
 pub mod contracts;
-pub mod interface;
 mod effect_instances;
+pub mod interface;
 pub mod lookup;
 pub mod overview;
 pub mod project;

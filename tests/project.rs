@@ -117,8 +117,6 @@ mod dependency_cooldown_v1;
 mod dependency_fixture;
 #[path = "project/dependency_resolution_v1.rs"]
 mod dependency_resolution_v1;
-#[path = "project/package_inspect.rs"]
-mod package_inspect;
 #[path = "project/developer_loop.rs"]
 mod developer_loop;
 #[path = "project/draft_expression_catalog.rs"]
@@ -149,6 +147,8 @@ mod joined_instances;
 mod language_command_native;
 #[path = "project/line_command_native.rs"]
 mod line_command_native;
+#[path = "project/package_inspect.rs"]
+mod package_inspect;
 
 // Installed proof caches bind the running executable. Keep these Project
 // fixtures out of the workspace harness, whose embedded source inventories

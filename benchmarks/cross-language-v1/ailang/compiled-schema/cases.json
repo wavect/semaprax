@@ -1,0 +1,19 @@
+{
+  "schema": "{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100},\"name\":{\"type\":\"string\",\"minLength\":2,\"maxLength\":5},\"tags\":{\"type\":\"array\",\"items\":{\"enum\":[\"a\",\"b\"]},\"minItems\":1,\"maxItems\":2},\"mode\":{\"const\":\"on\"}},\"required\":[\"id\",\"name\"],\"additionalProperties\":false}",
+  "cases": [
+    {"document": "{\"id\":1,\"name\":\"ab\"}", "expected": "valid"},
+    {"document": "{\"id\":100,\"name\":\"héllo\",\"tags\":[\"a\",\"b\"],\"mode\":\"on\"}", "expected": "valid"},
+    {"document": "{\"id\":0,\"name\":\"ab\"}", "expected": "invalid minimum /id"},
+    {"document": "{\"id\":101,\"name\":\"ab\"}", "expected": "invalid maximum /id"},
+    {"document": "{\"id\":1.5,\"name\":\"ab\"}", "expected": "invalid type /id"},
+    {"document": "{\"id\":1,\"name\":\"é\"}", "expected": "invalid minLength /name"},
+    {"document": "{\"id\":1,\"name\":\"abcdef\"}", "expected": "invalid maxLength /name"},
+    {"document": "{\"id\":1}", "expected": "invalid required  name"},
+    {"document": "{\"id\":1,\"name\":\"ab\",\"tags\":[]}", "expected": "invalid minItems /tags"},
+    {"document": "{\"id\":1,\"name\":\"ab\",\"tags\":[\"a\",\"b\",\"a\"]}", "expected": "invalid maxItems /tags"},
+    {"document": "{\"id\":1,\"name\":\"ab\",\"tags\":[\"a\",\"c\"]}", "expected": "invalid enum /tags/1"},
+    {"document": "{\"id\":1,\"name\":\"ab\",\"mode\":\"off\"}", "expected": "invalid const /mode"},
+    {"document": "{\"id\":1,\"name\":\"ab\",\"x/y~z\":0}", "expected": "invalid additionalProperties /x~1y~0z"},
+    {"document": "[]", "expected": "invalid type "}
+  ]
+}

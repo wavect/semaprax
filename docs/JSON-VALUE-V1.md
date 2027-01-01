@@ -109,4 +109,7 @@ long string. The selected bytes still form an owned result. An engine can
 validate the whole view on each projection. This does not enlarge the
 byte-slice, host-input or execution limits.
 
+To check values against a JSON schema inside a program, use the source library
+[compiled.spx](../scripts/json_schema/COMPILED.md). It reads the two fields of `Json`.
+
 The gate is `language::printing_web::json_values`.

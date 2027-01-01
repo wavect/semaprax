@@ -1105,6 +1105,8 @@ mod clash;
 mod class_members;
 #[path = "printing_web/classes.rs"]
 mod classes;
+#[path = "printing_web/compiled_schema.rs"]
+mod compiled_schema;
 #[path = "printing_web/everyday.rs"]
 mod everyday;
 #[path = "printing_web/everyday_classes.rs"]

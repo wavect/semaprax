@@ -1,0 +1,25 @@
+module collection;
+
+@id("collection.map")
+fn measure(input: own Bytes) -> i64
+{
+    let view = bytes_as_slice(input);
+    byte_len(view)
+}
+
+@id("collection.fold")
+fn combine(acc: i64, item: i64) -> i64
+{
+    acc * 10 + item
+}
+
+@id("collection.main")
+fn main() -> i64
+{
+    let first = bytes_zeroed(4);
+    let second = bytes_zeroed(2);
+    let first_item = measure(first);
+    let second_item = measure(second);
+    let acc = combine(0, first_item);
+    combine(acc, second_item)
+}

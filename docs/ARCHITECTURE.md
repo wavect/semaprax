@@ -3371,6 +3371,12 @@ orders observer delivery. Its `stages.rs` authenticates a closed chain
 before any dispatch. Its `queue.rs` owns admission, transfer, wakeup,
 fair selection and cancellation of queued messages.
 
+[Ordered collections](ORDERED-COLLECTIONS-V1.md) in
+`src/structured_tasks/collection.rs` use the same checked invocation path
+as pipeline stages in `src/structured_tasks/checked.rs`. The collection
+engine assigns whole owners to scoped workers, selects failures by input
+index and publishes a complete ordered vector. Reduction stays sequential.
+
 For HTTPS, a provider moves into one lexical task,
 settles exactly once on every exit path, and publishes a typed result only
 after settlement. Pre-start cancellation prevents transport; started blocking

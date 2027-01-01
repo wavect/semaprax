@@ -1171,6 +1171,8 @@ mod refinements;
 mod remainders;
 #[path = "printing_web/row_vectors.rs"]
 mod row_vectors;
+#[path = "printing_web/collection.rs"]
+mod collection;
 #[path = "printing_web/pipeline.rs"]
 mod pipeline;
 #[path = "printing_web/native_task_graph.rs"]

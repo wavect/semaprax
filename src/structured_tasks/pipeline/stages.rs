@@ -6,7 +6,7 @@
 //! runs the wrapper itself. Every stage is an interpreter call of its checked
 //! function, including that function's contracts and cleanup.
 
-use std::panic::{catch_unwind, AssertUnwindSafe};
+use super::super::checked;
 
 use super::Failure;
 use crate::ast::Span;
@@ -16,8 +16,7 @@ use crate::hir::{
     ResolvedFunction, ResolvedProgram, ResolvedStatement, ResolvedType, ValueId,
 };
 use crate::interpreter::retained_call::{
-    evaluate_retained_call, prepare_retained_call, PreparedRetainedCall, RetainedCallOutcome,
-    RetainedValue,
+    prepare_retained_call, PreparedRetainedCall, RetainedValue,
 };
 
 const SHAPE_HELP: &str = "write `fn process(input: own Bytes) -> i64 { tasks { let a = produce(input); let b = transform(a); let c = consume(b); join c } }` with an explicit `@id` and no contracts or effects";
@@ -91,18 +90,7 @@ impl<'a> Stages<'a> {
         max_steps: usize,
     ) -> Result<RetainedValue, Failure> {
         let arguments = [RetainedValue::Bytes(input)];
-        let evaluation = catch_unwind(AssertUnwindSafe(|| {
-            evaluate_retained_call(self.program, prepared, &arguments, max_steps)
-        }))
-        .map_err(|_| Failure::Panicked)?
-        .map_err(|errors| refusal(&errors))?;
-        match evaluation.outcome {
-            RetainedCallOutcome::Returned(value) => Ok(value),
-            RetainedCallOutcome::LanguageFailure(status) => Err(Failure::Language(status)),
-            RetainedCallOutcome::FuelExhausted => Err(Failure::Steps),
-            RetainedCallOutcome::CallDepthExceeded => Err(Failure::Depth),
-            RetainedCallOutcome::GuardError(_) => Err(Failure::Rejected),
-        }
+        checked::call(self.program, prepared, &arguments, max_steps)
     }
 }
 
@@ -241,7 +229,7 @@ fn stage(
     // Explicit stage identity and body admission, including import refusal,
     // are owned by the retained-call seam and keep its located diagnostics.
     let prepared = prepare_retained_call(program, id.as_str())?;
-    if !closure_is_pure(program, &prepared) {
+    if !checked::closure_is_pure(program, &prepared) {
         return Err(refused(
             format!("pipeline `{pipeline}` stage `{id}` reaches an effect or suspension"),
             function.span,
@@ -249,34 +237,6 @@ fn stage(
         ));
     }
     Ok(prepared)
-}
-
-/// An identity found in neither function inventory fails closed.
-fn closure_is_pure(program: &ResolvedProgram, prepared: &PreparedRetainedCall) -> bool {
-    prepared.function_ids().all(|id| {
-        find(program, id)
-            .or_else(|| {
-                program
-                    .function_instances
-                    .iter()
-                    .find(|instance| instance.id.as_str() == id)
-                    .map(|instance| &instance.function)
-            })
-            .is_some_and(is_pure)
-    })
-}
-
-/// The retained-call worker catches its own panic and reports it only as an
-/// `SPX-F105` guard diagnostic, so that text is the one available distinction.
-fn refusal(errors: &[Diagnostic]) -> Failure {
-    let panicked = errors
-        .iter()
-        .any(|error| error.code == "SPX-F105" && error.message.contains("thread panicked"));
-    if panicked {
-        Failure::Panicked
-    } else {
-        Failure::Rejected
-    }
 }
 
 fn refused(message: String, span: Span, help: &str) -> Vec<Diagnostic> {

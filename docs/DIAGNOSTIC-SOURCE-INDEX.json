@@ -528,6 +528,7 @@
 "SPX-H007":{"areas":["src/aggregate_layout"],"more_areas":0,"test_only":false,"messages":["aggregate layout: {}"],"more":0},
 "SPX-H008":{"areas":["src/structured_tasks"],"more_areas":0,"test_only":false,"messages":["mailbox handler `{id}` cannot run on the {target} target","mailbox handler `{id}` is not an explicit Project export","mailbox handler `{id}` must be a pure `fn(i64, i64) -> i64`"],"more":1},
 "SPX-H009":{"areas":["src/structured_tasks"],"more_areas":0,"test_only":false,"messages":["pipeline `{id}` is not a function","pipeline `{pipeline}` stage `{id}` is not an ordinary function","pipeline `{id}` has no explicit stable identity"],"more":3},
+"SPX-H010":{"areas":["src/structured_tasks"],"more_areas":0,"test_only":false,"messages":["collection {role} callback `{id}` reaches an effect or suspension","mailbox handler `{id}` cannot run on the {target} target","mailbox handler `{id}` is not an explicit Project export"],"more":6},
 "SPX-H999":{"areas":["src/cleanup_plan"],"more_areas":0,"test_only":false,"messages":[],"more":0},
 "SPX-HPA001":{"areas":["crates/semaprax-harness"],"more_areas":0,"test_only":false,"messages":["invalid UTF-8 at byte {}"],"more":0},
 "SPX-HPA002":{"areas":["crates/semaprax-harness"],"more_areas":0,"test_only":false,"messages":["frame exceeds the {FRAME_LIMIT}-byte limit; session closed","frame of {} bytes exceeds limit {}","document of {} bytes exceeds limit {}"],"more":0},

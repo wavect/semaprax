@@ -1,3 +1,8 @@
+## Ordered collections
+
+- [Map owned buffers and fold the results](docs/ORDERED-COLLECTIONS-V1.md)
+  from Rust with bounded workers and checked SEMAPRAX callbacks (#4157).
+
 ## Owned task pipelines
 
 - [Pass owned byte buffers through checked tasks](docs/TASK-SCOPES-V1.md#owned-byte-pipelines)

@@ -7,6 +7,8 @@
 
 #![forbid(unsafe_code)]
 
+mod checked;
+pub mod collection;
 pub mod mailbox;
 pub mod pipeline;
 

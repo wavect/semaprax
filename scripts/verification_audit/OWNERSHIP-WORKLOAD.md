@@ -52,16 +52,58 @@ graph bytes, forged HIR, reversed cleanup order, unsupported sibling loans,
 the frozen evidence refusal and retained v27 output. The private Rust test
 for detached, incomplete and native function sets has not been run.
 
+## Observe individual buffer releases
+
+The [local trace](ownership-traces-macos.json) used the development
+compiler `eba04e67d805` and its matching library on macOS arm64. The
+[driver](ownership_traces.py) ran the flat helper and a second case where
+the first call to `consume` overflows after it has taken the left payload.
+The interpreter, native code and Node Wasm all returned 82 for the normal
+case and reported addition overflow (arithmetic code 1) for the other.
+The native output slot retained its sentinel on failure.
+
+The left, right and trailing buffers contain `[7]`, `[5, 6]` and `[1, 2, 3]`.
+The first byte identifies the field within each call. Every column below
+records the actual release order. The observers require all three buffers
+to be released before the next record is constructed.
+
+| Path | Clang -O0 | Clang -O2 | Node Wasm |
+| --- | --- | --- | --- |
+| Early return | 7, 1, 5 | 7, 1, 5 | 7, 1, 5 |
+| Normal return | 7, 5, 1 | 7, 5, 1 | 7, 5, 1 |
+| Whole record discarded | 1, 5, 7 | 1, 5, 7 | 1, 5, 7 |
+| Callee overflow after transfer | 7, 1, 5 | 7, 1, 5 | 7, 1, 5 |
+
+The [native probe](ownership/observe.c) wraps allocation and release calls
+around the C11 output of [the matching library](ownership/emit.rs). The
+[Node probe](ownership/observe.mjs) wraps the byte imports at instantiation,
+calls the generated host operations and verifies each dropped handle is
+unreadable. Both compare live identities and payloads and reject missing,
+repeated or unexpected releases. These observations cover this fixture's
+byte owners. They do not measure other allocation classes or prove when
+JavaScript collects memory.
+
+Use a trusted CLI and its `libsemaprax-*.rlib` from the same Cargo build.
+Set `RLIB` to that exact file in the build's `deps` directory. Run from the
+repository root with empty external scratch. The report hashes the supplied
+tool files, including any toolchain launchers. It does not authenticate
+their installation or establish that the CLI and library came from the
+same build.
+
+```sh
+python3 -IB scripts/verification_audit/ownership_traces.py \
+  --compiler "$SPX" --rlib "$RLIB" --scratch "$EMPTY_SSD_DIR" \
+  --clang "$(command -v clang)" --rustc "$(command -v rustc)" --node "$NODE"
+```
+
 ## Limits
 
-- The graph gives planned cleanup order. The check observes no individual
-  drop at run time. The caller reads the projected fields before transfer
-  in the original workload. The helper variant reads after transfer.
-- The interpreter and native runs compare values only. Native allocation
-  settlement for nested records is covered by
-  `tests/owned_data/nested_owned_record_runtime.rs`.
+- The graph gives planned cleanup order. The original workload checks
+  results and bounds on live Wasm entries. The separate trace above
+  observes individual native and Wasm releases. Interpreter backing
+  releases remain unobserved.
 - The fixtures use `Bytes` because reading a `string` field copies it and
   native and Wasm builds refuse `resource` values.
-- Variants, generic collections, loops, reinitialization, checked failure and
-  cross-package calls are not covered. Neither is an application that needed
-  manual ownership plumbing. These parts of #3986 remain open.
+- Variants, generic collections, loops, reinitialization and cross-package
+  calls are outside this workload. An application that needed manual
+  ownership plumbing is still missing. These parts of #3986 remain open.

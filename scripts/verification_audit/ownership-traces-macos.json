@@ -1,0 +1,73 @@
+{
+  "inputs": {
+    "clang": "sha256:179301dcb41ea78accc3fa0048a7e6f6710d891945a751a34addd622020c1818",
+    "compiler": "sha256:eba04e67d8054fa7744d1cfef3ebf3af81070ac3e19854752e27df0217998dcf",
+    "emit.rs": "sha256:b7e2f60b2826867016b36504cc65dd07f2f6ec782a2f01e669bd80928c649df4",
+    "flat_helper.spx": "sha256:d50abb983683c69e292cc7bb40d390dde946cf5d93721f517dc67633e5b58dd9",
+    "node": "sha256:883fe1b81091bea13a3bbdfdf7bdfc33b374a050c0fd07eccac53e470ec8f96a",
+    "observe.c": "sha256:302d5ce9263c6b961e5ee31d148e96f20894cb67abc11647ebdfc260bd3d2417",
+    "observe.mjs": "sha256:d4315f80749d2bb2c733b790d5bdb4a00b790eb39cc13b9a1dc4f4548b17a47c",
+    "rlib": "sha256:baa8359584729a1e547f296e113fd6c2fe5fe22e532fac892ab1d9bb22cb316e",
+    "rustc": "sha256:b0cf136c59e80f0eb7bafbd772f73a412911a55fb99857dcdc1d1bad2423a0ee"
+  },
+  "normal": {
+    "first_byte_at_release": {
+      "-O0": [
+        7,
+        1,
+        5,
+        7,
+        5,
+        1,
+        1,
+        5,
+        7
+      ],
+      "-O2": [
+        7,
+        1,
+        5,
+        7,
+        5,
+        1,
+        1,
+        5,
+        7
+      ],
+      "wasm": [
+        7,
+        1,
+        5,
+        7,
+        5,
+        1,
+        1,
+        5,
+        7
+      ]
+    },
+    "outcome": 82,
+    "source": "sha256:d50abb983683c69e292cc7bb40d390dde946cf5d93721f517dc67633e5b58dd9"
+  },
+  "overflow": {
+    "first_byte_at_release": {
+      "-O0": [
+        7,
+        1,
+        5
+      ],
+      "-O2": [
+        7,
+        1,
+        5
+      ],
+      "wasm": [
+        7,
+        1,
+        5
+      ]
+    },
+    "outcome": "semaprax.status.v1/semaprax.arithmetic.v1/1",
+    "source": "sha256:4ca35a8d3a919ce50ab3f71a04f1c74fa63d352ff0a5d49cd49bc0480c7c94bf"
+  }
+}

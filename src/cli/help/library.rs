@@ -48,8 +48,7 @@ pub(super) fn library_index() -> String {
         .as_array()
         .expect("generated standard-library JSON must contain modules");
     let mut output = String::new();
-    writeln!(output, "Standard library modules ({}):", modules.len())
-        .expect("writing to a string cannot fail");
+    writeln!(output, "{} modules:", modules.len()).expect("writing to a string cannot fail");
     for module in modules {
         let id = module["module"]
             .as_str()
@@ -367,7 +366,7 @@ mod tests {
         let index = library_help(None).unwrap();
         let catalog: serde_json::Value = serde_json::from_str(LIBRARY_INDEX).unwrap();
         let modules = catalog["modules"].as_array().unwrap();
-        assert!(index.starts_with(&format!("Standard library modules ({}):\n", modules.len())));
+        assert!(index.starts_with(&format!("{} modules:\n", modules.len())));
         let indexed: Vec<_> = index
             .lines()
             .filter_map(|line| line.strip_prefix("  "))

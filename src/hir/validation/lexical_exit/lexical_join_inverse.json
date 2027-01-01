@@ -5,8 +5,8 @@
     {
       "source": "src/hir/validation.rs",
       "current": {
-        "length": 408844,
-        "sha256": "b234fa7e07cce083a1cfb19ba02b47295f28a33d8eb9cc7a870c6e92517ac4ad"
+        "length": 408848,
+        "sha256": "2a37b7b3fda185dafe590bd5eb48c44974e41de950e7b69bb40c955ba9fbce11"
       },
       "before": {
         "length": 402658,
@@ -20,6 +20,10 @@
       "pre_merge": {
         "length": 400340,
         "sha256": "e85bc51a2e3470e139d307548b3bbe4f26601ea0e9a9eab428701962b6bc36c9"
+      },
+      "before_pr3433": {
+        "length": 408844,
+        "sha256": "b234fa7e07cce083a1cfb19ba02b47295f28a33d8eb9cc7a870c6e92517ac4ad"
       }
     },
     {
@@ -56,8 +60,8 @@
     }
   ],
   "new_child": {
-    "length": 13616,
-    "sha256": "b7e979b3bae59f6b518519ec1d6c1deab2d9b7dfd5392e4751e35dda74eccdd2"
+    "length": 13633,
+    "sha256": "1f28a1d48e8a4b3dffc8c7ee80b9910b1c4372b703623caeb0be591c274fa8fc"
   },
   "previous_exact_metadata": {
     "length": 474157,

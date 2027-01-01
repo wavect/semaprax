@@ -30,12 +30,10 @@ fn dashboard_binds_only_aggregate_inputs_and_preserves_every_stored_descriptor()
     let path = write_temp("dashboard", &source);
     let p = generate(&path).unwrap();
     let js = schema(&p);
-    let reversed = generate(&write_temp(
-        "dashboard-last",
-        &format!("{TASKS}{CARD}{DASHBOARD}"),
-    ))
-    .unwrap();
-    let plain = generate(&write_temp("dashboard-plain", &format!("{TASKS}{CARD}"))).unwrap();
+    let reversed_source = format!("{TASKS}{CARD}{DASHBOARD}");
+    let reversed = generate(&write_temp("dashboard-last", &reversed_source)).unwrap();
+    let plain_source = format!("{TASKS}{CARD}");
+    let plain = generate(&write_temp("dashboard-plain", &plain_source)).unwrap();
     assert_eq!(js, schema(&generate(&path).unwrap()));
     assert_eq!(p.counts.entities, 1);
     assert_eq!(p.api, plain.api);
@@ -54,16 +52,13 @@ fn dashboard_binds_only_aggregate_inputs_and_preserves_every_stored_descriptor()
         "const summary_highlight = (r.count_active > 0n); ",
         "return { title: summary_title, value: summary_value, detail: summary_detail, highlight: summary_highlight }; } }"
     );
-    let body = |projection: &Projection| {
-        schema(projection)
-            .split_once("export const app")
-            .unwrap()
-            .1
-            .to_owned()
-    };
     assert!(js.contains(dashboard), "{js}");
-    assert_eq!(body(&p), body(&reversed));
-    assert_eq!(body(&p).replace(dashboard, ""), body(&plain));
+    let body = schema_body(&p, &source);
+    assert_eq!(body, schema_body(&reversed, &reversed_source));
+    assert_eq!(
+        body.replace(dashboard, ""),
+        schema_body(&plain, &plain_source),
+    );
 }
 
 const MINIMAL: &str = r#"record TaskSummary { title: string, value: i64, }

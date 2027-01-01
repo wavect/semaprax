@@ -454,7 +454,7 @@ fn standalone_scoped_help_is_exhaustive_exact_capability_aware_and_inert() {
                 .expect("catalog module has a stable identity")
         })
         .collect::<Vec<_>>();
-    let expected_header = format!("Standard library modules ({}):\n", expected_modules.len());
+    let expected_header = format!("{} modules:\n", expected_modules.len());
     assert!(library_index.starts_with(&expected_header));
     assert!(library_index.contains("\n  std.int.decimal\n"));
     assert!(library_index.contains("\n  std.data.json.scan\n"));
@@ -831,7 +831,7 @@ fn library_find_compounds_ranking_and_exact_lookups() {
     }
     assert_eq!(
         library_find_page("find:get:0"),
-        "matches 3 start 0\nstd.collections.vec.get\nstd.mem.box.get\nstd.bytes.get_or\ncomplete\n"
+        "matches 5 start 0\nstd.collections.vec.get\nstd.mem.box.get\nstd.bytes.get_or\nstd.list.get_or\nstd.option.get_or_else\ncomplete\n"
     );
     assert_eq!(
         library_find_page("find:json+decoded_token_eq:0"),
@@ -960,7 +960,7 @@ fn library_find_rejects_malformed_and_out_of_range_selectors() {
         "find:get:00",
         "find:get:+1",
         "find:get:-1",
-        "find:get:3",
+        "find:get:5",
         "find:Map.has:1",
         "find:get:9999999999999999999999999",
         &format!("find:{}:0", "a".repeat(65)),

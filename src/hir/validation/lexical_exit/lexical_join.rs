@@ -110,7 +110,7 @@ pub(in crate::hir::validation) fn before_source(source: &str, supplied: &str) ->
     let sha = row["current"]["sha256"].as_str().unwrap();
     let actual = reader::read(&root.join(source), length, sha, 2 << 20).unwrap();
     assert_eq!(actual, compiled);
-    for stage in ["prior_current", "pre_merge"]
+    for stage in ["prior_current", "pre_merge", "before_pr3433"]
         .into_iter()
         .filter_map(|key| row.get(key))
     {

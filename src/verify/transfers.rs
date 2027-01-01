@@ -7,7 +7,7 @@
 //! lists the recognized transfers.
 
 use crate::ast::{
-    has_no_normal_completion, Expr, ExprKind, Function, MatchMode, MatchPattern, ParamMode,
+    has_no_normal_completion, Expr, ExprKind, Function, MatchMode, MatchPattern, Param, ParamMode,
     Program, RecordMatchFieldPattern, Span, Statement, Type, TypeDeclaration, TypeDeclarationKind,
 };
 use crate::diagnostic::Diagnostic;
@@ -73,20 +73,29 @@ struct Site {
     arm: Option<usize>,
 }
 
-struct Binder {
+struct Binder<'a> {
     start: usize,
     ty: Option<Type>,
+    /// The initializer of an immutable `let` without an annotation.
+    from: Option<&'a Expr>,
 }
+
+/// How many bound names one walk keeps. At the limit no type is inferred.
+const MAX_NAMES: usize = 4096;
 
 struct Walk<'a> {
     program: &'a Program,
+    params: &'a [Param],
     refused: &'a Refused,
     pending: Vec<(&'a Expr, Option<usize>, bool)>,
     arms: Vec<Arm>,
     sites: Vec<Site>,
     /// End and arm of each assignment that gives the root a new value.
     renewed: Vec<(usize, Option<usize>)>,
-    binders: Vec<Binder>,
+    /// The binders of the refused root.
+    binders: Vec<Binder<'a>>,
+    /// Name and start of every binder in the body, up to `MAX_NAMES`.
+    names: Vec<(&'a str, usize)>,
     refused_arm: Option<Option<usize>>,
 }
 
@@ -99,6 +108,7 @@ pub(super) fn before(program: &Program, function: &Function, item: &Diagnostic) 
     };
     let mut walk = Walk {
         program,
+        params: &function.params,
         refused: &refused,
         pending: vec![(&function.body, None, true)],
         arms: Vec::new(),
@@ -111,8 +121,10 @@ pub(super) fn before(program: &Program, function: &Function, item: &Diagnostic) 
             .map(|param| Binder {
                 start: param.span.start,
                 ty: Some(param.ty.clone()),
+                from: None,
             })
             .collect(),
+        names: Vec::new(),
         refused_arm: None,
     };
     let mut budget = 4096usize;
@@ -171,12 +183,7 @@ impl<'a> Walk<'a> {
                 self.pending.push((scrutinee, arm, *mode == MatchMode::Own));
                 let node = self.arms.len();
                 for (index, alternative) in arms.iter().enumerate() {
-                    if binds(&alternative.pattern, &self.refused.root) {
-                        self.binders.push(Binder {
-                            start: alternative.span.start,
-                            ty: None,
-                        });
-                    }
+                    self.bind_pattern(&alternative.pattern, alternative.span.start);
                     // A failed guard falls through, so later arms follow it.
                     if let Some(guard) = &alternative.guard {
                         self.pending.push((guard, arm, false));
@@ -186,7 +193,9 @@ impl<'a> Walk<'a> {
                     self.pending.push((&alternative.value, inner, moved));
                 }
             }
-            // A closure body is not executed when its value is constructed.
+            // A closure body is not executed when its value is constructed. Its
+            // parameters and locals are not in scope outside it, so they cannot
+            // shadow a name that this walk resolves.
             ExprKind::Closure { .. } => {}
             ExprKind::Call { name, args, .. } => {
                 let callee = (self.program.functions.iter()).find(|item| item.name == *name);
@@ -212,6 +221,44 @@ impl<'a> Walk<'a> {
         expression.for_each_child(|child| pending.push((child, arm, moved)));
     }
 
+    fn bind(&mut self, name: &'a str, start: usize, ty: Option<Type>, from: Option<&'a Expr>) {
+        if name == self.refused.root {
+            self.binders.push(Binder { start, ty, from });
+        }
+        if self.names.len() < MAX_NAMES {
+            self.names.push((name, start));
+        }
+    }
+
+    fn bind_pattern(&mut self, pattern: &'a MatchPattern, start: usize) {
+        let mut patterns = vec![pattern];
+        let mut records = Vec::new();
+        while let Some(pattern) = patterns.pop() {
+            match pattern {
+                MatchPattern::Binding { name, .. } => self.bind(name, start, None, None),
+                MatchPattern::Variant { fields, .. } => {
+                    for field in fields {
+                        self.bind(&field.binding, start, None, None);
+                    }
+                }
+                MatchPattern::Record { fields, .. } => records.push(fields),
+                MatchPattern::Or { alternatives, .. } => patterns.extend(alternatives),
+                MatchPattern::Wildcard { .. } | MatchPattern::Literal { .. } => {}
+            }
+        }
+        while let Some(fields) = records.pop() {
+            for field in fields {
+                match &field.pattern {
+                    RecordMatchFieldPattern::Binding { name, .. } => {
+                        self.bind(name, start, None, None);
+                    }
+                    RecordMatchFieldPattern::Record { fields, .. } => records.push(fields),
+                    RecordMatchFieldPattern::Wildcard { .. } => {}
+                }
+            }
+        }
+    }
+
     fn statement(&mut self, statement: &'a Statement, arm: Option<usize>) {
         let refused = self.refused;
         let root = &refused.root;
@@ -219,18 +266,22 @@ impl<'a> Walk<'a> {
             Statement::Let {
                 name,
                 name_span,
+                mutable,
                 declared,
                 value,
                 ..
             } => {
-                if name == root {
-                    self.binders.push(Binder {
-                        start: name_span.start,
-                        ty: declared
-                            .clone()
-                            .or_else(|| constructed_type(self.program, value)),
-                    });
-                }
+                // Only the refused root needs a type. Searching the functions
+                // for every binding would make the walk quadratic.
+                let ty = if name == root {
+                    declared
+                        .clone()
+                        .or_else(|| constructed_type(self.program, value))
+                } else {
+                    None
+                };
+                let from = (!*mutable && declared.is_none()).then_some(value);
+                self.bind(name, name_span.start, ty, from);
                 self.pending.push((value, arm, true));
             }
             Statement::Assign {
@@ -274,11 +325,12 @@ impl<'a> Walk<'a> {
                 body,
                 ..
             } => {
-                if item == root {
-                    self.binders.push(Binder {
-                        start: item_span.start,
-                        ty: None,
-                    });
+                self.bind(item, item_span.start, None, None);
+                if let Statement::ForBorrow {
+                    index: Some(index), ..
+                } = statement
+                {
+                    self.bind(&index.name, index.span.start, None, None);
                 }
                 let consumes = matches!(statement, Statement::ForOwn { .. });
                 self.pending.push((values, arm, consumes));
@@ -351,6 +403,7 @@ impl<'a> Walk<'a> {
             return Vec::new();
         }
         let mut sites = std::mem::take(&mut self.sites);
+        let ty = binder.ty.clone().or_else(|| self.inferred(binder));
         sites.sort_by_key(|site| site.span.start);
         sites.retain(|site| {
             let start = site.span.start;
@@ -365,7 +418,7 @@ impl<'a> Walk<'a> {
                 && !left
                 && !self.around(site.arm).any(|arm| self.arms[arm].loop_body)
                 && !self.exclusive(site.arm, use_arm)
-                && self.takes(&site.path, binder.ty.as_ref())
+                && self.takes(&site.path, ty.as_ref())
         });
         let Some(first) = sites.first() else {
             return Vec::new();
@@ -375,6 +428,26 @@ impl<'a> Walk<'a> {
             .chain(other)
             .map(|site| self.transfer(site))
             .collect()
+    }
+
+    /// The type of a binder whose initializer is an `own` parameter or a field
+    /// of one. Silent where an earlier binder has the name of the parameter,
+    /// even if its scope has ended.
+    fn inferred(&self, binder: &Binder<'_>) -> Option<Type> {
+        let (root, path) = place(binder.from?)?;
+        let mut params = self.params.iter().filter(|param| param.name == root);
+        let param = params.next()?;
+        let ambiguous = params.next().is_some()
+            || self.names.len() >= MAX_NAMES
+            || (self.names.iter()).any(|(name, start)| *name == root && *start < binder.start);
+        if ambiguous || param.mode != ParamMode::Own {
+            return None;
+        }
+        let mut ty = param.ty.clone();
+        for field in &path {
+            ty = field_type(self.program, &ty, field)?;
+        }
+        Some(ty)
     }
 
     /// Whether moving `path` explains the refusal. A whole-value refusal needs a
@@ -425,31 +498,6 @@ fn place(expression: &Expr) -> Option<(&str, Vec<String>)> {
     };
     path.reverse();
     Some((root, path))
-}
-
-fn binds(pattern: &MatchPattern, name: &str) -> bool {
-    let mut records = match pattern {
-        MatchPattern::Binding { name: bound, .. } => return bound == name,
-        MatchPattern::Variant { fields, .. } => {
-            return fields.iter().any(|field| field.binding == name)
-        }
-        MatchPattern::Record { fields, .. } => vec![fields],
-        MatchPattern::Wildcard { .. } | MatchPattern::Literal { .. } | MatchPattern::Or { .. } => {
-            return false
-        }
-    };
-    while let Some(fields) = records.pop() {
-        for field in fields {
-            match &field.pattern {
-                RecordMatchFieldPattern::Binding { name: bound, .. } if bound == name => {
-                    return true
-                }
-                RecordMatchFieldPattern::Record { fields, .. } => records.push(fields),
-                _ => {}
-            }
-        }
-    }
-    false
 }
 
 /// The type of an initializer that states it: a record literal or a call of a

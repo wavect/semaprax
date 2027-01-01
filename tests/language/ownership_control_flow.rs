@@ -306,6 +306,109 @@ fn a_whole_move_names_the_transfer_and_not_an_earlier_borrow() {
     );
 }
 
+/// #3986: a `let` without an annotation takes the type of the moved parameter.
+#[test]
+fn inferred_place_of_a_parameter_names_the_nested_transfer() {
+    let (refused, related) = located(
+        "SPX-O109",
+        "(value: own Outer) -> i64",
+        "let held = value;\nlet taken = held.left;\nlet first = consume(taken.payload);\n\
+         let last = inspect_outer(held);\nfirst + last",
+    );
+    assert_eq!(refused, "let last = inspect_outer(held);");
+    assert_eq!(
+        related,
+        rows(&[("let taken = held.left;", "`held.left` was moved here")])
+    );
+}
+
+#[test]
+fn inferred_place_names_the_branch_that_transfers() {
+    let (refused, related) = located(
+        "SPX-O110",
+        "(flag: bool, value: own Outer) -> i64",
+        "let held = value;\nlet moved = if flag {\nconsume(held.left.payload)\n} else { 0 };\n\
+         moved + consume(held.left.payload)",
+    );
+    assert_eq!(refused, "moved + consume(held.left.payload)");
+    assert_eq!(
+        related,
+        rows(&[(
+            "consume(held.left.payload)",
+            "`held.left.payload` is moved here on one path"
+        )])
+    );
+}
+
+#[test]
+fn inferred_place_of_a_parameter_field_names_the_transfer() {
+    let (refused, related) = located(
+        "SPX-O109",
+        "(value: own Outer) -> i64",
+        "let held = value.left;\nlet first = consume(held.payload);\n\
+         let second = consume(held.payload);\nfirst + second",
+    );
+    assert_eq!(refused, "let second = consume(held.payload);");
+    assert_eq!(
+        related,
+        rows(&[(
+            "let first = consume(held.payload);",
+            "`held.payload` was moved here"
+        )])
+    );
+}
+
+/// The Copy field is read into a `let` first, and that read moves nothing.
+#[test]
+fn inferred_place_skips_a_copy_field_before_the_transfer() {
+    let (refused, related) = located(
+        "SPX-O109",
+        "(value: own Outer) -> i64",
+        "let held = value;\nlet code = held.left.code;\n\
+         let first = consume(held.left.payload);\nlet last = inspect_outer(held);\n\
+         code + first + last",
+    );
+    assert_eq!(refused, "let last = inspect_outer(held);");
+    assert_eq!(
+        related,
+        rows(&[(
+            "let first = consume(held.left.payload);",
+            "`held.left.payload` was moved here"
+        )])
+    );
+}
+
+/// Two bindings of the alias name, or a second binding of the parameter name,
+/// leave the type of the alias unproven.
+#[test]
+fn inferred_place_stays_silent_when_a_name_is_ambiguous() {
+    let (refused, related) = located(
+        "SPX-O109",
+        "(flag: bool, value: own Outer) -> i64",
+        "let early = if flag {\nlet held = value.left;\nconsume(held.payload)\n} else { 0 };\n\
+         let held = value.right;\nlet first = consume(held.payload);\n\
+         let second = consume(held.payload);\nearly + first + second",
+    );
+    assert_eq!(refused, "let second = consume(held.payload);");
+    assert_eq!(related, rows(&[]));
+
+    let source = format!(
+        "{HEADER}{RECORDS}\n@id(\"flow.shadowed\")\nfn shadowed(value: own Outer) -> i64\n{{\n\
+         let value = 1;\nlet held = value;\nlet first = consume(held.left.payload);\n\
+         let last = inspect_outer(held);\nfirst + last\n}}\n{MAIN}"
+    );
+    let found = diagnostics(&source);
+    assert!(
+        found.iter().any(|item| item.code == "SPX-T209"),
+        "{found:?}"
+    );
+    let partial = found
+        .iter()
+        .find(|item| item.code == "SPX-O109")
+        .unwrap_or_else(|| panic!("{found:?}"));
+    assert_eq!(partial.shown_related().count(), 0, "{partial}");
+}
+
 /// The refusal of a use after a move names the transfer before it (#3036).
 #[test]
 fn a_use_after_a_move_names_the_use_before_it() {

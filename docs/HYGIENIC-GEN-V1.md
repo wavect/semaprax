@@ -6,6 +6,9 @@ Status: implemented read-only, single-file generation projection; **HOSTED GREEN
 [v0.4.0 release baseline](RELEASE-0.4.0-STATUS.md).
 Schema `semaprax.hygienic-gen.v1` and diagnostic family `SPX-Y` remain unchanged.
 
+A separate [inline byte view projection](INLINE-BYTE-VIEWS-V1.md) uses
+`--inline-views` and has its own output schema and local checks.
+
 ## Command
 
 ```text

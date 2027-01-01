@@ -4,9 +4,12 @@ Status: local focused tests. Ownership semantics are unchanged.
 
 Audience: language users, tool authors and compiler contributors.
 
-All 19 [control-flow tests](../tests/language/ownership_control_flow.rs)
-passed locally. These diagnostics cover part of #3986. Ownership semantics
-are unchanged.
+The five new [inferred-place tests](../tests/language/ownership_control_flow.rs)
+passed alongside three existing transfer tests. The
+[positive example](../tests/language/printing_web/inferred_place.rs) moved
+both payloads through an unannotated local and returned 82 on the interpreter,
+native C and WebAssembly. The graph showed the new root and each nested
+field path. This covers diagnostic locations in #3986.
 
 A refused use of a moved value reports the use as its span. It also reports the
 transfer that took the value as a related location, in human output and in the
@@ -43,9 +46,14 @@ message, span, cleanup plan or graph field.
 - Arguments of compiler operations (such as `string_concat`), imported
   functions and method calls are not recognized. `SPX-O101` then names the last
   use of the name, as before; the other codes show no related location.
-- A partial move is reported only when the type of the root is stated: by a
-  parameter, an annotation, a record literal, or a call of a function without
-  type parameters. Every record on the path must be declared in the program.
+- A partial move is reported only when the type of the root is known: from a
+  parameter, an annotation, a record literal, a call of a function without
+  type parameters, or an immutable `let` that moves an `own` parameter or a
+  field of one (`let held = packet;`, `let held = packet.left;`). Every record
+  on the path must be declared in the program.
+- Such a `let` shows no location when the function binds the name of the
+  parameter before the initializer, even in an earlier scope. This
+  inference excludes `let mut` and aliases of other locals.
 - Bodies of class methods and closures, loop transfers and ambiguous shadowed
   names show no inferred transfer location. Analysis is bounded to 32
   ownership diagnostics, 4096 expressions and 256 control-flow arms per diagnostic.

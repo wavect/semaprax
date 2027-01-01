@@ -1,0 +1,359 @@
+//! Lowers the accepted calls of inline view helpers in one function.
+//!
+//! The one accepted shape is the whole initializer of an authored immutable
+//! `let` directly in the function body: `let part = view_prefix(input);`.
+//! Each such initializer is rewritten in the parsed tree to the alias `input`
+//! or to `byte_range(input, <start>usize, <end>usize)`. Every other mention of
+//! a helper's name in the body or the contracts is refused, and so is every
+//! local that takes a helper's name. Nothing is rewritten and no site is
+//! recorded unless the whole function is accepted.
+
+use std::collections::BTreeMap;
+
+use super::{Site, Template};
+use crate::ast::{
+    Expr, ExprKind, Function, LetSyntax, MatchPattern, RecordMatchFieldPattern,
+    RecordMatchPatternField, Span, Statement, Type,
+};
+use crate::byte_ops::RANGE_NAME;
+use crate::diagnostic::Diagnostic;
+
+const CODE: &str = "SPX-Y108";
+
+const SHAPE_HELP: &str = "write the call as the whole initializer of an immutable `let` directly \
+     in the function body, with one named argument: `let part = view_prefix(input);`";
+const SHADOW_HELP: &str = "rename the local; inside a function that is projected, a view helper's \
+     name may only be called";
+
+/// One accepted call: the statement it initializes and its lowering.
+struct Planned {
+    statement: usize,
+    range: Option<(u64, u64)>,
+    site: Site,
+}
+
+pub(super) fn lower(
+    function: &mut Function,
+    templates: &BTreeMap<String, Template>,
+    sites: &mut Vec<Site>,
+) -> Result<(), Diagnostic> {
+    if templates.is_empty() {
+        return Ok(());
+    }
+    let mut scan = Scan {
+        templates,
+        pending: Vec::new(),
+        range_binder: None,
+    };
+    for param in &function.params {
+        scan.binder(&param.name, param.span)?;
+    }
+    for clause in function.requires.iter().chain(&function.ensures) {
+        scan.expression(clause)?;
+    }
+
+    let mut planned = Vec::new();
+    if let ExprKind::Block { statements, tail } = &function.body.kind {
+        for (index, statement) in statements.iter().enumerate() {
+            scan.statement_binders(statement)?;
+            if let Some((range, site)) = accepted(statement, &function.stable_id, templates)? {
+                planned.push(Planned {
+                    statement: index,
+                    range,
+                    site,
+                });
+                continue;
+            }
+            for child in 0..statement.child_count() {
+                if let Some(child) = statement.child(child) {
+                    scan.expression(child)?;
+                }
+            }
+        }
+        scan.expression(tail)?;
+    } else {
+        scan.expression(&function.body)?;
+    }
+
+    // A ranged lowering names the compiler's `byte_range`. A local of that
+    // name would receive the call instead.
+    if let Some(span) = scan.range_binder {
+        if planned.iter().any(|plan| plan.range.is_some()) {
+            return Err(refuse(
+                format!(
+                    "local `{RANGE_NAME}` hides the operation that a ranged view helper lowers to"
+                ),
+                span,
+                "rename the local; a function that calls a ranged view helper cannot bind \
+                 `byte_range`",
+            ));
+        }
+    }
+
+    let ExprKind::Block { statements, .. } = &mut function.body.kind else {
+        return Ok(());
+    };
+    for plan in planned {
+        let Some(Statement::Let { value, .. }) = statements.get_mut(plan.statement) else {
+            continue;
+        };
+        let span = value.span;
+        match plan.range {
+            None => value.kind = ExprKind::Var(plan.site.argument.clone()),
+            Some((start, end)) => {
+                let ExprKind::Call { name, args, .. } = &mut value.kind else {
+                    continue;
+                };
+                RANGE_NAME.clone_into(name);
+                for bound in [start, end] {
+                    args.push(Expr {
+                        kind: ExprKind::Usize(bound),
+                        span,
+                    });
+                }
+            }
+        }
+        sites.push(plan.site);
+    }
+    Ok(())
+}
+
+/// The lowering and the site of `statement` if its initializer is a call of a
+/// helper. Such a statement must have the accepted shape exactly.
+fn accepted(
+    statement: &Statement,
+    caller: &str,
+    templates: &BTreeMap<String, Template>,
+) -> Result<Option<(Option<(u64, u64)>, Site)>, Diagnostic> {
+    let Statement::Let {
+        syntax,
+        name: binding,
+        mutable,
+        declared,
+        value,
+        ..
+    } = statement
+    else {
+        return Ok(None);
+    };
+    let ExprKind::Call {
+        name: helper,
+        type_arguments,
+        args,
+    } = &value.kind
+    else {
+        return Ok(None);
+    };
+    let Some(template) = templates.get(helper) else {
+        return Ok(None);
+    };
+    if *syntax != LetSyntax::Authored {
+        return Err(refuse(
+            format!("call of view helper `{helper}` does not initialize a plain `let`"),
+            value.span,
+            SHAPE_HELP,
+        ));
+    }
+    if *mutable {
+        return Err(refuse(
+            format!("view helper `{helper}` initializes the mutable binding `{binding}`"),
+            value.span,
+            "remove `mut`; a projected view is an immutable binding",
+        ));
+    }
+    if declared.as_ref().is_some_and(|ty| *ty != Type::SliceU8) {
+        return Err(refuse(
+            format!("binding `{binding}` of view helper `{helper}` declares another type"),
+            value.span,
+            "omit the annotation or write `Slice<u8>`; a projected view has exactly that type",
+        ));
+    }
+    if !type_arguments.is_empty() {
+        return Err(refuse(
+            format!("call of view helper `{helper}` has type arguments"),
+            value.span,
+            "remove the type arguments; a view helper is not generic",
+        ));
+    }
+    let argument = match args.as_slice() {
+        [Expr {
+            kind: ExprKind::Var(argument),
+            ..
+        }] if !templates.contains_key(argument) => argument,
+        [argument] => {
+            return Err(refuse(
+                format!("argument of view helper `{helper}` is not a named local"),
+                argument.span,
+                "bind the argument with `let` first and pass that name",
+            ));
+        }
+        _ => {
+            return Err(refuse(
+                format!(
+                    "call of view helper `{helper}` has {} arguments, not one",
+                    args.len()
+                ),
+                value.span,
+                SHAPE_HELP,
+            ));
+        }
+    };
+    Ok(Some((
+        template.range,
+        Site {
+            caller: caller.to_owned(),
+            helper: template.id.clone(),
+            argument: argument.clone(),
+            binding: binding.clone(),
+            span: value.span,
+        },
+    )))
+}
+
+/// Refuses every mention of a helper outside the accepted calls. The walk
+/// keeps its own worklist, so source depth does not reach the host stack.
+struct Scan<'a> {
+    templates: &'a BTreeMap<String, Template>,
+    pending: Vec<&'a Expr>,
+    /// The first local named `byte_range`, refused only beside a ranged call.
+    range_binder: Option<Span>,
+}
+
+impl<'a> Scan<'a> {
+    fn binder(&mut self, name: &str, span: Span) -> Result<(), Diagnostic> {
+        if self.templates.contains_key(name) {
+            return Err(refuse(
+                format!("local `{name}` hides view helper `{name}`"),
+                span,
+                SHADOW_HELP,
+            ));
+        }
+        if name == RANGE_NAME && self.range_binder.is_none() {
+            self.range_binder = Some(span);
+        }
+        Ok(())
+    }
+
+    fn mention(&self, name: &str, span: Span, what: &str) -> Result<(), Diagnostic> {
+        if self.templates.contains_key(name) {
+            return Err(refuse(
+                format!("view helper `{name}` is {what}"),
+                span,
+                SHAPE_HELP,
+            ));
+        }
+        Ok(())
+    }
+
+    fn statement_binders(&mut self, statement: &Statement) -> Result<(), Diagnostic> {
+        match statement {
+            Statement::Let {
+                name, name_span, ..
+            } => self.binder(name, *name_span),
+            // An assignment targets the name and binds nothing, but the target
+            // would be a local that hides the helper.
+            Statement::Assign {
+                name, name_span, ..
+            } => self.binder(name, *name_span),
+            Statement::For {
+                item, item_span, ..
+            }
+            | Statement::ForOwn {
+                item, item_span, ..
+            } => self.binder(item, *item_span),
+            Statement::ForBorrow {
+                item,
+                item_span,
+                index,
+                ..
+            } => {
+                self.binder(item, *item_span)?;
+                match index {
+                    Some(index) => self.binder(&index.name, index.span),
+                    None => Ok(()),
+                }
+            }
+            Statement::Unsafe { .. } | Statement::While { .. } => Ok(()),
+        }
+    }
+
+    fn pattern_binders(&mut self, pattern: &MatchPattern) -> Result<(), Diagnostic> {
+        let mut patterns = vec![pattern];
+        let mut records: Vec<&[RecordMatchPatternField]> = Vec::new();
+        while let Some(pattern) = patterns.pop() {
+            match pattern {
+                MatchPattern::Variant { fields, .. } => {
+                    for field in fields {
+                        self.binder(&field.binding, field.binding_span)?;
+                    }
+                }
+                MatchPattern::Record { fields, .. } => records.push(fields),
+                MatchPattern::Or { alternatives, .. } => patterns.extend(alternatives.iter().rev()),
+                MatchPattern::Binding { name, span } => self.binder(name, *span)?,
+                MatchPattern::Wildcard { .. } | MatchPattern::Literal { .. } => {}
+            }
+            while let Some(fields) = records.pop() {
+                for field in fields {
+                    match &field.pattern {
+                        RecordMatchFieldPattern::Binding { name, span } => {
+                            self.binder(name, *span)?;
+                        }
+                        RecordMatchFieldPattern::Record { fields, .. } => records.push(fields),
+                        RecordMatchFieldPattern::Wildcard { .. } => {}
+                    }
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Visits `root` and everything below it, parents first in source order.
+    fn expression(&mut self, root: &'a Expr) -> Result<(), Diagnostic> {
+        self.pending.clear();
+        self.pending.push(root);
+        while let Some(expression) = self.pending.pop() {
+            match &expression.kind {
+                ExprKind::Var(name) => {
+                    self.mention(name, expression.span, "used as a value")?;
+                }
+                ExprKind::Call { name, .. } => {
+                    self.mention(
+                        name,
+                        expression.span,
+                        "called outside a top-level `let` initializer",
+                    )?;
+                }
+                ExprKind::MethodCall {
+                    method,
+                    method_span,
+                    ..
+                } => self.mention(method, *method_span, "called as a method")?,
+                ExprKind::Closure { params, .. } => {
+                    for param in params {
+                        self.binder(&param.name, param.span)?;
+                    }
+                }
+                ExprKind::Block { statements, .. } => {
+                    for statement in statements {
+                        self.statement_binders(statement)?;
+                    }
+                }
+                ExprKind::Match { arms, .. } => {
+                    for arm in arms {
+                        self.pattern_binders(&arm.pattern)?;
+                    }
+                }
+                _ => {}
+            }
+            let mark = self.pending.len();
+            let pending = &mut self.pending;
+            expression.for_each_child(|child| pending.push(child));
+            self.pending[mark..].reverse();
+        }
+        Ok(())
+    }
+}
+
+fn refuse(message: String, span: Span, help: &str) -> Diagnostic {
+    Diagnostic::error(CODE, message, span).with_help(help)
+}

@@ -440,6 +440,49 @@ pub(super) fn property_options(args: &[String]) -> Result<properties::PropertyTe
     )
 }
 
+pub(super) fn inline_views_selected(args: &[String]) -> bool {
+    args.get(2).is_some_and(|option| option == "--inline-views")
+}
+
+/// Print the checked core source, or its JSON report with `--json`.
+/// Read-only: nothing but the named source is opened.
+pub(super) fn run_inline_views(args: &[String]) -> Result<(), u8> {
+    let path = required_path(args, 1)?;
+    let json = match args.get(3..).unwrap_or_default() {
+        [] => false,
+        [option] if option == "--json" => true,
+        _ => {
+            eprintln!("hygienic-gen --inline-views accepts only an optional trailing `--json`");
+            return Err(2);
+        }
+    };
+    use std::io::Read;
+    let mut source = String::new();
+    std::fs::File::open(&path)
+        .and_then(|input| input.take(1_048_577).read_to_string(&mut source))
+        .map_err(|error| {
+            report(
+                &[Diagnostic::io(
+                    "SPX-I001",
+                    format!("cannot read {}: {error}", path.display()),
+                )],
+                json,
+            )
+        })?;
+    // Plain `report`: an expansion error may locate the lowered core, so no
+    // edit of the authored source is attached to it.
+    let expansion =
+        semaprax::inline_views::expand(&source, &path).map_err(|errors| report(&errors, json))?;
+    if json {
+        return publish_line(&expansion.report).map_err(lost_report);
+    }
+    let mut stdout = std::io::stdout().lock();
+    stdout
+        .write_all(expansion.source.as_bytes())
+        .and_then(|()| stdout.flush())
+        .map_err(lost_report)
+}
+
 pub(super) fn hygienic_options(args: &[String]) -> Result<hygienic::HygienicGenOptions, u8> {
     let mut templates: Vec<hygienic::Template> = Vec::new();
     let mut max_bytes = hygienic::HygienicGenOptions::default().max_bytes();

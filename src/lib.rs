@@ -207,6 +207,7 @@ pub mod graph;
     reason = "REF-24 (#543) inventoried pre-existing findings in this module; fix forward, never extend"
 )]
 pub mod hir;
+pub mod inline_views;
 pub mod hosted_interpreter;
 #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
 pub mod https_client;

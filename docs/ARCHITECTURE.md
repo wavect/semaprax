@@ -2314,6 +2314,10 @@ The [application JSON contract](APPLICATION-JSON-CODECS-V1.md) keeps the explici
 identifier-only owned successor, unsupported general nested/Unicode shapes and
 remaining executable/application acceptance gates distinct.
 
+[`src/inline_views.rs`](INLINE-BYTE-VIEWS-V1.md) expands named byte-view
+helpers in the caller's parsed tree before resolution. Its report records the
+original sites and the rechecked core graph. No borrowed result crosses an ABI.
+
 `src/verify.rs`, `src/source_verify.rs`, and `src/hir.rs` own checked meaning.
 The `src/hir/` modules own validation, inspection indexes, declaration lookup,
 and bounded Project linking.

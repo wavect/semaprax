@@ -1,3 +1,14 @@
+## Ownership diagnostics
+
+- [Locate the move of a nested field](docs/MOVE-DIAGNOSTIC-LOCATIONS-V1.md)
+  after binding an owned parameter or one of its fields to an unannotated
+  local (#3986).
+
+## Inline byte views
+
+- [Select a byte range in a helper](docs/INLINE-BYTE-VIEWS-V1.md) with
+  `hygienic-gen --inline-views`. This covers local shared slices in #3987.
+
 ## Byte captures in task scopes
 
 - [Read immutable byte views or consume whole buffers](docs/TASK-SCOPES-V1.md#whole-byte-owners-and-immutable-views)

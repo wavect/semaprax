@@ -1185,6 +1185,7 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
             Ok(())
         }
         CommandId::Properties => run_properties(&args),
+        CommandId::HygienicGen if inline_views_selected(&args) => run_inline_views(&args),
         CommandId::HygienicGen => {
             let path = required_path(&args, 1)?;
             let options = hygienic_options(&args)?;

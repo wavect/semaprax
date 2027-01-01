@@ -1179,6 +1179,10 @@ mod http_tasks;
 mod search;
 #[path = "printing_web/task_captures.rs"]
 mod task_captures;
+#[path = "printing_web/inline_views.rs"]
+mod inline_views;
+#[path = "printing_web/inferred_place.rs"]
+mod inferred_place;
 #[path = "printing_web/pipeline.rs"]
 mod pipeline;
 #[path = "printing_web/native_task_graph.rs"]

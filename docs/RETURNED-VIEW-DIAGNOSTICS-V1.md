@@ -6,7 +6,9 @@ Audience: language users, tool authors and compiler contributors.
 
 Six focused [source tests](../tests/cleanup_backends/shared_loan_source.rs)
 passed on macOS, including ambiguous shadowing and returning an owned copy.
-Returning a view remains unsupported (#3987).
+For a byte slice that comes from one named input, the opt-in
+[inline projection](INLINE-BYTE-VIEWS-V1.md) can generate the view in the
+caller before checking the executable source (#3987).
 
 A function cannot return a view: `-> str` is `SPX-O116` and `-> Slice<u8>` is
 `SPX-T264`. Both stand on the signature. They now also show where the view comes

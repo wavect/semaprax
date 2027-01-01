@@ -482,8 +482,24 @@ fn select_entities(model: &mut model::Model, entities: &[&str]) -> Result<(), Ve
 
 /// Inspect the complete module under the same binding and snapshot checks as generation.
 pub fn graph_json(source_path: &Path) -> Result<String, Vec<Diagnostic>> {
-    project(source_path, |_, program, _| {
-        crate::graph::web_module_json(program)
+    project(source_path, |model, program, _| {
+        let mut graph = crate::graph::web_module_json(program)?;
+        let handlers: std::collections::BTreeMap<_, _> = model
+            .entities
+            .iter()
+            .filter(|e| !e.routes.is_empty())
+            .map(|e| (e.path.as_str(), api_contract::handlers(e)))
+            .collect();
+        if !handlers.is_empty() {
+            let Some(end) = graph.trim_end().strip_suffix('}') else {
+                return Err(vec![Diagnostic::io("SPX-G004", "invalid web module graph")]);
+            };
+            graph.insert_str(
+                end.len(),
+                &format!(",\"web_handlers\":{}", serde_json::json!(handlers)),
+            );
+        }
+        Ok(graph)
     })
 }
 

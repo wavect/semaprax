@@ -1391,7 +1391,8 @@ function actionInputs(fields, text) {
   return errors.length ? null : row;
 }
 
-async function api(req, res, parts, c) {
+// Only declaredRoute supplies `routed`, after matching a checked POST path.
+async function api(req, res, parts, c, routed = null) {
   const t = tables.get(parts[0]);
   if (!t) return fail(res, 404, "unknown entity");
   if (parts.length === 2 && parts[1] === "page") return page(req, res, t, c);
@@ -1407,9 +1408,11 @@ async function api(req, res, parts, c) {
   // route an unknown action through the ordinary update or delete handlers.
   // A distinct path prevents an older server from accepting a guarded
   // request as an unconditional action if it ignores the row header.
-  const guarded = parts.length === 5 && parts[4] === "guarded";
+  // Every server with declared routes honors the header on a declared path.
+  // Such an application has no automatic action path, guarded or not.
+  const guarded = routed ? req.headers["x-semaprax-if-row"] !== undefined : parts.length === 5 && parts[4] === "guarded";
   const action = (parts.length === 4 || guarded) && parts[2] === "actions" && t !== accT &&
-    req.url === "/api/" + parts.join("/") && t.ent.actions?.find((a) => a.name === parts[3]);
+    (routed || (!ROUTES.length && req.url === "/api/" + parts.join("/"))) && t.ent.actions?.find((a) => a.name === parts[3]);
   const download = parts.length === 4 && parts[2] === "uploads" && req.url === "/api/" + parts.join("/") &&
     uploadFields(t.ent).find((f) => f.name === parts[3]);
   if ((parts.length > 3 && !action && !download) || (parts.length === 3 && !hist && !links) || (hasId && !/^[1-9]\d{0,18}$/.test(parts[1]))) return fail(res, 404, "not found");
@@ -1457,7 +1460,7 @@ async function api(req, res, parts, c) {
     // ordinary action URL into a guarded one. Keep the final digest check
     // after any asynchronous body read or credential work.
     if (REQUIRE_ROW_GUARDS && !guarded && (action || req.headers["x-semaprax-if-row"] === undefined))
-      return fail(res, 428, action ? "Use the guarded action path with X-Semaprax-If-Row." :
+      return fail(res, 428, action && !routed ? "Use the guarded action path with X-Semaprax-If-Row." :
         "Read the current row and supply X-Semaprax-If-Row.");
     if (m === "DELETE") {
       if (rowChanged(req, res, t, cur)) return;
@@ -1672,19 +1675,22 @@ if (LIVE_UPDATES && !INIT) live = createLive({
   },
 });
 
-async function route(req, res, p) {
-  // Check deployment preconditions before issuing a CSRF seed,
-  // accepting credentials or dispatching an action. Node joins duplicate
-  // custom headers with a comma, which cannot match the generated digest.
+// Check deployment preconditions before issuing a CSRF seed,
+// accepting credentials or dispatching an action. Node joins duplicate
+// custom headers with a comma, which cannot match the generated digest.
+function currentDeployment(req, res, readiness = false) {
   const source = req.headers["x-semaprax-source"];
   const projection = req.headers["x-semaprax-projection"];
+  if ((source === undefined || source === S.sourceDigest) &&
+      (projection === undefined ? !REQUIRE_PROJECTION || readiness : projection === S.projectionDigest)) return true;
+  send(res, 412, JSON.stringify({ error: "Application changed. Reload this page." }),
+    undefined, { "x-semaprax-source-mismatch": "1" });
+  return false;
+}
+
+async function route(req, res, p) {
   const readiness = p.length === 1 && p[0] === "~ready";
-  if ((source !== undefined && source !== S.sourceDigest) ||
-      (projection !== undefined && projection !== S.projectionDigest) ||
-      (REQUIRE_PROJECTION && !readiness && projection === undefined)) {
-    return send(res, 412, JSON.stringify({ error: "Application changed. Reload this page." }),
-      undefined, { "x-semaprax-source-mismatch": "1" });
-  }
+  if (!currentDeployment(req, res, readiness)) return;
   if (REQUIRE_CREATE_TICKET && req.method === "GET") res.setHeader("X-Semaprax-Require-Create-Ticket", "1");
   if (REQUIRE_ROW_GUARDS && req.method === "GET") res.setHeader("X-Semaprax-Require-Row", "1");
   if (readiness) {
@@ -1887,7 +1893,56 @@ function matchesAsset(field, tag, weak) {
   return found;
 }
 
+// Checked WebRoute declarations. Literal segments start with a letter and
+// an ID with a digit, so one URL can match only one path template.
+const ROUTES = entities.flatMap((ent) => (ent.routes || []).map((route) =>
+  ({ ent, route, segments: route.path.split("/") })));
+// Match the raw request target. A query, trailing slash, encoded spelling or
+// noncanonical ID is not an alias of a declared path.
+function declaredRoutes(url) {
+  const supplied = url.split("/");
+  let id = null;
+  const matches = ROUTES.filter(({ segments }) => segments.length === supplied.length &&
+    segments.every((segment, i) => {
+      if (segment !== "{id}") return segment === supplied[i];
+      if (!/^[1-9]\d{0,18}$/.test(supplied[i]) || BigInt(supplied[i]) > 9223372036854775807n) return false;
+      id = supplied[i];
+      return true;
+    }));
+  return matches.length ? { matches, id } : null;
+}
+async function declaredRoute(req, res, { matches, id }) {
+  if (!currentDeployment(req, res)) return;
+  const found = matches.find(({ route }) => route.method === req.method);
+  if (!found) return send(res, 405, '{"error":"method not allowed"}', undefined,
+    { allow: [...new Set(matches.map(({ route }) => route.method))].sort().join(", ") });
+  if (!currentStore(res)) return;
+  if (req.headers[ticketHeader] !== undefined)
+    return fail(res, 400, "Create ticket requires a create or its status check.");
+  const { ent, route } = found, read = route.method === "GET";
+  // A public read never consults a session. Its row policy sees no caller,
+  // even in setup mode or when the request carries a valid cookie.
+  let c = { u: null, free: false };
+  if (!read || route.access !== "public") {
+    c = who(req);
+    // Setup authority has no account and cannot stand in for a signed-in caller.
+    if (!c?.u) return fail(res, 401, "sign in required");
+    if (!read && !protection.valid(req)) return fail(res, 403, "invalid CSRF token");
+    if (!matchesSession(req, c)) return fail(res, 401, "sign in required");
+  }
+  if (!read) return api(req, res, [ent.path, id, "actions", route.action], c, route);
+  const t = tables.get(ent.path), row = t.rows.get(BigInt(id));
+  if (!row || !canR(c, t, row)) return fail(res, 404, `${ent.name} ${id} not found`);
+  // Send only the view. A row digest would also cover its undisclosed fields.
+  let body;
+  try { body = JSON.stringify(ent.view(row)); }
+  catch { return fail(res, 500, "view unavailable"); }
+  return send(res, 200, body);
+}
+
 async function dispatch(req, res) {
+  const declared = declaredRoutes(req.url);
+  if (declared) return declaredRoute(req, res, declared);
   let parts;
   try { parts = new URL(req.url, "http://x").pathname.split("/").filter(Boolean).map(decodeURIComponent); } catch { return fail(res, 404, "not found"); }
   if (parts[0] === "api") return route(req, res, parts.slice(1));

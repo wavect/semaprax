@@ -757,6 +757,8 @@ async function confirmAction(e, row, label) {
 // never the previewed row. The server applies them to its own current data.
 function rowActions(e, row) {
   if (!e.actions?.length || !canW(e, row) || ACC?.entity === e.path) return null;
+  // Declared actions require a signed-in account, which setup mode lacks.
+  if (SETUP && e.routes?.length) return null;
   const guard = h("input", { type: "checkbox", checked: requireRowGuards || guardActions, disabled: requireRowGuards, autocomplete: "off" });
   guard.addEventListener("change", () => {
     if (!requireRowGuards && guard.isConnected && visible.current()) guardActions = guard.checked;
@@ -776,12 +778,15 @@ function rowActions(e, row) {
         return "Action requirements are not met.";
       }
     };
-    const endpoint = `/api/${e.path}/${row.id}/actions/${action.name}`;
+    // A declared path is the only path for its action. It takes the row guard
+    // from the header alone, without a separate guarded path.
+    const declared = e.routes?.find((r) => r.action === action.name);
+    const endpoint = declared ? declared.path.replace("{id}", String(row.id)) : `/api/${e.path}/${row.id}/actions/${action.name}`;
     const send = async (body) => {
       const original = requireRowGuards || guard.checked ? { entity: e, row } : null;
       guard.disabled = true;
       try {
-        await mutate("POST", original ? endpoint + "/guarded" : endpoint, body, (res) => {
+        await mutate("POST", original && !declared ? endpoint + "/guarded" : endpoint, body, (res) => {
           if (res.status === 200) return confirmAction(e, row, label);
           if (original && res.status === 412) {
             return flash(h("div", {}, "This row changed. Review the latest values before trying again.",

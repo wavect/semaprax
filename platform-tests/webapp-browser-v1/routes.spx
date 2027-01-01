@@ -1,0 +1,117 @@
+module routes;
+
+@id("routes.member")
+record Member {
+    @id("routes.member.email") email: string,
+    @id("routes.member.active") active: bool,
+    @id("routes.member.viewer") viewer: bool,
+}
+
+@id("routes.article")
+record Article {
+    @id("routes.article.title") title: string,
+    @id("routes.article.visible") visible: bool,
+}
+
+@id("routes.article.view")
+record ArticleView {
+    @id("routes.article.view.title") title: string,
+}
+
+@id("routes.task")
+record Task {
+    @id("routes.task.title") title: string,
+    @id("routes.task.points") points: i64,
+}
+    requires points >= 0
+
+@id("routes.task.view")
+record TaskView {
+    @id("routes.task.view.title") title: string,
+}
+
+@id("routes.task.changes")
+record TaskChanges {
+    @id("routes.task.changes.points") points: i64,
+}
+
+@id("routes.webroute")
+record WebRoute {
+    @id("routes.webroute.handler") handler: string,
+    @id("routes.webroute.method") method: string,
+    @id("routes.webroute.path") path: string,
+    @id("routes.webroute.access") access: string,
+}
+
+@id("routes.member.account")
+fn member_account(email: string, active: bool) -> bool
+{
+    active
+}
+
+@id("routes.member.can_write")
+fn member_can_write(my_viewer: bool) -> bool
+{
+    !my_viewer
+}
+
+@id("routes.article.can_read")
+fn article_can_read(visible: bool) -> bool
+{
+    private_helper(visible)
+}
+
+@id("routes.article.view_fn")
+fn article_view(title: string) -> ArticleView
+{
+    ArticleView { title: title }
+}
+
+@id("routes.task.can_read")
+fn task_can_read(points: i64, my_viewer: bool) -> bool
+{
+    !my_viewer || points <= 8
+}
+
+@id("routes.task.can_write")
+fn task_can_write(my_viewer: bool) -> bool
+{
+    !my_viewer
+}
+
+@id("routes.task.view_fn")
+fn task_view(title: string) -> TaskView
+{
+    TaskView { title: title }
+}
+
+@id("routes.task.add")
+fn task_action_add(points: i64, input_amount: i64) -> TaskChanges
+    requires input_amount > 0
+{
+    TaskChanges { points: points + input_amount }
+}
+
+@id("routes.private_helper")
+fn private_helper(value: bool) -> bool
+{
+    value
+}
+
+@id("routes.route.article")
+fn route_article() -> WebRoute
+{
+    WebRoute { handler: "routes.article.view_fn", method: "GET", path: "/articles/{id}", access: "public" }
+}
+
+@id("routes.route.task")
+fn route_task() -> WebRoute
+{
+    WebRoute { handler: "routes.task.view_fn", method: "GET", path: "/tasks/{id}", access: "signed-in" }
+}
+
+@id("routes.route.add")
+fn route_add() -> WebRoute
+{
+    WebRoute { handler: "routes.task.add", method: "POST", path: "/tasks/{id}/add", access: "signed-in" }
+}

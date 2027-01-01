@@ -2,9 +2,10 @@
 //! Authored text enters Rust only as an escaped literal or through ident().
 
 mod reference;
+mod routes;
 mod uploads;
 
-use super::model::{Entity, Field, Model};
+use super::model::{Entity, Field, Model, Route};
 use super::Ty;
 pub(super) use reference::{reader_reference, reference, session_reference};
 use std::fmt::Write as _;
@@ -55,7 +56,14 @@ fn account(model: &Model, entity: &Entity) -> bool {
 
 // Only the checked-in support template has conditional sections. Authored
 // names and text never pass through this selector.
-fn support(out: &mut String, read_only: bool, links: bool, pinned: bool, login: Option<&str>) {
+fn support(
+    out: &mut String,
+    read_only: bool,
+    links: bool,
+    pinned: bool,
+    routed: bool,
+    login: Option<&str>,
+) {
     let sessions = login.is_some();
     let mut emit = true;
     let session_api = if sessions {
@@ -70,6 +78,7 @@ fn support(out: &mut String, read_only: bool, links: bool, pinned: bool, login: 
         match line.trim_end() {
             "// @writer" => emit = !read_only,
             "// @reader" => emit = read_only,
+            "// @actions" => emit = !read_only && !routed,
             "// @links" => emit = links,
             "// @plain" => emit = !links,
             "// @pinned" => emit = pinned,
@@ -131,7 +140,8 @@ pub(super) fn render(
         .as_ref()
         .filter(|_| sessions)
         .map(|(_, field)| field.as_str());
-    support(&mut out, read_only, links, pin.is_some(), login);
+    let routed = routes::declared(model);
+    support(&mut out, read_only, links, pin.is_some(), routed, login);
     if !read_only {
         out.push_str(include_str!("rust_client/csrf.rs.in"));
     }
@@ -165,7 +175,9 @@ pub(super) fn render(
     if model.entities.iter().any(|e| !e.window_labels.is_empty()) {
         out.push_str(include_str!("rust_client/labeled.rs.in"));
     }
-    if !read_only && model.entities.iter().any(|e| !e.action_inputs.is_empty()) {
+    if routed {
+        routes::support(&mut out, model, read_only);
+    } else if !read_only && model.entities.iter().any(|e| !e.action_inputs.is_empty()) {
         out.push_str(ACTION_REQUESTS);
     }
     writeln!(out, "\n}}\n{MODULE_ATTRS}\npub mod enums {{").unwrap();
@@ -627,6 +639,7 @@ pub struct Row {
         out.push_str(");\n");
     }
     uploads::downloads(out, entity);
+    routes::views(out, entity);
     if !read_only {
         out.push_str(
             "#[derive(Clone, Debug, PartialEq, ::serde::Serialize)]\npub struct Fields {\n",
@@ -661,7 +674,7 @@ pub struct Row {
         if !entity.action_inputs.is_empty() {
             out.push_str("pub mod actions {\n");
             for (verb, inputs) in &entity.action_inputs {
-                action(out, verb, inputs);
+                action(out, verb, inputs, routes::action(entity, verb));
             }
             out.push_str("}\n");
         }
@@ -739,16 +752,26 @@ const ACTION_REQUESTS: &str = r#"macro_rules! __spx_action {
 pub(super) use __spx_action;
 "#;
 
-fn action(out: &mut String, verb: &str, inputs: &[Field]) {
+fn action(out: &mut String, verb: &str, inputs: &[Field], route: Option<&Route>) {
+    if let Some(route) = route {
+        routes::describe(out, route);
+    }
     writeln!(out, "pub mod {} {{", ident(verb)).unwrap();
-    out.push_str(
-        r#"use super::super::{client, Row, PATH};
-#[derive(Clone, Debug, PartialEq, ::serde::Serialize)]
-pub struct Input {
-"#,
-    );
+    // A declared path replaces the entity path, so do not import it.
+    out.push_str(if route.is_some() {
+        "use super::super::{client, Row};\n"
+    } else {
+        "use super::super::{client, Row, PATH};\n"
+    });
+    out.push_str("#[derive(Clone, Debug, PartialEq, ::serde::Serialize)]\npub struct Input {\n");
     for input in inputs {
         field(out, input, Side::Action);
     }
-    writeln!(out, "}}\nclient::__spx_action!({verb:?});\n}}").unwrap();
+    out.push_str("}\n");
+    if let Some(route) = route {
+        routes::requests(out, route);
+    } else {
+        writeln!(out, "client::__spx_action!({verb:?});").unwrap();
+    }
+    out.push_str("}\n");
 }

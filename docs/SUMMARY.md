@@ -808,6 +808,7 @@ Audience: all documentation readers.
 - [Web application projection v2](WEBAPP-PROJECTION-V2.md)
 - [Web application projection v3](WEBAPP-PROJECTION-V3.md)
 - [Webapp client v1](WEBAPP-CLIENT-V1.md)
+- [Declare HTTP paths for a Web application](WEBAPP-ROUTES-V1.md)
 - [Typed webapp views](WEBAPP-VIEWS-V1.md)
 - [Webapp uploads](WEBAPP-UPLOADS-V1.md)
 - [Webapp live updates](WEBAPP-LIVE-V1.md)

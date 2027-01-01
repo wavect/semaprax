@@ -50,6 +50,19 @@ origin explicitly. The document specifies a relative server URL.
   The server decides access. The document contains no session tokens
   and grants no permissions. Review field names before sharing a contract.
 
+## Declared routes
+
+An app with `WebRoute` declarations publishes each handler at its own path
+and lists them all in `x-semaprax-handlers`. `x-semaprax-access.caller` is
+`public` or `signed-in`. A public operation has an empty `security` list
+and takes no session header. A signed-in read needs the session cookie. A
+signed-in action also needs the CSRF cookie and token.
+
+Declared actions have no `/api/.../actions/...` path. Send
+`X-Semaprax-If-Row` to the declared path to guard one. Views return only
+their view fields and no row digest, so read the digest from the entity's
+detail response.
+
 ## Focused checks
 
 ```sh
@@ -60,8 +73,9 @@ node "$p/live.mjs" "$WORK/site" "$WORK/openapi.json" "$WORK/data"
 
 The Python check compares the inventory and the document in both
 directions, resolves local references and tests refused drift, unsupported
-types, duplicate paths and size limits. It includes a public app, uploads
-and live streams. The loopback check covers every method and path in the
+types, duplicate paths and size limits. It includes a public app, uploads,
+live streams and declared routes with their access, refused aliases and a
+policy change. It sends no requests to declared routes. The loopback check covers every method and path in the
 Workboard document, including refusals for disabled features and missing
 tickets. It checks request and response examples, hidden rows, exact
 integers, stale row guards and both deployment pins. It exercises only the

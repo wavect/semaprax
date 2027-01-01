@@ -1,3 +1,9 @@
+## Web application routes
+
+- [Declare public and signed-in paths](docs/WEBAPP-ROUTES-V1.md) for
+  checked views and actions. The browser, Rust client, graph and OpenAPI
+  inventory use the declared endpoints (#4125).
+
 ## Project build diagnostics
 
 - [Trace a refused build](docs/BACKEND-BLOCKERS-V1.md#locate-a-refusal-across-exports)

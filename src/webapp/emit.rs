@@ -121,6 +121,13 @@ pub(super) fn schema(model: &Model, module: &str, title: &str) -> (String, Count
         list(&mut out, "rollups", &rollups);
         optional(&mut out, "canRead", &entity.can_read);
         optional(&mut out, "canWrite", &entity.can_write);
+        if !entity.routes.is_empty() {
+            let handlers: Vec<_> = super::api_contract::handlers(entity)
+                .into_iter()
+                .map(|handler| handler.to_string())
+                .collect();
+            list(&mut out, "routes", &handlers);
+        }
         if !entity.actions.is_empty() {
             list(&mut out, "actions", &entity.actions);
         }
@@ -172,7 +179,9 @@ pub(super) fn api(model: &Model) -> String {
     out.push_str(
         "window: append &labels=page for readable labels of displayed references on this page\n",
     );
-    if model.entities.iter().any(|e| !e.action_inputs.is_empty()) {
+    if model.entities.iter().any(|e| !e.routes.is_empty()) {
+        out.push_str("Declared action paths require sign-in and accept X-Semaprax-If-Row from the detail GET.\n");
+    } else if model.entities.iter().any(|e| !e.action_inputs.is_empty()) {
         out.push_str("actions: append /guarded to a listed POST path to require X-Semaprax-If-Row from the detail GET's X-Semaprax-Row\n");
     }
     if model.has_uploads() {

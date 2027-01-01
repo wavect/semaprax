@@ -24,10 +24,46 @@ fn fields(items: &[Field]) -> Vec<Value> {
         .collect()
 }
 
+/// One inventory feeds the agent graph, schema digest and API description.
+pub(super) fn handlers(e: &Entity) -> Vec<Value> {
+    e.routes
+        .iter()
+        .map(|route| {
+            let (inputs, response) = match &route.action {
+                Some(name) => {
+                    let (_, inputs) = e
+                        .action_inputs
+                        .iter()
+                        .find(|(verb, _)| verb == name)
+                        .expect("checked route has an action binding");
+                    (fields(inputs), json!({"kind":"row"}))
+                }
+                None => {
+                    let fields: Vec<_> = route
+                        .view_fields
+                        .iter()
+                        .map(|name| {
+                            let ty = super::model::Presentation::View
+                                .field_type(name)
+                                .expect("checked view has an admitted field");
+                            json!({"name":name, "type":ty.js_name()})
+                        })
+                        .collect();
+                    (Vec::new(), json!({"kind":"view","fields":fields}))
+                }
+            };
+            json!({"id":route.id,"handler":route.handler,"method":route.method,
+            "path":route.path,"access":route.access,"action":route.action,
+            "inputs":inputs,"response":response,"status":200})
+        })
+        .collect()
+}
+
 fn entity(e: &Entity) -> Value {
     let actions: Vec<_> = e
         .action_inputs
         .iter()
+        .filter(|_| e.routes.is_empty())
         .map(|(name, inputs)| {
             json!({
                 "name": name,
@@ -39,14 +75,18 @@ fn entity(e: &Entity) -> Value {
             })
         })
         .collect();
-    json!({
+    let mut value = json!({
         "name": e.name, "path": e.path,
         "fields": fields(&e.fields),
         "computed": fields(&e.computed_fields),
         "actions": actions,
         "read_policy": e.can_read.is_some(),
         "write_policy": e.can_write.is_some(),
-    })
+    });
+    if !e.routes.is_empty() {
+        value["handlers"] = Value::Array(handlers(e));
+    }
+    value
 }
 
 fn routes(accounts: bool) -> Value {

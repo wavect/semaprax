@@ -1,6 +1,7 @@
 //! Summarize the checked Rust surface without rendering or parsing Rust source.
 use super::{
-    account, has_reference_filter, ident, rust_type, stored_filters, Entity, Field, Model, Ty,
+    account, has_reference_filter, ident, routes, rust_type, stored_filters, Entity, Field, Model,
+    Ty,
 };
 use crate::webapp::api_contract::exposed_enums;
 use std::fmt::Write as _;
@@ -122,6 +123,9 @@ fn render(model: &Model, module: &str, digest: &str, reads_only: bool, sessions:
         out.push_str(
             "  actions::<verb>::guarded(&client::Snapshot<Row>, &Input)? -> client::Guarded<Row>\n",
         );
+        if routes::declared(model) {
+            out.push_str("  Both builders POST to the path listed with the action. Only guarded sends X-Semaprax-If-Row.\n");
+        }
     }
     for (name, cases) in exposed_enums(model, !reads_only) {
         let cases = cases.iter().map(|case| ident(case)).collect::<Vec<_>>();
@@ -168,6 +172,29 @@ fn render(model: &Model, module: &str, digest: &str, reads_only: bool, sessions:
                 .collect::<Vec<_>>();
             writeln!(out, "  labeled_window columns: {}", columns.join(", ")).unwrap();
         }
+        if let Some(route) = routes::view(e) {
+            let members = route
+                .view_fields
+                .iter()
+                .map(|name| {
+                    let ty = if routes::is_flag(name) {
+                        "bool"
+                    } else {
+                        "String"
+                    };
+                    format!("{}:{ty}", ident(name))
+                })
+                .collect::<Vec<_>>();
+            writeln!(
+                out,
+                "  view(id:i64)? -> View {{{}}}   {} {} ({})",
+                members.join(", "),
+                route.method,
+                route.path,
+                route.access
+            )
+            .unwrap();
+        }
         if !read_only {
             for (verb, inputs) in &e.action_inputs {
                 fields(
@@ -175,6 +202,17 @@ fn render(model: &Model, module: &str, digest: &str, reads_only: bool, sessions:
                     &format!("actions::{}::Input", ident(verb)),
                     inputs,
                 );
+                if let Some(route) = routes::action(e, verb) {
+                    writeln!(
+                        out,
+                        "  actions::{}   {} {} ({})",
+                        ident(verb),
+                        route.method,
+                        route.path,
+                        route.access
+                    )
+                    .unwrap();
+                }
             }
         }
     }

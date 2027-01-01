@@ -5010,6 +5010,11 @@ Read-only commands live in focused modules such as
 `src/package_report.rs`, `src/plugin_manifest.rs`, `src/region_report.rs`,
 `src/simd_report.rs`, and `src/ui_schema.rs`.
 
+`src/webapp/model/routes.rs` checks [declared HTTP paths](WEBAPP-ROUTES-V1.md)
+and resolves their handler IDs against classified views and actions after
+default policies bind. The generated schema, graph, API inventory and Rust
+client consume that model. The server owns caller and row authorization.
+
 `src/webapp/runtime/server.mjs` publishes one atomic `state.json` snapshot
 containing DB rows, authentication state and audit entries; the legacy files
 are recoverable mirrors. A canonical data-directory `.writer-lock` admits one

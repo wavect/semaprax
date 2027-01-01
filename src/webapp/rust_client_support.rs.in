@@ -929,6 +929,7 @@ pub(super) fn delete(path: &str, id: i64) -> Result<Request<()>> {
         parse: |_, bytes| bytes.is_empty().then_some(()).ok_or(InvalidResponse),
     })
 }
+// @actions
 pub(super) fn action<R: EntityRow>(
     path: &str,
     id: i64,

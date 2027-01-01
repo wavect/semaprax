@@ -6,7 +6,7 @@ use super::{
 use crate::diagnostic::Diagnostic;
 use std::collections::{BTreeMap, BTreeSet};
 
-fn verb_name(name: &str) -> bool {
+pub(super) fn verb_name(name: &str) -> bool {
     name.as_bytes().first().is_some_and(u8::is_ascii_lowercase)
         && name.split('_').all(|word| {
             !word.is_empty()
@@ -27,7 +27,14 @@ pub(super) fn input_name(name: &str) -> bool {
     })
 }
 
-pub(super) fn emit(entity: &mut Entity, verb: &str, params: &[super::Bound], body: &str) {
+/// `route` is the declared path that replaces the automatic action URL.
+pub(super) fn emit(
+    entity: &mut Entity,
+    verb: &str,
+    params: &[super::Bound],
+    body: &str,
+    route: Option<String>,
+) {
     use super::super::{emit, translate::js_string};
     let mut inputs = Vec::new();
     let mut fields = Vec::new();
@@ -52,11 +59,10 @@ pub(super) fn emit(entity: &mut Entity, verb: &str, params: &[super::Bound], bod
         "{{ name: {}, {metadata}apply: {body} }}",
         js_string(verb)
     ));
-    entity.summary.push(format!(
-        "action POST /api/{}/<id>/actions/{verb} {{{}}}",
-        entity.path,
-        keys.join(", ")
-    ));
+    let path = route.unwrap_or_else(|| format!("/api/{}/<id>/actions/{verb}", entity.path));
+    entity
+        .summary
+        .push(format!("action POST {path} {{{}}}", keys.join(", ")));
 }
 
 pub(super) fn classify(

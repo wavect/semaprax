@@ -43,12 +43,39 @@ def inventory(api):
         for action in entity["actions"]:
             add(action)
             add(action, guarded=True)
+        for handler in entity.get("handlers", []):
+            add(handler)
         for field in entity["fields"]:
             if field["type"] == "upload":
                 add(api["uploads"]["download"], entity, field=field["name"])
     if "live" in api:
         add(api["live"])
     return operations
+
+
+def check_handlers(api, doc):
+    """Compare each declared route and its access with the published operation."""
+    declared = [handler for entity in api["entities"] for handler in entity.get("handlers", [])]
+    listed = [{key: handler[key] for key in ("id", "handler", "method", "path", "access", "action")}
+              for handler in declared]
+    if doc.get("x-semaprax-handlers", []) != listed:
+        raise ValueError("handler inventory changed")
+    published = sum("x-semaprax-handler" in operation
+                    for methods in doc["paths"].values() for operation in methods.values())
+    if published != len(declared):
+        raise ValueError("unexpected handler")
+    for handler in declared:
+        operation = doc["paths"][handler["path"]][handler["method"].lower()]
+        security = []
+        if handler["access"] != "public":
+            security = [{"session": []}, {"hostSession": []}]
+            if handler["method"] != "GET":
+                security = [{"session": [], "csrfSeed": []}, {"hostSession": [], "hostCsrfSeed": []}]
+        if (operation.get("security") != security
+                or operation.get("x-semaprax-access", {}).get("caller") != handler["access"]
+                or operation.get("x-semaprax-handler")
+                != {key: handler[key] for key in ("id", "handler", "action")}):
+            raise ValueError("handler access or identity changed")
 
 
 def check_document(api, projection, doc):
@@ -70,6 +97,7 @@ def check_document(api, projection, doc):
             seen.add(name)
     if expected:
         raise ValueError("incomplete document")
+    check_handlers(api, doc)
 
 
 def generate(compiler, source, site, limit=MAX_BYTES, title=None):

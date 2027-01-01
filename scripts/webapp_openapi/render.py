@@ -69,6 +69,16 @@ RUNTIME_POLICY = [
     "A lost reply, or a 503 with committed true, can follow a committed write. Read current state before sending another write.",
 ]
 
+HANDLER_KEYS = {"id", "handler", "method", "path", "access", "action", "inputs", "response", "status"}
+HANDLER_POLICY = [
+    "x-semaprax-handlers lists every declared route. Declared actions have no automatic /api action path, guarded or not.",
+    "A declared route matches only its exact path with a canonical decimal ID. A query, trailing slash or encoded spelling is not an alias.",
+    "A public declared route ignores session cookies and pins. Its row policy sees no caller, so a hidden row is reported as 404.",
+    "A signed-in declared route requires an account session. --setup does not satisfy it.",
+    "A declared action honors X-Semaprax-If-Row on its own path. --require-row-guards makes that header mandatory there and refuses a missing one with 428.",
+]
+VIEW_FIELDS = {"title": "string", "subtitle": "string", "badge": "string", "highlight": "bool"}
+
 
 def _need(condition, message):
     if not condition:
@@ -157,6 +167,52 @@ def _check_contract(api, projection):
     wire = api["wire"]
     _need((wire["id"], wire["int"], wire["ref"], wire["float"], wire["max_body_bytes"])
           == ("positive_i64", "i64", "positive_i64", "finite_f64", 1048576), "wire format changed")
+
+
+def _check_handlers(api):
+    """Return every declared route, or refuse the whole inventory."""
+    declared = []
+    for entity in api["entities"]:
+        if "handlers" in entity:
+            _need(isinstance(entity["handlers"], list) and entity["handlers"],
+                  f"invalid handlers of {entity['path']}")
+            declared += entity["handlers"]
+    if not declared:
+        return declared
+    _need(all(not entity["actions"] for entity in api["entities"]),
+          "automatic action path beside declared routes")
+    for handler in declared:
+        _need(set(handler) == HANDLER_KEYS, "unknown handler properties")
+        _need(all(isinstance(handler[key], str) and handler[key] for key in ("id", "handler", "path")),
+              "invalid handler identity or path")
+        name, access = handler["id"], handler["access"]
+        segments = handler["path"].split("/")
+        _need(segments[0] == "" and len(segments) >= 3 and segments[1] not in ("{id}", "api", "assets")
+              and segments.count("{id}") == 1
+              and all(s == "{id}" or re.fullmatch(r"[a-z][a-z0-9-]*", s) for s in segments[1:]),
+              f"unsupported path of handler {name}")
+        _need(access in ("public", "signed-in"), f"missing or unknown access of handler {name}")
+        _need(access == "public" or api["account"] is not None, f"handler {name} requires accounts")
+        _need(type(handler["status"]) is int and handler["status"] == 200, f"handler {name} status changed")
+        if handler["method"] == "GET":
+            _need(handler["action"] is None and handler["inputs"] == [], f"view handler {name} takes inputs")
+            response = handler["response"]
+            _need(set(response) == {"kind", "fields"} and response["kind"] == "view",
+                  f"handler {name} response changed")
+            names = [field["name"] for field in response["fields"]]
+            _need("title" in names and len(set(names)) == len(names)
+                  and all(field["name"] in VIEW_FIELDS and field == {"name": field["name"], "type": VIEW_FIELDS[field["name"]]}
+                          for field in response["fields"]), f"unsupported view of handler {name}")
+        else:
+            _need(handler["method"] == "POST", f"unsupported method of handler {name}")
+            _need(access == "signed-in", f"action handler {name} is not signed-in")
+            _need(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", handler["action"]),
+                  f"unsupported action of handler {name}")
+            _need(handler["response"] == {"kind": "row"}, f"handler {name} response changed")
+    for key in ("id", "handler"):
+        values = [handler[key] for handler in declared]
+        _need(len(set(values)) == len(values), f"duplicate handler {key}")
+    return declared
 
 
 def _shared_schemas(paths):
@@ -291,6 +347,7 @@ def _query(key, entity, enums):
 
 def _render(api, projection):
     _check_contract(api, projection)
+    declared = _check_handlers(api)
     account, enums, entities = api["account"], api["enums"], api["entities"]
     accounts = account is not None
     paths = [entity["path"] for entity in entities]
@@ -332,7 +389,7 @@ def _render(api, projection):
         operation_ids.add(op_id)
 
         parameters = [*params, source_header, projection_header]
-        if accounts and key not in SESSION_EXCEPT:
+        if accounts and session and key not in SESSION_EXCEPT:
             parameters.append(_param("X-Semaprax-Session", "header", _ref("Hex64"),
                                      key in SESSION_REQUIRED or key == "live",
                                      "Session pin from GET /api/session. Not a credential."))
@@ -351,7 +408,8 @@ def _render(api, projection):
             number = code.split("-")[0]
             _need(number not in responses, f"response collision {op_id} {number}")
             responses[number] = {"$ref": "#/components/responses/" + code}
-        if method == "GET":
+        # Declared routes advertise no policy, row digest or live cursor.
+        if method == "GET" and key != "handler":
             headers = {
                 "X-Semaprax-Require-Create-Ticket": _header({"const": "1"}, "Present when creates require a ticket."),
                 "X-Semaprax-Require-Row": _header({"const": "1"}, "Present when row guards are mandatory."),
@@ -371,6 +429,7 @@ def _render(api, projection):
         if body:
             operation["requestBody"] = {"required": True, "content": body}
         item[method.lower()] = operation
+        return operation
 
     def builtin(key, success, errors=(), entity=None, **options):
         method, path, status, _ = {**ROUTES, **ACCOUNT_ROUTES}[key]
@@ -486,22 +545,43 @@ def _render(api, projection):
                 params=[_param("limit", "query", {"type": "integer", "minimum": 0, "maximum": 25})])
         builtin("history", ok("Changes to this row.", _array(_ref("AuditEntry"))), ["404"], entity)
 
-        _need(not (is_account and entity["actions"]), "account actions are not served")
+        def action_inputs(verb, fields):
+            _need(not is_account, "account actions are not served")
+            _need(all(f["type"] not in ("upload", "ref") for f in fields),
+                  f"unsupported input of action {path}.{verb}")
+            return define(f"{prefix}actions.{verb}", _object(_properties(fields, enums, paths)))
+
         for action in entity["actions"]:
             verb = action["name"]
             _need(re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", verb), f"unsupported action {verb}")
             base = f"/api/{path}/{{id}}/actions/{verb}"
             _need((action["method"], action["path"], action["guarded_path"], action["status"])
                   == ("POST", base, base + "/guarded", 200), f"action {path}.{verb} changed")
-            _need(all(f["type"] not in ("upload", "ref") for f in action["inputs"]),
-                  f"unsupported input of action {path}.{verb}")
-            inputs = define(f"{prefix}actions.{verb}", _object(_properties(action["inputs"], enums, paths)))
+            inputs = action_inputs(verb, action["inputs"])
             for key, url, suffix, extra_params, extra_errors in (
                     ("action", base, "", [], ["428"]),
                     ("guarded_action", base + "/guarded", ".guarded", [guard(True)], [])):
                 add(key, f"{path}.actions.{verb}{suffix}", "POST", url, 200, ok("The updated row.", row),
                     ["400-input", "404", "409", "413", *extra_errors], [row_id, *extra_params],
                     _json(inputs), entity=entity)
+
+        for handler in entity.get("handlers", []):
+            if handler["method"] == "GET":
+                view = define(prefix + "View", _object({
+                    field["name"]: {"type": "boolean" if field["type"] == "bool" else "string"}
+                    for field in handler["response"]["fields"]}))
+                success, errors, params, body = ok("The view of the current row.", view), ["404"], [row_id], None
+            else:
+                success, errors = ok("The updated row.", row), ["400-input", "404", "409", "413", "428"]
+                params = [row_id, _param(
+                    "X-Semaprax-If-Row", "header", _ref("Hex64"),
+                    description="X-Semaprax-Row from the reviewed detail response. Mandatory under --require-row-guards.")]
+                body = _json(action_inputs(handler["action"], handler["inputs"]))
+            operation = add("handler", f"{path}.handlers.{handler['id']}", handler["method"], handler["path"],
+                            200, success, errors, params, body, session=handler["access"] == "signed-in",
+                            entity=entity)
+            operation["x-semaprax-access"]["caller"] = handler["access"]
+            operation["x-semaprax-handler"] = {key: handler[key] for key in ("id", "handler", "action")}
 
         for name in uploads:
             _need("uploads" in api, "upload section missing")
@@ -605,6 +685,11 @@ def _render(api, projection):
     for section in ("uploads", "live"):
         if section in api:
             document["x-semaprax-" + section] = api[section]
+    if declared:
+        document["x-semaprax-runtime-policy"] += HANDLER_POLICY
+        document["x-semaprax-handlers"] = [
+            {key: handler[key] for key in ("id", "handler", "method", "path", "access", "action")}
+            for handler in declared]
     return document
 
 

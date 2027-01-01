@@ -1,5 +1,9 @@
 # Webapp client v1
 
+[Declared HTTP paths](WEBAPP-ROUTES-V1.md) replace automatic action paths
+when a module supplies WebRoute declarations. Check the entity’s handlers
+for typed views and actions, their access and their exact URLs.
+
 Status: additive compiler projections with local Web and Rust evidence.
 
 Audience: Rust application developers, HTTP client authors and agents.

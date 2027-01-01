@@ -8,6 +8,7 @@ mod dashboard;
 mod defaults;
 mod forms;
 mod live;
+mod routes;
 mod uploads;
 mod v3;
 mod views;
@@ -35,6 +36,23 @@ pub(super) struct Rollup {
     pub(super) ty: Ty,
 }
 
+/// A declared HTTP path for one view (GET) or action (POST) of an entity.
+#[derive(Debug)]
+pub(super) struct Route {
+    /// The persistent identity of the `route_<name>` function.
+    pub(super) id: String,
+    /// The persistent identity of the view or action function.
+    pub(super) handler: String,
+    pub(super) method: String,
+    /// The template, with exactly one `{id}` segment.
+    pub(super) path: String,
+    /// `public` or `signed-in`.
+    pub(super) access: String,
+    /// The action's verb, or `None` for a view.
+    pub(super) action: Option<String>,
+    pub(super) view_fields: Vec<String>,
+}
+
 #[derive(Debug, Default)]
 pub(super) struct Entity {
     pub(super) name: String,
@@ -55,6 +73,8 @@ pub(super) struct Entity {
     pub(super) rule_messages: Vec<String>,
     pub(super) actions: Vec<String>,
     pub(super) action_inputs: Vec<(String, Vec<Field>)>,
+    /// Declared paths. If any entity has one, no action has an automatic URL.
+    pub(super) routes: Vec<Route>,
     pub(super) keys: Vec<String>,
     pub(super) steps: Vec<String>,
     pub(super) constraints: Vec<String>,
@@ -369,6 +389,7 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
         return Err(errors);
     }
 
+    let routes = routes::separate(program, &mut entities, &enums)?;
     let changes = actions::changes(program, &entities, &enums)?;
     let presentations = views::separate(program, &mut entities, &enums, &changes)?;
     uploads::require_bounds(program, &entities)?;
@@ -377,6 +398,9 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
     let mut classified = Vec::new();
     let mut signatures = Vec::new();
     for function in &program.functions {
+        if routes::declares(&routes, function) {
+            continue;
+        }
         let Some((index, prefix)) = owning_entity(&entities, &function.name) else {
             continue;
         };
@@ -559,6 +583,8 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
     }
     let mut account = None;
     let mut login_field = None;
+    // Whether each entity's effective read policy takes the signed-in account.
+    let mut reads_account = vec![false; entities.len()];
     let mut migration_fields = std::collections::BTreeSet::new();
     for (function, index, suffix, kind) in &classified {
         if let Kind::Migration(field) = kind {
@@ -647,12 +673,18 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
                 )])
             }
         };
+        if *kind == Kind::CanRead {
+            reads_account[*index] = bound.iter().any(|binding| !binding.field);
+        }
         let entity = &mut entities[*index];
         let result = match kind {
             Kind::Constraint | Kind::Migration(_) => unreachable!("v3 conventions handled above"),
             Kind::Action { verb, partial } => translator
                 .action(function, &bound, &entity.fields, *partial)
-                .map(|body| actions::emit(entity, verb, &bound, &body)),
+                .map(|body| {
+                    let route = routes::action_path(&routes, function);
+                    actions::emit(entity, verb, &bound, &body, route);
+                }),
             Kind::Presentation(
                 Presentation::Form
                 | Presentation::Table
@@ -824,53 +856,67 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
             .filter(|b| b.field)
             .map(|b| (b.name.clone(), b.ty.clone()))
             .collect();
+        let takes_account = row.len() != bound.len();
         match translator.body(function, &bound) {
-            Ok((body, fields)) => defaults.push((kind.clone(), row.clone(), {
-                let create = if kind == Kind::CanWrite && !row.is_empty() {
-                    write_metadata(translator.creation(function, &bound), &fields)
-                } else {
-                    String::new()
-                };
-                format!(
-                    "{{ row: {}, test: (r, u) => {body}{create} }}",
-                    !row.is_empty()
-                )
-            })),
+            Ok((body, fields)) => defaults.push((
+                kind.clone(),
+                row.clone(),
+                {
+                    let create = if kind == Kind::CanWrite && !row.is_empty() {
+                        write_metadata(translator.creation(function, &bound), &fields)
+                    } else {
+                        String::new()
+                    };
+                    format!(
+                        "{{ row: {}, test: (r, u) => {body}{create} }}",
+                        !row.is_empty()
+                    )
+                },
+                takes_account,
+            )),
             Err(mut more) => errors.append(&mut more),
         }
     }
-    for entity in &mut entities {
+    for (entity, reads_account) in entities.iter_mut().zip(&mut reads_account) {
         for kind in [Kind::CanRead, Kind::CanWrite] {
             let applicable = defaults
                 .iter()
-                .filter(|(k, row, _)| {
+                .filter(|(k, row, ..)| {
                     *k == kind
                         && row.iter().all(|(name, ty)| {
                             entity.fields.iter().any(|f| f.name == *name && f.ty == *ty)
                         })
                 })
-                .fold(
-                    None::<&(Kind, Vec<(String, Ty)>, String)>,
-                    |best, candidate| match best {
-                        Some(best) if best.1.len() >= candidate.1.len() => Some(best),
-                        _ => Some(candidate),
-                    },
-                );
+                .fold(None::<&DefaultPolicy>, |best, candidate| match best {
+                    Some(best) if best.1.len() >= candidate.1.len() => Some(best),
+                    _ => Some(candidate),
+                });
             let slot = if kind == Kind::CanRead {
                 &mut entity.can_read
             } else {
                 &mut entity.can_write
             };
-            if let (None, Some((_, _, test))) = (slot.as_ref(), applicable) {
+            if let (None, Some((_, _, test, takes_account))) = (slot.as_ref(), applicable) {
                 *slot = Some(test.clone());
+                if kind == Kind::CanRead {
+                    *reads_account = *takes_account;
+                }
             }
         }
     }
+    errors.extend(routes::bind(
+        &routes,
+        &classified,
+        &mut entities,
+        account_entity,
+        &reads_account,
+    ));
 
     // A function that is neither an entity function nor reached from one
     // would be silently ignored, which usually means a misspelled prefix.
     for function in &program.functions {
         if function.name != "main"
+            && !routes::declares(&routes, function)
             && default_policy_kind(&function.name).is_none()
             && owning_entity(&entities, &function.name).is_none()
             && !translator.reached(&function.name)
@@ -922,8 +968,9 @@ fn write_metadata(create: String, fields: &[String]) -> String {
     format!(", create: {create}, fields: [{names}]")
 }
 
-/// A default policy: its kind, the row fields it names, and its test object.
-type DefaultPolicy = (Kind, Vec<(String, Ty)>, String);
+/// A default policy: its kind, the row fields it names, its test object, and
+/// whether it takes the signed-in account.
+type DefaultPolicy = (Kind, Vec<(String, Ty)>, String, bool);
 
 /// `can_read`, `can_write`, `can_read_<name>`, or `can_write_<name>`.
 fn default_policy_kind(name: &str) -> Option<Kind> {
@@ -988,6 +1035,11 @@ fn bind_account(
     } else {
         Err(errors)
     }
+}
+
+/// Whether `ty` is the plain record or variant called `expected`.
+fn shape_type(ty: &Type, expected: &str) -> bool {
+    matches!(ty, Type::Named { name, arguments } if arguments.is_empty() && name == expected)
 }
 
 fn scalar(ty: &Type, enums: &BTreeMap<String, Vec<String>>) -> Option<Ty> {

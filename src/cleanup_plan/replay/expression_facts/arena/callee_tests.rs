@@ -68,6 +68,7 @@ identities!(
     HostRandomBytes,
     HostUuidV4,
     FileListChecked,
+    HttpsGetPublic,
 );
 
 // Fixed deployed data, not a charge on every invocation. This excludes code,
@@ -93,7 +94,7 @@ fn every_command_borrows_a_distinct_fixed_identity_without_initialization() {
     });
     assert_eq!((m.allocations, m.reallocations, m.live), (0, 0, 0));
     assert!(!m.invalid);
-    assert_eq!(ALL.len(), 39);
+    assert_eq!(ALL.len(), 40);
 }
 
 // Positive bank at each host dispatch for payment, work accounting, actual

@@ -197,6 +197,7 @@ impl Evaluator<'_> {
                 | Operation::HttpsGet
                 | Operation::HttpsPost
                 | Operation::HttpsGetRedirect
+                | Operation::HttpsGetPublic
                 | Operation::NetCloseListener => {
                     self.evaluate_network_operation(call, environment, depth)
                 }

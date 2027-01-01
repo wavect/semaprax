@@ -22,6 +22,8 @@
 pub mod deadline;
 mod fixture;
 #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+pub mod public;
+#[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
 pub mod redirect;
 pub mod resolver;
 pub mod session;
@@ -278,6 +280,19 @@ pub trait NetworkProvider {
     /// redirects, then return (`observe`) or refuse the next one. The provider
     /// authorizes every destination and returns redacted metadata, never a URL.
     fn https_get_redirect(
+        &mut self,
+        _url: &str,
+        _follow: usize,
+        _observe: bool,
+        _max: usize,
+    ) -> Result<Vec<u8>, HttpFailure> {
+        Err(HttpFailure::AuthorityDenied)
+    }
+
+    /// GET restricted to public destinations. Implementations must pin a
+    /// freshly checked address for every hop, or refuse before dispatch.
+    /// Never fall back to the ordinary redirect client.
+    fn https_get_public(
         &mut self,
         _url: &str,
         _follow: usize,

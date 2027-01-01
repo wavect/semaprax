@@ -18,6 +18,14 @@ non-empty UTF-8 without NUL, at most 2,048 bytes, and use the `https` scheme.
 result: redirects, protocol negotiation, headers, and the complete body must
 fit before the owned result becomes visible.
 
+Source checking and resolved validation charge each GET, POST, redirect GET
+or public GET as one owned byte allocation with a conservative 65,536-byte
+payload, even when the caller requests a smaller response. Inspect
+`portable_indexed_byte_data.capacity_summaries` in the semantic graph for
+the allocation count and payload total. A path containing only these
+allocations admits up to 32 calls. The runtime still enforces the caller's
+smaller limit.
+
 The operation returns deterministic HTTP/1.1-shaped bytes that existing
 `std.http` parsers accept. The `x-semaprax-http-version` header records the
 negotiated version: `0.9`, `1.0`, `1.1`, `2`, or `3`. The response removes
@@ -129,6 +137,68 @@ has no redirect control.
 cargo test --locked --lib network_provider::redirect::tests
 cargo test --locked --test useful_data network_io_interpreter::https_get_redirect
 ```
+
+## Public destinations
+
+An application can require a public destination at an individual call site.
+
+```semaprax
+https_get_public(url: borrow Slice<u8>, follow: usize, observe: bool, max: usize) -> own Bytes
+```
+
+This operation retains the `network.http` effect and appears in the semantic
+graph as `core.host.https-get-public`. The interpreter uses a separate provider
+method. The default method refuses. A host must still grant each exact origin
+and the redirect ceiling. The [redirect rules](#redirect-control), response
+bounds and redacted metadata apply. An observed destination's
+`x-semaprax-destination-authorized` reports the host's origin grant only.
+Observation makes no DNS request or connection to that destination. A
+subsequent public GET checks its address independently.
+
+At each requested hop the live provider uses the following rules.
+
+1. Authorize the origin, then resolve the hostname under the remaining
+   deadline. IP literals go directly to the same address check.
+2. Reject a mixed answer, more than 64 addresses, a port substitution,
+   IPv6 scope or flow metadata, or any special address. An empty answer or
+   elapsed deadline fails as transport. No alternate answer is retried.
+3. Dial the first approved address in a new single-use client. Keep the
+   original hostname for TLS and HTTP. Use the embedded Mozilla roots.
+   Disable proxies, fallback DNS, automatic redirects, retries and reuse.
+   A same-origin redirect repeats the full check.
+
+The [address table](../src/network_provider/public/address.rs) follows the
+[IANA IPv4](https://www.iana.org/assignments/iana-ipv4-special-registry/iana-ipv4-special-registry.xhtml)
+and [IPv6](https://www.iana.org/assignments/iana-ipv6-special-registry/iana-ipv6-special-registry.xhtml)
+special-purpose registries reviewed on 1 January 2027. IPv4 denies every
+listed special block, including otherwise reachable exceptions, multicast
+and reserved space. IPv6 admits only 2000::/3 outside the special blocks.
+IPv4-mapped IPv6 always fails. Address classification cannot establish the
+physical route, guarantee that a public server is trustworthy, or constrain
+what a remote server does. The platform resolver may outlive a deadline.
+A late answer cannot trigger a request. Registry changes require review.
+
+Policy denial uses `semaprax.http.v1` code 6, distinct from transport code 3.
+A denial on a later hop does not undo earlier requests. When an HTTP operation
+itself fails, the interpreter's fault location names the operation and omits
+its arguments, including inline URLs. Source, graphs and ordinary application
+output can still contain secrets. Keep credentials out of source.
+
+The [offline example](../examples/https-redirect/public.spx) uses a fixture
+with a public literal. Keep the fixture argument to avoid live network access.
+Fixtures refuse names because they have no resolver.
+
+```sh
+semaprax run examples/https-redirect/public.spx --allow-https 8.8.8.8 \
+  --https-fixture examples/https-redirect/public.json
+SPX=/absolute/path/to/semaprax TMPDIR=/absolute/scratch python3 -IB scripts/test-https-public.py
+```
+
+Only the interpreted routes admit this operation. Native and Core Wasm
+adapters refuse before emission with `SPX-B103`. The [instrumented
+tests](../tests/useful_data/network_io_interpreter/public.rs) check changed
+answers, denied and mixed destinations, expired deadlines and the pinned
+address passed to each simulated dial. No live DNS or TLS was exercised.
 
 ## Project fixtures
 

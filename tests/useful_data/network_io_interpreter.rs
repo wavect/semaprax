@@ -811,3 +811,6 @@ fn https_post_checked_source_replays_exact_payload_and_preserves_failure_queue()
         .iter()
         .any(|diagnostic| diagnostic.code == "SPX-E102"));
 }
+
+#[path = "network_io_interpreter/public.rs"]
+mod public;

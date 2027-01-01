@@ -3268,6 +3268,12 @@ has no HTTP client, and stdout and stderr never enter the request protocol.
 destination authorization and redacted metadata for `https_get_redirect`. The
 fixture, TCP and CLI providers supply only its single-request sender, and
 `source_command::refuse_https_redirect` stops native and Wasm emission.
+[Public-only GET](HTTPS-CLIENT-IO-V1.md#public-destinations) uses the same
+origin grant and redirect loop. `network_provider/public` checks the whole
+answer per hop and passes one address to `https_client/pinned`. Its single-use
+client retains the TLS name, denies fallback DNS and shares no pool. The
+fixture route accepts public literals only. Providers that do not implement
+this operation deny it before dispatch.
 `src/network_provider/websocket.rs` wraps an injected TLS transport and owns
 `wss` endpoint grants, the upgrade, framing and message limits. See [WebSocket
 Client v1](WEBSOCKET-CLIENT-V1.md).

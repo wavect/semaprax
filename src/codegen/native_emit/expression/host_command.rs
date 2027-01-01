@@ -141,6 +141,9 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                     Operation::HttpsGetRedirect => {
                         return Err(backend_error(crate::source_command::HTTPS_REDIRECT_REFUSAL));
                     }
+                    Operation::HttpsGetPublic => {
+                        return Err(backend_error(crate::source_command::HTTPS_PUBLIC_REFUSAL));
+                    }
                     Operation::HostRandomBytes | Operation::HostUuidV4 => {
                         return Err(backend_error(crate::random_ops::NATIVE_REFUSAL));
                     }

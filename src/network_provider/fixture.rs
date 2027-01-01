@@ -535,6 +535,34 @@ impl NetworkProvider for FixtureNetworkProvider {
         Some(DeadlinePolicy::with_clock(Duration::from_millis(self.deadline_ms), clock).start())
     }
 
+    /// Offline fixtures have no name resolver. Only public IP literals
+    /// pass the same destination check used for live requests.
+    #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+    fn https_get_public(
+        &mut self,
+        url: &str,
+        follow: usize,
+        observe: bool,
+        max: usize,
+    ) -> Result<Vec<u8>, HttpFailure> {
+        let authority = self
+            .https_redirect
+            .clone()
+            .ok_or(HttpFailure::AuthorityDenied)?;
+        let policy = super::redirect::RedirectPolicy { follow, observe };
+        let deadline = super::DeadlinePolicy::default().start();
+        super::public::fetch_with(
+            url,
+            policy,
+            max,
+            &authority,
+            &deadline,
+            None,
+            |url, _, max, _| super::redirect::fixture_response(&self.https_get(url.as_str(), max)?),
+        )?
+        .canonical_http1_bytes(max)
+    }
+
     /// Each hop consumes one matching `https` entry.
     #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
     fn https_get_redirect(

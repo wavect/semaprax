@@ -8,6 +8,8 @@
 use std::io::Read as _;
 use std::time::Duration;
 
+mod pinned;
+
 /// Construct a fresh provider without reading or installing a process default.
 /// Rustls 0.23.48 deprecated this constructor because ring lacks post-quantum
 /// algorithms. Changing the native TLS algorithm set needs a separate review.
@@ -225,16 +227,7 @@ impl HttpsClient {
         }
         let tls = match tls {
             Some(tls) => tls,
-            None => {
-                let roots = rustls::RootCertStore::from_iter(
-                    webpki_roots::TLS_SERVER_ROOTS.iter().cloned(),
-                );
-                rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(ring_provider()))
-                    .with_safe_default_protocol_versions()
-                    .map_err(|_| HttpsError::InvalidConfiguration)?
-                    .with_root_certificates(roots)
-                    .with_no_client_auth()
-            }
+            None => Self::default_tls()?,
         };
         let client = Self::build_transport_client(
             config,
@@ -259,6 +252,20 @@ impl HttpsClient {
         })
     }
 
+    /// The default trust policy: Mozilla roots, hostname verification and no
+    /// client certificate.
+    fn default_tls() -> Result<rustls::ClientConfig, HttpsError> {
+        let roots =
+            rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+        Ok(
+            rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(ring_provider()))
+                .with_safe_default_protocol_versions()
+                .map_err(|_| HttpsError::InvalidConfiguration)?
+                .with_root_certificates(roots)
+                .with_no_client_auth(),
+        )
+    }
+
     fn build_transport_client(
         config: HttpsClientConfig,
         tls: rustls::ClientConfig,
@@ -266,6 +273,18 @@ impl HttpsClient {
         redirects: reqwest::redirect::Policy,
         never_retry: bool,
     ) -> Result<reqwest::blocking::Client, HttpsError> {
+        Self::transport_builder(config, tls, https_only, redirects, never_retry)
+            .build()
+            .map_err(|_| HttpsError::TransportFailed)
+    }
+
+    fn transport_builder(
+        config: HttpsClientConfig,
+        tls: rustls::ClientConfig,
+        https_only: bool,
+        redirects: reqwest::redirect::Policy,
+        never_retry: bool,
+    ) -> reqwest::blocking::ClientBuilder {
         let mut builder = reqwest::blocking::Client::builder()
             .no_proxy()
             .tls_backend_preconfigured(tls)
@@ -280,7 +299,7 @@ impl HttpsClient {
         if never_retry {
             builder = builder.retry(reqwest::retry::never());
         }
-        builder.build().map_err(|_| HttpsError::TransportFailed)
+        builder
     }
 
     /// Fetch one HTTPS resource and publish it only after the complete body

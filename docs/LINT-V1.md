@@ -159,7 +159,7 @@ warning[SPX-LINT013]: text from `file_read` at 9:15 reaches a URL through `fetch
 
 | Sources | Destinations |
 | --- | --- |
-| `arg_utf8`, `env_value_utf8`, `env_name_utf8`, `stdin_read`, `stdin_stream_chunk`, `file_read`, `file_read_text`, `file_list`, `net_recv`, `https_get`, `https_get_redirect`, `https_post`, `process_run` | the path of every file operation; the host of `net_connect`, `net_tls_connect` and `net_listen`; the URL of `https_get`, `https_get_redirect` and `https_post`; the argument wire and the input of `process_run` |
+| `arg_utf8`, `env_value_utf8`, `env_name_utf8`, `stdin_read`, `stdin_stream_chunk`, `file_read`, `file_read_text`, `file_list`, `net_recv`, `https_get`, `https_get_redirect`, `https_get_public`, `https_post`, `process_run` | the path of every file operation; the host of `net_connect`, `net_tls_connect` and `net_listen`; the URL of `https_get`, `https_get_redirect`, `https_get_public` and `https_post`; the argument wire and the input of `process_run` |
 
 The text is followed as for [environment text](#environment-text-that-reaches-an-output):
 through `let`, joins, `format`, views, slices, copies, single bytes, record

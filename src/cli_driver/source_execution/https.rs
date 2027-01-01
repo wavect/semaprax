@@ -10,8 +10,8 @@ use semaprax::network_provider::redirect::{
     fetch, fixture_response, RedirectAuthority, RedirectPolicy,
 };
 use semaprax::network_provider::{
-    DeadlinePolicy, FixtureNetworkProvider, HttpFailure, NetworkFailure, NetworkProvider,
-    ProviderConnection, WaitState, MAX_NETWORK_FIXTURE_BYTES,
+    DeadlinePolicy, FixtureNetworkProvider, HttpFailure, NameResolver, NetworkFailure,
+    NetworkProvider, ProviderConnection, SystemResolver, WaitState, MAX_NETWORK_FIXTURE_BYTES,
 };
 
 pub(super) fn admit(program: &semaprax::ast::Program, granted: bool, json: bool) -> Result<(), u8> {
@@ -53,6 +53,7 @@ enum Transport {
 pub(super) struct Provider {
     origins: Vec<reqwest::Url>,
     transport: Transport,
+    resolver: SystemResolver,
     remaining: usize,
 }
 
@@ -116,6 +117,7 @@ impl Provider {
         Ok(Self {
             origins,
             transport,
+            resolver: SystemResolver::new(),
             remaining: 1_048_576,
         })
     }
@@ -208,6 +210,45 @@ impl NetworkProvider for Provider {
         Ok(response)
     }
 
+    fn https_get_public(
+        &mut self,
+        url: &str,
+        follow: usize,
+        observe: bool,
+        max: usize,
+    ) -> Result<Vec<u8>, HttpFailure> {
+        if !(1..=65_536).contains(&max) || self.remaining == 0 {
+            return Err(HttpFailure::ResponseTooLarge);
+        }
+        let max = max.min(self.remaining);
+        let origins: Vec<_> = self.origins.iter().map(reqwest::Url::as_str).collect();
+        let authority = RedirectAuthority::new(&origins, MAX_HTTPS_REDIRECTS)?;
+        let policy = RedirectPolicy { follow, observe };
+        let bytes = match &mut self.transport {
+            Transport::Fixture(fixture) => {
+                fixture.set_https_redirect_authority(authority);
+                fixture.https_get_public(url, follow, observe, max)?
+            }
+            Transport::Live(_) => {
+                let deadline = DeadlinePolicy::default().start();
+                semaprax::network_provider::public::fetch(
+                    url,
+                    policy,
+                    max,
+                    &authority,
+                    &deadline,
+                    &self.resolver,
+                )?
+                .canonical_http1_bytes(max)?
+            }
+        };
+        self.remaining = self
+            .remaining
+            .checked_sub(bytes.len())
+            .ok_or(HttpFailure::ResponseTooLarge)?;
+        Ok(bytes)
+    }
+
     fn https_get_redirect(
         &mut self,
         url: &str,
@@ -263,6 +304,7 @@ impl NetworkProvider for Provider {
         Err(NetworkFailure::AuthorityDenied)
     }
     fn settle(&mut self) {
+        self.resolver.settle();
         if let Transport::Fixture(fixture) = &mut self.transport {
             fixture.settle();
         }
@@ -372,6 +414,7 @@ mod tests {
             origins: vec![origin("example.test").unwrap()],
             transport: Transport::Fixture(Box::new(fixture)),
             remaining,
+            resolver: SystemResolver::new(),
         }
     }
 

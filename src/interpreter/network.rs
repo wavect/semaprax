@@ -306,6 +306,7 @@ impl<'a> NetworkState<'a> {
 
     fn https_get_redirect(
         &mut self,
+        public_only: bool,
         url: &[u8],
         follow: u64,
         observe: bool,
@@ -321,10 +322,14 @@ impl<'a> NetworkState<'a> {
             return Err(too_large());
         }
         let follow = usize::try_from(follow).map_err(|_| too_large())?;
-        let response = self
-            .provider
-            .https_get_redirect(url, follow, observe, max as usize)
-            .map_err(provider_http_failure)?;
+        let response = if public_only {
+            self.provider
+                .https_get_public(url, follow, observe, max as usize)
+        } else {
+            self.provider
+                .https_get_redirect(url, follow, observe, max as usize)
+        }
+        .map_err(provider_http_failure)?;
         if response.len() > max as usize {
             return Err(too_large());
         }
@@ -523,7 +528,7 @@ impl Evaluator<'_> {
                 }))
             }
             (
-                Operation::HttpsGetRedirect,
+                Operation::HttpsGetRedirect | Operation::HttpsGetPublic,
                 [Value::BorrowedSlice(url), Value::Usize(follow), Value::Bool(observe), Value::Usize(max)],
             ) => {
                 let too_large = || http_failure(network_io_ops::HTTP_RESPONSE_TOO_LARGE);
@@ -541,7 +546,13 @@ impl Evaluator<'_> {
                     .filter(|next| *next <= crate::byte_data_capacity::MAX_BYTES_COPY_SITES)
                     .ok_or_else(too_large)?;
                 fits(*max).ok_or_else(too_large)?;
-                let response = network.https_get_redirect(url.bytes(), *follow, *observe, *max)?;
+                let response = network.https_get_redirect(
+                    call.operation == Operation::HttpsGetPublic,
+                    url.bytes(),
+                    *follow,
+                    *observe,
+                    *max,
+                )?;
                 let next_payload = fits(response.len() as u64).ok_or_else(too_large)?;
                 self.next_byte_allocation = next_count;
                 self.allocated_byte_payload = next_payload;

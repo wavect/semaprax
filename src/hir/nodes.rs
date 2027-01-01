@@ -620,6 +620,7 @@ pub enum ResolvedHostCommandOperation {
     HostRandomBytes,
     HostUuidV4,
     FileListChecked,
+    HttpsGetPublic,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

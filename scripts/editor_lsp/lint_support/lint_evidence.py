@@ -96,7 +96,7 @@ def _subject(code, subject, raw, owner):
         )
     elif code == "SPX-LINT013":
         source = (
-            "(?:arg_utf8|env_name_utf8|env_value_utf8|file_list(?:_checked)?|file_read|https_get"
+            "(?:arg_utf8|env_name_utf8|env_value_utf8|file_list(?:_checked)?|file_read|https_get(?:_redirect|_public)?"
             "|https_post|net_recv|process_run|stdin_read|stdin_stream_chunk)"
         )
         require(

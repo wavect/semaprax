@@ -1,3 +1,13 @@
+## Public HTTPS destinations
+
+- Use [`https_get_public`](docs/HTTPS-CLIENT-IO-V1.md#public-destinations)
+  to require public addresses in addition to the host's origin grants. The
+  interpreted route checks a new address selection at each redirect (#4039).
+- Omit inline HTTPS arguments from interpreted fault locations while keeping
+  the operation and source position (#4116).
+- Count owned HTTPS responses in resolved capacity checks and the graph's
+  per-function allocation totals (#4117).
+
 ## Interpreter calls and recursion
 
 - Inspect the order of interpreted calls with [`run --call-trace N`](docs/INTERPRETER-V1.md#call-trace).

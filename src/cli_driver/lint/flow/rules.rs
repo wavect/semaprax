@@ -146,6 +146,7 @@ pub(in super::super) static INPUT: Rule = Rule {
         input(At::Host(Op::HttpsGet), "https_get"),
         input(At::Host(Op::HttpsPost), "https_post"),
         input(At::Host(Op::HttpsGetRedirect), "https_get_redirect"),
+        input(At::Host(Op::HttpsGetPublic), "https_get_public"),
         input(At::Host(Op::ProcessRun), "process_run"),
         input(At::Host(Op::ProcessRunChecked), "process_run_checked"),
         input(
@@ -211,6 +212,7 @@ pub(in super::super) static INPUT: Rule = Rule {
             "https_get_redirect",
             "a URL",
         ),
+        sink(At::Host(Op::HttpsGetPublic), 0, "https_get_public", "a URL"),
         sink(
             At::Host(Op::ProcessRun),
             1,

@@ -76,7 +76,8 @@ pub(super) fn flow(
         }),
         ResolvedHostCommandOperation::HttpsGet
         | ResolvedHostCommandOperation::HttpsPost
-        | ResolvedHostCommandOperation::HttpsGetRedirect => Some(CapacityFlow::BytesCopy {
+        | ResolvedHostCommandOperation::HttpsGetRedirect
+        | ResolvedHostCommandOperation::HttpsGetPublic => Some(CapacityFlow::BytesCopy {
             site,
             operation: crate::command_io_ops::name(operation),
             conservative_payload_bytes: crate::network_io_ops::MAX_CHUNK_BYTES,

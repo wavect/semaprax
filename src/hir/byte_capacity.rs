@@ -883,10 +883,12 @@ fn byte_capacity_expression_in(
                                 operation: crate::command_io_ops::name(call.operation),
                                 conservative_payload_bytes: crate::filesystem_ops::MAX_FILE_BYTES,
                             })
-                        } else if call.operation == ResolvedHostCommandOperation::NetRecv {
-                            // One bounded network read is an owned-byte
-                            // allocation site with the conservative chunk
-                            // payload; it is not a stdin read.
+                        } else if call.operation == ResolvedHostCommandOperation::NetRecv
+                            || crate::network_io_ops::is_http(call.operation)
+                        {
+                            // Mirror source admission for owned network bytes.
+                            // Keep the operation name so only net_recv can
+                            // qualify for the loop-local receive exception.
                             Some(CapacityFlow::BytesCopy {
                                 site: expression.id.as_str().to_owned(),
                                 operation: crate::command_io_ops::name(call.operation),

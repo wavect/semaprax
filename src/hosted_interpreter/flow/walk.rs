@@ -120,7 +120,7 @@ impl Walk<'_> {
                 labels.insert(Source::Network);
                 self.sink(labels, Sink::Stdout)?;
             }
-            H::HttpsGet | H::HttpsPost | H::HttpsGetRedirect => {
+            H::HttpsGet | H::HttpsPost | H::HttpsGetRedirect | H::HttpsGetPublic => {
                 self.sink(labels, Sink::Network)?;
                 labels.insert(Source::Network);
             }

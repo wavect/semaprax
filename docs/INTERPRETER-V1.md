@@ -224,6 +224,10 @@ offset, a refused conversion.
   named `Secret` or the stable identity `std.auth.secret` omit runtime fault
   operands throughout the evaluation because scalar projections can cross
   calls. The fault status and location remain available.
+- When an HTTPS operation itself fails, the fault shows the operation name
+  with `(<redacted>)` and no operands. The interpreter keeps the function and
+  source position. This also covers literal URLs or request data inside the
+  call. A separate failure evaluating an argument has its own diagnostic.
 - When compiler-owned work inside a block failed, only the function is named.
 
 Project `run` and `test` print the same lines, with the path of the module

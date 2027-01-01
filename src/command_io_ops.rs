@@ -977,6 +977,7 @@ fn legacy() -> bool uses { network.connect, process.stdout.write } {
                         | ResolvedHostCommandOperation::HttpsGet
                         | ResolvedHostCommandOperation::HttpsPost
                         | ResolvedHostCommandOperation::HttpsGetRedirect
+                        | ResolvedHostCommandOperation::HttpsGetPublic
                 ),
                 "{op:?}"
             );

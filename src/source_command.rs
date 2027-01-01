@@ -246,9 +246,11 @@ pub fn validate_https_get(program: &ResolvedProgram) -> Result<(), Diagnostic> {
 }
 
 pub(crate) const HTTPS_REDIRECT_REFUSAL: &str = "`https_get_redirect` runs only in the hosted interpreter and in `semaprax run` without `--native`; this target has no redirect-control adapter";
+pub(crate) const HTTPS_PUBLIC_REFUSAL: &str = "`https_get_public` runs only in the hosted interpreter and in `semaprax run` without `--native`; this target has no public-destination adapter";
 
-/// Refuse a target without a redirect-control adapter before it emits
-/// anything, rather than running the call under that target's fixed policy.
+/// Refuse a target without a redirect-control or public-destination adapter
+/// before it emits anything, rather than running the call under that target's
+/// fixed policy. The first such call the walk visits selects the message.
 pub(crate) fn refuse_https_redirect(program: &ResolvedProgram) -> Result<(), Diagnostic> {
     let functions = program.functions.iter().chain(
         program
@@ -256,20 +258,22 @@ pub(crate) fn refuse_https_redirect(program: &ResolvedProgram) -> Result<(), Dia
             .iter()
             .map(|instance| &instance.function),
     );
-    let mut found = false;
+    let mut refusal = None;
     for function in functions {
         crate::hir::function_value::walk(function, |expression| {
-            found |= matches!(
-                &expression.kind,
-                ResolvedExprKind::HostCommandCall(call)
-                    if call.operation == ResolvedHostCommandOperation::HttpsGetRedirect
-            );
+            if let ResolvedExprKind::HostCommandCall(call) = &expression.kind {
+                refusal = refusal.or(match call.operation {
+                    ResolvedHostCommandOperation::HttpsGetRedirect => Some(HTTPS_REDIRECT_REFUSAL),
+                    ResolvedHostCommandOperation::HttpsGetPublic => Some(HTTPS_PUBLIC_REFUSAL),
+                    _ => None,
+                });
+            }
         });
     }
-    if found {
-        return Err(Diagnostic::io("SPX-B103", HTTPS_REDIRECT_REFUSAL));
+    match refusal {
+        Some(message) => Err(Diagnostic::io("SPX-B103", message)),
+        None => Ok(()),
     }
-    Ok(())
 }
 
 fn validate_authority_inner(
@@ -317,6 +321,7 @@ fn validate_authority_inner(
                     match call.operation {
                         ResolvedHostCommandOperation::HttpsGet
                         | ResolvedHostCommandOperation::HttpsGetRedirect
+                        | ResolvedHostCommandOperation::HttpsGetPublic
                         | ResolvedHostCommandOperation::StderrWrite => true,
                         ResolvedHostCommandOperation::StdoutAppend
                         | ResolvedHostCommandOperation::StderrAppend => false,

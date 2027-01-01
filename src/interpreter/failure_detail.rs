@@ -61,6 +61,9 @@ pub struct RuntimeFaultDetail {
     pub operands: Option<String>,
     /// The innermost expression was seen, so no enclosing one may claim it.
     sited: bool,
+    /// The stable operation name replaces the entire HTTPS call, including
+    /// any URL, headers, request body or comments written inside its span.
+    redacted_http: Option<&'static str>,
 }
 
 /// The frame facts of one violated contract clause.
@@ -101,12 +104,12 @@ impl ContractFailureDetail {
     }
 }
 
-/// The authored text of a failing expression and where it starts.
+/// The diagnostic text of a failing expression and where it starts.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct FaultSource {
     pub line: usize,
     pub column: usize,
-    /// The text on one line.
+    /// One line of source, with HTTP call arguments redacted.
     pub expression: String,
 }
 
@@ -115,6 +118,15 @@ impl RuntimeFaultDetail {
     pub fn locate(&self, source: &str) -> Option<FaultSource> {
         let span = self.span?;
         let text = source.get(span.start..span.end)?;
+        if let Some(operation) = self.redacted_http {
+            let before = &source[..span.start];
+            let line_start = before.rfind('\n').map_or(0, |at| at + 1);
+            return Some(FaultSource {
+                line: before.matches('\n').count() + 1,
+                column: before[line_start..].chars().count() + 1,
+                expression: format!("{operation}(<redacted>)"),
+            });
+        }
         // An operator spans its operands, not the parentheses around them.
         // An unmatched close on the left cannot cancel an open on the right.
         let (mut opens, mut closes) = (0, 0);
@@ -345,6 +357,12 @@ impl Evaluator<'_> {
                 | ResolvedExprKind::LexicalExit { .. }
         );
         fault.span = own_check.then_some(expression.span);
+        if let ResolvedExprKind::HostCommandCall(call) = &expression.kind {
+            if crate::network_io_ops::is_http(call.operation) {
+                fault.redacted_http = Some(crate::network_io_ops::name(call.operation));
+                fault.operands = None;
+            }
+        }
     }
 
     /// Called for every frame a language failure leaves, innermost first.

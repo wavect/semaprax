@@ -37,6 +37,41 @@ impl Fixture {
         );
         out
     }
+    fn staged(&self, args: &[&str], unavailable: &str) -> Option<Output> {
+        if cfg!(any(target_os = "linux", target_vendor = "apple")) {
+            return Some(self.ok(args));
+        }
+        type Inventory = Vec<(PathBuf, Option<Vec<u8>>)>;
+        fn inventory(directory: &std::path::Path, files: &mut Inventory) {
+            for entry in fs::read_dir(directory).unwrap() {
+                let entry = entry.unwrap();
+                let path = entry.path();
+                let kind = entry.file_type().unwrap();
+                if kind.is_dir() {
+                    files.push((path.clone(), None));
+                    inventory(&path, files);
+                } else {
+                    assert!(kind.is_file(), "{path:?}");
+                    files.push((path.clone(), Some(fs::read(path).unwrap())));
+                }
+            }
+        }
+        let snapshot = || {
+            let mut files = Vec::new();
+            inventory(&self.0, &mut files);
+            files.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+            files
+        };
+        let before = snapshot();
+        let out = self.command(args);
+        assert!(out.stdout.is_empty() && !out.status.success());
+        assert_eq!(
+            String::from_utf8_lossy(&out.stderr).trim_end(),
+            format!("SPX-J126: {unavailable}. See semaprax help package")
+        );
+        assert_eq!(snapshot(), before);
+        None
+    }
     fn subject(&self, package: &str, source: &str, dependencies: &[&str]) {
         self.version(package, source, dependencies, "1.0.0");
     }
@@ -690,12 +725,21 @@ fn impact_rechecks_transitive_consumers_without_mutation() {
             "unaffected",
         ])
     };
-    let exact = invoke("candidate.json");
-    assert!(
-        exact.status.success(),
-        "{}",
-        String::from_utf8_lossy(&exact.stderr)
-    );
+    let Some(exact) = f.staged(
+        &[
+            "package",
+            "impact",
+            "base.json",
+            "candidate.json",
+            "--scratch",
+            "scratch",
+            ".",
+            "unaffected",
+        ],
+        "safe input reading is unavailable",
+    ) else {
+        return;
+    };
     let report: Value = serde_json::from_slice(&exact.stdout).unwrap();
     assert_eq!(report["schema"], "semaprax.package-impact.v1");
     assert_eq!(report["provider"], "vendor.base");

@@ -266,8 +266,8 @@ verdicts). Before dispatch, `SpendLedger` reserves a slot and an estimated cost 
 each billed call under one lock. It refuses when settled and in-flight calls
 already fill the call limit or when the new reservation would exceed the
 spend budget. A failure consumes one slot. Its charge is the reported cost
-or the reservation if no cost is available. The slot limit covers workers
-in one process. It cannot guarantee recovery after a crash (#4031) or
+or the reservation if no cost is available. The reservation is on disk before
+the call is sent (see [spend recovery](#spend-recovery)). The ledger cannot
 prevent an upstream provider from charging more than the estimate.
 
 ### Gates for HN-17 recommendations (declared before the campaign)
@@ -310,8 +310,66 @@ semaprax-harness bench app report <dir>
 The campaign appends results to `trials.jsonl` in repetition-major order.
 Resume skips settled trials. A stopped run can leave a partial repetition.
 Malformed records and incomplete final lines block resume and reporting.
-An append or flush failure stops the campaign. Reconcile outstanding charges
-before restarting. The ledger and trial log do not commit atomically (#4031).
+A write or sync failure stops the campaign.
+
+### Spend recovery
+
+`bench app run`, with or without `--profile-arms`, holds an OS file lock
+(`ledger.lock`) on its output directory. `ledger.json`
+(`semaprax.harness-spend-ledger.v1`) is replaced atomically and synced before
+each paid call and after each settlement. It stores:
+- a digest of the campaign inputs (task set, arms, models, tools, repetitions) and the caps;
+- settled spend and calls, in integer billionths of a dollar;
+- outstanding reservations and started trials that have no record;
+- the length and SHA-256 of `trials.jsonl`, and the exact line being appended.
+
+A run is refused, with no call sent, when:
+- another process owns the directory;
+- the campaign inputs or caps differ from the recorded ones;
+- the ledger is unreadable, damaged or from an older schema;
+- the ledger is missing while `trials.jsonl`, `campaign.json` or `environment.json` exists;
+- `trials.jsonl` is not exactly the recorded history;
+- a reservation, trial or append is unresolved.
+
+A ledger or trial write failure stops new calls and ends the run with an error.
+The error includes any reported cost that could not be settled, so keep it.
+`report` and `qualify` refuse a directory in any of these states, except that
+they do not compare campaign inputs. They hold the same lock from reading the
+ledger until their files are written, so neither can run during a campaign, and
+no campaign can start during them. Results come from the exact `trials.jsonl`
+bytes that matched the ledger. Starting a run removes the earlier
+`recommendations.json`, `outcomes.json` and `qualification.json`.
+
+To recover, look up each listed reservation in the provider's billing, then
+supply its actual cost:
+
+```sh
+semaprax-harness bench app reconcile <dir> --charge r12=0.0143 --charge r13=0
+```
+
+- Every outstanding reservation needs a charge. Use `0` only if the provider
+  confirms that it billed nothing. Each one still uses a call slot.
+- A charge may exceed its estimate. It counts in full, raises later estimates,
+  and blocks further calls once the cap is reached.
+- A missing or partial final record is completed from the line saved in the
+  ledger. Other differences in `trials.jsonl` are refused and left unchanged.
+- Without outstanding reservations, run it with no `--charge`. It never calls a
+  provider. The ledger keeps every supplied charge under `reconciled`.
+- A trial that was charged but lost its record stays under `unreported_runs`.
+  The campaign can resume, but `report` withholds its recommendations and
+  outcomes, and `qualify` refuses. Use a new directory for a result that counts.
+
+Limits:
+- Damaged or lost ledgers cannot be reconciled. Keep the directory as evidence
+  and start a new one with the cap reduced by the provider's billed amount.
+- The checksum detects corruption, not a deliberate edit. Restoring an old
+  ledger together with its matching trial log is not detected.
+- The lock is advisory: it stops other harness commands, not an editor or script.
+  `campaign.json` and `environment.json` are not covered by the ledger's digest.
+- An emptied directory is a new campaign. Two directories do not share a cap.
+- Durable runs need Unix file locks and a filesystem that supports file and
+  directory sync. Library callers of `SpendLedger::new` get no crash recovery.
+- Directories from before this schema cannot be resumed, reported or qualified.
 
 ### Provider failures and resume
 
@@ -368,8 +426,8 @@ app-task set, graded by the existing immutable graders:
 There is no combinatorial sweep. Arms whose implementation has not landed (the TC-03 spend ledger, TC-10 routing)
 report `unavailable` and are left out of the combined arm, with the reason recorded.
 
-`--max-usd` is required. `SpendLedger::reserve` checks the call limit and estimated spend before dispatch.
-Settlement writes `<dir>/ledger.json`. The first refusal marks that trial `budget_aborted` and every
+`--max-usd` is required. `SpendLedger::reserve` checks the call limit and estimated spend, then saves the
+reservation before dispatch ([spend recovery](#spend-recovery)). The first refusal marks that trial `budget_aborted` and every
 remaining planned trial `not_run`. The cap, `paid_qualification: "unrun"` and the predeclared criterion (with its
 digest) are written to `campaign.json` before the first trial, and a changed criterion is refused. The criterion:
 - acceptance margin `QUALITY_TOLERANCE` (0);

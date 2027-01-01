@@ -1,0 +1,179 @@
+// Identity of the rules behind this module: 52 bits of the SHA-256 over the
+// declared tzdb version, year range, zone names and zone file digests.
+@id("{{MODULE}}.rules_identity")
+fn rules_identity() -> i64
+{
+    {{IDENTITY}}
+}
+
+// Resolution policies. Reject admits only unique local times.
+@id("{{MODULE}}.policy_reject")
+fn policy_reject() -> i64
+{
+    0
+}
+
+// Earlier of the two instants: the first pass of a repeated time. A skipped
+// time moves back by the length of the gap.
+@id("{{MODULE}}.policy_earlier")
+fn policy_earlier() -> i64
+{
+    1
+}
+
+// Later of the two instants: the second pass of a repeated time. A skipped
+// time moves forward by the length of the gap.
+@id("{{MODULE}}.policy_later")
+fn policy_later() -> i64
+{
+    2
+}
+
+// First pass of a repeated time; a skipped time moves forward.
+@id("{{MODULE}}.policy_compatible")
+fn policy_compatible() -> i64
+{
+    3
+}
+
+// Results of classify: the number of instants that show the local time.
+@id("{{MODULE}}.kind_nonexistent")
+fn kind_nonexistent() -> i64
+{
+    0
+}
+
+@id("{{MODULE}}.kind_unique")
+fn kind_unique() -> i64
+{
+    1
+}
+
+@id("{{MODULE}}.kind_ambiguous")
+fn kind_ambiguous() -> i64
+{
+    2
+}
+
+@id("{{MODULE}}.valid_date")
+fn valid_date(year: i64, month: i64, day: i64) -> bool
+{
+    let leap = year % 400 == 0 || year % 4 == 0 && year % 100 != 0;
+    let short_month = month == 4 || month == 6 || month == 9 || month == 11;
+    let days = if month == 2 { if leap { 29 } else { 28 } } else { if short_month { 30 } else { 31 } };
+    year >= {{FIRST_YEAR}} && year <= {{LAST_YEAR}} && month >= 1 && month <= 12 && day >= 1 && day <= days
+}
+
+// A local time is a count of seconds from 1970-01-01 00:00:00 on the local
+// calendar and clock. It is not an instant until resolve gives it an offset.
+@id("{{MODULE}}.local_time")
+fn local_time(year: i64, month: i64, day: i64, hour: i64, minute: i64, second: i64) -> i64
+    requires valid_date(year, month, day)
+    requires hour >= 0 && hour <= 23
+    requires minute >= 0 && minute <= 59
+    requires second >= 0 && second <= 59
+    ensures local_supported(result)
+{
+    let march_year = year - if month <= 2 { 1 } else { 0 };
+    let march_month = (month + 9) % 12;
+    let days = march_year * 365 + march_year / 4 - march_year / 100 + march_year / 400 + (153 * march_month + 2) / 5 + day - 1;
+    (days - 719468) * 86400 + hour * 3600 + minute * 60 + second
+}
+
+// Local calendar date as year * 10000 + month * 100 + day.
+@id("{{MODULE}}.local_date")
+fn local_date(local: i64) -> i64
+    requires local_supported(local)
+{
+    let days = (local + 62135596800) / 86400 + 306;
+    let cycle_day = days % 146097;
+    let cycle_year = (cycle_day - cycle_day / 1460 + cycle_day / 36524 - cycle_day / 146096) / 365;
+    let march_day = cycle_day - (cycle_year * 365 + cycle_year / 4 - cycle_year / 100);
+    let march_month = (5 * march_day + 2) / 153;
+    let year = days / 146097 * 400 + cycle_year + if march_month >= 10 { 1 } else { 0 };
+    let month = (march_month + 2) % 12 + 1;
+    let day = march_day - (153 * march_month + 2) / 5 + 1;
+    year * 10000 + month * 100 + day
+}
+
+// Local clock reading as hour * 10000 + minute * 100 + second.
+@id("{{MODULE}}.local_clock")
+fn local_clock(local: i64) -> i64
+    requires local_supported(local)
+    ensures result >= 0 && result <= 235959
+{
+    let seconds = (local + 62135596800) % 86400;
+    seconds / 3600 * 10000 + seconds % 3600 / 60 * 100 + seconds % 60
+}
+
+// True for local dates in years {{FIRST_YEAR}} through {{LAST_YEAR}}.
+@id("{{MODULE}}.local_supported")
+fn local_supported(local: i64) -> bool
+{
+    local >= {{LOCAL_START}} && local < {{LOCAL_END}}
+}
+
+// True when the zone is known and its local date at the instant is supported.
+@id("{{MODULE}}.instant_supported")
+fn instant_supported(zone: i64, instant: i64) -> bool
+{
+    zone_known(zone) && instant >= {{INSTANT_START}} && instant < {{INSTANT_END}} && local_supported(instant + offset_lookup(zone, instant))
+}
+
+// Seconds east of UTC in force at Unix seconds.
+@id("{{MODULE}}.offset_at")
+fn offset_at(zone: i64, instant: i64) -> i64
+    requires instant_supported(zone, instant)
+    ensures result > -86400 && result < 86400
+{
+    offset_lookup(zone, instant)
+}
+
+@id("{{MODULE}}.to_local")
+fn to_local(zone: i64, instant: i64) -> i64
+    requires instant_supported(zone, instant)
+    ensures local_supported(result)
+{
+    instant + offset_lookup(zone, instant)
+}
+
+// How many instants show this local time: 0 skipped, 1 unique, 2 repeated.
+@id("{{MODULE}}.classify")
+fn classify(zone: i64, local: i64) -> i64
+    requires zone_known(zone)
+    requires local_supported(local)
+    ensures result >= 0 && result <= 2
+{
+    let before = before_lookup(zone, local);
+    let after = after_lookup(zone, local);
+    if before == after { 1 } else { if before > after { 2 } else { 0 } }
+}
+
+// Instant chosen by a policy, before the checks that resolve adds.
+@id("{{MODULE}}.candidate")
+fn candidate(zone: i64, local: i64, policy: i64) -> i64
+    requires zone_known(zone)
+    requires local_supported(local)
+{
+    let before = before_lookup(zone, local);
+    let after = after_lookup(zone, local);
+    let high = if before > after { before } else { after };
+    let low = if before > after { after } else { before };
+    if policy == 1 { local - high } else { if policy == 2 { local - low } else { local - before } }
+}
+
+// True when resolve accepts these arguments. Ask first to avoid a failure.
+@id("{{MODULE}}.resolvable")
+fn resolvable(zone: i64, local: i64, policy: i64) -> bool
+{
+    zone_known(zone) && local_supported(local) && policy >= 0 && policy <= 3 && (policy != 0 || classify(zone, local) == 1) && instant_supported(zone, candidate(zone, local, policy))
+}
+
+// Unix seconds for a local time under an explicit policy.
+@id("{{MODULE}}.resolve")
+fn resolve(zone: i64, local: i64, policy: i64) -> i64
+    requires resolvable(zone, local, policy)
+    ensures instant_supported(zone, result)
+{
+    candidate(zone, local, policy)
+}

@@ -272,7 +272,8 @@ pub fn run_trial(
             let g: Result<Generation, ModelError> = client.generate(&prompt, seed + n as u64);
             let g = match g {
                 Ok(g) => g,
-                Err(ModelError::Budget(m)) => {
+                // After a ledger failure the campaign discards this record and stops.
+                Err(ModelError::Budget(m) | ModelError::Ledger(m)) => {
                     status = "budget";
                     reason = m;
                     all_passed = false;

@@ -11,6 +11,7 @@
 pub mod arms;
 pub mod cache_state;
 pub mod campaign;
+pub mod ledger;
 pub mod model;
 pub mod production;
 pub mod profile_arms;
@@ -33,7 +34,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use task::{TaskSet, Tools};
 
-pub const APP_USAGE: &str = "bench app validate <tasks> [--env K=V]... [--work DIR] | bench app run <tasks> --out DIR --work DIR --reps N --model id=ID,name=NAME,addr=HOST:PORT,size=small|large[,billed=1][,workers=N][,predict=N][,ctx=N][,temp=X]... [--task ID]... [--arm ID]... [--cap-usd X] [--max-calls N] [--ident K=V]... [--env K=V]... [--dry-run] | bench app run <tasks> --profile-arms all|ID,ID --max-usd N [--production-adapter PROVIDER_ID --production-project DIR] [--base-arm ID] [--view-arm ID] [--max-request-tokens N] [--fixture-tokenizer] [--out DIR --work DIR --reps N --model ...] (capped profile campaign) | bench app qualify <out> [--ident model=ID --ident tools=DIGEST --ident taskset=DIGEST] | bench app report <out> [--label TEXT]";
+pub const APP_USAGE: &str = "bench app validate <tasks> [--env K=V]... [--work DIR] | bench app run <tasks> --out DIR --work DIR --reps N --model id=ID,name=NAME,addr=HOST:PORT,size=small|large[,billed=1][,workers=N][,predict=N][,ctx=N][,temp=X]... [--task ID]... [--arm ID]... [--cap-usd X] [--max-calls N] [--ident K=V]... [--env K=V]... [--dry-run] | bench app run <tasks> --profile-arms all|ID,ID --max-usd N [--production-adapter PROVIDER_ID --production-project DIR] [--base-arm ID] [--view-arm ID] [--max-request-tokens N] [--fixture-tokenizer] [--out DIR --work DIR --reps N --model ...] (capped profile campaign) | bench app qualify <out> [--ident model=ID --ident tools=DIGEST --ident taskset=DIGEST] | bench app report <out> [--label TEXT] | bench app reconcile <out> [--charge RESERVATION=USD]...";
 
 fn q(code: &'static str, m: impl Into<String>) -> HarnessDiagnostic {
     HarnessDiagnostic::new(code, m)
@@ -103,6 +104,7 @@ struct Args {
     fixture_tokenizer: bool,
     production_goal: Option<String>,
     max_usd: Option<f64>,
+    charges: BTreeMap<String, f64>,
 }
 
 fn kv(s: &str) -> BTreeMap<String, String> {
@@ -154,6 +156,16 @@ fn parse(args: &[String]) -> Result<Args, HarnessDiagnostic> {
             "--view-arm" => a.view_arm = Some(val(x)?),
             "--max-request-tokens" => a.max_request_tokens = Some(num(x, val(x)?)?),
             "--max-usd" => a.max_usd = Some(num(x, val(x)?)?),
+            "--charge" => {
+                let v = val(x)?;
+                let (id, usd) = v
+                    .split_once('=')
+                    .ok_or_else(|| q("SPX-HPQ007", "`--charge` needs RESERVATION=USD"))?;
+                let usd = num(x, usd.into())?;
+                if a.charges.insert(id.into(), usd).is_some() {
+                    return Err(q("SPX-HPQ007", format!("`{id}` is charged twice")));
+                }
+            }
             "--env" | "--ident" => {
                 let v = val(x)?;
                 let (k, v) = v
@@ -228,6 +240,11 @@ fn exec(a: Args, env: &Environment) -> Result<Outcome, HarnessDiagnostic> {
         "report" => {
             return write_report(&dir, a.label.as_deref().unwrap_or("local run")).map(Outcome::ok)
         }
+        "reconcile" => {
+            return ledger::reconcile(&dir, &a.charges)
+                .map(Outcome::ok)
+                .map_err(|e| q("SPX-HPQ008", e))
+        }
         "qualify" => {
             let (declared, _) = profile_arms::load(&dir).map_err(|e| q("SPX-HPQ001", e))?;
             let pin = |k: &str| {
@@ -294,6 +311,8 @@ fn exec(a: Args, env: &Environment) -> Result<Outcome, HarnessDiagnostic> {
             .ok_or_else(|| q("SPX-HPQ007", "run needs --out"))?,
     );
     std::fs::create_dir_all(&out).map_err(|e| q("SPX-HPQ008", e.to_string()))?;
+    let arms_file = std::fs::read_to_string(dir.join("arms.json"))
+        .map_err(|e| q("SPX-HPQ001", format!("arms.json: {e}")))?;
     let sel = campaign::Selection {
         tasks: a.tasks.clone(),
         arms: a.arms.clone(),
@@ -427,6 +446,9 @@ fn exec(a: Args, env: &Environment) -> Result<Outcome, HarnessDiagnostic> {
                 a.view_arm.as_deref(),
             ),
             &Value::Object(idents),
+            &json!({"arms_file": arms_file, "models": a.models, "adapter": a.production_adapter,
+                "project": a.production_project, "goal": a.production_goal,
+                "max_request_tokens": a.max_request_tokens, "tokenizer": counter.name()}),
             a.dry,
             counter,
         )
@@ -450,8 +472,6 @@ fn exec(a: Args, env: &Environment) -> Result<Outcome, HarnessDiagnostic> {
         .map(PathBuf::from)
         .ok_or_else(|| q("SPX-HPQ007", "run needs HARNESS_TIKTOKEN_CACHE"))?;
     let counter = tokens::Tiktoken::start(&py, &cache).map_err(|e| q("SPX-HPQ012", e))?;
-    let ledger = SpendLedger::new(a.cap, a.max_calls, 0.02).with_file(&out.join("ledger.json"));
-    let packs = campaign::build_packs(&set, &arm_set, &sel, &tools, &work);
     let blocks = arms::skill_blocks(&arm_set, &work.join("skillhome"));
     let skill_ident = |arm: &str| {
         blocks
@@ -481,6 +501,18 @@ fn exec(a: Args, env: &Environment) -> Result<Outcome, HarnessDiagnostic> {
     for (k, v) in &a.idents {
         identities.insert(k.clone(), json!(v));
     }
+    let binding = json!({"taskset": set.digest, "arms_file": arms_file, "identities": identities,
+        "models": a.models, "tasks": a.tasks, "arms": a.arms, "reps": a.reps});
+    // Own the directory before replacing any file of an earlier run.
+    let ledger = SpendLedger::open(
+        &out,
+        &production::pin(&crate::json::canonical(&binding)),
+        a.cap,
+        a.max_calls,
+        0.02,
+    )
+    .map_err(|e| q("SPX-HPQ008", e))?;
+    let packs = campaign::build_packs(&set, &arm_set, &sel, &tools, &work);
     for (pid, p) in &packs {
         if let Some(why) = &p.unavailable {
             identities.insert(format!("pack-unavailable:{}:{}", pid.0, pid.1), json!(why));
@@ -513,36 +545,57 @@ fn exec(a: Args, env: &Environment) -> Result<Outcome, HarnessDiagnostic> {
         &out.join("trials.jsonl"),
     )
     .map_err(|e| q("SPX-HPQ008", e))?;
-    let rep = write_report(&out, a.label.as_deref().unwrap_or("local run"))?;
+    let rep = publish_report(
+        &ledger.evidence().map_err(|e| q("SPX-HPQ008", e))?,
+        a.label.as_deref().unwrap_or("local run"),
+    )?;
     Ok(Outcome::ok(format!(
         "ran {done} of {total} planned trials; spent USD {}\n{rep}",
         ledger.snapshot()["spent_usd"]
     )))
 }
 
+/// Report on a directory that no campaign is using.
 pub fn write_report(out: &Path, label: &str) -> Result<String, HarnessDiagnostic> {
-    let rows = resolve::load(&out.join("trials.jsonl"), trial::TRIAL_SCHEMA)
+    let evidence = ledger::evidence(out).map_err(|e| q("SPX-HPQ008", e))?;
+    publish_report(&evidence, label)
+}
+
+/// `evidence` keeps the directory owned until every file is written.
+fn publish_report(
+    evidence: &ledger::Evidence<'_>,
+    label: &str,
+) -> Result<String, HarnessDiagnostic> {
+    let out = &evidence.dir;
+    let rows = evidence
+        .rows(trial::TRIAL_SCHEMA)
         .map_err(|e| q("SPX-HPQ001", e))?;
-    let read = |n: &str| {
-        std::fs::read_to_string(out.join(n))
-            .ok()
-            .and_then(|t| serde_json::from_str::<Value>(&t).ok())
-            .unwrap_or(Value::Null)
-    };
-    let (meta, ledger) = (read("environment.json"), read("ledger.json"));
+    let meta = std::fs::read_to_string(out.join("environment.json"))
+        .ok()
+        .and_then(|t| serde_json::from_str::<Value>(&t).ok())
+        .unwrap_or(Value::Null);
     let summary = report::summarize(&rows, &meta);
-    let recs = report::recommendations(&summary);
+    let mut recs = report::recommendations(&summary);
+    let mut outcomes = report::outcomes(&rows);
+    let withheld = ledger::withheld(&evidence.spend);
+    if let Some(why) = &withheld {
+        recs["entries"] = json!([]);
+        recs["withheld"] = json!(why);
+        outcomes["outcomes"] = json!([]);
+        outcomes["withheld"] = json!(why);
+    }
     let pretty = |v: &Value| format!("{}\n", serde_json::to_string_pretty(v).unwrap_or_default());
     let w = |n: &str, t: String| {
         std::fs::write(out.join(n), t).map_err(|e| q("SPX-HPQ008", format!("{n}: {e}")))
     };
     w("summary.json", pretty(&summary))?;
     w("recommendations.json", pretty(&recs))?;
-    w("outcomes.json", pretty(&report::outcomes(&rows)))?;
-    w(
-        "REPORT.md",
-        render::render(&summary, &recs, &meta, &ledger, label),
-    )?;
+    w("outcomes.json", pretty(&outcomes))?;
+    let mut text = render::render(&summary, &recs, &meta, &evidence.spend, label);
+    if let Some(why) = withheld {
+        text.push_str(&format!("\nRecommendations withheld: {why}.\n"));
+    }
+    w("REPORT.md", text)?;
     Ok(format!(
         "wrote report for {} trials ({} unresolved provider failures) to {}\n",
         summary["trials_total"],

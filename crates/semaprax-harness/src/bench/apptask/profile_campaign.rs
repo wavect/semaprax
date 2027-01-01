@@ -7,7 +7,7 @@
 //! success or a zero cost.
 
 use super::cache_state::{self, CacheState, CacheTracker, RepoCache};
-use super::model::{Metered, SpendLedger};
+use super::model::{Metered, MeteredRun, SpendLedger};
 use super::production::{Attempt, TrialClient};
 use super::profile_arms::{CampaignSpec, Policy, ProfileArm};
 use super::resolve::{self, PROVIDER_FAILED};
@@ -15,7 +15,6 @@ use super::trial::{run_trial, ModelSpec, TrialEnv, TrialKey};
 use crate::receipt::Usage;
 use serde_json::{json, Value};
 use std::collections::BTreeSet;
-use std::io::Write;
 use std::path::Path;
 
 pub const PROFILE_TRIAL_SCHEMA: &str = "semaprax.harness-profile-trial.v2";
@@ -197,13 +196,14 @@ pub fn run(
     out: &Path,
 ) -> Result<RunSummary, String> {
     let file = out.join("trials.jsonl");
+    ledger.bind_log(&file)?;
     let previous = resolve::load_for_resume(&file, PROFILE_TRIAL_SCHEMA)?;
     let done = resolve::settled_ids(&previous);
     let recorded_ids: BTreeSet<&str> = previous
         .iter()
         .filter_map(|v| v["trial"].as_str())
         .collect();
-    let mut sink = std::fs::OpenOptions::new()
+    std::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(&file)
@@ -215,11 +215,6 @@ pub fn run(
         crate::skills::cost_profile::CostPolicy::compact(),
     );
     let (mut recorded, mut aborted) = (0usize, false);
-    let mut emit = |v: &Value| {
-        writeln!(sink, "{}", crate::json::canonical(v))
-            .and_then(|_| sink.flush())
-            .map_err(|e| format!("trials.jsonl: {e}"))
-    };
     for rep in 0..spec.reps {
         for tid in &spec.tasks {
             let Some(task) = env.tasks.task(tid) else {
@@ -286,10 +281,15 @@ pub fn run(
                         match backend.client(arm, m, &tracker, &key) {
                             Err(why) => status_record(b, "unavailable", "unavailable", &why),
                             Ok(client) => {
-                                let metered = Metered {
-                                    inner: client.model(),
-                                    ledger,
-                                    billed: m.billed,
+                                let id = key.id();
+                                ledger.begin_run(&id)?;
+                                let metered = MeteredRun {
+                                    client: Metered {
+                                        inner: client.model(),
+                                        ledger,
+                                        billed: m.billed,
+                                    },
+                                    trial: &id,
                                 };
                                 let trial = run_trial(&arm_env, &key, base_arm, m, &metered);
                                 let attempts = client.take_attempts();
@@ -315,7 +315,8 @@ pub fn run(
                             }
                         }
                     };
-                    emit(&rec)?;
+                    // After a ledger fault this refuses, and the run stays pending.
+                    ledger.record(&file, &key.id(), &rec)?;
                     recorded += 1;
                 }
             }

@@ -33,6 +33,7 @@ const MODULES: &[(&str, &str)] = modules![
     "call_replay.py",
     "call_terms.py",
     "clauses.py",
+    "compiler_batch.py",
     "compiler_reads.py",
     "compiler_session.py",
     "compiler_verify.py",

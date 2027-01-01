@@ -157,6 +157,7 @@ pub fn run_profiles(
     backend: &dyn ArmBackend,
     ctx: (&str, Option<&str>),
     identities: &Value,
+    binding: &Value,
     dry: bool,
     counter: &dyn tokens::TokenCounter,
 ) -> Result<String, String> {
@@ -205,8 +206,16 @@ pub fn run_profiles(
         ));
     }
     std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
+    let models: Vec<Value> = specs
+        .iter()
+        .map(|m| json!({"id": m.id, "size": m.size, "billed": m.billed}))
+        .collect();
+    let campaign = super::production::pin(&canonical(
+        &json!({"spec": spec.to_json(), "models": models, "binding": binding}),
+    ));
+    // Own the directory before declaring: a refused campaign changes nothing.
+    let ledger = SpendLedger::open(out, &campaign, max_usd, max_calls, 0.02)?;
     profile_arms::declare(out, &spec)?;
-    let ledger = SpendLedger::new(max_usd, max_calls, 0.02).with_file(&out.join("ledger.json"));
     let sel = campaign::Selection {
         tasks: vec![],
         arms: vec![],
@@ -239,11 +248,13 @@ pub fn run_profiles(
 
 /// `bench app qualify <out>`: read `campaign.json` and `trials.jsonl`, write `qualification.json`.
 pub fn qualify_dir(out: &Path, live: &Pins) -> Result<String, String> {
+    // Owns the directory until `qualification.json` is written.
+    let evidence = super::ledger::evidence(out)?;
     let (declared, criterion) = profile_arms::load(out)?;
-    let rows = super::resolve::load(
-        &out.join("trials.jsonl"),
-        profile_campaign::PROFILE_TRIAL_SCHEMA,
-    )?;
+    let rows = evidence.rows(profile_campaign::PROFILE_TRIAL_SCHEMA)?;
+    if let Some(why) = super::ledger::withheld(&evidence.spend) {
+        return Err(format!("qualification withheld: {why}"));
+    }
     let q = super::profile_qualify::qualify(&declared, &criterion, &rows, live, &[]);
     std::fs::write(
         out.join("qualification.json"),

@@ -452,6 +452,40 @@ that omission with `argument_omitted` or `arguments_omitted`. Structured
 values count as encoded JSON. An empty failure list alone proves nothing.
 Use the verdict and scope. Choose only one of `--explain` and `--full`.
 
+### Verify independent files together
+
+```sh
+semaprax verify --contracts --batch a.spx b.spx --full \
+  --solver "$PYTHON" --scratch "$SCRATCH" --timeout-ms 300000 > batch.json
+```
+
+Pass 2 to 64 standalone files in order before the flags. Each file has its
+own graph, assumptions, solver queries and checked counterexample replay.
+Two files can declare the same stable ID. A path repeated through a hard link
+or symbolic link is refused. Use separate invocations for Projects, sessions,
+other projections, specialized proof modes or runtime exercises.
+
+The worker shares initialization and pinned tool reads. It checks the input
+inventory before analysis, compares each receipt with its pinned source and
+tools, then checks the inventory and tool identities again before returning.
+Keep the inputs unchanged for the whole call. This detects drift at the
+checks and does not lock the files. Each input is limited to 1 MiB and the
+total to 8 MiB. The complete result must fit in 4 MiB. One wall deadline
+covers the worker, 120 seconds by default and at most 300 seconds.
+
+`semaprax.contract-batch.v1` contains an ordered `modules` array. Each entry
+pairs the SHA-256 digest of the absolute UTF-8 path with its full
+`semaprax.contract-verification.v1` receipt. The batch has no authority and
+proves no runtime resource limits. Exit 3 means at least one refutation,
+4 means at least one incomplete result with no refutation, and 0 means all
+files were proved within their reported scopes. Check individual receipts
+even on exit 3. Refusal, deadline or detected drift gives exit 2 without a
+partial report.
+
+Repeat the command with `--replay batch.json` and omit output redirection.
+Replay recomputes every proof and requires byte equality. Moving or
+reordering files invalidates the batch even when their contents match.
+
 ### Recheck edits to one file
 
 For an editor, start one process with `--session --full` and keep its pipes

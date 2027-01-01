@@ -56,8 +56,7 @@ pub fn resolve<'a>(rows: impl IntoIterator<Item = &'a Value>) -> Vec<Resolved<'a
 
 /// Refuse damaged or torn records. Skipping one can omit billed attempts.
 /// Older schemas classified provider failures as failed solutions.
-pub fn load(path: &Path, schema: &str) -> Result<Vec<Value>, String> {
-    let text = std::fs::read_to_string(path).map_err(|e| format!("trials.jsonl: {e}"))?;
+pub fn parse(text: &str, schema: &str) -> Result<Vec<Value>, String> {
     let mut out = vec![];
     if !text.is_empty() && !text.ends_with('\n') {
         return Err("trials.jsonl: incomplete final line".into());
@@ -82,13 +81,15 @@ pub fn load(path: &Path, schema: &str) -> Result<Vec<Value>, String> {
     Ok(out)
 }
 
-/// As [`load`], for a campaign about to append: no file yet means no records.
+/// [`parse`] for a campaign about to append: no file yet means no records.
+/// Reports parse the bytes their ledger verified instead of reading the file.
 pub fn load_for_resume(path: &Path, schema: &str) -> Result<Vec<Value>, String> {
     if path
         .try_exists()
         .map_err(|e| format!("trials.jsonl: {e}"))?
     {
-        load(path, schema)
+        let text = std::fs::read_to_string(path).map_err(|e| format!("trials.jsonl: {e}"))?;
+        parse(&text, schema)
     } else {
         Ok(vec![])
     }

@@ -456,7 +456,7 @@ fn hn17_ledger_refuses_at_the_cap_and_never_overshoots() {
     let l2 = SpendLedger::new(0.05, 100, 0.03);
     let r1 = l2.reserve().unwrap();
     assert!(l2.reserve().is_err());
-    l2.settle(r1, Some(0.001));
+    l2.settle(r1, Some(0.001)).unwrap();
     assert!(l2.reserve().is_ok());
 }
 
@@ -498,9 +498,8 @@ fn hn17_ledger_holds_last_call_slot_until_failed_dispatch_settles() {
 
 #[test]
 fn hn17_ledger_charges_failed_calls_enforces_call_cap_and_persists() {
-    let path = work("ledger").join("ledger.json");
-    let _ = std::fs::remove_file(&path);
-    let l = SpendLedger::new(1.0, 2, 0.1).with_file(&path);
+    let dir = crate::support::fixture_dir("hp-hn-bench-ledger");
+    let l = SpendLedger::open(&dir, "c", 1.0, 2, 0.1).unwrap();
     let fail = Scripted(|_: &str, _| Err(ModelError::Failed("timeout".into())));
     let m = Metered {
         inner: &fail,
@@ -517,7 +516,8 @@ fn hn17_ledger_charges_failed_calls_enforces_call_cap_and_persists() {
         matches!(m.generate("p", 1), Err(ModelError::Budget(_))),
         "call cap"
     );
-    let again = SpendLedger::new(1.0, 2, 0.1).with_file(&path);
+    drop(l);
+    let again = SpendLedger::open(&dir, "c", 1.0, 2, 0.1).unwrap();
     assert_eq!(
         again.snapshot()["calls"],
         2,

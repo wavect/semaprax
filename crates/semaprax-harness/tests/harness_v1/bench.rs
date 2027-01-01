@@ -612,3 +612,8 @@ mod tc12;
 
 #[path = "bench/provider_failures.rs"]
 mod provider_failures;
+
+// ---- Durable spend and trial history across restarts, offline ----
+
+#[path = "bench/spend_recovery.rs"]
+mod spend_recovery;

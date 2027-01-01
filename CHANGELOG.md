@@ -1,3 +1,15 @@
+## Batch contract checks and recover interrupted benchmark campaigns
+
+- Verify 2 to 64 independent files in one [compiler invocation](scripts/graph_review/VERIFY-CONTRACTS.md#verify-independent-files-together)
+  and replay the ordered result. The [52-target comparison](benchmarks/cross-language-v1/ailang/proof-obligations-v1/README.md#batch-measurement)
+  includes separate AILANG witness costs (#4028).
+- Record benchmark reservations before dispatch and reconcile interrupted
+  campaigns under an exclusive directory lock (#4031).
+- Generate [named time-zone rules](scripts/timezone/README.md) from pinned
+  data and choose how to resolve ambiguous or skipped local times (#4024).
+- Coordinate local tools through a [private inbox](scripts/agent_inbox/README.md)
+  with explicit acknowledgement and retry keys (#4036).
+
 ## Verify text policies and retain benchmark costs across retries
 
 - Check literal substring predicates on borrowed text lists and replay the

@@ -34,7 +34,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
 /// Two attempts per step.
-const TASK: &str = "feature-py-shop";
+pub(super) const TASK: &str = "feature-py-shop";
 
 fn work(tag: &str) -> PathBuf {
     fixture_dir(&format!("hp-provider-failures-{tag}"))
@@ -42,7 +42,7 @@ fn work(tag: &str) -> PathBuf {
         .unwrap()
 }
 
-fn model(billed: bool) -> ModelSpec {
+pub(super) fn model(billed: bool) -> ModelSpec {
     ModelSpec {
         id: "m".into(),
         size: "small".into(),
@@ -73,7 +73,7 @@ fn answer(set: &TaskSet) -> String {
         .collect()
 }
 
-fn with_env<R>(w: &Path, f: impl FnOnce(&TrialEnv) -> R) -> R {
+pub(super) fn with_env<R>(w: &Path, f: impl FnOnce(&TrialEnv) -> R) -> R {
     let dir = corpus_dir().join("apptasks");
     let (set, arm_set) = (TaskSet::load(&dir).unwrap(), ArmSet::load(&dir).unwrap());
     let tools = Tools::default().with("HARNESS_PYTHON", &python());
@@ -105,7 +105,7 @@ fn disconnect() -> ModelError {
 }
 
 /// A reply the provider charged for but that cannot be graded.
-fn reported(truncated: bool) -> ModelError {
+pub(super) fn reported(truncated: bool) -> ModelError {
     ModelError::Reported {
         reason: if truncated {
             "length_limited"

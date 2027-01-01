@@ -194,6 +194,12 @@ it. This evidence has no authority over compiler admission or execution.
 [offline solver setup](SOLVER-SETUP.md). It runs only the Python the caller
 names and installs only a wheel that matches the caller's digest.
 
+For [independent files](../scripts/graph_review/VERIFY-CONTRACTS.md#verify-independent-files-together),
+`src/cli/verify/contracts.rs` bounds one worker and checks the ordered path
+digests and aggregate status. The bundled `compiler_batch.py` pins the inputs,
+calls the ordinary full verifier per module, and rechecks the inventory and
+tool identities before returning a single replayable receipt.
+
 For [repeated checks](../scripts/graph_review/VERIFY-CONTRACTS.md#recheck-edits-to-one-file),
 `src/cli/verify/contract_session.rs` bounds request and receipt frames,
 idle time, response time and worker lifetime. The embedded

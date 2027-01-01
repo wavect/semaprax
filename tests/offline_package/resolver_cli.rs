@@ -314,6 +314,7 @@ fn help_keeps_frozen_package_resolve_usage_and_current_cli_snapshot() {
         ("semaprax verify --contract-source <semaprax.toml>\n", ""),
         ("semaprax verify --check-solver <absolute-python>\n", ""),
         ("semaprax verify --install-solver <absolute-wheel> --sha256 <hex> --python <absolute-python> --out <new-absolute-dir>\n", ""),
+        ("semaprax verify --contracts --batch <file> <file>... --full --solver <absolute-python> --scratch <dir> [--replay <receipt>] [--timeout-ms N]\n", ""),
         ("semaprax verify --contracts <file|semaprax.toml> --solver <absolute-python> --scratch <dir> [--full|--explain] [--replay <receipt>] [--timeout-ms N] [--list-laws | --record-rank FUNCTION_ID FIELD_ID ...] [--exercise [--exercise-limit N] | --faults MANIFEST] [--strict-coverage]\n", ""),
         ("semaprax webapp <file> --verify-site <dir> [--title text]\n", ""),
         ("semaprax webapp --new <fresh-directory>\n", ""),

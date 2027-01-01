@@ -750,6 +750,11 @@ would overflow `i64`. For example, `local_day_index(-60001, 1)` returns -1
 and `local_day_index(-60000, 1)` returns 0. The caller supplies the offset
 for that instant. The function consults no clock or daylight saving rules.
 
+For named zones, [generate a pure module](../scripts/timezone/README.md)
+from explicitly supplied, digest-pinned TZif files. This separate tool works
+in Unix seconds and classifies skipped and repeated local times. Its generated
+code reads no host time-zone settings.
+
 The `std.path` predicates read POSIX bytes. `is_normalized_relative`
 rejects empty paths, NUL, leading, repeated or trailing slashes, and whole
 `.` or `..` components. Hidden names, non-UTF-8 bytes and backslashes are

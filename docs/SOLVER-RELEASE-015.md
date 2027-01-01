@@ -1,5 +1,9 @@
 # Verify contracts offline with v0.15.0
 
+Status: instructions for the published v0.15.0 source release.
+
+Audience: users verifying contracts with the v0.15.0 release.
+
 The published v0.15.0 compiler has no `verify --contracts`,
 `--install-solver` or `--check-solver` command. You can still verify
 contracts with the Python tools in the v0.15.0 source release and the

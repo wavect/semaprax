@@ -1,5 +1,9 @@
 # Set up the contract solver from a release
 
+Status: offline solver setup instructions.
+
+Audience: users of contract verification.
+
 `semaprax verify --contracts` needs a Python environment that contains
 `z3-solver==5.5.0.0`. The compiler can create one from a wheel you have
 already downloaded. It can also explain why an environment does not work.

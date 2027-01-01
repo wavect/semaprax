@@ -34,6 +34,43 @@ operations are compiler-owned. All 17 rows cite a `.spx` example. The set
 example can be run with `semaprax run scripts/surface_audit/set-example.spx`
 and is intended to return `42`.
 
+## One program across all 17 rows
+
+[reference_workflow](reference_workflow/src/core.spx) is an order intake. It
+reads a batch limit from `intake.env` and one JSON order per line from standard
+input. It rejects malformed, invalid, repeated and excess orders, totals the
+rest by UTC day, prices the cartons and prints a report. It exits 1 if its own
+counts and totals do not reconcile or the report write is short, and 2 for
+invalid settings.
+
+The driver runs the same inputs on the interpreter, a native executable and
+Node.js Wasm, and compares output and status. It needs `clang` and `node`, and
+skips without `SPX`. On success it prints hashes of the compiler and sources
+and the tool versions. Keep that line with the Git revision as evidence.
+
+```sh
+SPX=/absolute/semaprax TMPDIR=/absolute/scratch \
+  python3 -I -B -m unittest discover -s scripts/surface_audit -p test_reference_workflow.py
+```
+
+Five inputs passed on macOS arm64 with the interpreter, native Apple Clang
+21.0.0 and WebAssembly on Node.js 24.15.0. These covered mixed orders,
+empty input, the line limit, invalid settings and invalid UTF-8. The
+[run record](reference-workflow-macos.json) identifies the optimized
+compiler and exact project files. All six offline inventory checks passed.
+
+- Each row is touched by at least one listed operation. That does not cover the
+  row's other operations.
+- `std/fs` uses the compiler-owned `file_read_text`. A Project without a profile
+  cannot call `std.fs.read`, and the Web target cannot write files.
+- `std/env` validates an assignment read from a file. No host environment is read.
+- The clock only decides whether the newest order is due, so output is stable
+  while the host clock is past March 2024. Node.js gets a fixed time.
+- Random sampling is seeded from the order total. No host randomness is used.
+- At most 256 lines and 64 accepted orders. Identifiers and quantities are
+  integers from 1 to 1000. Input that is not UTF-8 fails the run.
+- A missing `intake.env` and browsers are not tested.
+
 ## What is checked
 
 The [inventory](reference-modules.json) holds the reference counts, the mapping
@@ -41,7 +78,8 @@ and the gaps. The helper checks the pinned reference identity, all 17 names and
 the cited counts. Status, profile, targets and import counts are read from the
 checkout on each run. It refuses unknown stable IDs, compiler operations absent
 from their cited document, examples without a textual call to a listed operation,
-packages without an execution-matrix row, and missing gap owners. Example
+packages without an execution-matrix row, missing gap owners, and a combined
+program that does not call the operations listed for it. Example
 checks are lexical, not proof that a call is reachable or was executed.
 
 ## Limits
@@ -52,8 +90,8 @@ checks are lexical, not proof that a call is reachable or was executed.
   and promises no stability; names and behavior can change during the beta.
 - Declared targets are catalog metadata. Compiler-owned operations have no target
   list here; see their cited document.
-- No compiler revision, backend result or timing is recorded. Run the named gate
-  to get execution evidence.
+- The recorded results cover the combined consumer. Other examples and
+  individual package gates need their own runs.
 
 ```sh
 python3 -I -B -m unittest discover -s scripts/surface_audit -p test_reference_modules.py

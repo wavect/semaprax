@@ -7,7 +7,8 @@ from pathlib import Path
 import subprocess
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+if "bundle_loader" not in sys.modules:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
 import policy  # noqa: E402
 import review  # noqa: E402
 

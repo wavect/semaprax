@@ -1,5 +1,7 @@
 # Package exports v1
 
+Status: local focused checks as described below.
+
 Nine [package export checks](#focused-check) passed locally, including
 an import refusal when a provider narrowed its exports after a cache hit.
 The compiler's Rust API stores session protocols in a boxed slice. The

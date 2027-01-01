@@ -145,6 +145,45 @@ def resolve(row, index, gates, usage):
     }
 
 
+def consumer(inventory):
+    """Check that the one combined program calls a listed operation per row."""
+    entry = inventory["consumer"]
+    read(entry["project"])
+    read(entry["driver"])
+    called = set()
+    code = ""
+    for path in entry["sources"]:
+        text = read(path)
+        plain = code_text(text)
+        code += plain
+        called.update(
+            identity
+            for identity, _, alias in FUNCTION_IMPORT.findall(text)
+            if calls(plain, alias)
+        )
+    audit.require(
+        set(entry["uses"]) == {row["reference"] for row in inventory["rows"]},
+        "consumer: every reference module",
+    )
+    for row in inventory["rows"]:
+        label = "consumer: " + row["reference"]
+        listed = {
+            name
+            for operation in row["operations"]
+            for name in operation.get("ids", []) + operation.get("builtins", [])
+        }
+        names = entry["uses"][row["reference"]]
+        audit.require(names, label + ": no operation")
+        for name in names:
+            audit.require(name in listed, label + ": unlisted " + name)
+            found = name in called or (
+                re.search(r"\bResult<[^>\n]*>::(?:Ok|Err)\b", code) is not None
+                if name == "Result" else "." not in name and calls(code, name)
+            )
+            audit.require(found, label + ": not called " + name)
+    return entry
+
+
 def report(inventory=None, *, module=None, workflow=None):
     if inventory is None:
         inventory = audit.parse(INVENTORY.read_bytes())
@@ -171,6 +210,7 @@ def report(inventory=None, *, module=None, workflow=None):
     return {
         "schema": REPORT,
         "reference": inventory["reference"],
+        "consumer": consumer(inventory),
         "catalog": revision,
         "executed": False,
         "rows": [
@@ -184,7 +224,12 @@ def report(inventory=None, *, module=None, workflow=None):
 
 def render(result):
     """One compact block per module; JSON carries the full facts."""
-    lines = ["catalog " + result["catalog"], "gates listed, not executed"]
+    lines = [
+        "catalog " + result["catalog"],
+        "gates listed, not executed",
+        "combined program: " + result["consumer"]["project"],
+        "combined driver: " + result["consumer"]["driver"],
+    ]
     for row in result["rows"]:
         cited = row["reference_evidence"]
         benchmarks = cited["benchmarks"]
@@ -205,6 +250,8 @@ def render(result):
         for operation in row["operations"]:
             names = operation.get("ids") or operation["builtins"]
             lines.append("  has: " + operation["need"] + " = " + ", ".join(names))
+        used = result["consumer"]["uses"][row["reference"]]
+        lines.append("  combined program uses: " + ", ".join(used))
         for path in row["example_files"] or ["none"]:
             lines.append("  example: " + path)
         for gap in row["gaps"]:

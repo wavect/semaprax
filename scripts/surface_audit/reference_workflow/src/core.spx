@@ -1,0 +1,203 @@
+module intake.core;
+use type @id("std.array.view.view") from std.array.view as View;
+use function @id("std.array.view.dense") from std.array.view as dense;
+use function @id("std.array.view.read-i64") from std.array.view as read_i64;
+use function @id("std.array.view.transpose") from std.array.view as transpose;
+use function @id("std.bytes.field_count") from std.bytes as field_count;
+use function @id("std.bytes.starts_with") from std.bytes as starts_with;
+use function @id("std.data.json.scan.decimal_end") from std.data.json.scan as decimal_end;
+use function @id("std.data.json.scan.first_member") from std.data.json.scan as first_member;
+use function @id("std.data.json.scan.is_unique") from std.data.json.scan as is_unique;
+use function @id("std.data.json.scan.key_eq") from std.data.json.scan as key_eq;
+use function @id("std.data.json.scan.kind") from std.data.json.scan as kind;
+use function @id("std.data.json.scan.member_value") from std.data.json.scan as member_value;
+use function @id("std.data.json.scan.next_member") from std.data.json.scan as next_member;
+use function @id("std.data.json.scan.root") from std.data.json.scan as root;
+use function @id("std.env.policy.assignment-is-valid") from std.env.policy as assignment_is_valid;
+use function @id("std.list.fold_into") from std.list as fold_into;
+use function @id("std.list.take") from std.list as take;
+use function @id("std.num.ratio_ceiling") from std.num as ratio_ceiling;
+use function @id("std.option.filter") from std.option as filter;
+use function @id("std.option.get_or_else") from std.option as get_or_else;
+use function @id("std.random.normalize_seed") from std.random as normalize_seed;
+use function @id("std.random.sample_below") from std.random as sample_below;
+use function @id("std.text.ops.split") from std.text.ops as split;
+use function @id("std.time.deadline_reached") from std.time as deadline_reached;
+use function @id("std.time.milliseconds") from std.time as milliseconds;
+use function @id("std.time.utc_date") from std.time as utc_date;
+
+@id("intake.is-limit")
+fn is_limit(value: i64) -> bool
+{
+    value >= 1 && value <= 64
+}
+
+@id("intake.in-range")
+fn in_range(value: i64) -> bool
+{
+    value >= 1 && value <= 1000
+}
+
+@id("intake.is-time")
+fn is_time(value: i64) -> bool
+{
+    value >= 1 && value <= 253402300799
+}
+
+@id("intake.is-bulk")
+fn is_bulk(value: i64) -> bool
+{
+    value >= 12
+}
+
+@id("intake.add")
+fn add(left: i64, right: i64) -> i64
+{
+    left + right
+}
+
+@id("intake.number-from")
+fn number_from(input: borrow Slice<u8>, start: usize, end: usize) -> Option<i64>
+    requires start <= end && end <= byte_len(input)
+{
+    let span = byte_range(input, start, end);
+    let digits = string_from_utf8(span);
+    string_to_i64(digits)
+}
+
+// The settings file holds one assignment. Zero means that it was refused.
+@id("intake.batch-limit")
+fn batch_limit(text: borrow str) -> i64
+    ensures result >= 0 && result <= 64
+{
+    let view = str_as_bytes(text);
+    let prefix = str"BATCH_LIMIT=";
+    let expected = str_as_bytes(prefix);
+    let named = assignment_is_valid(view) && starts_with(view, expected);
+    if named { get_or_else<i64>(filter<i64>(number_from(view, byte_len(expected), byte_len(view)), is_limit), 0) } else { 0 }
+}
+
+// Call only for a line that is_unique admitted. Fractions and exponents are
+// JSON numbers but not integers, so they give None.
+@id("intake.number-field")
+fn number_field(line: borrow str, name: borrow str) -> Option<i64>
+{
+    let input = str_as_bytes(line);
+    let wanted = str_as_bytes(name);
+    let length = byte_len(input);
+    let mut key = first_member(input, root(input));
+    let mut found = length;
+    while key < length {
+        found = if key_eq(input, key, wanted) { member_value(input, key) } else { found };
+        key = next_member(input, key, 32usize);
+        key < length
+    }
+    if kind(input, found) == 4 { number_from(input, found, decimal_end(input, found)) } else { Option<i64>::None {} }
+}
+
+@id("intake.field-or-zero")
+fn field_or_zero(line: borrow str, name: borrow str) -> i64
+{
+    get_or_else<i64>(number_field(line, name), 0)
+}
+
+// Ok carries the quantity. Err 1 is malformed JSON or a repeated member name;
+// Err 2 is a missing, mistyped or out-of-range field.
+@id("intake.admit")
+fn admit(line: borrow str) -> Result<i64, i64>
+{
+    let valid = is_unique(str_as_bytes(line));
+    let id = if valid { get_or_else<i64>(filter<i64>(number_field(line, str"id"), in_range), 0) } else { 0 };
+    let quantity = if valid { get_or_else<i64>(filter<i64>(number_field(line, str"qty"), in_range), 0) } else { 0 };
+    let placed = if valid { get_or_else<i64>(filter<i64>(number_field(line, str"at"), is_time), 0) } else { 0 };
+    if !valid { Result<i64, i64>::Err { error: 1 } } else { if id == 0 || quantity == 0 || placed == 0 { Result<i64, i64>::Err { error: 2 } } else { Result<i64, i64>::Ok { value: quantity } } }
+}
+
+@id("intake.filter-fold")
+fn filter_fold<T, A>(input: own Iter<T>, keep: fn(T) -> bool, initial: A, combine: fn(A, T) -> A) -> A
+{
+    let mut accumulator = initial;
+    for own item in input {
+        if keep(item) { accumulator = combine(accumulator, item); 0 } else { 0 }
+    }
+    accumulator
+}
+
+@id("intake.booked-units")
+fn booked_units(totals: borrow Map<i64, i64>) -> i64
+{
+    let mut booked = 0;
+    let mut index = 0usize;
+    while index < map_len<i64, i64>(totals) {
+        booked = booked + map_value_at<i64, i64>(totals, index);
+        index = index + 1usize;
+        0
+    }
+    booked
+}
+
+// Carton rates by region and size. Transposing makes size the row.
+@id("intake.carton-rate")
+fn carton_rate(bulk: bool) -> i64
+{
+    let rates = [5u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 7u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 11u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 13u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8];
+    let data = array_as_slice(rates);
+    let size = if bulk { 1usize } else { 0usize };
+    read_i64(data, transpose(dense(4usize, 1usize, 2usize, 2usize)), 0usize, size, 0usize)
+}
+
+// An empty text reports that the totals did not reconcile.
+@id("intake.summarize")
+fn summarize(text: borrow str, limit: i64, now: i64) -> string
+    requires limit >= 1 && limit <= 64
+    requires now >= 0
+{
+    let lines: Vec<string> = split(text, str"\n");
+    let id_name = str"id";
+    let time_name = str"at";
+    let mut totals = map_new<i64, i64>(64usize);
+    let mut seen = set_new<i64>(64usize);
+    let mut quantities = vec_with_capacity<i64>(64usize);
+    let mut accepted = 0;
+    let mut malformed = 0;
+    let mut invalid = 0;
+    let mut repeated = 0;
+    let mut over = 0;
+    let mut latest = 0;
+    for line in lines {
+        let quantity = match admit(line) { Result::Ok { value: amount } => amount, Result::Err { error: code } => 0 - code, };
+        let id = if quantity > 0 { field_or_zero(line, id_name) } else { 0 };
+        let placed = if quantity > 0 { field_or_zero(line, time_name) } else { 0 };
+        let fresh = quantity > 0 && !set_has<i64>(seen, id);
+        let admitted = fresh && accepted < limit;
+        let day = utc_date(placed);
+        let prior = map_get_or<i64, i64>(totals, day, 0);
+        malformed = malformed + if quantity == -1 { 1 } else { 0 };
+        invalid = invalid + if quantity == -2 { 1 } else { 0 };
+        repeated = repeated + if quantity > 0 && !fresh { 1 } else { 0 };
+        over = over + if fresh && !admitted { 1 } else { 0 };
+        if admitted { quantities = vec_push<i64>(quantities, quantity); seen = set_insert<i64>(seen, id); totals = map_set<i64, i64>(totals, day, prior + quantity); latest = if placed > latest { placed } else { latest }; accepted = accepted + 1; }
+        0
+    }
+    let ordered = vec_sort<i64>(quantities);
+    let units = fold_into<i64, i64>(take<i64>(ordered, 64usize), 0, add);
+    let bulk = filter_fold<i64, i64>(vec_into_iter<i64>(ordered), is_bulk, 0, add);
+    let cartons = ratio_ceiling(units, 12);
+    let freight = cartons * carton_rate(bulk > 0);
+    let audit = if accepted > 0 { sample_below(normalize_seed(units), accepted) } else { 0 };
+    let days = map_len<i64, i64>(totals);
+    let first = if days > 0usize { map_key_at<i64, i64>(totals, 0usize) } else { 0 };
+    let due = if deadline_reached(now, milliseconds(latest)) { 1 } else { 0 };
+    let counted = accepted + malformed + invalid + repeated + over == i64_from_usize(vec_len<string>(lines));
+    let distinct = i64_from_usize(set_len<i64>(seen)) == accepted;
+    let balanced = counted && distinct && booked_units(totals) == units;
+    if balanced { string_format("accepted={} malformed={} invalid={} repeated={} over={}\nunits={} bulk={} cartons={} freight={} audit={}\ndays={} first={} due={}\n", accepted, malformed, invalid, repeated, over, units, bulk, cartons, freight, audit, days, first, due) } else { "" }
+}
+
+@id("intake.report")
+fn report(text: borrow str, limit: i64, now: i64) -> string
+    requires limit >= 1 && limit <= 64
+    requires now >= 0
+{
+    if field_count(str_as_bytes(text), 10u8) > 256usize { "refused: more than 256 lines\n" } else { summarize(text, limit, now) }
+}

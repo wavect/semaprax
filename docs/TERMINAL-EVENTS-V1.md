@@ -1,5 +1,9 @@
 # Terminal Events v1
 
+Status: host-side facility with locally run focused tests.
+
+Audience: host integrators and compiler contributors.
+
 The host supplies an event transcript under the `process.stdin.read`
 grant. Eight focused tests passed locally, including raw-mode restoration
 on a macOS pseudo-terminal. There is no SEMAPRAX terminal

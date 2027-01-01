@@ -9,7 +9,8 @@ import subprocess
 import sys
 import tempfile
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+if "bundle_loader" not in sys.modules:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
 import call_inventory
 import contract_explain
 import induction_replay
@@ -326,6 +327,7 @@ def _child():
 
 
 def generate_batch(compiler, sources, *, variant_induction=False):
+    require(review._bundle is None, "batch verification requires loose modules")
     import graph_batch
 
     require(2 <= len(sources) <= 16, "expected 2 to 16 contract modules")

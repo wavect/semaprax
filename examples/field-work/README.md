@@ -3,8 +3,10 @@
 Five declared-input tests and a synthetic WebAssembly and server run passed
 on macOS arm64 with Node 24.15.0 and optimized compiler `09c740b724`.
 The driver recorded 11 observations and synced eight entries over loopback
-in 549 ms. There is
-no installable mobile app, no device or browser result, and no field pilot.
+in 549 ms. The [browser regression](#run-the-browser-regression) passed
+in headless Chromium 151.0.7922.34 on the same generated site and Wasm
+package. The offline queue used a scripted receiver. There is no
+installable mobile app, no device result and no field pilot.
 
 A worker records readings without a connection. A bounded outbox keeps
 them on the device until the server confirms each one. A supervisor then
@@ -16,6 +18,7 @@ chooses between competing observations.
 | Durable server, sign-in, permissions, dashboard, conflict review | [dashboard.spx](dashboard.spx) |
 | Domain tests | [src/tests.spx](src/tests.spx) |
 | Synthetic workload and test-only device scaffolding | [workload.mjs](workload.mjs), [test-device.mjs](test-device.mjs) |
+| Synthetic browser driver | [browser.mjs](browser.mjs) |
 
 The Wasm package, its JavaScript bindings, the Swift and Kotlin bindings
 and the dashboard site are generated. Keep them outside the checkout.
@@ -53,6 +56,35 @@ a second source of application authority. It covers
 
 `loopbackSyncMs` is the time for eight sequential entries on loopback. It
 says nothing about a mobile network.
+
+## Run the browser regression
+
+This needs the two outputs built above and an installed Playwright package with
+its Chromium. It downloads nothing and uses only loopback. Set `TMPDIR` to an
+existing private scratch directory on the external SSD. Add the path of another
+Chromium executable as a fourth argument if needed.
+
+```sh
+node examples/field-work/browser.mjs "$WORK/web" "$WORK/site" \
+  /absolute/path/to/node_modules/playwright
+```
+
+Each person signs in to the generated dashboard in a separate browser context.
+The script checks that
+
+- two workers can submit competing observations but cannot decide them
+- a supervisor sees the conflict, and a second acceptance is refused with a
+  message until the first is rejected
+- a second supervisor acting on an outdated page is told that the row changed
+- a supervisor and a worker from another team can neither list nor open the rows
+
+It also loads the generated Wasm binding in a blank page. With the browser
+offline it fills the queue, then checks the entries after a reload, a partial
+sync and a damaged record. The queue uses `localStorage` through the test
+scaffolding and a receiver that returns scripted status codes. It is not
+connected to the dashboard server. Use freshly generated WebAssembly output;
+the driver checks the dashboard source digest and shared source rules but does
+not independently authenticate the Wasm package against its source.
 
 ## Generate mobile bindings
 
@@ -130,5 +162,8 @@ supervisors and workers. Supervisors create assignments and devices.
   team row. The server's history records each change.
 - Validation runs before the final permission check. A signed-in client can
   learn that a numeric ID exists in another team, but not its contents.
-- Battery, memory, mobile latency, real browsers and physical Android and
-  iOS hardware are unmeasured. The consented pilot in the issue remains open.
+- The browser regression uses headless desktop Chromium. It does not cover
+  Firefox, WebKit, mobile browsers, assistive technology, HTTPS or a browser
+  restart. Nothing caches the page, so it cannot be loaded while offline.
+- Battery, memory, mobile latency and physical Android and iOS hardware are
+  unmeasured. The consented pilot in the issue remains open.

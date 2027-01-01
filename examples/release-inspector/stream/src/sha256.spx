@@ -275,6 +275,17 @@ fn parse_size(text: borrow Slice<u8>) -> i64
     value
 }
 
+// The digest of one complete view.
+@id("release_stream.sha.digest_of")
+fn digest_of(data: borrow Slice<u8>) -> Sha
+{
+    let empty = zeros();
+    let hash = absorb(initial(), empty, empty, 0, data);
+    let low = rest(empty, empty, 0, data, 0);
+    let high = rest(empty, empty, 0, data, 32);
+    finish(hash, low, high, i64_from_usize(byte_len(data)))
+}
+
 // Whether two chunks in order have the expected digest. Used by the pure tests.
 @id("release_stream.sha.pair_matches")
 fn pair_matches(first: borrow str, second: borrow str, expected: borrow str) -> bool

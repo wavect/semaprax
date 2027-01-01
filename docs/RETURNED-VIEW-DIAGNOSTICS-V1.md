@@ -1,5 +1,7 @@
 # Returned View Diagnostics v1
 
+Status: local focused tests. Returning a view remains unsupported.
+
 Audience: language users, tool authors and compiler contributors.
 
 Six focused [source tests](../tests/cleanup_backends/shared_loan_source.rs)

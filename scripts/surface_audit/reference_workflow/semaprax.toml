@@ -1,0 +1,25 @@
+schema = "semaprax.manifest.v1"
+
+[package]
+name = "intake"
+version = "0.1.0"
+
+[modules]
+entry = "intake.app"
+sources = ["src/app.spx", "src/core.spx", "src/tests.spx"]
+tests = ["intake.tests"]
+
+[exports]
+web = ["intake.main"]
+
+[dependencies]
+std.array.view = "=0.1.0"
+std.bytes = "=0.1.0"
+std.data.json.scan = "=0.1.0"
+std.env.policy = "=0.1.0"
+std.list = "=0.1.0"
+std.num = "=0.1.0"
+std.option = "=0.1.0"
+std.random = "=0.1.0"
+std.text.ops = "=0.1.0"
+std.time = "=0.1.0"

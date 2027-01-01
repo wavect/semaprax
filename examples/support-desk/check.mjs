@@ -30,7 +30,7 @@ const hex = (output, name) => new RegExp(`^${name}=([0-9a-f]{64})$`, "m").exec(o
 const OPS = "ops@example.test", LEAD = "lead@one.test", AGENT = "agent@one.test", SECOND = "second@one.test",
   USER = "user@one.test", PEER = "peer@one.test", RIVAL = "lead@two.test";
 const ticket = (tenant, member_id, subject, rest = {}) =>
-  ({ tenant, member_id, subject, details: "It stopped after the update.", priority: "Normal", stage: "Open", assignee: 0, resolution: "", ...rest });
+  ({ tenant, member_id, subject, details: "It stopped after the update.", priority: "Normal", stage: "Open", requester: 0, resolution: "", ...rest });
 const actions = async (user, route) => (await expect(200, desk.get(user, route + "/history"))).value.map((entry) => entry.action);
 
 try {
@@ -48,8 +48,8 @@ try {
   const userId = await hired(firstLead, member(USER, 1, "Requester"));
   const peerId = await hired(firstLead, member(PEER, 1, "Requester"));
   const firstUser = await desk.signIn(USER);
-  const { priority: _, ...intake } = ticket(1, userId, "Printer offline");
-  const migrated = await created(firstUser, "ticket", intake);
+  const { priority: _, requester: _none, ...intake } = ticket(1, userId, "Printer offline");
+  const migrated = await created(firstUser, "ticket", { ...intake, assignee: 0 });
   assert.deepEqual((await expect(200, desk.get(ops, "/api/ticket"))).value, []);
   await close();
 
@@ -59,7 +59,8 @@ try {
   const input = [at("v1-backup"), "--expect-migration-sha256", receipt];
   const plan = JSON.parse(succeed(app, ["--plan-migration", ...input]));
   assert.equal(plan.changed, true);
-  assert.deepEqual(plan.entities.find((entity) => entity.path === "ticket").added, ["priority"]);
+  const moved = plan.entities.find((entity) => entity.path === "ticket");
+  assert.deepEqual([moved.added, moved.removed], [["priority", "requester"], ["assignee"]]);
   const apply = (approved) => ["--migrate-from", ...input, "--expect-plan", approved, "--data", at("live")];
   assert.notEqual(offline(app, apply("0".repeat(64))).status, 0, "an unreviewed plan must not apply");
   assert.ok(!fs.existsSync(at("live")));
@@ -82,7 +83,7 @@ try {
   await forged(403, user, ticket(1, leadId, "As somebody else"));
   await forged(400, user, ticket(2, userId, "Into another workspace"));
   await forged(400, user, ticket(1, userId, ""));
-  await forged(400, user, ticket(1, userId, "Assign myself", { stage: "Assigned", assignee: userId }));
+  await forged(400, user, ticket(1, userId, "Assign myself", { stage: "Assigned", requester: userId }));
   const row = ticket(1, userId, "VPN rejects my login", { priority: "Urgent" });
   const draft = await desk.prepare(user, "ticket");
   await expect(401, desk.send("POST", "/api/ticket/once", { ...draft, cookie: draft.cookie.replace(user.sid + "; ", "") }, row));
@@ -118,11 +119,21 @@ try {
   for (const anyone of [lead, agent, user, rival]) await expect(403, desk.get(anyone, "/api/audit"));
   await expect(403, desk.put(lead, `/api/member/${leadId}`, member(LEAD, 1, "Lead", false)));
 
-  // Assignment. Only staff of this workspace may hold a ticket.
+  // Assignment. Only existing, active staff of this workspace may hold a
+  // ticket. Each refusal leaves the row and its history as they were.
   const opened = await desk.tag(lead, route);
+  const goneId = await hired(lead, member("gone@one.test", 1, "Agent", false));
   await expect(403, desk.act(user, id, "assign", { input_assignee: agentId }));
-  await expect(400, desk.act(lead, id, "assign", { input_assignee: userId }));
-  await expect(400, desk.act(lead, id, "assign", { input_assignee: rival.id }));
+  const refused = { missing: 999999, disabled: goneId, requester: userId, foreign: rival.id, zero: 0 };
+  const denied = async (tag) => {
+    for (const [why, input_assignee] of Object.entries(refused)) {
+      const reply = await desk.act(lead, id, "assign", { input_assignee });
+      assert.equal(reply.status, 400, `${why}: ${reply.text}`);
+      assert.equal(await desk.tag(lead, route), tag, `${why}: the ticket changed`);
+    }
+  };
+  await denied(opened);
+  assert.deepEqual(await actions(lead, route), ["create"]);
   await expect(428, desk.send("POST", `${route}/actions/assign`, await desk.prepare(lead), { input_assignee: agentId }));
   const race = await Promise.all([lead, agent].map((by) => desk.act(by, id, "assign", { input_assignee: agentId }, opened)));
   assert.deepEqual(race.map((reply) => reply.status).sort(), [200, 412]);
@@ -130,9 +141,23 @@ try {
   await expect(403, desk.act(second, id, "assign", { input_assignee: secondId }));
   // Existing-row access must not authorize an agent's proposed reassignment.
   await expect(403, desk.act(agent, id, "assign", { input_assignee: secondId }));
-  assert.equal((await expect(200, desk.get(agent, route))).value.assignee, agentId);
+  const held = (await expect(200, desk.get(agent, route))).value;
+  assert.deepEqual([held.member_id, held.requester], [agentId, userId]);
+  await denied(await desk.tag(lead, route));
+  // An ordinary edit cannot name a missing holder or replace the requester.
+  const { id: _id, ...fields } = held;
+  const plain = Object.fromEntries(Object.keys(row).map((name) => [name, fields[name]]));
+  await expect(400, desk.put(lead, route, { ...plain, member_id: 999999 }));
+  await expect(400, desk.put(lead, route, { ...plain, requester: peerId }));
+  assert.deepEqual((await expect(200, desk.get(user, route))).value.requester, userId);
+  await expect(404, desk.get(peer, route));
+  assert.deepEqual(await actions(lead, route), ["create", "update"]);
+  // An assignee stays active and present until the ticket moves on.
+  const holder = `/api/member/${agentId}`;
+  await expect(400, desk.put(lead, holder, member(AGENT, 1, "Agent", false)));
+  await expect(409, desk.send("DELETE", holder, { ...(await desk.prepare(lead)), "x-semaprax-if-row": await desk.tag(lead, holder) }));
   await expect(403, desk.put(user, route, { ...row, details: "Changed after assignment" }));
-  await screen.until(({ entity, row: seen }) => entity === "ticket" && seen?.assignee === agentId);
+  await screen.until(({ entity, row: seen }) => entity === "ticket" && seen?.member_id === agentId);
 
   // Discussion, private notes and one file.
   const reply = (member_id, body, rest = {}) => ({ tenant: 1, ticket_id: id, requester: userId, member_id, body, ...rest });
@@ -162,14 +187,14 @@ try {
   // A dropped reader resumes from its position without missing a change.
   screen.close();
   await expect(400, desk.act(agent, id, "resolve", { input_resolution: "" }));
-  await expect(400, desk.put(agent, route, { ...row, stage: "Resolved", assignee: agentId, resolution: "Skip the action" }));
+  await expect(400, desk.put(agent, route, { ...row, stage: "Resolved", member_id: agentId, requester: userId, resolution: "Skip the action" }));
   await expect(200, desk.act(agent, id, "resolve", { input_resolution: "Installed version 8" }));
   screen = await desk.follow(lead, screen.cursor);
   await screen.until(({ entity, row: seen }) => entity === "ticket" && seen?.stage === "Resolved");
   await expect(200, desk.act(lead, id, "reopen"));
   await expect(200, desk.act(agent, id, "resolve", { input_resolution: "Installed version 8.1" }));
   const done = (await expect(200, desk.get(user, route))).value;
-  assert.deepEqual([done.stage, done.assignee, done.resolution], ["Resolved", agentId, "Installed version 8.1"]);
+  assert.deepEqual([done.stage, done.member_id, done.requester, done.resolution], ["Resolved", agentId, userId, "Installed version 8.1"]);
   // Refused, stale and rolled-back attempts are absent from the history.
   assert.deepEqual(await actions(user, route), ["create", "update", "update", "update", "update"]);
 

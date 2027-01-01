@@ -9,10 +9,15 @@ use function @id("release_stream.hex.shape") from release_stream.sha256 as diges
 use function @id("release_stream.hex.matches") from release_stream.sha256 as digest_matches;
 use function @id("release_stream.hex") from release_stream.sha256 as to_hex;
 use function @id("release_stream.size") from release_stream.sha256 as parse_size;
+use function @id("release_stream.manifest.artifact") from release_stream.manifest as artifact;
+use function @id("release_stream.manifest.item_digest") from release_stream.manifest as item_digest;
+use function @id("release_stream.manifest.item_size") from release_stream.manifest as item_size;
+use function @id("release_stream.manifest.fault") from release_stream.manifest as release_fault;
 
 permit { process.args.read, process.stderr.write, process.stdin.read, process.stdout.write }
 
-// Exit codes: 0 measured or verified, 2 usage or failed read, 3 mismatch.
+// Exit codes: 0 measured or verified, 2 usage, malformed manifest or failed
+// read, 3 integrity refusal.
 @id("release_stream.pin_ok")
 fn pin_ok() -> bool
     uses { process.args.read }
@@ -22,18 +27,42 @@ fn pin_ok() -> bool
     digest_shape(str_as_bytes(digest)) && parse_size(str_as_bytes(size)) >= 0
 }
 
-// Outcomes: 0 measured without a pin, 1 verified, 2 wrong size, 3 wrong digest.
+// Outcomes: 0 measured without a pin, 1 verified, 2 verified against a release
+// manifest, 3 wrong size, 4 wrong digest.
+@id("release_stream.pinned_outcome")
+fn pinned_outcome(digest: Sha, length: i64) -> i64
+    uses { process.args.read }
+{
+    let wanted = arg_utf8(0usize);
+    let size = arg_utf8(1usize);
+    if parse_size(str_as_bytes(size)) != length { 3 } else { if digest_matches(digest, str_as_bytes(wanted)) { 1 } else { 4 } }
+}
+
+// Runs only after `release_check` accepted the same arguments.
+@id("release_stream.release_outcome")
+fn release_outcome(digest: Sha, length: i64) -> i64
+    uses { process.args.read }
+{
+    let manifest = arg_utf8(1usize);
+    let name = arg_utf8(3usize);
+    let doc = str_as_bytes(manifest);
+    let item = artifact(doc, str_as_bytes(name));
+    let at = item_digest(doc, item);
+    if item_size(doc, item) != length { 3 } else { if digest_matches(digest, byte_range(doc, at, at + 64usize)) { 2 } else { 4 } }
+}
+
 @id("release_stream.outcome")
 fn outcome(digest: Sha, length: i64) -> i64
     uses { process.args.read }
 {
-    if args_len() == 0usize { 0 } else { let wanted = arg_utf8(0usize); let size = arg_utf8(1usize); if parse_size(str_as_bytes(size)) != length { 2 } else { if digest_matches(digest, str_as_bytes(wanted)) { 1 } else { 3 } } }
+    let count = args_len();
+    if count == 0usize { 0 } else { if count == 4usize { release_outcome(digest, length) } else { pinned_outcome(digest, length) } }
 }
 
 @id("release_stream.status")
 fn status_text(verdict: i64) -> string
 {
-    match verdict { 0 => "measured", 1 => "verified", 2 => "size-mismatch", _ => "digest-mismatch", }
+    match verdict { 0 => "measured", 1 => "verified", 2 => "release-verified", 3 => "size-mismatch", _ => "digest-mismatch", }
 }
 
 @id("release_stream.report")
@@ -54,14 +83,14 @@ fn publish(digest: Sha, length: i64) -> i64
     let text = report(digest, length, verdict);
     let view = string_as_str(text);
     let bytes = str_as_bytes(view);
-    if verdict < 2 { let written = stdout_write(bytes); 0 } else { let refused = stderr_write(bytes); 3 }
+    if verdict < 3 { let written = stdout_write(bytes); 0 } else { let refused = stderr_write(bytes); 3 }
 }
 
 @id("release_stream.usage")
 fn usage() -> i64
     uses { process.stderr.write }
 {
-    let message = "usage: release-stream-verifier [SHA256 SIZE] < ARCHIVE\n";
+    let message = "usage: release-stream-verifier [SHA256 SIZE | MANIFEST_SHA256 MANIFEST_TEXT SUMS_TEXT NAME] < ARCHIVE\n";
     let view = string_as_str(message);
     let written = stderr_write(str_as_bytes(view));
     2
@@ -91,14 +120,49 @@ fn verify() -> i64
     publish(finish(hash, low, high, length), length)
 }
 
-// The pin is checked before any input is read.
+@id("release_stream.release_check")
+fn release_check() -> i64
+    uses { process.args.read }
+{
+    let pin = arg_utf8(0usize);
+    let manifest = arg_utf8(1usize);
+    let sums = arg_utf8(2usize);
+    let name = arg_utf8(3usize);
+    release_fault(str_as_bytes(manifest), str_as_bytes(sums), str_as_bytes(pin), str_as_bytes(name))
+}
+
+@id("release_stream.fault_text")
+fn fault_text(fault: i64) -> string
+{
+    match fault { 1 => "refused: the manifest does not match its trust pin\n", 2 => "refused: the manifest is malformed or unsupported\n", 3 => "refused: the manifest does not list this archive exactly once\n", _ => "refused: SHA256SUMS and the manifest disagree\n", }
+}
+
+@id("release_stream.refuse")
+fn refuse(fault: i64) -> i64
+    uses { process.stderr.write }
+{
+    let message = fault_text(fault);
+    let view = string_as_str(message);
+    let written = stderr_write(str_as_bytes(view));
+    if fault == 2 { 2 } else { 3 }
+}
+
+@id("release_stream.release")
+fn release() -> i64
+    uses { process.args.read, process.stderr.write, process.stdin.read, process.stdout.write }
+{
+    let fault = release_check();
+    if fault == 0 { verify() } else { refuse(fault) }
+}
+
+// Pins, the manifest and the sums are checked before any input is read.
 @id("release_stream.command")
 fn command() -> i64
     uses { process.args.read, process.stderr.write, process.stdin.read, process.stdout.write }
 {
     let count = args_len();
     let accepted = if count == 2usize { pin_ok() } else { count == 0usize };
-    if accepted { verify() } else { usage() }
+    if count == 4usize { release() } else { if accepted { verify() } else { usage() } }
 }
 
 @id("release_stream.app.main")

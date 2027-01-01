@@ -1,0 +1,21 @@
+{
+  "build_base": "2d0f2c2b82",
+  "clang": "Apple clang version 21.0.0 (clang-2100.1.1.101)",
+  "compiler": "sha256:e0f1883049eb952f5b13a07fc4f730c6ebe6a84eb05fc91554f179d9f07f4eb9",
+  "compiler_changes": "Embedded archive loader in this revision",
+  "driver": "test_reference_workflow.py",
+  "node": "v24.15.0",
+  "platform": "macOS arm64",
+  "project": {
+    "app.spx": "sha256:3f43838f76ce866a0f9308a004a4d06d98328b8b72424cfa0543e02545e28c5d",
+    "core.spx": "sha256:e47fe4e85508b8e2b454029b2a70a56832cbfec605b71766079c732a764a9942",
+    "semaprax.toml": "sha256:579ddb6feaa5f5685cdde28f3f5d37800c147f6d6e06e06ab0d88124910fa0e7",
+    "tests.spx": "sha256:875ded006751437116fd08b9d1c27dca9e108198f897286e89e2dd45f1c1ff27"
+  },
+  "result": "passed",
+  "targets": [
+    "interpreter",
+    "native",
+    "node-wasm"
+  ]
+}

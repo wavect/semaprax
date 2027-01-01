@@ -107,7 +107,19 @@ class ReferenceModules(unittest.TestCase):
         def altered_version(_, changed):
             changed["reference"]["version"] = "v0.0.0"
 
+        def consumer_gap(_, changed):
+            del changed["consumer"]["uses"]["std/set"]
+
+        def consumer_unlisted(_, changed):
+            changed["consumer"]["uses"]["std/fs"] = ["fs_absent"]
+
+        def consumer_uncalled(_, changed):
+            changed["consumer"]["uses"]["std/fs"] = ["std.fs.read"]
+
         for change, message in (
+            (consumer_gap, "every reference module"),
+            (consumer_unlisted, "std/fs: unlisted fs_absent"),
+            (consumer_uncalled, "std/fs: not called std.fs.read"),
             (unknown_id, "unknown ID"),
             (unknown_builtin, "undocumented builtin"),
             (unrelated_example, "mentions no listed operation call"),

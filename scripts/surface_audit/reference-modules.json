@@ -5,6 +5,31 @@
     "version": "v1.10.0",
     "source": "https://github.com/sunholo-data/ailang/blob/v1.10.0/docs/docs/reference/stability.md"
   },
+  "consumer": {
+    "project": "scripts/surface_audit/reference_workflow/semaprax.toml",
+    "sources": ["scripts/surface_audit/reference_workflow/src/app.spx", "scripts/surface_audit/reference_workflow/src/core.spx"],
+    "driver": "scripts/surface_audit/test_reference_workflow.py",
+    "targets": ["interpreter", "native C11", "Node.js Wasm"],
+    "uses": {
+      "std/io": ["stdin_read", "stdout_write"],
+      "std/list": ["std.list.fold_into", "std.list.take"],
+      "std/string": ["std.text.ops.split", "string_format", "string_to_i64"],
+      "std/result": ["Result"],
+      "std/option": ["std.option.filter", "std.option.get_or_else"],
+      "std/json": ["std.data.json.scan.first_member", "std.data.json.scan.next_member"],
+      "std/bytes": ["std.bytes.field_count", "std.bytes.starts_with"],
+      "std/fs": ["file_read_text"],
+      "std/env": ["std.env.policy.assignment-is-valid"],
+      "std/array": ["std.array.view.dense", "std.array.view.read-i64", "std.array.view.transpose"],
+      "std/math": ["std.num.ratio_ceiling"],
+      "std/map": ["map_get_or", "map_key_at", "map_set", "map_value_at"],
+      "std/clock": ["clock_read", "std.time.deadline_reached"],
+      "std/rand": ["std.random.normalize_seed", "std.random.sample_below"],
+      "std/iter": ["vec_into_iter"],
+      "std/datetime": ["std.time.utc_date"],
+      "std/set": ["set_has", "set_insert", "set_new"]
+    }
+  },
   "rows": [
     {
       "reference": "std/io", "examples": 221, "benchmarks": 28, "note": "the core effect surface",
@@ -115,6 +140,7 @@
       "modules": ["std.fs"],
       "operations": [
         {"need": "read and create files", "ids": ["std.fs.read", "std.fs.write-new"]},
+        {"need": "read a whole text file", "builtins": ["file_read_text"], "doc": "docs/AGENT-QUICK-REFERENCE.md"},
         {"need": "replace atomically", "ids": ["std.fs.write-atomic-checked"]},
         {"need": "list, inspect and remove", "ids": ["std.fs.list", "std.fs.metadata", "std.fs.remove"]}
       ],

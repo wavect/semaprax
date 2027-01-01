@@ -35,13 +35,13 @@ record Ticket {
     details: string,
     priority: Priority,
     stage: Stage,
-    assignee: i64,
+    requester: i64,
     resolution: string,
 }
     requires tenant > 0
     requires string_len(subject) > 0 && string_len(subject) <= 120
     requires string_len(details) > 0 && string_len(details) <= 4000
-    requires assignee >= 0
+    requires requester >= 0
     requires string_len(resolution) <= 2000
 
 record Reply {
@@ -72,12 +72,13 @@ record Attachment {
 
 record TicketChanges {
     stage: Stage,
-    assignee: i64,
+    member_id: i64,
+    requester: i64,
     resolution: string,
 }
 
 record TicketLockedDefaults {
-    assignee: i64,
+    requester: i64,
     resolution: string,
 }
 
@@ -99,7 +100,7 @@ record TicketTable {
     subject: string,
     priority: string,
     stage: string,
-    assignee: string,
+    requester: string,
     member_id: string,
 }
 
@@ -110,7 +111,7 @@ record TicketForm {
     details: string,
     priority: string,
     stage: string,
-    assignee: string,
+    requester: string,
     resolution: string,
 }
 
@@ -121,7 +122,7 @@ record TicketControls {
 record TicketHints {
     tenant: string,
     member_id: string,
-    assignee: string,
+    requester: string,
     resolution: string,
 }
 
@@ -193,6 +194,11 @@ fn shared_read(tenant: i64, requester: i64, me: i64, my_tenant: i64, my_role: Ro
     tenant == my_tenant && (staff(my_role) || requester == me)
 }
 
+fn requester_of(member_id: i64, requester: i64) -> i64
+{
+    if requester == 0 { member_id } else { requester }
+}
+
 fn member_account(email: string, active: bool) -> bool
 {
     active
@@ -214,8 +220,8 @@ fn member_can_write(email: string, tenant: i64, role: Role, my_email: string, my
     email != my_email && (my_role == Role::Operator {} && role == Role::Lead {} || my_role == Role::Lead {} && tenant == my_tenant && role != Role::Operator {})
 }
 
-fn ticket_valid(stage: Stage, assignee: i64, resolution: string) -> bool
-    requires (stage == Stage::Open {}) == (assignee == 0)
+fn ticket_valid(stage: Stage, requester: i64, resolution: string) -> bool
+    requires (stage == Stage::Open {}) == (requester == 0)
     requires (stage == Stage::Resolved {}) == (string_len(resolution) > 0)
 {
     true
@@ -226,24 +232,24 @@ fn ticket_stage_step(from: Stage, to: Stage) -> bool
     from == Stage::Open {} && to == Stage::Assigned {} || from == Stage::Assigned {} && to != Stage::Assigned {} || from == Stage::Resolved {} && to == Stage::Assigned {}
 }
 
-fn ticket_can_read(tenant: i64, member_id: i64, me: i64, my_tenant: i64, my_role: Role) -> bool
+fn ticket_can_read(tenant: i64, member_id: i64, requester: i64, me: i64, my_tenant: i64, my_role: Role) -> bool
 {
-    shared_read(tenant, member_id, me, my_tenant, my_role)
+    shared_read(tenant, requester_of(member_id, requester), me, my_tenant, my_role)
 }
 
-fn ticket_can_write(tenant: i64, member_id: i64, assignee: i64, me: i64, my_tenant: i64, my_role: Role) -> bool
+fn ticket_can_write(tenant: i64, member_id: i64, requester: i64, me: i64, my_tenant: i64, my_role: Role) -> bool
 {
-    tenant == my_tenant && (my_role == Role::Lead {} || my_role == Role::Agent {} && (assignee == 0 || assignee == me) || my_role == Role::Requester {} && member_id == me && assignee == 0)
+    tenant == my_tenant && (my_role == Role::Lead {} || my_role == Role::Agent {} && (requester == 0 || member_id == me) || my_role == Role::Requester {} && member_id == me && requester == 0)
 }
 
-fn ticket_constraint_requester(tenant: i64, member_id: i64, other_member_id: i64, other_member_tenant: i64) -> bool
+fn ticket_constraint_requester(tenant: i64, requester: i64, other_member_id: i64, other_member_tenant: i64) -> bool
 {
-    member_id != other_member_id || tenant == other_member_tenant
+    requester != other_member_id || tenant == other_member_tenant
 }
 
-fn ticket_constraint_assignee(tenant: i64, assignee: i64, other_member_id: i64, other_member_tenant: i64, other_member_role: Role) -> bool
+fn ticket_constraint_holder(tenant: i64, member_id: i64, requester: i64, stage: Stage, other_member_id: i64, other_member_tenant: i64, other_member_role: Role, other_member_active: bool) -> bool
 {
-    assignee != other_member_id || tenant == other_member_tenant && staff(other_member_role)
+    member_id != other_member_id || tenant == other_member_tenant && (requester == 0 || staff(other_member_role) && (stage != Stage::Assigned {} || other_member_active))
 }
 
 fn ticket_migrate_priority() -> Priority
@@ -251,40 +257,44 @@ fn ticket_migrate_priority() -> Priority
     Priority::Normal {}
 }
 
-fn ticket_action_assign(stage: Stage, input_assignee: i64) -> TicketChanges
-    requires (stage != Stage::Resolved {})
+fn ticket_migrate_requester() -> i64
+{
+    0
+}
+
+fn ticket_action_assign(member_id: i64, requester: i64, input_assignee: i64) -> TicketChanges
     requires input_assignee > 0
 {
-    TicketChanges { stage: Stage::Assigned {}, assignee: input_assignee, resolution: "" }
+    TicketChanges { stage: Stage::Assigned {}, member_id: input_assignee, requester: requester_of(member_id, requester), resolution: "" }
 }
 
-fn ticket_action_release(stage: Stage) -> TicketChanges
+fn ticket_action_release(stage: Stage, requester: i64) -> TicketChanges
     requires (stage == Stage::Assigned {})
 {
-    TicketChanges { stage: Stage::Open {}, assignee: 0, resolution: "" }
+    TicketChanges { stage: Stage::Open {}, member_id: requester, requester: 0, resolution: "" }
 }
 
-fn ticket_action_resolve(stage: Stage, assignee: i64, input_resolution: string) -> TicketChanges
+fn ticket_action_resolve(stage: Stage, member_id: i64, requester: i64, input_resolution: string) -> TicketChanges
     requires (stage == Stage::Assigned {})
     requires string_len(input_resolution) > 0
 {
-    TicketChanges { stage: Stage::Resolved {}, assignee: assignee, resolution: input_resolution }
+    TicketChanges { stage: Stage::Resolved {}, member_id: member_id, requester: requester, resolution: input_resolution }
 }
 
-fn ticket_action_reopen(stage: Stage, assignee: i64) -> TicketChanges
+fn ticket_action_reopen(stage: Stage, member_id: i64, requester: i64) -> TicketChanges
     requires (stage == Stage::Resolved {})
 {
-    TicketChanges { stage: Stage::Assigned {}, assignee: assignee, resolution: "" }
+    TicketChanges { stage: Stage::Assigned {}, member_id: member_id, requester: requester, resolution: "" }
 }
 
 fn ticket_defaults() -> TicketLockedDefaults
 {
-    TicketLockedDefaults { assignee: 0, resolution: "" }
+    TicketLockedDefaults { requester: 0, resolution: "" }
 }
 
-fn ticket_view(subject: string, priority: Priority, stage: Stage, assignee: i64) -> TicketView
+fn ticket_view(subject: string, priority: Priority, stage: Stage, member_id: i64, requester: i64) -> TicketView
 {
-    TicketView { title: subject, subtitle: if assignee == 0 { "Unassigned" } else { string_concat("Assigned to member ", string_from_i64(assignee)) }, badge: if (stage == Stage::Open {}) { "Waiting" } else { if (stage == Stage::Assigned {}) { "In progress" } else { "Done" } }, highlight: priority == Priority::Urgent {} && stage != Stage::Resolved {} }
+    TicketView { title: subject, subtitle: if requester == 0 { "Unassigned" } else { string_concat("Assigned to member ", string_from_i64(member_id)) }, badge: if (stage == Stage::Open {}) { "Waiting" } else { if (stage == Stage::Assigned {}) { "In progress" } else { "Done" } }, highlight: priority == Priority::Urgent {} && stage != Stage::Resolved {} }
 }
 
 fn ticket_summary(count_rows: i64, count_stage_open: i64, count_stage_assigned: i64) -> TicketSummary
@@ -294,12 +304,12 @@ fn ticket_summary(count_rows: i64, count_stage_open: i64, count_stage_assigned: 
 
 fn ticket_table() -> TicketTable
 {
-    TicketTable { subject: "Subject", priority: "Priority", stage: "Stage", assignee: "Assignee number", member_id: "Requester" }
+    TicketTable { subject: "Subject", priority: "Priority", stage: "Stage", requester: "Requester number once assigned", member_id: "Current holder" }
 }
 
 fn ticket_form() -> TicketForm
 {
-    TicketForm { tenant: "Workspace number", member_id: "Requester", subject: "Subject", details: "Details", priority: "Priority", stage: "Stage", assignee: "Assignee number", resolution: "Resolution" }
+    TicketForm { tenant: "Workspace number", member_id: "Current holder", subject: "Subject", details: "Details", priority: "Priority", stage: "Stage", requester: "Requester number once assigned", resolution: "Resolution" }
 }
 
 fn ticket_controls() -> TicketControls
@@ -309,7 +319,7 @@ fn ticket_controls() -> TicketControls
 
 fn ticket_hints() -> TicketHints
 {
-    TicketHints { tenant: "Use the workspace number shown on your member page.", member_id: "Requesters choose themselves.", assignee: "Use Assign or Release on the ticket page.", resolution: "Use Resolve or Reopen on the ticket page." }
+    TicketHints { tenant: "Use the workspace number shown on your member page.", member_id: "The requester until the ticket is assigned, then the assignee. Requesters choose themselves.", requester: "Set by Assign and cleared by Release on the ticket page.", resolution: "Use Resolve or Reopen on the ticket page." }
 }
 
 fn ticket_errors() -> TicketErrors
@@ -332,9 +342,9 @@ fn reply_can_write(tenant: i64, requester: i64, member_id: i64, me: i64, my_tena
     member_id == me && shared_read(tenant, requester, me, my_tenant, my_role)
 }
 
-fn reply_constraint_ticket(tenant: i64, ticket_id: i64, requester: i64, other_ticket_id: i64, other_ticket_tenant: i64, other_ticket_member_id: i64) -> bool
+fn reply_constraint_ticket(tenant: i64, ticket_id: i64, requester: i64, other_ticket_id: i64, other_ticket_tenant: i64, other_ticket_member_id: i64, other_ticket_requester: i64) -> bool
 {
-    ticket_id != other_ticket_id || tenant == other_ticket_tenant && requester == other_ticket_member_id
+    ticket_id != other_ticket_id || tenant == other_ticket_tenant && requester == requester_of(other_ticket_member_id, other_ticket_requester)
 }
 
 fn reply_form() -> ReplyForm
@@ -402,9 +412,9 @@ fn attachment_can_write(tenant: i64, requester: i64, member_id: i64, me: i64, my
     member_id == me && shared_read(tenant, requester, me, my_tenant, my_role)
 }
 
-fn attachment_constraint_ticket(tenant: i64, ticket_id: i64, requester: i64, other_ticket_id: i64, other_ticket_tenant: i64, other_ticket_member_id: i64) -> bool
+fn attachment_constraint_ticket(tenant: i64, ticket_id: i64, requester: i64, other_ticket_id: i64, other_ticket_tenant: i64, other_ticket_member_id: i64, other_ticket_requester: i64) -> bool
 {
-    ticket_id != other_ticket_id || tenant == other_ticket_tenant && requester == other_ticket_member_id
+    ticket_id != other_ticket_id || tenant == other_ticket_tenant && requester == requester_of(other_ticket_member_id, other_ticket_requester)
 }
 
 fn attachment_uploads() -> AttachmentUploads

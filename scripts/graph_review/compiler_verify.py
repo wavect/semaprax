@@ -9,7 +9,8 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parent
-sys.path.insert(0, str(ROOT))
+if "bundle_loader" not in sys.modules:
+    sys.path.insert(0, str(ROOT))
 # Load the bundled modules from this isolated directory before any other path.
 import verify_contracts as verifier  # noqa: E402
 import regression  # noqa: E402
@@ -57,7 +58,9 @@ def tools():
     result = verifier.tool_ids()
     # Include the dispatcher and every bundled module, even when a branch
     # (such as counterexample replay) is unused in this particular proof.
-    for path in sorted(ROOT.glob("*.py")):
+    # An archive is reread in full here. Loose files support the profiler.
+    bundle = review._bundle
+    for path in sorted(ROOT.glob("*.py")) if bundle is None else bundle.paths():
         result["review"][path.name] = regression.file_digest(path)
     return result
 

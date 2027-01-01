@@ -1,5 +1,7 @@
 # Host Randomness v1
 
+Status: local focused checks. Browser and hosted CI coverage remain unverified.
+
 Audience: application authors, embedders, compiler contributors and reviewers.
 
 Eight focused checks passed locally, including the Rust host, the Unix CLI

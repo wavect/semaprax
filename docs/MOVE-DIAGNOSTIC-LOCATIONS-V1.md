@@ -1,5 +1,9 @@
 # Move diagnostic locations v1
 
+Status: local focused tests. Ownership semantics are unchanged.
+
+Audience: language users, tool authors and compiler contributors.
+
 All 19 [control-flow tests](../tests/language/ownership_control_flow.rs)
 passed locally. These diagnostics cover part of #3986. Ownership semantics
 are unchanged.

@@ -75,7 +75,9 @@ Sigstore bundles and attestations are not verified; see the
   lie, so an extractor still needs its own limits. Archive handling from #3924
   is not used.
 - Standard input is read whole, up to 16 MiB with the arguments. This is a bound,
-  not streaming. Larger archives are refused with exit 2.
+  not streaming. Larger archives are refused with exit 2. The
+  [streaming verifier](stream/README.md) checks their size and digest against a
+  pinned manifest and `SHA256SUMS`, without the structure or change reports.
 - Manifests may have 131,072 bytes and 64 artifacts; a report 65,536 bytes.
 - The manifest carries no language or CLI interface data, so interface changes
   are not reported. Its `installers` are ignored.

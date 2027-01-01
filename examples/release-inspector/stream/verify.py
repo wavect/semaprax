@@ -5,6 +5,7 @@ all hashing, pin parsing and reporting itself.
 
     SPX=/path/to/semaprax python3 examples/release-inspector/stream/verify.py --scratch DIR \
         [--archive FILE --sha256 TRUSTED_DIGEST --size TRUSTED_SIZE]
+        [--release DIR --manifest-sha256 TRUSTED_MANIFEST_DIGEST]
 """
 
 import argparse
@@ -135,7 +136,7 @@ def regression(binary):
     refused(run(binary, digest, str(size), data=short), "size-mismatch", size - 1, sha(short))
 
     for args in (
-        [digest], [digest, str(size), "x"], [digest.upper(), "1"], [digest[:-1], "1"],
+        [digest], [digest, str(size), "x"], [digest, "{}", "", "x", "y"],[digest.upper(), "1"], [digest[:-1], "1"],
         ["g" * 64, "1"], [digest, ""], [digest, "-1"], [digest, "01"], [digest, "1x"],
         [digest, "1" * 16],
     ):
@@ -152,9 +153,69 @@ def regression(binary):
         assert done.returncode == 2 and done.stdout == b"", done
 
 
-def real_archive(binary, path, digest, size):
+def release_regression(binary):
+    """Join a pinned manifest and SHA256SUMS to an archive over the old limit."""
+    data = random.Random(3995).randbytes(OLD_LIMIT + 4097)
+    name, digest = "semaprax-v1.2.3-test.tar.gz", sha(data)
+    other = {"name": "semaprax-v1.2.3-other.zip", "platform": "other", "size": 1, "digest": "sha256:" + sha(b"x")}
+    listed = {"name": name, "platform": "test", "size": len(data), "digest": f"sha256:{digest}"}
+    document = {
+        "schema": "semaprax.release-manifest.v1", "version": "1.2.3", "tag": "v1.2.3",
+        "commit": "a" * 40, "prerelease": False, "required_checks": ["test"],
+        "changelog_section_digest": "sha256:" + "0" * 64, "artifacts": [other, listed],
+    }
+    sums = f"{sha(b'x')}  {other['name']}\n{digest}  {name}\n"
+
+    def text(**changes):
+        return json.dumps({**document, **changes}, indent=2) + "\n"
+
+    def release(manifest, sums=sums, name=name, pin=None, data=b""):
+        return run(binary, pin or sha(manifest.encode()), manifest, sums, name, data=data)
+
+    good = text()
+    accepted(release(good, data=data), "release-verified", len(data), digest)
+    flipped = data[:-1] + bytes([data[-1] ^ 1])
+    refused(release(good, data=flipped), "digest-mismatch", len(data), sha(flipped))
+    refused(release(good, data=data[:-1]), "size-mismatch", len(data) - 1, sha(data[:-1]))
+
+    # Refusals before the stream: no input is supplied and no JSON is printed.
+    cases = [
+        (3, "trust pin", release(good, pin="0" * 64)),
+        (3, "trust pin", release(good[:-1], pin=sha(good.encode()))),
+        (3, "does not list", release(good, name="absent.tar.gz")),
+    ]
+    first, second = sums.splitlines(keepends=True)
+    for bad in ("", first, sums + second, sums[:-1], sums.replace("  ", " *"), first + "0" * 64 + second[64:]):
+        cases.append((3, "disagree", release(good, sums=bad)))
+    for bad in (
+        "{}\n", good[:-3], good.replace('"tag"', '"version"'), text(schema="other"),
+        good.replace('"size":', '"size": 1, "size":', 1),
+        good.replace('"digest":', '"digest": "sha256:' + '0' * 64 + '", "digest":', 1),
+        good.replace('"name":', '"name": "duplicate", "name":', 1),
+        text(version="1.2"), text(version="01.2.3", tag="v01.2.3"),
+        text(tag="v1.2.4"), text(artifacts=[]), text(artifacts={}),
+        text(artifacts=[listed, listed]), text(artifacts=[other, other, listed]),
+        text(artifacts=[{**listed, "name": ""}]),
+        text(artifacts=[{**listed, "name": "line\nname"}]),
+        text(artifacts=[listed] * 65),
+        text(artifacts=[{**listed, "size": 0}]), text(artifacts=[{**listed, "size": "1"}]),
+        text(artifacts=[{**listed, "size": 1.0}]),
+        text(artifacts=[{**listed, "digest": digest}]),
+        text(artifacts=[{**listed, "digest": "sha256:" + "z" * 64}]),
+    ):
+        cases.append((2, "malformed", release(bad)))
+    for status, message, done in cases:
+        assert done.returncode == status and done.stdout == b"", (message, done)
+        assert message in done.stderr.decode(), (message, done)
+
+    # The adapter refuses arguments over 65,536 bytes in total.
+    done = release(good + " " * 65536)
+    assert done.returncode == 2 and done.stdout == b"", done
+
+
+def real_archive(binary, path, digest, size, release=None):
     """Use the supplied pin. On macOS/Linux measure only the verifier process."""
-    args = [binary, digest, str(size)]
+    args = [binary, *(release or [digest, str(size)])]
     peak = "unmeasured"
     with path.open("rb") as archive:
         started = time.monotonic()
@@ -180,8 +241,9 @@ def real_archive(binary, path, digest, size):
         else:
             done = subprocess.run(args, stdin=archive, capture_output=True, timeout=1800)
             elapsed = time.monotonic() - started
-    accepted(done, "verified", size, digest)
-    print(f"verified {size} bytes in {elapsed:.3f} s, peak RSS bytes {peak}")
+    status = "release-verified" if release else "verified"
+    accepted(done, status, size, digest)
+    print(f"{status} {size} bytes in {elapsed:.3f} s, peak RSS bytes {peak}")
 
 
 def main():
@@ -189,20 +251,29 @@ def main():
     parser.add_argument("--archive", type=Path, action="append")
     parser.add_argument("--sha256", action="append")
     parser.add_argument("--size", type=int, action="append")
+    parser.add_argument("--release", type=Path, help="directory with release-manifest.json and SHA256SUMS")
+    parser.add_argument("--manifest-sha256", help="trusted manifest digest for --release")
     parser.add_argument("--scratch", required=True, type=Path, help="existing external scratch directory")
     options = parser.parse_args()
     given = [options.archive, options.sha256, options.size]
     if len({len(v or []) for v in given}) != 1:
         parser.error("--archive, --sha256 and --size go together")
+    if bool(options.release) != bool(options.manifest_sha256) or (options.release and not options.archive):
+        parser.error("--release needs --manifest-sha256 and at least one --archive group")
     if not options.scratch.is_absolute() or not options.scratch.is_dir():
         parser.error("--scratch must be an existing absolute directory")
     with TemporaryDirectory(dir=options.scratch, prefix="release-stream-") as scratch:
         os.environ["TMPDIR"] = scratch
         binary = build(Path(scratch))
         regression(binary)
+        release_regression(binary)
         if options.archive is not None:
             for archive, digest, size in zip(*given, strict=True):
-                real_archive(binary, archive, digest, size)
+                release = None
+                if options.release:
+                    texts = [(options.release / name).read_bytes().decode() for name in ("release-manifest.json", "SHA256SUMS")]
+                    release = [options.manifest_sha256, *texts, archive.name]
+                real_archive(binary, archive, digest, size, release)
     print("release stream verifier passed on native C")
 
 

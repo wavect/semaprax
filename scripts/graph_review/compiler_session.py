@@ -7,7 +7,8 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parent
-sys.path.insert(0, str(ROOT))
+if "bundle_loader" not in sys.modules:
+    sys.path.insert(0, str(ROOT))
 import compiler_reads  # noqa: E402
 import compiler_verify  # noqa: E402
 import review  # noqa: E402

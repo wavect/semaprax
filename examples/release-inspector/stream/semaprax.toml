@@ -7,7 +7,7 @@ profile = "language-command-io.owned-data.v1"
 
 [modules]
 entry = "release_stream.app"
-sources = ["src/app.spx", "src/sha256.spx", "src/tests.spx"]
+sources = ["src/app.spx", "src/manifest.spx", "src/sha256.spx", "src/tests.spx"]
 tests = ["release_stream.tests"]
 
 [exports]
@@ -19,6 +19,9 @@ input = "argv-utf8+stdin-stream.v1"
 
 [capabilities]
 required = ["process.args.read", "process.stderr.write", "process.stdin.read", "process.stdout.write"]
+
+[dependencies]
+std.data.json.scan = "=0.1.0"
 
 [targets]
 matrix = ["native64"]

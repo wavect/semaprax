@@ -4,9 +4,10 @@ A bounded support desk for several workspaces. A requester submits a ticket,
 staff assign it, both sides discuss it, and an agent resolves it. Each ticket
 keeps its change history.
 
-The HTTP scenario passed 243 requests in 7.797 seconds on macOS arm64 with
-Node 24.15.0 and optimized compiler `09c740b724`. Two headless Chromium
-processes also passed the browser scenario. This is an opt-in local pilot
+On macOS arm64 with Node 24.15.0 and optimized compiler `e0f1883049eb`,
+296 HTTP requests passed in 3.412 seconds. The separate frontend and backend
+roots passed the loopback proxy checks and a walkthrough in two headless
+Chromium processes. This was an opt-in local run
 with synthetic people. It has had no external deployment and no operator has
 used it. The adoption issue stays open for the items under [Not covered](#not-covered).
 
@@ -17,7 +18,8 @@ used it. The adoption issue stays open for the items under [Not covered](#not-co
 | Application logic, authorization, UI definitions, migration | [support-desk.spx](support-desk.spx) |
 | Earlier release, the starting point of the upgrade drill | [support-desk-v1.spx](support-desk-v1.spx) |
 | Generated | The `site/` directories: schema, browser application and server |
-| Test drivers, no desk rules | [check.mjs](check.mjs), [browser.mjs](browser.mjs), [client.mjs](client.mjs) |
+| Test drivers, no desk rules | [check.mjs](check.mjs), [browser.mjs](browser.mjs), [client.mjs](client.mjs), [split-check.mjs](split-check.mjs) |
+| Test infrastructure, no desk rules | [split.mjs](split.mjs), a loopback static host and reverse proxy |
 | Platform | Node.js 22 or later, a browser, a local filesystem |
 
 ## Run the check
@@ -40,6 +42,20 @@ With an installed Playwright package, drive the generated UI in two browsers:
 ```sh
 node examples/support-desk/browser.mjs "$DESK/site" /absolute/path/to/node_modules/playwright
 ```
+
+To serve the UI separately from the backend, check the boundary and then
+repeat the same browser walk through it:
+
+```sh
+node examples/support-desk/split-check.mjs "$DESK/site"
+node examples/support-desk/browser.mjs "$DESK/site" /absolute/path/to/node_modules/playwright --split
+```
+
+Both copy the site into two roots and remove the UI files from the backend's.
+The proxy owns the browser origin, serves five static files and forwards only
+the listed API routes. It refuses any other Host or Origin. Cookies stay on
+one origin, so the backend needs no CORS. The proxy is a test driver for
+loopback, not a production gateway.
 
 ## Run the desk
 
@@ -74,8 +90,13 @@ For a service on a network, follow [direct HTTPS](../../docs/WEBAPP-PROJECTION-V
 
 - The server applies these rules to reads, writes, downloads and live events.
   Replies, notes and attachments can be changed only by their author.
-- `assignee` and `resolution` change only through named actions. The stage
-  must agree with both, so an ordinary edit cannot skip a step.
+- A ticket's `member_id` is its current holder: the requester while it is
+  open, then the assignee. It is a checked reference, so a missing member is
+  refused. A constraint also requires an assignee to be staff of the same
+  workspace, and active while the ticket is in progress.
+- **Assign** keeps the original requester in `requester`, and **Release** puts
+  them back. `requester` and `resolution` change only through named actions.
+  The stage must agree with both, so an ordinary edit cannot skip a step.
 - Cross-row constraints keep a reply, note or file in its ticket's workspace.
 - `/api/audit` covers every workspace, and the runtime opens it to accounts that
   can edit themselves. Nobody here can. Use the history on each ticket. Leads
@@ -87,16 +108,18 @@ The check performs this drill with the earlier release. It upgrades into a
 fresh directory and never alters the old one.
 
 1. Back up the old site's data with `--for-migration` and keep both digests.
-2. Run `--plan-migration` with the new site and review the plan. The only
-   ticket change is `priority`, which becomes `Normal`.
+2. Run `--plan-migration` with the new site and review the plan. Tickets gain
+   `priority`, set to `Normal`, and `requester`, set to 0. They lose
+   `assignee`, which the earlier release always kept at 0. Data from an
+   interim build of `support-desk.spx` with assigned tickets is not supported.
 3. Apply it with `--migrate-from` into a new directory and start the new site.
 4. To roll back, restore the same backup with the old site into another
    directory. Changes made after the backup are lost.
 
 The exact commands are in [Migrate to a fresh directory](../../docs/WEBAPP-PROJECTION-V3.md#migrate-to-a-fresh-directory)
 and [Back up and restore](../../docs/WEBAPP-PROJECTION-V3.md#back-up-and-restore).
-Remove `ticket_migrate_priority` before the next schema change. Otherwise it
-runs again and resets every priority.
+Remove `ticket_migrate_priority` and `ticket_migrate_requester` before the next
+schema change. Otherwise they run again and reset those fields.
 
 ## Limits
 
@@ -104,13 +127,18 @@ runs again and resets every priority.
   Attachments are at most 256 KiB each and 16 MiB in total.
 - People type the workspace number, the assignee number and, on replies and
   attachments, the requester's number. Wrong numbers are refused.
-- A Lead can assign a ticket to a member number that does not exist. Reassign
-  it to correct this. Agents can assign only to themselves.
+- Leads can assign to any active staff of their workspace, by action or by
+  editing the holder. Agents can assign only to themselves. Assigning a
+  resolved ticket reopens it.
+- A member with tickets in progress cannot be disabled until a Lead reassigns
+  or releases those tickets. For urgent removal, change their password first.
 - Disable members instead of deleting them. Deletion is refused while a ticket
-  or message refers to them, but not while they are only an assignee.
+  they hold or a message refers to them. Once a ticket is assigned, its
+  `requester` is a plain number and does not block deletion. If that requester
+  is deleted, the ticket can no longer be released.
 - Anyone who can edit a ticket, reply, note or file can also delete it. The
   entry remains in stored audit data, but its history page is gone.
-- If staff readdress a ticket or reply, its new requester can read its history.
+- If staff readdress an open ticket or a reply, its new requester can read its history.
 - Error messages reveal whether a row number or sign-in email exists in
   another workspace. They never include its contents.
 - Accounts need a separate sign-in per workspace. There is no email delivery,
@@ -119,8 +147,8 @@ runs again and resets every priority.
 
 ## Not covered
 
-- A frontend served separately from its backend. The generated server serves
-  both from one origin.
+- A frontend and backend on separate machines or origins. The split-host route
+  uses separate processes and roots on one machine, behind one origin.
 - A hosted deployment, or an upgrade under traffic.
 - A real operator over several sessions, time to resolution, or realistic load.
 - Browsers other than Chromium, and assistive technology.

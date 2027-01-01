@@ -16,10 +16,19 @@ Peak RSS is for that process alone via wait4. These are individual local runs.
 Both digests matched their release asset metadata and published SHA256SUMS.
 This check does not establish who signed an archive.
 
+In a separate run, the release mode below passed four project tests,
+segmented input, a synthetic archive over 16 MiB and malformed metadata
+checks with optimized compiler `e0f1883049eb` on macOS arm64. With the
+manifest pins taken from GitHub release asset metadata it returned
+`release-verified` for both archives. The v0.15.0 check took 0.853 s
+(1,769,472 bytes peak RSS), and v0.14.0 took 0.742 s (1,785,856 bytes).
+This cross-check uses one publisher and provides no independent identity
+verification. It does not inspect the tar entries.
+
 The [release inspector](../README.md) reads a whole archive and stops at 16 MiB.
-This Project is intended to check the size and SHA-256 of a streamed archive
-through one reused 4096-byte buffer. It does not replace the inspector's other
-checks.
+This Project checks the size and SHA-256 of a streamed archive through one
+reused 4096-byte buffer, against a direct pin or a pinned release manifest. It
+does not replace the inspector's other checks.
 
 ## Use
 
@@ -34,7 +43,29 @@ semaprax build --manifest-path semaprax.toml --target native --output "$SSD_TMP/
 "$SSD_TMP/release-stream-verifier" < archive.tar.gz
 ```
 
-`SHA256` is 64 lowercase hexadecimal digits without a `sha256:` prefix. `SIZE`
+To check an archive against its release, pass the text of both release files:
+
+```sh
+# The extra dot keeps the final line end, which $(...) would remove.
+MANIFEST=$(cat release-manifest.json; printf .)
+SUMS=$(cat SHA256SUMS; printf .)
+"$SSD_TMP/release-stream-verifier" "$MANIFEST_SHA256" "${MANIFEST%.}" "${SUMS%.}" \
+  "$ARCHIVE" < "$ARCHIVE"
+```
+
+`MANIFEST_SHA256` is the trust pin. Before reading the archive, the program:
+
+1. compares the pin with the SHA-256 of the manifest text, and parses it only
+   after they match;
+2. checks the schema, that the tag is `v` plus the canonical numeric version,
+   and the name, size and digest of each of at most 64 artifacts; names are
+   unique, nonempty printable ASCII without quotes or backslashes;
+3. requires exactly one artifact with the given name, and one matching
+   `SHA256SUMS` line for every artifact.
+
+It then streams the archive and compares its size and digest with the manifest.
+
+In the two-argument form, `SHA256` is 64 lowercase hexadecimal digits without a `sha256:` prefix. `SIZE`
 is a decimal byte count of at most 15 digits. Both are checked before input is
 read. The result is one line of JSON:
 
@@ -44,9 +75,10 @@ read. The result is one line of JSON:
 
 | Exit | Status | Stream |
 | --- | --- | --- |
-| 0 | `verified`, or `measured` when no pin was given | stdout |
-| 2 | wrong usage, or a failed read; no JSON | stderr |
+| 0 | `verified`, `release-verified`, or `measured` when no pin was given | stdout |
+| 2 | wrong usage, a malformed manifest or a failed read; no JSON | stderr |
 | 3 | `size-mismatch` or `digest-mismatch`, with the actual values | stderr |
+| 3 | wrong manifest pin, unlisted archive or disagreeing sums; a sentence, no JSON | stderr |
 
 `measured` is not a verification. The pin is the only trust provider: take it
 from a manifest that you authenticated separately, not from the same download.
@@ -70,13 +102,20 @@ Project uses the
   digest because checked `length * 8` overflows. That boundary is untested.
 - Only the native target is selected. `semaprax run` executes the pure `main`,
   not this command.
-- The stream profile has no file access. The program cannot read a manifest,
-  write a report file or keep a previous one; the shell redirects both streams.
+- The stream profile has no file access, so the manifest and sums are arguments.
+  All arguments together may have 65,536 bytes; more is exit 2. Other local
+  users may see arguments in the process list. The operating system may set a
+  lower limit.
+- The program cannot write a report file or keep a previous one; the shell
+  redirects both streams.
+- The release mode ignores the manifest's commit, required checks, changelog
+  digest, platforms and installers, and compares no earlier release. The result
+  does not name the archive.
 - One run checks one archive.
 
 ## Still missing from #3991
 
-- Manifest, `SHA256SUMS` and lock checks joined to this stream in one command.
+- Lock checks and the comparison with an earlier release joined to this stream.
   The existing inspector still refuses archives over its limit.
 - Streaming ZIP and `tar.gz` structure checks: entry names, path traversal,
   expansion limits and decompression (#3924).
@@ -96,9 +135,15 @@ SPX=/path/to/semaprax python3 examples/release-inspector/stream/verify.py \
   --sha256 "$SHA256" --size 43930045
 ```
 
+Add `--release DIR --manifest-sha256 "$MANIFEST_SHA256"` to check the real
+archives in release mode. `DIR` holds `release-manifest.json` and `SHA256SUMS`,
+and each archive must keep its published file name.
+
 [`verify.py`](verify.py) is the only code outside `.spx`. It builds the program
 in a temporary directory, makes inputs and compares results with `hashlib`. The
 cases cover padding and buffer boundaries, one-byte and irregular writes, an
 input over 16 MiB, corruption, truncation, malformed pins and a failed read.
+Release cases add wrong manifest pins, malformed manifests, unlisted or repeated
+names, disagreeing sums and oversized arguments.
 The scratch parent must be an existing absolute directory. Segmented-write
 tests use POSIX nonblocking pipes and put their deadline on both writes and wait.

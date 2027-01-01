@@ -1,5 +1,9 @@
 # Terminal Sessions v1
 
+Status: host-side facility with locally run focused tests.
+
+Audience: host integrators and compiler contributors.
+
 Six Rust host checks passed locally on macOS, including interaction with a
 real pseudo-terminal. There is no SEMAPRAX source operation, CLI option, native
 ABI or Wasm import for it.

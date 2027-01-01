@@ -503,8 +503,14 @@ error plus a byte to detect excess on each pipe. A deadline or output limit
 violation exits 2 with no verdict. On Unix the compiler terminates its own
 verifier process group on these failures. Other hosts terminate the direct
 child only. A trusted solver must keep descendants in the group and remove
-its own temporary files. The compiler removes its staged modules and
+its own temporary files. The compiler removes its staged files and
 refuses to publish a verdict if unexpected files prevent scratch cleanup.
+
+The embedded modules are staged as a single `verifier.bundle`, not as loose
+Python files. The [loader](bundle_loader.py) checks its SHA-256 against the
+digest supplied by the compiler and imports only those bytes from memory.
+Every tool inventory rereads the whole archive. Receipts still list each
+module's own digest. An archive over 8 MiB is refused.
 
 For executables up to 320 MiB, a background reader snapshots the compiler
 while the verifier loads its tools. A standalone check holds the bytes in

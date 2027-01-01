@@ -1,6 +1,6 @@
 //! Run the embedded checker with an explicitly selected, trusted Python/Z3 installation.
 //! The caller owns a private, quiescent scratch parent. No tool is selected by source.
-use super::bundle::MODULES;
+use super::bundle::{archive, LOADER};
 use semaprax::digest_hex::LowerHex;
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -242,6 +242,7 @@ fn stop(child: &mut Child) {
     let _ = child.wait();
 }
 
+const ARCHIVE: &str = "verifier.bundle";
 const ENTRY: &str = "entry.spx";
 const BINDING: &str = "project.json";
 const DRAWS: &str = "exercise-draws.bin";
@@ -251,9 +252,13 @@ fn invoke(
     work: &Path,
     project: Option<(&str, &serde_json::Value)>,
 ) -> io::Result<(u8, Vec<u8>)> {
-    for (name, contents) in MODULES {
-        fs::File::create_new(work.join(name))?.write_all(contents.as_bytes())?;
-    }
+    // One file replaces a create, two inventory reads, an import and an unlink
+    // for every module. The loader refuses bytes that miss this digest.
+    let archive_digest = {
+        let bytes = archive();
+        fs::File::create_new(work.join(ARCHIVE))?.write_all(&bytes)?;
+        format!("sha256:{:x}", LowerHex(Sha256::digest(&bytes)))
+    };
     let draws_digest = if let Some(seed) = options.exercise_seed {
         // Bound the input independently of source size. A function uses the
         // stream indexed by its first available execution slot.
@@ -297,7 +302,7 @@ fn invoke(
         .env("TMPDIR", work)
         .env("TEMP", work)
         .env("TMP", work)
-        .args(["-I", "-B"])
+        .args(["-I", "-B", "-c", LOADER, ARCHIVE, archive_digest.as_str()])
         .arg(if options.session {
             "compiler_session.py"
         } else {
@@ -535,11 +540,10 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
     } else {
         invoke(&options, &work, None)
     };
-    // Only remove the known bundle leaves. Never recursively delete an
+    // Only remove the known leaves. Never recursively delete an
     // unexpected entry, including one created by an incorrect solver.
-    for name in MODULES
-        .iter()
-        .map(|(name, _)| *name)
+    for name in [ARCHIVE]
+        .into_iter()
         .chain([ENTRY, BINDING].into_iter().filter(|_| locked))
         .chain(options.exercise_seed.map(|_| DRAWS))
         .chain((cfg!(target_os = "macos") && options.session).then_some(SNAPSHOT))

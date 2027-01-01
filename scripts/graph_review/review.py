@@ -14,7 +14,8 @@ import sys
 import tempfile
 import threading
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+if "bundle_loader" not in sys.modules:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
 from clauses import review_clauses  # noqa: E402
 from divisors import review_divisors  # noqa: E402
 
@@ -55,6 +56,8 @@ RANK = ("impossible-admission", "restrictive-postcondition", "no-op", "unexamine
 # Ordinary snapshots and independent receipt replay keep streaming SHA-256.
 _tool_reads = ContextVar("preview_tool_reads", default=None)
 _preview_worker = ContextVar("preview_worker", default=None)
+# Set once by bundle_loader before the embedded entry module runs.
+_bundle = None
 
 
 def _file_digest(path):

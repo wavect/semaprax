@@ -1,5 +1,7 @@
 # Expression session v1
 
+Status: opt-in protocol. Local focused regressions are described below.
+
 Audience: tool authors and agents that evaluate several expressions against
 one module.
 

@@ -1,5 +1,7 @@
 # WebSocket Client v1
 
+Status: local focused integration tests. Library unit tests remain unverified.
+
 The hosted interpreter passed the seven focused integration tests locally,
 including two TLS connections to a loopback fixture. The separate library
 unit tests remain unverified.

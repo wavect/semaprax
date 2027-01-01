@@ -8,7 +8,8 @@ from pathlib import Path
 import subprocess
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+if "bundle_loader" not in sys.modules:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
 import api_diff
 import contract_order as order
 import impact
@@ -26,7 +27,7 @@ EXIT = {"compatible": 0, "breaking": 3, "inconclusive": 4}
 def tool_ids():
     tools = order.tool_ids()
     for path in (Path(__file__), Path(strength.__file__)):
-        tools[path.name] = review.digest(review.read(path, 1 << 20))
+        tools[path.name] = order.review_module_digest(path)
     return tools
 
 

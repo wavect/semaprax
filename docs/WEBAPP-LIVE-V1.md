@@ -1,5 +1,7 @@
 # Webapp live updates v1
 
+Audience: web application authors and operators.
+
 A generated web application can show changes committed in another session
 without a reload. Two people must opt in: the author declares a feed for an
 entity, and the operator starts the server with `--live-updates`.

@@ -1,11 +1,13 @@
 # Remove repeated reads and polling from the first proof
 
-Status: the new scheduler improved both edits on the Apple M3 Pro.
-It did **not** shorten the first proof. [#3957](https://github.com/wavect/semaprax/issues/3957)
-remains open. [Every observation](contract-first-proof-macos.json) includes
-the tool identities, all three rotated rounds per lane and separate profiles.
+The [archive comparison](#single-archive) addresses
+[#3957](https://github.com/wavect/semaprax/issues/3957). With the prepared
+solver, the first proof took 228.14 ms and the sampled tree peaked at
+88.0 MiB. AILANG remained faster on first proof and replay.
+The earlier [scheduler observations](contract-first-proof-macos.json)
+remain separate from the [archive observations](contract-archive-macos.json).
 
-## Measurements
+## Earlier scheduler measurements
 
 The repeated comparison used the [preceding optimized binary](contract-overlap.md)
 (`e044c7d32032`) and `09c740b724` (`3d14cf2adc75`) in that order for
@@ -68,9 +70,55 @@ timestamp replaces a digest and no verdict is stored. The receipt format is
 unchanged. Tool digests differ from earlier builds because the bundled
 modules changed.
 
+## Single archive
+
+The measurements above staged every bundled module as its own file. Each
+was created, imported, read by every inventory and unlinked. The launcher now
+writes one archive. The [loader](../../../scripts/graph_review/bundle_loader.py)
+checks its digest and imports from the verified bytes. Every inventory
+rereads and hashes the archive, so same-length drift still stops a session.
+
+### Matched runs
+
+On the same Apple M3 Pro and external SSD, compare optimized control
+`3d14cf2adc75` with `e0f1883049eb` (source at `2d0f2c2b82` plus the
+archive changes, opt-level 2, 64 codegen units, LTO off). The latter
+includes other compiler changes. Run order was control, archive, prepared
+archive, prepared control. Each row has three cold sessions with OS caches
+available. Times are medians in ms. Tree and leader are maximum MiB as above.
+
+| Sequence | First | Overflow | Repair | Tree | Leader |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Control default session | 286.62 | 102.34 | 46.59 | 105.7 | 95.3 |
+| Archive default session | 278.34 | 96.54 | 40.37 | 115.0 | 95.2 |
+| Archive default fresh | 257.66 | 313.59 | 268.44 | 179.8 | 163.5 |
+| AILANG alongside archive default | 47.11 | 67.28 | 47.44 | 41.0 | 36.6 |
+| Control prepared session | 234.21 | 102.26 | 45.71 | 93.0 | 71.6 |
+| Archive prepared session | 228.14 | 95.93 | 39.84 | 88.0 | 74.5 |
+| Archive prepared fresh | 295.19 | 252.10 | 202.39 | 176.7 | 144.8 |
+| AILANG alongside prepared archive | 51.85 | 70.72 | 46.58 | 67.2 | 36.2 |
+
+All 36 session replies matched their corresponding full fresh receipts
+byte for byte. Prepared and default receipts agreed within each compiler.
+The [prepared setup](contract-startup.md#reproduce) cut 50.20 ms from
+the archive's first proof and 20.7 MiB from its leader peak. Both archive
+configurations improved first proof and sampled tree peak against the
+original 295.34 ms and 196.4 MiB run. The closer paired controls show a
+smaller latency improvement. Default tree peak rose 9.3 MiB and prepared
+leader peak rose 2.9 MiB. Three rounds and a periodic tree sampler cannot
+establish an independent memory saving from packaging alone.
+
+The profiler stages loose modules. It measures worker phases separately
+from archive setup. On the first request Z3 import took 71.90 ms by default
+and 15.85 ms prepared. Graph creation including identity reads took 128.43
+and 72.18 ms respectively. The largest graph or interpreter child in
+either profile reached 27.16 MiB by wait4. Every profiled receipt matched
+the corresponding archive session. The seven session tests and the
+standalone verdict, replay and refusal regression passed.
+
 ## Limits
 
-- Memory is not reduced by this change. Z3 import compiles the installed
+- The archive retains module bytes. Z3 import compiles the installed
   Python bindings when they have no bytecode cache, which raised the worker
   peak from about 76 to 99 MiB in the previous profiles. The
   [prepared environment](contract-startup.md#reproduce) avoids that. Running
@@ -85,7 +133,7 @@ modules changed.
 ## Measure
 
 Build and run [the wall-time comparison](contract-session.md#reproduce) for
-the parent commit and this one, with the default and the prepared solver
+the control and archive builds, with the default and the prepared solver
 environments. It requires byte-identical fresh and session receipts for the
 proved, overflowing and repaired inputs, and prints every sample. Then run
 the [profile](contract-startup.md#reproduce) against each `wall.json`.

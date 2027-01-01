@@ -1,22 +1,24 @@
 // Opt-in browser walk through the generated support desk.
-//   node browser.mjs <site from support-desk.spx> <playwright package> [chromium executable]
-// It uses an installed Playwright, never downloads one, and stays on loopback.
+//   node browser.mjs <site from support-desk.spx> <playwright package> [chromium executable] [--split]
+// With --split a loopback proxy serves the UI from its own root. It uses an installed Playwright, never downloads one, and stays on loopback.
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { SERVE, member, password, start, succeed } from "./client.mjs";
+import { splitSite, startProxy } from "./split.mjs";
 
-const [site, playwright, executable] = process.argv.slice(2);
+const split = process.argv.includes("--split");
+const [site, playwright, executable] = process.argv.slice(2).filter((arg) => arg !== "--split");
 if (!site || !playwright) {
-  console.error("usage: node browser.mjs <support-desk site> <playwright package> [chromium executable]");
+  console.error("usage: node browser.mjs <support-desk site> <playwright package> [chromium executable] [--split]");
   process.exit(2);
 }
 const { chromium } = createRequire(import.meta.url)(path.resolve(playwright));
-const app = path.resolve(site), root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "semaprax-desk-browser-")));
+const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "semaprax-desk-browser-")));
 const data = path.join(root, "data"), browsers = [], errors = [];
-let desk = null;
+let desk = null, proxy = null, url = null;
 
 async function person(email, hash) {
   const browser = await chromium.launch({ headless: true, ...(executable && { executablePath: path.resolve(executable) }) });
@@ -24,7 +26,10 @@ async function person(email, hash) {
   const page = await browser.newPage();
   page.setDefaultTimeout(20_000);
   page.on("pageerror", (error) => errors.push(`${email}: ${error}`));
-  await page.goto(desk.url + "/" + hash);
+  page.on("request", (request) => {
+    if (new URL(request.url()).origin !== url) errors.push(`${email}: request left the UI origin: ${request.url()}`);
+  });
+  await page.goto(url + "/" + hash);
   await page.getByLabel("email", { exact: true }).fill(email);
   await page.getByLabel("password", { exact: true }).fill(password(email));
   await page.getByRole("button", { name: "Sign in", exact: true }).click();
@@ -42,8 +47,12 @@ async function act(page, verb, label, value) {
 
 try {
   const OPS = "ops@example.test", LEAD = "lead@one.test", AGENT = "agent@one.test", USER = "user@one.test";
+  const roots = split ? splitSite(path.resolve(site), root) : null;
+  const app = roots?.backend ?? path.resolve(site);
   succeed(app, ["--init-account", "--data", data], JSON.stringify({ ...member(OPS, 0, "Operator"), password: password(OPS) }));
   desk = await start(app, data, SERVE);
+  if (roots) proxy = await startProxy(roots.frontend, desk.url);
+  url = (proxy ?? desk).url;
   const hire = async (by, row) => {
     const reply = await desk.create(by, "member", { ...row, password: password(row.email) });
     assert.equal(reply.status, 201, reply.text);
@@ -56,7 +65,7 @@ try {
   // Submit. The first attempt is invalid and keeps the draft.
   const user = await person(USER, "#/ticket/new");
   await field(user, "Workspace number").fill("1");
-  await field(user, "Requester").selectOption({ label: USER });
+  await field(user, "Current holder").selectOption({ label: USER });
   await field(user, "Subject").fill("VPN rejects my login");
   await field(user, "Priority").selectOption("Urgent");
   const create = user.getByRole("button", { name: "Create", exact: true });
@@ -72,7 +81,7 @@ try {
   await act(agent, "Assign", "Assignee", agentId);
   await sees(agent, "In progress");
   await sees(user, "In progress");
-  await agent.goto(desk.url + "/#/reply/new");
+  await agent.goto(url + "/#/reply/new");
   await field(agent, "Workspace number").fill("1");
   await field(agent, "Ticket").selectOption("1");
   await field(agent, "Addressee number").fill(userId);
@@ -81,16 +90,17 @@ try {
   await agent.getByRole("button", { name: "Create", exact: true }).click();
   await agent.waitForURL(/#\/reply\/1$/);
   await user.getByRole("link", { name: "Please install version 8.", exact: true }).waitFor();
-  await agent.goto(desk.url + "/#/ticket/1");
+  await agent.goto(url + "/#/ticket/1");
   await act(agent, "Resolve", "Resolution", "Installed version 8");
   await sees(agent, "Done");
   await sees(user, "Done");
   await sees(user, "Installed version 8");
   assert.equal(await user.getByRole("link", { name: "Edit", exact: true }).count(), 0);
   assert.deepEqual(errors, []);
-  console.log("support-desk-browser-ok");
+  console.log(split ? "support-desk-browser-split-ok" : "support-desk-browser-ok");
 } finally {
   await Promise.allSettled(browsers.map((browser) => browser.close()));
+  await proxy?.stop();
   await desk?.stop();
   fs.rmSync(root, { recursive: true, force: true });
 }

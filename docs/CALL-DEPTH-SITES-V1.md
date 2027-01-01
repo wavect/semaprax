@@ -1,5 +1,7 @@
 # Call Depth Sites v1
 
+Audience: compiler integrators and reviewers.
+
 Status: opt-in library API for native C and Core Wasm. No command or package
 selects it. The focused gate is `tests/useful_data/call_depth_site.rs`.
 

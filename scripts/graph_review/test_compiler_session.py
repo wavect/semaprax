@@ -254,7 +254,8 @@ class CompilerSession(unittest.TestCase):
                 )
                 # Simulate drift inside the private bundle without changing the
                 # file length, mtime or the loaded Python implementation.
-                [worker] = scratch.glob(".spx-verify-*/compiler_session.py")
+                [worker] = scratch.glob(".spx-verify-*/verifier.bundle")
+                self.assertEqual(list(worker.parent.glob("*.py")), [])
                 info = worker.stat()
                 data = worker.read_bytes()
                 self.assertTrue(data.endswith(b"\n"))

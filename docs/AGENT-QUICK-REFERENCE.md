@@ -928,6 +928,11 @@ Write `let mut shapes: Map<string, Shape> = {};`, `shapes["a"] = Shape::Circle
 { r: 1.0 };` and `match shapes["a"] { … }`. The [map syntax](MAP-SYNTAX-V1.md)
 expands to a map of positions and two vectors. A variant cannot be a key.
 
+`Map<string, Map<string, i64>>` counts by two keys: `m[k] = {};` adds a group,
+then `m[k][w] = m[k].get_or(w, 0) + 1;`. Visit it with `for k in m.keys()` and
+`for (w, n) in m[k]`. A group is no value of its own
+([limits](MAP-SYNTAX-V1.md#nested-maps)).
+
 `Map<string, i64>` counts or sums by text key. Create it with `let mut counts
 = map_new<string, i64>(capacity);`. Then `counts[key] = value;` inserts or
 replaces, `counts = map_add(counts, key, delta);` inserts or adds, and

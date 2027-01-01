@@ -266,6 +266,58 @@ with the form to write; so are such a map in a class, a variant or a `Vec`, rows
 a record of another module, and `m = made();`, which has no form for a plain map
 either.
 
+## Nested maps
+
+All four `language::printing_web::nested_maps` regressions passed locally.
+The [grouped count comparison](../benchmarks/cross-language-v1/ailang/grouped-map/README.md)
+matched AILANG v1.10.0 on all three engines.
+
+`Map<K, Map<string, V>>` groups entries by two keys. `K` is `string`, `i64` or
+`bool`, and `V` is `string` or a scalar that a map holds.
+
+```text
+let mut counts: Map<string, Map<string, i64>> = {};
+if !counts.contains_key(group) { counts[group] = {}; }
+counts[group][word] = counts[group].get_or(word, 0) + 1;
+for group in counts.keys() {
+    for (word, n) in counts[group] { println("{} {} {}", group, word, n); }
+}
+```
+
+| Written | Meaning |
+| --- | --- |
+| `m[k] = {};` | add an empty group, or remove all entries of the group |
+| `m[k][w] = v;`, `m[k].insert(w, v);` | insert or replace in a group that exists |
+| `m[k][w]`, `m[k].get(w)`, `m[k].get_or(w, v)`, `m[k].contains_key(w)` | read an entry |
+| `m[k].len()`, `m[k].is_empty()` | the size of one group |
+| `m[k].remove(w);`, `m.remove(k);` | remove an entry, or a group with its entries |
+| `m.len()`, `m.contains_key(k)`, `for k in m.keys()` | the groups |
+| `for (w, v) in m[k]`, `for w in m[k]` | the entries of one group |
+
+Every `m[k]` needs the group: a missing one fails with code 2 of the map of
+places, also where `get_or` has a fallback for the entry. Groups come in key
+order, and entries in the order of the UTF-8 bytes of `w`.
+
+No engine holds a map inside a map. As for other rows, three names stand for `m`:
+`m_at` has the number of each group, `m_keys` counts the numbers given, and
+`m_rows` is one `Map<string, V>` of all entries. Its key is the number in 13
+digits followed by `w`. The file also gets five `grouped_…` functions for each
+`V`. Release and failures are those of these plain maps.
+
+Limits:
+
+- `map_new(n)` allows `n` groups, and `n` entries in all groups together. `{}`
+  allows 65,536 of each. One more fails with code 1.
+- A group is not a value. It cannot be bound, passed, returned or assigned from
+  another map, and `for (k, inner) in m` cannot read `inner`.
+- The inner key is `string`, and there are two levels.
+- The body of `for (w, v) in m[k]` cannot change `m`.
+- A value that is a block naming `m` is refused in `m[k][w] = …;`.
+- Clearing a group takes one removal for each entry. Its number is kept;
+  the number of a removed group is not used again, and `m_keys` keeps its key.
+- `m[k].len()` and the start of a loop over a group are binary searches that
+  copy one key for each step.
+
 ## Refused forms
 
 | Written | Code | Write |

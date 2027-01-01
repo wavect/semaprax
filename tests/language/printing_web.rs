@@ -1145,6 +1145,8 @@ mod loop_invariants;
 mod loops;
 #[path = "printing_web/map_rows.rs"]
 mod map_rows;
+#[path = "printing_web/nested_maps.rs"]
+mod nested_maps;
 #[path = "printing_web/number.rs"]
 mod number;
 #[path = "printing_web/old_values.rs"]

@@ -9,7 +9,7 @@ const NAME_THE_MAP: &str = "declare it with `let mut`; a parameter is copied fir
 
 impl Rewrite<'_> {
     /// Whether the value can stand twice: a name, a path or a literal.
-    fn simple(&self, (from, end): Range) -> bool {
+    pub(super) fn simple(&self, (from, end): Range) -> bool {
         (from..end).all(|at| match self.tokens[at].kind {
             TokenKind::Ident(_)
             | TokenKind::Dot
@@ -23,7 +23,7 @@ impl Rewrite<'_> {
 
     /// The map is owned by a local or by a record rooted at a local.
     /// Without naming that owner the operand cannot relocate its rows.
-    fn mentions_owner(&self, place: &Place, (from, end): Range) -> bool {
+    pub(super) fn mentions_owner(&self, place: &Place, (from, end): Range) -> bool {
         let owner = match place.base.first().map(|token| &token.kind) {
             Some(TokenKind::Ident(root)) => root,
             _ => &place.name,
@@ -34,7 +34,11 @@ impl Rewrite<'_> {
     /// Capture the key before the row expression. A simple text place also
     /// needs a lookup on the original operand to enforce the map key type
     /// before `.to_string()` could turn a number into an accepted string.
-    fn capture_key(&mut self, place: &Place, key: Range) -> Read<(Vec<Token>, Option<Vec<Token>>)> {
+    pub(super) fn capture_key(
+        &mut self,
+        place: &Place,
+        key: Range,
+    ) -> Read<(Vec<Token>, Option<Vec<Token>>)> {
         let value = self.value(key.0, key.1)?;
         let text = place.rows.key == "string";
         if !text
@@ -62,7 +66,7 @@ impl Rewrite<'_> {
         Ok((name, None))
     }
 
-    fn position(&mut self, place: &Place, key: &[Token], required: bool) -> Vec<Token> {
+    pub(super) fn position(&mut self, place: &Place, key: &[Token], required: bool) -> Vec<Token> {
         let [at, ..] = self.three(place);
         let spot = self.fresh(&format!("{}_spot", place.name));
         let spot = self.name(&spot);
@@ -101,6 +105,9 @@ impl Rewrite<'_> {
 
     /// `m[k] = v;`
     pub(super) fn set(&mut self, place: &Place, key: Range, value: Range) -> Read<()> {
+        if place.rows.nested() {
+            return self.set_group(place, key, value);
+        }
         let (key, initial) = self.capture_key(place, key)?;
         let stable = initial.filter(|_| !self.mentions_owner(place, value));
         let mut value = self.value(value.0, value.1)?;
@@ -170,6 +177,9 @@ impl Rewrite<'_> {
 
     /// `m.remove(k);`
     fn remove(&mut self, place: &Place, key: Range) -> Read<()> {
+        if place.rows.nested() {
+            return self.remove_group(place, key);
+        }
         let (key, initial) = self.capture_key(place, key)?;
         let spot = initial.unwrap_or_else(|| self.position(place, &key, false));
         let key = copy(&key);
@@ -203,6 +213,9 @@ impl Rewrite<'_> {
 
     /// `m[k]` as a value.
     fn row(&mut self, place: &Place, key: Range) -> Read<Vec<Token>> {
+        if place.rows.nested() {
+            return self.no_group(key.0);
+        }
         let [at, _, rows] = self.three(place);
         let key = self.value(key.0, key.1)?;
         let items = self.name(if place.rows.wrapped() { ". items" } else { "" });
@@ -231,6 +244,9 @@ impl Rewrite<'_> {
 
     /// `m.get_or(k, value)`
     fn row_or(&mut self, place: &Place, key: Range, value: Range, behind: usize) -> Read<()> {
+        if place.rows.nested() {
+            return self.no_group(key.0);
+        }
         if self.is(behind, &TokenKind::Dot) || self.is(behind, &TokenKind::LBracket) {
             return self.refuse(
                 behind,
@@ -277,8 +293,9 @@ impl Rewrite<'_> {
             {
                 return self.refuse(
                     at,
-                    "a fallback changes the map whose row it is reading",
-                    "evaluate the fallback before reading the map: `let other = …;`",
+                    "a fallback or a loop changes the map that it is reading",
+                    "evaluate the fallback before reading the map: `let other = …;`; for a \
+                     loop, collect the changes in a `Vec` and make them behind it",
                 );
             }
         }
@@ -304,7 +321,7 @@ impl Rewrite<'_> {
         Ok(())
     }
 
-    fn changes(&self, at: usize, place: &Place) -> Read<()> {
+    pub(super) fn changes(&self, at: usize, place: &Place) -> Read<()> {
         if place.mutable {
             return self.check_fallback_write(at, place.end);
         }
@@ -336,6 +353,7 @@ impl Rewrite<'_> {
         let from = place.end;
         let end = self.starts(at).then(|| self.semicolon(from)).flatten();
         match self.tokens[from].kind {
+            TokenKind::LBracket if place.rows.nested() => return self.group(at, place, end),
             TokenKind::LBracket => {
                 let close = self.close(from);
                 let key = (from + 1, close);

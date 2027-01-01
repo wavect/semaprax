@@ -222,6 +222,13 @@ impl Parser {
             Some(Type::Usize | Type::I32 | Type::U8) => {
                 "write `Map<i64, V>` and convert each key, as in `m[n as i64]`"
             }
+            // The nested maps with a form are gone by now (`map_rows::nested`).
+            _ if matches!(arguments.get(1), Some(Type::StringMap))
+                || matches!(arguments.get(1), Some(Type::Named { name, .. }) if name == "Map") =>
+            {
+                "write `Map<K, Map<string, V>>` with K string/i64/bool and V string or a scalar; \
+                 an inner `i64` key is the text `string_from_i64(n)`"
+            }
             // A list as the value: the lists are rows (#3058).
             _ if matches!(arguments.get(1), Some(Type::Named { name, .. }) if name == "Vec") => {
                 "keep the lists as the rows of a `Vec<Vec<T>>` and the place of each in a \

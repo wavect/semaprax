@@ -1,0 +1,44 @@
+module grouped;
+
+permit { process.stdout.write }
+
+// 4,096 events in 16 groups of 61 words, counted by group and word.
+@id("grouped.count")
+fn count(events: i64) -> Map<string, Map<string, i64>> {
+    let mut counts: Map<string, Map<string, i64>> = {};
+    for i in 0..events {
+        let group = "g" + string_from_i64(i % 16);
+        let word = "w" + string_from_i64(i * 7 % 61);
+        if !counts.contains_key(group) {
+            counts[group] = {};
+        }
+        counts[group][word] = counts[group].get_or(word, 0) + 1;
+    }
+    counts
+}
+
+@id("grouped.main")
+fn main() -> i64 {
+    let mut counts = count(4096);
+    // Replaces the count of one event, 4, and adds no entry.
+    counts["g3"]["w5"] = 1000;
+    let mut entries = 0;
+    let mut total = 0;
+    for group in counts.keys() {
+        for (word, n) in counts[group] {
+            entries += 1;
+            total += n;
+        }
+    }
+    let mut weighted = 0;
+    for g in 0..16 {
+        let group = "g" + string_from_i64(g);
+        for (word, n) in counts[group] {
+            weighted += g * n;
+        }
+    }
+    println("{} {}", counts.len(), entries);
+    println("{} {}", total, weighted);
+    println("{}", counts["g3"].get_or("absent", 0 - 1));
+    0
+}

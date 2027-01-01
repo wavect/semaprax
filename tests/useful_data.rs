@@ -138,3 +138,9 @@ mod text_memory;
 mod vector_stats_project;
 #[path = "useful_data/wasm.rs"]
 mod wasm;
+
+#[path = "useful_data/websocket_authority.rs"]
+mod websocket_authority;
+
+#[path = "useful_data/websocket_transport.rs"]
+mod websocket_transport;

@@ -3190,6 +3190,9 @@ has no HTTP client, and stdout and stderr never enter the request protocol.
 destination authorization and redacted metadata for `https_get_redirect`. The
 fixture, TCP and CLI providers supply only its single-request sender, and
 `source_command::refuse_https_redirect` stops native and Wasm emission.
+`src/network_provider/websocket.rs` wraps an injected TLS transport and owns
+`wss` endpoint grants, the upgrade, framing and message limits. See [WebSocket
+Client v1](WEBSOCKET-CLIENT-V1.md).
 The POST destination policy remains host-owned;
 fixture v4 binds exact request bodies without granting physical network authority.
 `src/outbound_host_adapter/` owns the higher-level issue-#193 host boundary for

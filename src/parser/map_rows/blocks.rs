@@ -134,6 +134,12 @@ impl Rewrite<'_> {
         };
         // A loop over one row is a loop over a list.
         if self.is(place.end, &TokenKind::LBracket) {
+            if place.rows.nested() {
+                let names = (first, if paired { last } else { "_" });
+                return self
+                    .visit_group((word + 1, place.end), &place, names)
+                    .map(Some);
+            }
             return Ok(None);
         }
         let mut open = place.end;
@@ -153,6 +159,9 @@ impl Rewrite<'_> {
         }
         let end = self.close(open);
         let read = row != "_" && (open..end).any(|at| self.word(at) == Some(row));
+        if read && place.rows.nested() {
+            return self.no_group(word + 1);
+        }
         let [positions, _, rows] = self.three(&place);
         let named = key;
         let unread;

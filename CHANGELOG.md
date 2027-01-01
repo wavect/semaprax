@@ -1,3 +1,10 @@
+## Group entries by two keys and connect to WebSocket services
+
+- Use [nested maps](docs/MAP-SYNTAX-V1.md#nested-maps) for grouped counts
+  with deterministic key order and bounded storage (#3830).
+- Give an interpreted program [WebSocket access](docs/WEBSOCKET-CLIENT-V1.md)
+  to specific WSS endpoints through a host-supplied TLS transport (#3922).
+
 ## Separate test packages and add bounded data operations
 
 - Pin [test-only dependencies](docs/PROJECT-DEPENDENCIES-V1.md) separately

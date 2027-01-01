@@ -229,7 +229,7 @@ impl Rewrite<'_> {
             let values = self.three(&place);
             self.declare(&name, mutable, &rows, values);
         } else if self.empty(from, end) {
-            let values = self.empty_parts();
+            let values = self.empty_parts(&rows, from, end)?;
             self.declare(&name, mutable, &rows, values);
         } else if call.is_some() {
             let whole = self.fresh(&format!("{name}_map"));
@@ -243,7 +243,7 @@ impl Rewrite<'_> {
             let values = PARTS.map(|part| self.code(&format!("$0 . {part}"), &[&whole]));
             self.declare(&name, mutable, &rows, values);
         } else if self.is(from, &TokenKind::LBrace) && self.close(from) + 1 == end {
-            let values = self.empty_parts();
+            let values = self.empty_parts(&rows, from, end)?;
             self.declare(&name, true, &rows, values);
             let place = Place {
                 base: Vec::new(),
@@ -326,7 +326,7 @@ impl Rewrite<'_> {
         let values =
             match place {
                 Some(place) if place.rows == rows => self.three(&place),
-                _ if self.empty(at + 2, end) => self.empty_parts(),
+                _ if self.empty(at + 2, end) => self.empty_parts(&rows, at + 2, end)?,
                 _ => return self.refuse(
                     at + 2,
                     &format!("this value of the map of rows `{name}` has no form"),

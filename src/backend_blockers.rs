@@ -12,6 +12,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use serde_json::{json, Value};
 
 mod closures;
+pub(crate) mod profile;
 mod routes;
 #[cfg(test)]
 mod tests;
@@ -71,6 +72,23 @@ struct Scope;
 impl Drop for Scope {
     fn drop(&mut self) {
         RECORDER.set(None);
+    }
+}
+
+/// Observe a second in-memory preparation after the real profile already
+/// refused. Only a failing preparation can contribute declaration evidence.
+/// Leave a surrounding recorder untouched if an observer is already active.
+pub(crate) fn profile_refusals(
+    prepare: impl FnOnce() -> Result<(), Vec<Diagnostic>>,
+) -> Vec<(DeclarationId, Diagnostic)> {
+    if RECORDER.with_borrow(Option::is_some) {
+        return Vec::new();
+    }
+    RECORDER.set(Some(Recorded::new()));
+    let _scope = Scope;
+    match prepare() {
+        Ok(()) => Vec::new(),
+        Err(_) => RECORDER.take().unwrap_or_default(),
     }
 }
 

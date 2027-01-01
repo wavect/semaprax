@@ -703,6 +703,9 @@ emitters. `src/backend_blockers.rs` records the refusals of those emitters for
 [backend blockers](BACKEND-BLOCKERS-V1.md). For named Project profiles,
 `src/project/profile_admission.rs` shares native admission and C generation
 with the build. `src/project/npm/snapshot.rs` shares Web package preparation.
+On a profile refusal, `src/backend_blockers/profile.rs` traces stable-ID
+paths from published entries. `src/project/reporting.rs` can retain a
+bounded explanation of a refused admission without constructing a snapshot.
 The reporting path stops before reserving output or invoking external tools.
 `src/interpreter/admission_explanation.rs` puts the interpreter's own admission
 check to every reachable expression for [refused entries](INTERPRETER-V1.md#explain-a-refused-entry).

@@ -58,13 +58,44 @@ package. Bare Core Wasm is outside this API.
   preparation determines `decision`. For example, a borrowed byte slice
   export can be admitted by Useful Data while scalar exports refuse it.
 - `source` gives the first profile refusal, including the code, message
-  and location when supplied by the emitter. This schema does not enumerate
-  call paths. A missing emitter is a build refusal. For instance, a local
+  and location when supplied by the emitter. A missing emitter is a build
+  refusal. For instance, a local
   future profile cannot produce an ordinary native executable (`SPX-B116`).
 - `host.required` lists declared capabilities. Host availability, external
   tools and output publication stay unobserved, including platform-specific
   publication checks. No output reservation, C compiler or linker runs.
-  An oversized report returns `SPX-G004` without a partial decision.
+  The command keeps the first refusal ahead of optional declaration rows
+  and paths. If the remaining decision cannot fit, it returns `SPX-G004`.
+
+### Locate a refusal across exports
+
+The first, ordinary preparation determines the decision. On failure a
+second in-memory pass collects independent declaration refusals at the
+stages reached by the emitter. In particular, Useful Data Web projects
+and native source commands can already fail while loading. In that case
+the CLI uses the checked linked program before it is discarded, sets
+`source.stage` to `project_admission` and leaves `manifest.admitted` null.
+No snapshot is created. The revision identifies that failed input. An
+unrelated loader error, including a compound failure, stays a diagnostic.
+
+- `first_scope` is `declaration` when the first observed declaration
+  accounts for the build error, otherwise `profile`. Global errors such
+  as a recursive Web call cycle have no inferred declaration.
+- With `coverage: "observed_declarations"`, `blockers` contains the first
+  refusal per observed declaration, in emitter order. `declared` locates
+  its definition and `location` locates the diagnostic when available.
+  `omitted` counts additional observed declarations excluded by the byte
+  limit. `unobserved` names remaining gaps. Later lowering stages and
+  other errors in the same declaration can still fail after a repair.
+- `routes.roots` lists the selected entry first, then the other entries.
+  Each root's `segments` uses the caller index and stable ID encoding
+  below. Paths include contract calls and imports. Distinct callers of a
+  shared helper retain distinct paths. A path never repeats an ID.
+  The search divides 4096 segments across roots. Read `complete` before
+  assuming all paths are shown. Only when `reach_complete` is true does
+  `unreached` identify observed blockers outside every published root.
+  A short report may drop trailing roots. Missing analysis or omitted
+  declaration rows leave `routes` null.
 
 | Target | Profile dispatch shared with the build |
 | --- | --- |
@@ -73,8 +104,13 @@ package. Bare Core Wasm is outside this API.
 | Both | Local future profiles and the public generic Wasm provider have no ordinary native or Web package emitter. |
 
 [Focused comparisons](../scripts/test-profile-admission.py) use a native
-source command, a Useful Data Web package, a profile refusal, a target
-matrix change and a stale revision. Run with absolute `SPX` and `TMPDIR`.
+source command, an owned stream command, a Useful Data Web package, a
+profile refusal, a target matrix change and a stale revision. On the Web
+fixture, repairing only the first declaration took three refused builds
+before success. The initial explanation identified all three, saving two
+diagnostic rounds if fixed together. The native fixture took two refused
+builds, saving one round. Both repaired builds succeeded. These are counts
+for those fixtures. Run with absolute `SPX` and `TMPDIR`.
 The [library test](../tests/wasm/backend_blockers.rs) contrasts the two
 exporters on the same checked byte-slice declaration.
 

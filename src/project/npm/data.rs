@@ -11,7 +11,7 @@ use std::path::Path;
 use sha2::{Digest, Sha256};
 
 use crate::diagnostic::{quote_json, Diagnostic};
-use crate::hir::{OwnershipMode, ResolvedProgram, ResolvedType};
+use crate::hir::{OwnershipMode, ResolvedFunction, ResolvedProgram, ResolvedType};
 
 use super::{
     artifact, package_error, payload_digest_artifacts_v2, render_carrier_artifacts,
@@ -81,7 +81,20 @@ pub(super) fn prepare(
 ) -> Result<ProjectNpmBuild, Diagnostic> {
     let version = require_profile(manifest)?;
     super::validate_carrier_limit(0, max_bytes)?;
-    let exports = derive_exports(program, manifest.web_exports())?;
+    let exports = match derive_exports(program, manifest.web_exports()) {
+        Ok(exports) => exports,
+        Err(first) => {
+            // Only an explanation records refusals. It also gets those of the
+            // lowering, whose own result is dropped: the first refusal stays.
+            if crate::backend_blockers::settle().is_err() {
+                let _ = crate::wasm::emit_resolved_module_with_byte_exports(
+                    program,
+                    manifest.web_exports(),
+                );
+            }
+            return Err(first);
+        }
+    };
     let wasm =
         crate::wasm::emit_resolved_module_with_byte_exports(program, manifest.web_exports())?;
     let recipe = super::render_semantic_recipe(program)?;
@@ -151,47 +164,54 @@ pub(super) fn derive_exports(
         .iter()
         .map(|function| (function.id.as_str(), function))
         .collect::<BTreeMap<_, _>>();
-    let exports = selected
-        .iter()
-        .map(|stable_id| {
-            let function = functions.get(stable_id.as_str()).ok_or_else(|| {
-                package_error(format!("selected npm data export `{stable_id}` is absent"))
-            })?;
-            let parameters = function
-                .params
-                .iter()
-                .map(|parameter| match (&parameter.ty, parameter.ownership) {
-                    (ResolvedType::SliceU8, OwnershipMode::Borrow) => Ok(DataType::SliceU8),
-                    _ => Err(package_error(format!(
-                        "selected npm data export `{stable_id}` has a non-slice parameter"
-                    ))),
-                })
-                .collect::<Result<Vec<_>, _>>()?;
-            if parameters.is_empty() || parameters.len() > MAX_PARAMETERS {
-                return Err(package_error(format!(
-                    "selected npm data export `{stable_id}` must have 1..={MAX_PARAMETERS} borrowed byte-slice parameters"
-                )));
-            }
-            let result = match function.return_type {
-                ResolvedType::I64 => DataType::I64,
-                ResolvedType::Bool => DataType::Bool,
-                ResolvedType::Usize => DataType::Usize,
-                _ => {
-                    return Err(package_error(format!(
-                        "selected npm data export `{stable_id}` has an unsupported result"
-                    )))
-                }
-            };
-            Ok(DataExport {
-                stable_id: stable_id.clone(),
-                wasm_export: raw_symbol(stable_id),
-                parameters,
-                result,
-            })
-        })
-        .collect::<Result<Vec<_>, _>>()?;
+    let mut exports = Vec::with_capacity(selected.len());
+    for stable_id in selected {
+        let Some(function) = functions.get(stable_id.as_str()).copied() else {
+            crate::backend_blockers::settle()?;
+            return Err(package_error(format!(
+                "selected npm data export `{stable_id}` is absent"
+            )));
+        };
+        let derived = derive_export(function, stable_id);
+        exports.extend(crate::backend_blockers::observe(function, derived)?);
+    }
+    crate::backend_blockers::settle()?;
     validate_exports(&exports)?;
     Ok(exports)
+}
+
+fn derive_export(function: &ResolvedFunction, stable_id: &str) -> Result<DataExport, Diagnostic> {
+    let parameters = function
+        .params
+        .iter()
+        .map(|parameter| match (&parameter.ty, parameter.ownership) {
+            (ResolvedType::SliceU8, OwnershipMode::Borrow) => Ok(DataType::SliceU8),
+            _ => Err(package_error(format!(
+                "selected npm data export `{stable_id}` has a non-slice parameter"
+            ))),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    if parameters.is_empty() || parameters.len() > MAX_PARAMETERS {
+        return Err(package_error(format!(
+            "selected npm data export `{stable_id}` must have 1..={MAX_PARAMETERS} borrowed byte-slice parameters"
+        )));
+    }
+    let result = match function.return_type {
+        ResolvedType::I64 => DataType::I64,
+        ResolvedType::Bool => DataType::Bool,
+        ResolvedType::Usize => DataType::Usize,
+        _ => {
+            return Err(package_error(format!(
+                "selected npm data export `{stable_id}` has an unsupported result"
+            )))
+        }
+    };
+    Ok(DataExport {
+        stable_id: stable_id.to_owned(),
+        wasm_export: raw_symbol(stable_id),
+        parameters,
+        result,
+    })
 }
 
 fn validate_exports(exports: &[DataExport]) -> Result<(), Diagnostic> {

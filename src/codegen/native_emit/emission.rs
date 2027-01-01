@@ -356,25 +356,28 @@ fn emit_hir_c_with_validated_kind(
         program
     };
     let _scope = crate::program_scope::enter(program);
-    if (output_profile.is_stdin_stream()
+    if output_profile.is_stdin_stream()
         || matches!(
             output_profile,
             NativeOutputProfile::OwnedDataProvider | NativeOutputProfile::OwnedUtf8Provider
-        ))
-        && program
+        )
+    {
+        let instances = program.function_instances.iter();
+        for function in program
             .functions
             .iter()
-            .chain(
-                program
-                    .function_instances
-                    .iter()
-                    .map(|instance| &instance.function),
-            )
-            .any(crate::finite_byte_scratch::function_requires)
-    {
-        return Err(backend_error(
-            "finite owned-iterator scratch requires a qualified native provider or stream profile",
-        ));
+            .chain(instances.map(|instance| &instance.function))
+            .filter(|function| crate::finite_byte_scratch::function_requires(function))
+        {
+            // Each function is refused on its own. While recording, the bodies
+            // below are still observed, and `settle` stops before any output.
+            crate::backend_blockers::observe::<()>(
+                function,
+                Err(backend_error(
+                    "finite owned-iterator scratch requires a qualified native provider or stream profile",
+                )),
+            )?;
+        }
     }
     if !output_profile.is_stdin_stream() && crate::stdin_stream_ops::resolved_program_uses(program)
     {

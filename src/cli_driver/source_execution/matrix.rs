@@ -113,8 +113,12 @@ fn explain(args: &[String]) -> Result<(), u8> {
         )
         .with_help("law sources, test packages or interfaces select another route; `semaprax build` reports its first refusal")
     };
-    let checked = project::with_authenticated_project_reporting(
+    let checked = project::explain_authenticated_project(
         path,
+        request.entry,
+        request.target,
+        request.max_bytes,
+        request.revision,
         |snapshot| {
             snapshot.check()?;
             if snapshot.manifest().profile().is_some() {

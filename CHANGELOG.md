@@ -1,3 +1,9 @@
+## Project build diagnostics
+
+- [Trace a refused build](docs/BACKEND-BLOCKERS-V1.md#locate-a-refusal-across-exports)
+  from multiple Web exports or a native command to the declarations that
+  need repair. The first build diagnostic stays visible under a byte limit (#4126).
+
 ## Release downloads
 
 - [Download an archive](examples/release-inspector/download/README.md) under

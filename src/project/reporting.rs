@@ -10,6 +10,50 @@ pub fn with_authenticated_project_reporting<T>(
     operation: impl FnOnce(&mut ProjectSnapshot) -> Result<T, Vec<Diagnostic>>,
     hints: impl FnOnce(Vec<Diagnostic>) -> Vec<Diagnostic>,
 ) -> Result<T, WorkspaceReportFailure> {
+    reporting(manifest_path, operation, hints, None)
+}
+
+/// Explain the same authenticated load, including an emitter refusal before
+/// a snapshot exists. Never replace a different or compound loader failure.
+pub fn explain_authenticated_project(
+    manifest_path: &Path,
+    entry: Option<&str>,
+    target: crate::backend_blockers::Target,
+    max_bytes: usize,
+    revision: Option<&str>,
+    operation: impl FnOnce(
+        &mut ProjectSnapshot,
+    ) -> Result<crate::backend_blockers::Explanation, Vec<Diagnostic>>,
+    hints: impl FnOnce(Vec<Diagnostic>) -> Vec<Diagnostic>,
+) -> Result<crate::backend_blockers::Explanation, WorkspaceReportFailure> {
+    let mut observer = super::profile_admission::LoadRefusal {
+        entry,
+        target,
+        max_bytes,
+        revision,
+        captured: None,
+    };
+    let result = reporting(manifest_path, operation, hints, Some(&mut observer));
+    if let (Err(failure), Some((first, report))) = (&result, observer.captured) {
+        if let Some([only]) = failure.reported() {
+            if only.code == first.code
+                && only.message == first.message
+                && only.path == first.path
+                && only.span == first.span
+            {
+                return report.map_err(Into::into);
+            }
+        }
+    }
+    result
+}
+
+fn reporting<T>(
+    manifest_path: &Path,
+    operation: impl FnOnce(&mut ProjectSnapshot) -> Result<T, Vec<Diagnostic>>,
+    hints: impl FnOnce(Vec<Diagnostic>) -> Vec<Diagnostic>,
+    observer: Option<&mut super::profile_admission::LoadRefusal<'_>>,
+) -> Result<T, WorkspaceReportFailure> {
     let (map_failure, outer_mapper_controls) =
         snapshot_building::prepare_mapper::<WorkspaceReportFailure, T, _>(hints);
     #[cfg(test)]
@@ -34,7 +78,13 @@ pub fn with_authenticated_project_reporting<T>(
                 },
                 None => usize::MAX,
             };
-            let built = build::build_owned_reporting(&manifest, sources, controls, builder_limit)?;
+            let built = build::build_owned_reporting(
+                &manifest,
+                sources,
+                controls,
+                builder_limit,
+                observer,
+            )?;
             Ok::<_, WorkspaceReportFailure>((
                 Arc::new(ProjectRevision::from_built(manifest, built)),
                 (),

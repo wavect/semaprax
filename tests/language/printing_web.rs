@@ -1177,6 +1177,8 @@ mod collection;
 mod http_tasks;
 #[path = "printing_web/search.rs"]
 mod search;
+#[path = "printing_web/task_captures.rs"]
+mod task_captures;
 #[path = "printing_web/pipeline.rs"]
 mod pipeline;
 #[path = "printing_web/native_task_graph.rs"]

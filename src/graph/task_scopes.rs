@@ -71,7 +71,20 @@ pub(super) fn append(
                 output.write_char(']').unwrap();
                 if let [argument] = args.as_slice() {
                     if let ResolvedExprKind::Place(place) = &argument.kind {
-                        if argument.ty == hir::ResolvedType::Bytes {
+                        // An outer input with an i64 result is a capture. Stages
+                        // of the owned chain keep their `transfer` fact: the
+                        // first two return Bytes, the last reads a sibling.
+                        let outer = place.projections.is_empty()
+                            && value.ty == hir::ResolvedType::I64
+                            && !earlier.contains(&place.root);
+                        if outer
+                            && matches!(
+                                argument.ty,
+                                hir::ResolvedType::Bytes | hir::ResolvedType::SliceU8
+                            )
+                        {
+                            append_capture(output, value, callee, argument, place);
+                        } else if argument.ty == hir::ResolvedType::Bytes {
                             write!(output, ",\"transfer\":{{\"mode\":\"own\",\"source\":{},\"commit\":\"call\",\"span\":[{},{}]}}",
                                 quote_json(place.root.as_str()),argument.span.start,argument.span.end).unwrap();
                         }
@@ -85,5 +98,46 @@ pub(super) fn append(
     }
     if !first {
         output.write_char(']').unwrap();
+    }
+}
+
+/// Describe the sole outer argument of a task by naming checked records, never
+/// by copying or deriving an order. An owner commits at the `call_commit` of
+/// this call in the caller's cleanup plan, and the callee's own plan then
+/// orders its cleanup. A view is lent until the point after the call, in the
+/// loan plan's point vocabulary. It has no cleanup action, and its owner stays
+/// in the caller's plan. A function whose views are all borrow-rooted has an
+/// empty loan plan, so the fact does not claim a recorded loan.
+fn append_capture(
+    output: &mut impl Write,
+    call: &ResolvedExpr,
+    callee: &DeclarationId,
+    argument: &ResolvedExpr,
+    place: &hir::Place,
+) {
+    let owned = argument.ty == hir::ResolvedType::Bytes;
+    write!(
+        output,
+        ",\"capture\":{{\"mode\":{},\"source\":{},\"argument\":0,\"span\":[{},{}]",
+        quote_json(if owned { "own" } else { "borrow" }),
+        quote_json(place.root.as_str()),
+        argument.span.start,
+        argument.span.end
+    )
+    .unwrap();
+    let call = quote_json(call.id.as_str());
+    if owned {
+        write!(
+            output,
+            ",\"commit\":{{\"kind\":\"call_commit\",\"call\":{call},\"parameter_index\":0}},\"cleanup_order\":{{\"kind\":\"cleanup_plan\",\"function\":{}}}}}",
+            quote_json(callee.as_str())
+        )
+        .unwrap();
+    } else {
+        write!(
+            output,
+            ",\"borrow_end\":{{\"expression\":{call},\"phase\":\"after\"}},\"cleanup_order\":null}}"
+        )
+        .unwrap();
     }
 }

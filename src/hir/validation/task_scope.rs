@@ -52,6 +52,9 @@ pub(super) fn authenticate(
     }
     // A scope is pure in every row or an HTTP scope in every row.
     let mut http = None;
+    // A pure scope captures shared byte views or moves byte owners, never both.
+    let mut capture = None;
+    let mut moved = BTreeSet::new();
     for (index, statement) in statements.iter().enumerate() {
         let ResolvedExprKind::Call {
             callee,
@@ -80,6 +83,33 @@ pub(super) fn authenticate(
                 continue;
             }
             return Err(invalid());
+        }
+        if let Some(mode) = captured(target) {
+            let ([argument], ResolvedStatement::Let { binding, value, .. }) =
+                (args.as_slice(), statement)
+            else {
+                return Err(invalid());
+            };
+            let (ty, ownership) = mode.signature();
+            let ResolvedExprKind::Place(place) = &argument.kind else {
+                return Err(invalid());
+            };
+            if !type_arguments.is_empty()
+                || target.yields.is_some()
+                || *capture.get_or_insert(mode) != mode
+                || value.ty != ResolvedType::I64
+                || value.ownership != OwnershipMode::Value
+                || binding.ty != ResolvedType::I64
+                || binding.ownership != OwnershipMode::Value
+                || argument.ty != ty
+                || argument.ownership != ownership
+                || !place.projections.is_empty()
+                || results.contains_key(&place.root)
+                || (mode == Capture::Moved && !moved.insert(&place.root))
+            {
+                return Err(invalid());
+            }
+            continue;
         }
         if !type_arguments.is_empty()
             || !target.effects.is_empty()
@@ -129,6 +159,41 @@ pub(super) fn authenticate(
         }
         _ => Err(invalid()),
     }
+}
+
+/// How a scalar-result task reads the one outer byte value it names.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Capture {
+    /// `borrow Slice<u8>`: an immutable view. Tasks may repeat or overlap it.
+    Shared,
+    /// `own Bytes`: the ordinary call takes the owner, so one task names it.
+    Moved,
+}
+
+impl Capture {
+    fn signature(self) -> (ResolvedType, OwnershipMode) {
+        match self {
+            Self::Shared => (ResolvedType::SliceU8, OwnershipMode::Borrow),
+            Self::Moved => (ResolvedType::Bytes, OwnershipMode::Own),
+        }
+    }
+}
+
+/// The capture mode of a pure target whose whole signature is one captured
+/// byte value returning `i64`. Any other target keeps the scalar rules. This
+/// admits a source-order call only: no backend may run it on a worker, and
+/// ordinary call validation still checks the owner and every loan.
+fn captured(target: &ResolvedFunction) -> Option<Capture> {
+    let [parameter] = target.params.as_slice() else {
+        return None;
+    };
+    if !target.effects.is_empty() || target.return_type != ResolvedType::I64 {
+        return None;
+    }
+    [Capture::Shared, Capture::Moved].into_iter().find(|mode| {
+        let (ty, ownership) = mode.signature();
+        parameter.ty == ty && parameter.ownership == ownership
+    })
 }
 
 /// The one effect row a task target may declare: `network.http`, alone or

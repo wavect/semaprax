@@ -3,12 +3,16 @@
   "rows": [
     {
       "source": "crates/semaprax-native-rust-interop-builder/src/implementation/tests/ledger_capacity/source_inventory.rs",
-      "length": 255605,
-      "sha256": "8823b5aa98984635cb0bc86edaa3e149d6c6e618ab26a1080c42536ac91f0802",
+      "length": 255705,
+      "sha256": "550e0b32b0a74e998c4f31a591d46876f4fd0faa59f26fb3bfa8b2721eca8c92",
       "checkpoint_length": 209317,
       "checkpoint_sha256": "3ddaeebfec59463ae0c78e955c06dffca9865357cd347d6036b538dc9e671b28",
       "archive": "e/3ddaeebfec59463ae0c78e955c06dffca9865357cd347d6036b538dc9e671b28",
       "inverse": [
+        [
+          "                include_str!(\"../../../../../src/source_verify/iterative/blocks/task_captures.rs\"),\n",
+          ""
+        ],
         [
           "                include_str!(\"../../../../../src/source_verify/iterative/blocks/http_tasks.rs\"),\n",
           ""

@@ -1,3 +1,8 @@
+## Byte captures in task scopes
+
+- [Read immutable byte views or consume whole buffers](docs/TASK-SCOPES-V1.md#whole-byte-owners-and-immutable-views)
+  in checked source-order tasks. The broader capture work in #4146 remains open.
+
 ## Cooperative CPU cancellation
 
 - [Cancel a bounded binary search](docs/TASK-CHECKPOINTS-V1.md) and replay

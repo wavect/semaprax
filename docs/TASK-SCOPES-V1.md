@@ -177,6 +177,42 @@ and the caller selects left failure before right failure before combine.
 No external cancellation, timer or I/O authority is introduced.
 See the [measurements and forced interleavings](../benchmarks/native-split-v1/README.md).
 
+## Whole byte owners and immutable views
+
+In a pure scalar-result scope a task may instead call a monomorphic
+`fn(view: borrow Slice<u8>) -> i64` or `fn(input: own Bytes) -> i64`.
+Pass one whole outer binding. A call may borrow the same immutable view
+as another task, including overlapping ranges. A move consumes its owner
+once at the ordinary checked call boundary. A scope cannot mix these
+two modes. By-value scalar tasks may use the resulting integers.
+
+[The example](../examples/task-captures.spx) binds two disjoint ranges
+of the same view before calling the two readers. Neither range copies the
+payload. A second function consumes two independent buffers.
+
+```spx
+tasks {
+    let a = sum(left);
+    let b = sum(right);
+    let c = add(a, b);
+    join c
+}
+```
+
+The interpreter, native and Web backends run these calls synchronously in
+declaration order. No worker holds the owner's storage. The existing loan
+plan and cleanup plan remain authoritative. A call finishes before the
+next capture. Reusing an owner or mixing modes produces `SPX-T399` with
+the conflicting arguments. Ordinary move and loan diagnostics also apply.
+An exclusive mutable view, local future, closure or host handle does not
+gain task admission through this rule.
+
+Graph and agent context expose `capture.source`, the argument span, mode
+and argument number. An owner names the exact call commit and callee
+cleanup plan. A shared capture names the point after the call as the end of
+the argument borrow. An outer view may remain live for later reads. No
+extra cleanup or release is inferred from capture order.
+
 ## Owned byte pipelines
 
 [The pipeline example](../examples/task-pipeline.spx) declares this second

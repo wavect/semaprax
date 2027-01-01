@@ -16,6 +16,7 @@ use crate::source_verify::IterativeVerifier;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 mod http_tasks;
+mod task_captures;
 
 impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
     pub(in crate::source_verify) fn check_string_replacement_entry(
@@ -217,11 +218,12 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     if !allowed
                         && !self.owned_task_chain(statements, tail, block_scope)
                         && !self.http_task_scope(statements, tail, block_scope)
+                        && !self.task_capture(statements, index, block_scope)
                     {
                         self.diagnostics.push(error(
                             self.program,
                             "SPX-T398",
-                            "a task requires a pure monomorphic scalar call, a stage of a linear three-call owned Bytes pipeline or a row of an all-HTTP scope of `fn() -> bool` calls",
+                            "a task requires a pure monomorphic scalar call, a pure `fn(borrow Slice<u8>) -> i64` or `fn(own Bytes) -> i64` call on one whole outer binding, a stage of a linear three-call owned Bytes pipeline or a row of an all-HTTP scope of `fn() -> bool` calls",
                             value.span,
                         ));
                     }

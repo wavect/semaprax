@@ -222,6 +222,15 @@ declared application files, canonical manifest, selected package files,
 policy pins when applicable and new lock. Extra assets, settings and the
 original lock remain in the original directory.
 
+## Prepare reviews for multiple consumers
+
+The [offline proposal workflow](../scripts/package_proposals/README.md)
+uses a pinned release and a separate, time-limited consent index. It finds
+direct and transitive consumers, prepares a fresh locked Project and runs
+its interpreter tests before placing each successful draft in a private
+outbox. A refusal in one consumer leaves the others available for review.
+This workflow has no outbound delivery or merge command.
+
 ## Bounds and trust
 
 - The catalog is compact UTF-8 JSON with ordered fields `schema`, `issued`,

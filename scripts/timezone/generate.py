@@ -75,14 +75,21 @@ def read_zones(arguments):
             raise ZoneError(f"zone {name}: no regular file at {path}")
         with open(path, "rb") as file:
             found[name] = file.read(MAX_BYTES + 1)
-    if len(found) > MAX_ZONES:
-        raise ZoneError(f"more than {MAX_ZONES} zones")
-    keys = {zone_key(name) for name in found}
-    if len(keys) != len(found) or 0 in keys:
-        raise ZoneError("zone keys collide")
-    if len({slug(name) for name in found}) != len(found):
-        raise ZoneError("zone helper names collide")
+    validate_names(found)
     return dict(sorted(found.items()))
+
+
+def validate_names(zones):
+    """Validate all names before including them in generated source."""
+    if any(not NAME.fullmatch(name) for name in zones):
+        raise ZoneError("invalid zone name")
+    if len(zones) > MAX_ZONES:
+        raise ZoneError(f"more than {MAX_ZONES} zones")
+    keys = {zone_key(name) for name in zones}
+    if len(keys) != len(zones) or 0 in keys:
+        raise ZoneError("zone keys collide")
+    if len({slug(name) for name in zones}) != len(zones):
+        raise ZoneError("zone helper names collide")
 
 
 def make_pins(version, zones):
@@ -261,12 +268,91 @@ def case_sources(module, cases, names, local_start, local_end):
     return sources
 
 
-def generate(module, years, pins, zones, cases=None):
+def named_keys(module, function_name, keys, fallback):
+    """Match exact ASCII names, comparing only those of the same byte length."""
+    groups = {}
+    for name, key in keys.items():
+        groups.setdefault(len(name), []).append((name, key))
+    arms = []
+    for length, choices in sorted(groups.items()):
+        body = str(fallback)
+        for name, key in reversed(choices):
+            body = (
+                f'if str_starts_with(name, str"{name}") {{ {key} }} else {{ {body} }}'
+            )
+        arms.append(f"{length} => {body},")
+    return function(
+        module,
+        function_name,
+        "(name: borrow str) -> i64",
+        f"match str_len_bytes(name) {{ {' '.join(arms)} _ => {fallback}, }}",
+    )
+
+
+def text_sources(module, windows):
+    """Generate local designation rules separately from numeric offset changes."""
+    labels = sorted(
+        {
+            label
+            for initial, changes in windows.values()
+            for label in [initial, *(v for _, v in changes)]
+        }
+    )
+    codes = {label: n for n, label in enumerate(labels, 1)}
+    layouts = {
+        "%Y-%m-%dT%H:%M:%S"
+        + (".%L" if n & 1 else "")
+        + ("%z" if n & 2 else "")
+        + (" %Z" if n & 4 else ""): n
+        for n in range(8)
+    }
+    parts = [
+        named_keys(module, "zone_named", {z: zone_key(z) for z in windows}, 0),
+        named_keys(module, "text_layout", layouts, -1),
+    ]
+    arms = []
+    for name, (initial, changes) in windows.items():
+        lookup = "label_at_" + slug(name)
+        tree = search(
+            [t for t, _ in changes],
+            [codes[initial], *(codes[value] for _, value in changes)],
+        )
+        parts.append(function(module, lookup, "(value: i64) -> i64", tree))
+        arms.append(f"{zone_key(name)} => {lookup}(value),")
+    parts.append(
+        dispatch(module, "abbreviation_at", "zone: i64, value: i64", arms, "0", "i64")
+    )
+    texts = " ".join(f'{code} => "{value}",' for value, code in codes.items())
+    matches = " ".join(
+        f'{code} => text_suffix(text, start, str"{value}"),'
+        for value, code in codes.items()
+    )
+    parts.append(
+        function(
+            module,
+            "abbreviation_text",
+            "(code: i64) -> string",
+            f'match code {{ {texts} _ => "", }}',
+        )
+    )
+    parts.append(
+        function(
+            module,
+            "abbreviation_matches",
+            "(code: i64, text: borrow str, start: i64) -> bool",
+            f"match code {{ {matches} _ => false, }}",
+        )
+    )
+    return parts
+
+
+def generate(module, years, pins, zones, cases=None, *, text=False):
     """Return (source text, manifest) for validated pins and zone bytes."""
     if MODULE.fullmatch(module) is None:
         raise ZoneError("module must be a lowercase dotted name")
     first, last = parse_years(years)
     check_pins(pins, zones)
+    validate_names(zones)
     if not zones:
         raise ZoneError("no zones given")
     zones = dict(sorted(zones.items()))
@@ -304,9 +390,15 @@ def generate(module, years, pins, zones, cases=None):
     arms = {"rules_at": [], "rules_before": [], "rules_after": []}
     known = []
     described = {}
+    windows = {}
     for name, data in zones.items():
         try:
-            window = parse(data).window(start, end)
+            zone = parse(data)
+            window = zone.window(start, end)
+            if text:
+                if len(name) > 128:
+                    raise ZoneError("zone name exceeds 128 bytes")
+                windows[name] = zone.designations(start, end)
             trees = tables(window)
         except ZoneError as error:
             raise ZoneError(f"zone {name}: {error}") from error
@@ -335,6 +427,13 @@ def generate(module, years, pins, zones, cases=None):
         parts.append(
             dispatch(module, lookup, "zone: i64, value: i64", arms[table], "0", "i64")
         )
+    templates = {}
+    if text:
+        parts += text_sources(module, windows)
+        for file in ("text.spx.in", "parse.spx.in", "format.spx.in"):
+            data = TEMPLATE.with_name(file).read_bytes()
+            templates[file] = sha256(data)
+            parts.append(data.decode().replace("{{MODULE}}", module))
     if cases is not None:
         parts += case_sources(module, cases, list(zones), local_start, local_end)
     source = "\n".join(parts)
@@ -348,6 +447,7 @@ def generate(module, years, pins, zones, cases=None):
         "rules_sha256": rules_sha256,
         "rules_identity": int(rules_sha256[:13], 16),
         "template_sha256": sha256(template),
+        **({"text_templates": templates} if text else {}),
         "source_sha256": sha256(encoded),
         "source_bytes": len(encoded),
         "has_verification_main": cases is not None,
@@ -383,6 +483,11 @@ def main(arguments=None):
     build.add_argument("--pins", required=True)
     build.add_argument("--years", required=True, metavar="FIRST..LAST")
     build.add_argument("--module", default="app.zones")
+    build.add_argument(
+        "--text",
+        action="store_true",
+        help="include runtime name lookup and appointment text",
+    )
     build.add_argument("--cases", help="add checks and a main that runs them")
     build.add_argument("--output", required=True)
     build.add_argument("--manifest", required=True)
@@ -401,7 +506,9 @@ def main(arguments=None):
         cases = None
         if options.cases:
             cases = load_json(options.cases, CASES_SCHEMA, ["local", "instants"])
-        source, manifest = generate(options.module, options.years, pins, zones, cases)
+        source, manifest = generate(
+            options.module, options.years, pins, zones, cases, text=options.text
+        )
         publish(
             [(options.output, source.encode()), (options.manifest, encode(manifest))]
         )

@@ -1,0 +1,61 @@
+// Split milliseconds using floor division, including the minimum i64 value.
+@id("{{MODULE}}.render_instant")
+fn render_instant(milliseconds: i64) -> i64
+{
+    let seconds = milliseconds / 1000;
+    if milliseconds % 1000 < 0 { seconds - 1 } else { seconds }
+}
+
+@id("{{MODULE}}.render_milliseconds")
+fn render_milliseconds(milliseconds: i64) -> i64
+{
+    let remainder = milliseconds % 1000;
+    if remainder < 0 { remainder + 1000 } else { remainder }
+}
+
+// Validate in argument order before calling the checked timezone helpers.
+@id("{{MODULE}}.format_fault")
+fn format_fault(name: borrow str, milliseconds: i64, layout: borrow str) -> i64
+{
+    let zone = zone_named(name);
+    if zone == 0 { return 1; }
+    let shape = text_layout(layout);
+    if shape < 0 { return 2; }
+    let instant = render_instant(milliseconds);
+    if !instant_supported(zone, instant) { return 4; }
+    if shape / 2 % 2 == 1 && offset_at(zone, instant) % 60 != 0 { return 7; }
+    0
+}
+
+@id("{{MODULE}}.render_base")
+fn render_base(zone: i64, instant: i64) -> string
+{
+    let local = to_local(zone, instant);
+    let date = local_date(local);
+    let clock = local_clock(local);
+    string_format("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}", date / 10000, date / 100 % 100, date % 100, clock / 10000, clock / 100 % 100, clock % 100)
+}
+
+@id("{{MODULE}}.render_offset")
+fn render_offset(zone: i64, instant: i64) -> string
+{
+    let offset = offset_at(zone, instant);
+    let magnitude = if offset < 0 { 0 - offset } else { offset };
+    let hours = magnitude / 3600;
+    let minutes = magnitude % 3600 / 60;
+    if offset < 0 { string_format("-{:02}{:02}", hours, minutes) } else { string_format("+{:02}{:02}", hours, minutes) }
+}
+
+@id("{{MODULE}}.format_appointment")
+fn format_appointment(name: borrow str, milliseconds: i64, layout: borrow str) -> string
+{
+    if format_fault(name, milliseconds, layout) != 0 { return ""; }
+    let zone = zone_named(name);
+    let shape = text_layout(layout);
+    let instant = render_instant(milliseconds);
+    let base = render_base(zone, instant);
+    let fraction = if shape % 2 == 1 { string_format(".{:03}", render_milliseconds(milliseconds)) } else { "" };
+    let offset = if shape / 2 % 2 == 1 { render_offset(zone, instant) } else { "" };
+    let abbreviation = if shape / 4 % 2 == 1 { abbreviation_text(abbreviation_at(zone, instant)) } else { "" };
+    if shape / 4 % 2 == 1 { string_format("{}{}{} {}", base, fraction, offset, abbreviation) } else { string_format("{}{}{}", base, fraction, offset) }
+}

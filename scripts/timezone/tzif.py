@@ -53,11 +53,13 @@ _NAME = r"(?:[A-Za-z]{3,}|<[A-Za-z0-9+-]{3,}>)"
 _TIME = r"[+-]?\d{1,3}(?::\d{2}(?::\d{2})?)?"
 _DATE = r"(?:J\d{1,3}|\d{1,3}|M\d{1,2}\.\d\.\d)"
 _FOOTER = re.compile(
-    rf"{_NAME}(?P<std>{_TIME})"
+    rf"(?P<std_name>{_NAME})(?P<std>{_TIME})"
     rf"(?:(?P<name>{_NAME})(?P<dst>{_TIME})?"
     rf"(?:,(?P<sd>{_DATE})(?:/(?P<st>{_TIME}))?,(?P<ed>{_DATE})(?:/(?P<et>{_TIME}))?)?)?",
     re.ASCII,
 )
+# Names that are safe to embed in generated text tables.
+_DESIGNATION = re.compile(r"[A-Za-z0-9+-]{1,16}")
 
 
 def _clock(text, max_hours):
@@ -108,9 +110,11 @@ class Footer:
         self.unspecified = "<-00>" in text
         # POSIX counts west as positive; offsets here count east as positive.
         self.std = -_clock(match["std"], 24)
+        self.std_name = match["std_name"].strip("<>")
         self.rules = None
         if match["name"] is None:
             return
+        self.dst_name = match["name"].strip("<>")
         if match["sd"] is None:
             raise ZoneError("insufficient rule coverage: footer has no DST dates")
         self.dst = -_clock(match["dst"], 24) if match["dst"] else self.std + 3600
@@ -123,7 +127,8 @@ class Footer:
             for date, time in zip((match["sd"], match["ed"]), times)
         ]
 
-    def changes(self, first_year, last_year):
+    def states(self, first_year, last_year):
+        """Ordered (instant, (offset, designation)) changes for whole rule years."""
         if self.rules is None:
             return []
         (start, start_time), (end, end_time) = self.rules
@@ -132,16 +137,28 @@ class Footer:
             begin = _rule_day(start, year) * DAY + start_time - self.std
             finish = _rule_day(end, year) * DAY + end_time - self.dst
             # On a tie DST wins, which encodes permanent DST.
-            found += [(begin, 1, self.dst), (finish, 0, self.std)]
-        return [(instant, offset) for instant, _, offset in sorted(found)]
+            found += [
+                (begin, 1, (self.dst, self.dst_name)),
+                (finish, 0, (self.std, self.std_name)),
+            ]
+        return [(instant, state) for instant, _, state in sorted(found)]
+
+    def changes(self, first_year, last_year):
+        return [
+            (instant, state[0]) for instant, state in self.states(first_year, last_year)
+        ]
+
+    def state_at(self, instant):
+        """The (offset, designation) in force at one instant."""
+        year = year_of(instant)
+        state = (self.std, self.std_name)
+        for change, value in self.states(year - 2, year + 2):
+            if change <= instant:
+                state = value
+        return state
 
     def offset_at(self, instant):
-        year = year_of(instant)
-        offset = self.std
-        for change, value in self.changes(year - 2, year + 2):
-            if change <= instant:
-                offset = value
-        return offset
+        return self.state_at(instant)[0]
 
 
 @dataclass(frozen=True)
@@ -150,17 +167,17 @@ class Zone:
     types: tuple  # (offset, designation)
     footer: object  # Footer or None
 
-    def window(self, start, end):
-        """Exact changes in [start, end), refusing anything the data leaves open."""
+    def _timeline(self, start, end):
+        """State at start, then unmerged (instant, (offset, designation)) changes."""
         last = self.transitions[-1][0] if self.transitions else None
         used = [0]
-        initial = self.types[0][0]
+        initial = self.types[0]
         changes = []
         for instant, index in self.transitions:
             if instant <= start:
-                initial, used = self.types[index][0], [index]
+                initial, used = self.types[index], [index]
             elif instant < end:
-                changes.append((instant, self.types[index][0]))
+                changes.append((instant, self.types[index]))
                 used.append(index)
         if last is None or last < end:
             if self.footer is not None:
@@ -170,10 +187,10 @@ class Zone:
                     )
                 governed = start if last is None else max(start, last)
                 if last is None or last <= start:
-                    initial, used = self.footer.offset_at(start), []
+                    initial, used = self.footer.state_at(start), []
                 changes += [
                     change
-                    for change in self.footer.changes(
+                    for change in self.footer.states(
                         year_of(governed) - 2, year_of(end) + 2
                     )
                     if governed < change[0] < end
@@ -184,20 +201,54 @@ class Zone:
                 )
         if any(self.types[index][1] == "-00" for index in used):
             raise ZoneError("insufficient rule coverage: local time is unspecified")
-        merged = []
-        offset = initial
-        for instant, value in changes:
-            if merged and merged[-1][0] == instant:
-                merged.pop()
-                offset = merged[-1][1] if merged else initial
-            if value != offset:
-                merged.append((instant, value))
-                offset = value
+        return initial, changes
+
+    def window(self, start, end):
+        """Exact changes in [start, end), refusing anything the data leaves open."""
+        (initial, _), changes = self._timeline(start, end)
+        merged = _merge(initial, ((instant, state[0]) for instant, state in changes))
         if len(merged) > MAX_TRANSITIONS:
             raise ZoneError(f"more than {MAX_TRANSITIONS} transitions in the range")
         if any(abs(value) >= DAY for value in [initial, *(v for _, v in merged)]):
             raise ZoneError("offset of a day or more is not supported")
         return Window(initial, tuple(merged))
+
+    def designations(self, start, end):
+        """Abbreviation at start, then (instant, new abbreviation) in [start, end).
+
+        Everything window() refuses is refused here too. Names change
+        independently of offsets, so the two change lists need not align.
+        """
+        self.window(start, end)
+        (_, initial), changes = self._timeline(start, end)
+        if self.footer is not None and self.transitions:
+            last, index = self.transitions[-1]
+            # parse() already requires the offsets to agree at this instant.
+            if last < end and self.footer.state_at(last)[1] != self.types[index][1]:
+                raise ZoneError("footer designation contradicts the last transition")
+        merged = _merge(initial, ((instant, state[1]) for instant, state in changes))
+        if len(merged) > MAX_TRANSITIONS:
+            raise ZoneError(
+                f"more than {MAX_TRANSITIONS} designation changes in the range"
+            )
+        for name in [initial, *(name for _, name in merged)]:
+            if _DESIGNATION.fullmatch(name) is None:
+                raise ZoneError(f"unsafe time zone designation {name!r}")
+        return initial, tuple(merged)
+
+
+def _merge(initial, changes):
+    """Drop changes without effect; the last change at one instant wins."""
+    merged = []
+    current = initial
+    for instant, value in changes:
+        if merged and merged[-1][0] == instant:
+            merged.pop()
+            current = merged[-1][1] if merged else initial
+        if value != current:
+            merged.append((instant, value))
+            current = value
+    return merged
 
 
 def _header(data, at):

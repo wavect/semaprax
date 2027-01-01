@@ -74,6 +74,50 @@ class Inventory(unittest.TestCase):
         self.assertLessEqual(ops.FAULTING, set(report["supported"]))
         self.assertIn("float_terms", report["excluded_encoders"])
 
+    def test_registered_inventories_need_no_compiler(self):
+        with mock.patch.object(subprocess, "Popen", side_effect=AssertionError):
+            report = coverage.all_inventories()
+        self.assertEqual(report["status"], "complete", report["problems"])
+        self.assertEqual(
+            set(report["families"]),
+            {"scalar", "data", "floats", "folds", "joins", "tuples", "variants"},
+        )
+        self.assertTrue(all(f["rows"] for f in report["families"].values()))
+
+    def test_missing_cases_propagate_to_combined_inventory(self):
+        import operation_data as data
+        import operation_joins as joins
+        import operation_floats as floats
+        import operation_variants as variants
+
+        def without(module, key):
+            return mock.patch.object(
+                module, "CASES", tuple(r for r in module.CASES if r.key != key)
+            )
+
+        with (
+            without(data, "core.string.slice"),
+            without(joins, "tuple-fault"),
+            without(floats, floats.CASES[0].key),
+            mock.patch.object(variants, "REPRESENTATIVES", {"missing"}),
+            tempfile.TemporaryDirectory() as work,
+        ):
+            runner = Path(work) / "operation_unregistered.py"
+            runner.write_text("raise AssertionError", encoding="utf-8")
+            report = coverage.all_inventories(runner_directory=Path(work))
+        self.assertEqual(report["status"], "incomplete")
+        problems = {(p["family"], p["kind"]) for p in report["problems"]}
+        self.assertLessEqual(
+            {
+                ("data", "missing_row"),
+                ("joins", "inventory"),
+                ("floats", "missing_row"),
+                ("variants", "missing_representative"),
+                ("registry", "unclassified"),
+            },
+            problems,
+        )
+
     def test_missing_and_stale_rows_fail(self):
         forms = [f for f in ops.FORMS if f.key != "binary:%:u8"]
         self.assertEqual(

@@ -13,7 +13,29 @@ Use a Python with `z3-solver`. The inventory needs no compiler:
 "$PYTHON" -B scripts/graph_review/operation_coverage.py --inventory
 ```
 
-Compare all rows with the interpreter, using an absolute compiler path:
+The `semaprax.operation-inventory.v1` report checks seven row sets without
+executing a program. Each entry under `families` gives the number of cases
+and the underlying inventory. The top-level `problems` list names the family
+of each finding. A missing row, a stale backend representative or an
+unregistered `operation_*.py` file makes the command exit 3. File discovery
+does not import unregistered runners.
+
+| Family | Rows | What a row exercises |
+| --- | ---: | --- |
+| scalar | 929 | A scalar expression or call with concrete arguments |
+| data | 44 | A text, vector or map operation |
+| floats | 77 | A floating-point expression or conversion |
+| tuples | 181 | A typed tuple field operator |
+| joins | 34 | One side of a branch or a record observation |
+| variants | 73 | A local Copy variant operation |
+| folds | 83 | A counted loop or a comparison of its result |
+
+These 1,421 rows count available inputs. The families overlap in the
+operations they use. A complete inventory says nothing about whether those
+inputs have run on a particular toolchain. Each section below gives the
+separate execution command and exclusions.
+
+Compare the scalar rows with the interpreter, using an absolute compiler path:
 
 ```sh
 "$PYTHON" -B scripts/graph_review/operation_coverage.py --compiler "$SPX" > "$TMPDIR/ops.json"
@@ -30,7 +52,7 @@ Run only trusted tools; built programs have the operator's permissions.
 | 2 | Invalid options, tools, report or trace binding |
 | 3 | Incomplete: a missing row, unreached branch, or a case without a result |
 
-## What the inventory covers
+## What the scalar inventory covers
 
 The covered encoders are [`body_terms.py`](body_terms.py) and
 [`call_terms.py`](call_terms.py): `i64`, `i32`, `u8`, `usize` and `bool`
@@ -47,8 +69,9 @@ The check fails in each of these cases:
 - A module that imports Z3, ends in `_terms` or defines a lowering class is
   listed neither as covered nor as excluded.
 
-`unsupported` in the report groups rejected combinations by reason.
-`excluded_encoders` gives a reason for each encoder outside this tool.
+Under `families.scalar.inventory`, `unsupported` groups rejected combinations
+by reason. `excluded_encoders` covers modules outside the scalar pass,
+including those exercised by other families.
 
 To add an operation, add a `Form` with boundary values. Add its key to
 `FAULTING` if it can fail. A new fast path in the encoder also needs a form

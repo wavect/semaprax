@@ -558,6 +558,72 @@ def replay(checker, report):
     )
 
 
+def all_inventories(*, runner_directory=ops.HERE):
+    """Check all registered row sets offline. Never infer execution from counts."""
+    import encoder_inventory
+    import operation_data as data
+    import operation_floats as floats
+    import operation_folds as folds
+    import operation_joins as joins
+    import operation_tuples as tuples
+    import operation_variants as variants
+
+    families = {}
+    problems = []
+    scalar = ops.check(ops.FORMS)
+    families["scalar"] = dict(
+        inventory=scalar,
+        rows=sum(len(form.cases) for form in ops.FORMS),
+    )
+    for problem in scalar["problems"]:
+        problems.append(dict(family="scalar", **problem))
+
+    runners = {
+        "data": (data, data.inventory),
+        "floats": (floats, encoder_inventory.check),
+        "folds": (folds, folds.check),
+        "joins": (joins, joins.check),
+        "tuples": (tuples, tuples.check),
+        "variants": (variants, variants.check),
+    }
+    # Keep newly added runners visible even when their modules introduce no
+    # new encoder imports. Never execute an unregistered module on discovery.
+    known = {"backends", "coverage", "inventory", *runners}
+    for path in sorted(runner_directory.glob("operation_*.py")):
+        if path.stem.removeprefix("operation_") not in known:
+            problems.append(
+                dict(family="registry", kind="unclassified", subject=path.name)
+            )
+    for family, (runner, inspect) in runners.items():
+        rows = runner.CASES
+        table = inspect(rows)
+        representatives = sorted(runner.REPRESENTATIVES)
+        families[family] = dict(
+            inventory=table, rows=len(rows), representatives=representatives
+        )
+        for problem in table.get("problems", ()):
+            if isinstance(problem, str):
+                problem = dict(kind="inventory", subject=problem)
+            problems.append(dict(family=family, **problem))
+        for kind in ("missing", "stale"):
+            for key in table.get(kind, ()):
+                problems.append(dict(family=family, kind=kind + "_row", subject=key))
+        if not representatives:
+            problems.append(
+                dict(family=family, kind="missing_representatives", subject=family)
+            )
+        for name in sorted(set(representatives) - {r.name for r in rows}):
+            problems.append(
+                dict(family=family, kind="missing_representative", subject=name)
+            )
+    return dict(
+        schema="semaprax.operation-inventory.v1",
+        status="incomplete" if problems else "complete",
+        families=families,
+        problems=problems,
+    )
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -578,7 +644,7 @@ def main(argv=None):
                 and args.replay is None,
                 "--inventory takes no other option",
             )
-            report = ops.check()
+            report = all_inventories()
         else:
             regression.require(args.compiler is not None, "--compiler is required")
             hosts = {

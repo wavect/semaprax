@@ -1750,6 +1750,10 @@ hashing, authenticated session transitions and account/session composition.
 Storage, entropy, clock and signing authority remain supplied by the embedding
 host; no source operation or generated backend authority is added. See
 [Authentication host v1](AUTHENTICATION-HOST-V1.md).
+`authentication/broker/checked` evaluates a pure credential-use request
+and binds the exact module, entry and scope. `authentication/broker/lease`
+ties a one-use approval to a particular broker and host-held sink.
+The authorizer supplies the decision. Only the sink holds the credential.
 `job_runtime` owns single-job checkpoint persistence and host-driven execution;
 `job_fixture` owns lifecycle decisions and `job_evidence` owns replay validation.
 Payload admission uses a supplied compiled schema; handler implementation and

@@ -42,6 +42,8 @@ mod report_support;
 mod retained_call;
 #[path = "interpreter_v1/runtime_faults.rs"]
 mod runtime_faults;
+#[path = "interpreter_v1/secret_broker.rs"]
+mod secret_broker;
 #[path = "interpreter_v1/step_profile.rs"]
 mod step_profile;
 #[path = "support/temp_dir.rs"]

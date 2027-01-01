@@ -1,3 +1,9 @@
+## Credential approvals
+
+- A checked application can [request one credential use](docs/AUTHENTICATION-HOST-V1.md#approve-one-credential-use)
+  from its Rust host. Approval binds the exact source revision and operation.
+  The credential stays with the host's sender (#4061).
+
 ## Model progress
 
 - [Show provisional status captions](docs/SOURCE-MODEL-OPERATION-V1.md#show-progress-while-a-proposal-is-pending)

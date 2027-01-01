@@ -21,6 +21,74 @@ Reference stores are bounded and process-local; they do not claim database
 durability, distributed transactions, HTTP middleware,
 rate limiting, or production deployment support.
 
+## Approve one credential use
+
+A checked application can ask its Rust host to perform one operation with
+a credential. In the [receipt example](../tests/interpreter_v1/secret_broker.rs)
+the application names `mail.primary` and asks to send a receipt. The host
+already has a mail sender and keeps the credential inside it. The program
+cannot read it, choose a transport or call the sender.
+
+1. The host calls `authentication::broker::Request::evaluate(source, "app.ask")`.
+   The standalone module may occupy up to 64 KiB. The checker resolves an
+   explicitly identified, pure zero-argument function and the interpreter
+   evaluates it with a 100,000-step budget. A malformed request, contract
+   failure or exhausted budget returns `Invalid` before approval.
+2. The host constructs a `Broker` with a fixed reference, consumer, operation
+   and trusted sink. It passes the request and a trusted clock tick to
+   `approve`. The host's decision must check the caller, purpose, exact
+   reviewed revision and the maximum permitted expiry. A program's
+   `consumer` label is a claim. Authenticate the caller independently.
+3. Before `perform`, evaluate the current source again under the host's
+   normal revision lock and sample a fresh clock tick. Supply that current
+   request and the opaque approval to the same broker. The sink runs only
+   on an exact match. A failed sink may already have performed the operation.
+   Retrying requires a fresh decision.
+
+The following Rust sketch uses host-supplied policy, clock and sender
+functions. The host holds the current revision stable through dispatch.
+
+```rust
+let send = |_: &Request| mailer.send_prepared_receipt().is_ok();
+let broker = Broker::new("mail.primary", "app.receipts", "mail.send", &send)?;
+let request = Request::evaluate(reviewed_source, "app.ask")?;
+let mut approval = broker.approve(&request, clock.now(), |intent| {
+    policy.permits(caller, intent) && operator.approves(intent)
+})?;
+let current = Request::evaluate(locked_source, "app.ask")?;
+broker.perform(&mut approval, &current, clock.now())?;
+```
+
+The result must be a record identified by `secret.request` with exactly
+these explicit field IDs in declaration order. The first four are strings.
+Each must start with an ASCII letter or digit and contain 1 to 96 ASCII
+letters, digits, dots, underscores or hyphens. Use public identifiers only.
+Literals in the source can appear in the graph and generated artifacts.
+
+| Field ID | Example | Meaning |
+| --- | --- | --- |
+| `secret.reference` | `mail.primary` | Host-selected credential label |
+| `secret.purpose` | `receipt` | Purpose presented to the approver |
+| `secret.consumer` | `app.receipts` | Expected caller label |
+| `secret.operation` | `mail.send` | Single permitted operation |
+| `secret.expires` | `20` | Positive i64, first invalid tick |
+
+Approval binds the exact module bytes, entry ID, scope and expiry. Even a
+comment edit requires fresh approval. A broker refuses clock rollback.
+`cancel` invalidates one unused approval. `revoke` permanently disables the
+broker, including approvals in progress. Neither can undo a dispatched
+operation. Reentry during an approval or sink call returns `Busy` before
+consuming a handle. Every other attempt with an active handle consumes it,
+including refusal on a different broker. Handles live in one process on one
+thread. They cannot be serialized or restored from replay data.
+
+An operator can audit the request revision, entry, reviewed scope, expiry
+and closed outcome. Debug output for requests, brokers and handles omits
+their contents. Host callbacks are trusted code. They must keep credentials,
+transport details and provider errors out of logs and replies. The browser
+has no broker. No implicit environment, keychain, filesystem or network
+lookup occurs.
+
 ## Signed session service
 
 `authentication::session` provides a host-owned session flow with explicit

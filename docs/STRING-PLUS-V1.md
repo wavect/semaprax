@@ -312,6 +312,17 @@ function.
 - An `f64` value of `string_format` is printed the same way:
   `string_format("mean={}", mean)` is
   `string_format("mean={}", string_from_f64(mean))`.
+- The value may be a field of a record, also of a nested one, of a call or of a
+  branch: `string_format("{} {:.2}", answer.rcond, solve(a).spread.low)`. It is
+  evaluated once, in its place, and only the field is read. In a Project
+  `semaprax fmt .` also reads the records and the results of imported functions.
+  Run `fmt` before `check` to expand these project spellings. With imported
+  type information, a precision on a known non-f64 scalar produces
+  `SPX-T204` during formatting, before writing the offending file.
+- Limits: the function returns a scalar or a record without type arguments, and
+  the file imports that record with `use type`. A field behind an imported
+  `Option`, `Result` or generic result, a method result, and a name bound inside
+  a block that is itself the value still need `let x: f64 = …;`.
 - A `char` value of `string_format` whose type the source spells is
   `string_from_char(c)`.
 - A field of a `string_format` template in a function body may have a precision
@@ -343,5 +354,6 @@ function.
   the typed binding.
 
 The owning gates are `language::string_plus`, `language::text_views`,
-`language::text_exits`, `language::printing_web::everyday` and
-`language::printing_web::text_copies`.
+`language::text_exits`, `language::printing_web::everyday`,
+`language::printing_web::float_texts`, `language::printing_web::text_copies` and
+`project::program_main`.

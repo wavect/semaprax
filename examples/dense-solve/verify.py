@@ -33,9 +33,7 @@ fn case_{index}() -> i64
     let a = vec_of<f64>({a});
     let b = vec_of<f64>({b});
     let answer = solve({n}usize, a, b, {tolerance});
-    let error: f64 = answer.backward_error;
-    let rcond: f64 = answer.rcond;
-    println(string_format("{{}} {{}} {{}}", answer.status, error, rcond));
+    println(string_format("{{}} {{}} {{}}", answer.status, answer.backward_error, answer.rcond));
     let count = vec_len<f64>(answer.x);
     let mut i = 0usize;
     while i < count {{

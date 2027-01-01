@@ -67,4 +67,5 @@ int main(void) {
     REQUIRE(spx_decl_6170702e6d61696e(&ctx, &result) == SPX_STATUS_SUCCESS);
     REQUIRE(!fixture_live && !column_live && result == 0);
     printf("%zu\n", column_peak);
+    return 0;
 }

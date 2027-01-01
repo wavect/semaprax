@@ -25,6 +25,8 @@ mod copies;
 mod effects;
 #[path = "lint/endless.rs"]
 mod endless;
+#[path = "lint/fallbacks.rs"]
+mod fallbacks;
 #[path = "lint/flow.rs"]
 mod flow;
 #[path = "lint/measure.rs"]
@@ -251,6 +253,7 @@ enum Rule {
     Repeat,
     Name,
     Kept,
+    Fallback,
 }
 
 impl Rule {
@@ -309,6 +312,9 @@ impl Rule {
                 "a text is copied where it is given away",
                 span,
             ),
+            Self::Fallback => {
+                Diagnostic::warning("SPX-LINT024", "missing data becomes an empty `Ok`", span)
+            }
             Self::Read => {
                 Diagnostic::warning("SPX-LINT002", "an underscore-prefixed local is read", span)
                     .with_help("if the value is intentional, rename the binding and its uses")
@@ -485,6 +491,7 @@ fn advise(
     arguments::collect(program, checked, functions, &mut found);
     repeats::collect(program, checked, functions, &mut found);
     names::collect(program, functions, &mut found);
+    fallbacks::collect(program, checked, &mut found);
     let keyed = found.into_iter();
     keyed
         .map(|advice| ((location(advice.span), advice.rule), advice))

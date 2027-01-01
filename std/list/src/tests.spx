@@ -1,4 +1,7 @@
 module std.list.tests;
+use type @id("std.list.expansion") from std.list as Expansion;
+use function @id("std.list.flat_map") from std.list as flat_map;
+use function @id("std.list.take_flat_map") from std.list as take_flat_map;
 use function @id("std.list.sample_table_valid") from std.list as sample_table_valid;
 use function @id("std.list.sample_knots_valid") from std.list as sample_knots_valid;
 use function @id("std.list.sample_threshold") from std.list as sample_threshold;
@@ -111,7 +114,7 @@ fn main() -> i64
     let inferred_count = accumulate(classify(range(0, 5), even), 0, count_true);
     let flag_order = accumulate<bool, i64>(classify<i64, bool>(range(0, 5), even), 3, append_flag);
     let no_flags = accumulate(classify(range(2, 2), even), 7, count_true);
-    if calibration() == 0 && stopped_correctly && bounded && selected && ordered == 246 && empty == 8 && reversed == 9 && signed == -2099 && top == 9223372036854775806 && direct_empty == 8 && direct_reversed == 9 && direct_signed == -2099 && direct_order == 3123 && direct_top == 9223372036854775806 && explicit_count == 13 && inferred_count == 3 && flag_order == 310101 && no_flags == 7 { 0 } else { 1 }
+    if group_cases() && calibration() == 0 && stopped_correctly && bounded && selected && ordered == 246 && empty == 8 && reversed == 9 && signed == -2099 && top == 9223372036854775806 && direct_empty == 8 && direct_reversed == 9 && direct_signed == -2099 && direct_order == 3123 && direct_top == 9223372036854775806 && explicit_count == 13 && inferred_count == 3 && flag_order == 310101 && no_flags == 7 { 0 } else { 1 }
 }
 
 // A downstream calibration consumer validates once and keeps both vectors.
@@ -143,4 +146,43 @@ fn calibration() -> i64
     let area = sample_integrate(xs, ys) == 15.0 && sample_integrate(one, zero) == 0.0 && sample_interpolate(one, zero, 4.0) == 0.0;
     let unchanged = vec_get<f64>(xs, 1usize) == 2.0 && vec_get<f64>(ys, 0usize) == -2.0;
     if valid && invalid && points && bins && area && unchanged && cancelled && fraction == 0.3333333333333333 { 0 } else { 2 }
+}
+
+@id("std.list.tests.group_width")
+fn group_width(value: i64, remaining: usize) -> i64
+{
+    if value == -99 { 1 / (value + 99) } else { value }
+}
+
+@id("std.list.tests.group_item")
+fn group_item(value: i64, index: usize) -> i64
+{
+    if value > 100 { i64_from_usize(index) } else { value * 10 + i64_from_usize(index) }
+}
+
+@id("std.list.tests.group_cases")
+fn group_cases() -> bool
+{
+    let groups = vec_of<i64>(0, 2, 0, 3, -99);
+    let zero = take_flat_map(groups, 0usize, group_width, group_item);
+    let within = take_flat_map(groups, 4usize, group_width, group_item);
+    let exact = take_flat_map(groups, 5usize, group_width, group_item);
+    let huge = vec_of<i64>(9223372036854775807, -99);
+    let preview = take_flat_map(huge, 2usize, group_width, group_item);
+    let denied = flat_map(huge, 2usize, group_width, group_item);
+    let bad = take_flat_map(huge, 1048577usize, group_width, group_item);
+    let short = vec_of<i64>(1, 0, 2, 0);
+    let all = flat_map(short, 3usize, group_width, group_item);
+    let early = take_flat_map(short, 4usize, group_width, group_item);
+    let exhausted = flat_map(short, 2usize, group_width, group_item);
+    let broken = vec_of<i64>(2, -17, -99);
+    let fault = take_flat_map(broken, 4usize, group_width, group_item);
+    let empty = zero.status == 1 && zero.visited == 0usize && zero.emitted == 0usize && vec_len<i64>(zero.values) == 0usize;
+    let entries = within.status == 1 && within.visited == 4usize && within.emitted == 4usize && vec_len<i64>(within.values) == 4usize && vec_get<i64>(within.values, 0usize) == 20 && vec_get<i64>(within.values, 1usize) == 21 && vec_get<i64>(within.values, 2usize) == 30 && vec_get<i64>(within.values, 3usize) == 31;
+    let last = exact.status == 1 && exact.visited == 4usize && exact.emitted == 5usize && vec_get<i64>(exact.values, 4usize) == 32;
+    let clipped = preview.status == 1 && preview.visited == 1usize && preview.emitted == 2usize && vec_get<i64>(preview.values, 1usize) == 1;
+    let refused = denied.status == 2 && denied.visited == 1usize && denied.emitted == 0usize && vec_len<i64>(denied.values) == 0usize && bad.status == 3 && bad.visited == 0usize;
+    let done = all.status == 0 && all.visited == 4usize && all.emitted == 3usize && vec_get<i64>(all.values, 2usize) == 21 && early.status == 0 && early.visited == 4usize && early.emitted == 3usize;
+    let failed = exhausted.status == 2 && exhausted.emitted == 1usize && vec_len<i64>(exhausted.values) == 0usize && fault.status == -17 && fault.visited == 2usize && fault.emitted == 2usize && vec_len<i64>(fault.values) == 0usize;
+    empty && entries && last && clipped && refused && done && failed && vec_get<i64>(groups, 4usize) == -99
 }

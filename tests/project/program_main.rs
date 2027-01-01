@@ -670,6 +670,154 @@ fn main() -> i64
     assert_eq!(stdout(&run).trim_end(), "365");
 }
 
+/// `fmt` knows the record or scalar that an imported function returns, so a
+/// template prints an `f64` of it without a typed `let` (#4078).
+#[test]
+fn imported_f64_fields_and_results_print_without_annotations() {
+    let core = r#"module shop.core;
+
+@id("shop.answer")
+record Answer {
+    @id("shop.answer.x")
+    x: Vec<f64>,
+    @id("shop.answer.error")
+    error: f64,
+    @id("shop.answer.rcond")
+    rcond: f64,
+}
+
+@id("shop.spread")
+record Spread {
+    @id("shop.spread.low")
+    low: f64,
+    @id("shop.spread.high")
+    high: f64,
+}
+
+@id("shop.pair")
+record Pair {
+    @id("shop.pair.spread")
+    spread: Spread,
+    @id("shop.pair.calls")
+    calls: i64,
+}
+
+@id("shop.solve")
+fn solve(error: f64) -> Answer
+{
+    let x = vec_of<f64>(1.0, 2.0);
+    Answer { x: x, error: error, rcond: 2.5 }
+}
+
+@id("shop.pair-of")
+fn pair_of(low: f64) -> Pair
+{
+    Pair { spread: Spread { low: low, high: 1.0 }, calls: 1 }
+}
+
+@id("shop.mean")
+fn mean(a: f64, b: f64) -> f64
+{
+    (a + b) / 2.0
+}
+"#;
+    let app = r#"module shop.app;
+use type @id("shop.answer") from shop.core as Answer;
+use type @id("shop.spread") from shop.core as Band;
+use type @id("shop.pair") from shop.core as Pair;
+use function @id("shop.solve") from shop.core as solve;
+use function @id("shop.pair-of") from shop.core as pair_of;
+use function @id("shop.mean") from shop.core as mean;
+
+permit { process.stdout.write }
+
+@id("shop.traced")
+fn traced(x: f64) -> Band
+    uses { process.stdout.write }
+{
+    println("call {}", x);
+    Band { low: x, high: 1.0 }
+}
+
+@id("shop.main")
+fn main() -> i64
+    uses { process.stdout.write }
+{
+    let answer = solve(-0.004);
+    println(string_format("{} {}", answer.error, answer.rcond));
+    println("{:.2} {:.0} {:>6.1}|{:08.2}", answer.error, answer.rcond, answer.rcond, answer.error);
+    println("{}", vec_len<f64>(answer.x));
+    println("{} {:.2}", pair_of(-0.0).spread.low, pair_of(0.125).spread.low);
+    println("{} {:.1}", traced(1.5).low, traced(-2.25).low);
+    let average = mean(1.0, 4.0);
+    println("{} {:.0} {}", average, mean(3.0, 4.0), -mean(1.0, 2.0));
+    0
+}
+"#;
+    let expected = "-0.004 2.5\n-0.00 2    2.5|-0000.00\n2\n-0.0 0.12\n\
+                    call 1.5\ncall -2.25\n1.5 -2.2\n2.5 4 -1.5\n";
+    let fixture = project("program-main-f64-fields", app, core);
+    let root = fixture.root.path();
+    for args in [&["fmt", "."][..], &["fmt", ".", "--check"], &["check"]] {
+        let done = cli(root, args);
+        assert!(done.status.success(), "{args:?}: {}", stderr(&done));
+    }
+    let text = fs::read_to_string(root.join("src/app.spx")).unwrap();
+    for call in [
+        "f64_shortest_text(answer.error)",
+        "f64_shortest_text(pair_of(-0.0).spread.low)",
+        "f64_shortest_text(average)",
+    ] {
+        assert!(text.contains(call), "{call}: {text}");
+    }
+    for args in [&["run", "."][..], &["run", ".", "--native"]] {
+        let run = cli(root, args);
+        assert!(run.status.success(), "{args:?}: {}", stderr(&run));
+        assert_eq!(stdout(&run), expected, "{args:?}");
+    }
+    let built = cli(root, &["build", "--target", "web"]);
+    assert!(built.status.success(), "{}", stderr(&built));
+    let page = r#"import { readFileSync } from "node:fs";
+import { instantiateBytes } from "./shop-web/semaprax.js";
+const { instance, output } = await instantiateBytes(readFileSync("shop-web/app.wasm"), { args: [] });
+instance.exports.semaprax_main();
+process.stdout.write(new TextDecoder().decode(output().stdout));
+"#;
+    assert_eq!(node(root, page), expected);
+
+    // A precision is for an `f64` only, and a record is no value of a template.
+    for (label, line, code) in [
+        (
+            "precision",
+            "println(\"{:.2}\", pair_of(1.0).calls);",
+            "SPX-T204",
+        ),
+        (
+            "record",
+            "println(\"{}\", pair_of(1.0).spread);",
+            "SPX-T205",
+        ),
+    ] {
+        let app = replace_exactly_once(app, "let average = mean(1.0, 4.0);", line);
+        let app = replace_exactly_once(&app, "average, mean(3.0", "0.5, mean(3.0");
+        let fixture = project(&format!("program-main-f64-{label}"), &app, core);
+        let root = fixture.root.path();
+        let formatted = cli(root, &["fmt", "."]);
+        if label == "precision" {
+            // Erroneous imported precision must be caught before a standalone
+            // reparse can infer f64 and produce an unhelpful G170.
+            assert_eq!(formatted.status.code(), Some(1), "{line}");
+            assert!(stderr(&formatted).contains(code), "{}", stderr(&formatted));
+            assert_eq!(fs::read_to_string(root.join("src/app.spx")).unwrap(), app);
+        } else {
+            assert!(formatted.status.success(), "{}", stderr(&formatted));
+            let refused = cli(root, &["check"]);
+            assert_eq!(refused.status.code(), Some(1), "{line}");
+            assert!(stderr(&refused).contains(code), "{}", stderr(&refused));
+        }
+    }
+}
+
 /// The scalar profile links this Project, and its run is the one it had.
 #[test]
 fn a_scalar_project_also_runs_natively_and_takes_no_arguments() {

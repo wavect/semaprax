@@ -44,6 +44,7 @@ underscore-prefixed local. Both are separate opt-in routes.
 | `SPX-LINT021` | A value is replaced before it is read, both branches of an `if` are equal, or an `else if` repeats an earlier condition. | Correct one of the two places. See [lost and repeated code](#code-that-is-lost-or-repeated). |
 | `SPX-LINT022` | The parser copied a text, because a name gives it away and is read again later. | Declare the parameter of the called function `borrow str`, or give the text away at its last use. See [String Plus v1](STRING-PLUS-V1.md#a-text-that-is-given-away-and-read-again). |
 | `SPX-LINT023` | A name in a pattern, or a local in capitals, is the name of a constant and only binds. | Compare in a guard, or rename it. See [names of constants](#a-name-that-looks-like-a-constant). |
+| `SPX-LINT024` | A `match` arm for `None` or `Err` returns `Ok` with an empty value, beside an arm that returns data. | Return the failure, or state why the default is meant. See [missing data](#missing-data-that-becomes-an-empty-success). |
 
 The first rule checks parser-marked [scalar expression statements](SCALAR-EXPRESSION-STATEMENTS-V1.md)
 in function bodies. It recognizes scalar literals and plain scalar variable
@@ -415,8 +416,49 @@ letters, so `let total = total();` is accepted. A field that binds its own name,
 as in `Point { limit }`, is accepted too. The compiler itself refuses these uses
 of a [constant of the same file](DECLARATION-SUGAR-V1.md#constants).
 
-The rules 015 to 021 read neither generic functions nor class methods. They
-and rule 022 propose no edit and there is no way to accept one finding.
+### Missing data that becomes an empty success
+
+`SPX-LINT024` reports an arm for `None` or `Err` that returns `Ok` with an empty
+value while another arm of the same `match` returns data. The caller then cannot
+tell missing data from a value that is really empty:
+
+```text
+match own find_name(id) { Some(name) => Ok(name), None => Ok(""), }             // reported
+match own find_name(id) { Some(name) => Ok(name), None => Err("no name"), }     // repaired
+warning[SPX-LINT024]: `None` from `find_name` at 9:15 becomes `Ok` with an empty string, so a caller cannot tell missing data from an empty value
+```
+
+`if let Some(first) = find(id) { return Ok([first]); }` with `Ok([])` behind it is
+reported too. The finding stands at the `Ok`, and the message names the read that the value
+comes from. Empty are `""`, an empty list, a new map, `bytes_zeroed(0usize)` and a
+record whose every field is empty, zero, `false` or `None`. The constructors are
+known by their checked identities, so a variant of the program with cases named
+`Ok` and `None` is not reported.
+
+Silent are `Ok(0)`, `Ok(false)` and `Ok(None)`, a record with one field that is
+not a default, an empty result outside such an arm, an arm with a guard, and a
+`match` whose other arm returns only literals.
+
+To accept an intended default, give a reason at the read, and match on the name:
+
+```text
+@audit("a user without a name is shown as blank") let name = find_name(id);
+match own name { Some(text) => Ok(text), None => Ok(""), }
+```
+
+This is the [same attribute](#accept-an-intended-output) with the same rules: it
+covers this call, `--review` and `--fix-plan` list it under `accepted`, and it
+grants nothing. Where the call also passes environment or input text to an output
+or a destination, the one reason covers both findings.
+
+**Silence is no proof.** The rule does not see a default that is chosen before
+`Ok`, such as `Ok(name.unwrap_or(""))`, a fallback from a called function, a
+`let mut` value, `string_from_str(str"")`, an empty JSON value, an arm that first
+tests a condition, or an arm that leaves with `return` in a function whose
+`Result` holds a list or a map. It proposes no edit.
+
+The rules 015 to 021 and 024 read neither generic functions nor class methods.
+The rules 015 to 022 propose no edit and there is no way to accept one finding.
 
 ## In an editor
 
@@ -426,10 +468,10 @@ type and offers the checked edits as quick fixes.
 ## Projects and files with imports
 
 `semaprax check <project> --lint` accepts a directory or its `semaprax.toml`. The
-Project must pass its ordinary check first. The rules 001 to 003, 010 to 012 and
-014 to 021 then read every source that the manifest lists, whether or not `main` reaches it.
-Project must pass its ordinary check first. The rules 001 to 003 and 010 to 018
-then read every source that the manifest lists, whether or not `main` reaches it.
+Project must pass its ordinary check first. The rules 001 to 003, 010 to 012,
+014 to 021 and 024 then read every source that the manifest lists, whether or not `main` reaches it.
+This route uses the selected project profile. An application admitted only
+by the joined program route can still receive a profile diagnostic (#4085).
 Sources of dependencies are followed but not reported. At most 64 warnings are
 shown for the whole Project, sorted by source path, each with the path of its
 source. Ordinary compiler warnings are not part of this report.
@@ -544,7 +586,7 @@ original bytes in array order. Manual rows carry a review `reason`.
 | `SPX-LINT012` | None. | `requires_decision` because only the author knows the intended promise. |
 | `SPX-LINT014` | None. | `requires_decision` because the value may be missing where it was meant to be used. |
 | `SPX-LINT019` | Remove the effects from `uses` and `permit`. | `comment_in_effects` for a comment in the list. `changes_run_result` where the permits decide whether `run` prints the value of `main` or returns it as the exit status. A refusal below, such as `candidate_verification`, where the shorter lists do not pass the check together. |
-| `SPX-LINT015` to `SPX-LINT018`, `SPX-LINT020`, `SPX-LINT021` | None. | `requires_decision` because only the author knows which value was meant. |
+| `SPX-LINT015` to `SPX-LINT018`, `SPX-LINT020`, `SPX-LINT021`, `SPX-LINT024` | None. | `requires_decision` because only the author knows which value was meant. |
 | `SPX-LINT003` | Insert one underscore before the name of the unused literal local. | `name_collision` if the new spelling occurs anywhere in the file, including comments. `reserved_name` protects generated discard names. |
 | `SPX-LINT011` | None. | `requires_move` because the copy belongs before the loop. |
 | `SPX-LINT013` | None. | `requires_decision` because only the author knows which texts are allowed. |
@@ -582,7 +624,7 @@ semaprax check example.spx --lint --review --json
 ```
 
 All four forms run the same checks over a stable standalone snapshot.
-Use the exact flag order shown. Review includes rules 001–003, 010–012 and 014–022
+Use the exact flag order shown. Review includes rules 001–003, 010–012, 014–022 and 024
 above and adds these advisory distinctions.
 
 | Code | Finding |
@@ -625,7 +667,8 @@ the subject is the name of the copied text. For rule 014 it is the unread name o
 the called function. For the rules 015 to 018 and 021 it is the kind of finding: `arm`,
 `true` or `false`, `requires` or `ensures`, `loop` or `recursion`, `replaced`,
 `branches` or `condition`. For rule 019 it lists the effects, for rule 020 it is the
-called function and for rule 022 the name. Repeated occurrences remain separate.
+called function and for rule 022 the name. For rule 024 it is the case and the
+value, such as `None as an empty string`. Repeated occurrences remain separate.
 
 Brief `semaprax.lint-review-brief.v1` retains counts, coverage and source
 digest. Its `evidence` hashes the full JSON including its final newline.

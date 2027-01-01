@@ -306,6 +306,18 @@ impl Parser {
                 ..
             } => known(then_branch).or_else(|| known(else_branch)),
             ExprKind::Match { arms, .. } => arms.iter().find_map(|arm| known(&arm.value)),
+            // `solve(a).rcond`, also of a function in another file (#4078).
+            ExprKind::Project { base, field, .. } => {
+                let record = self.printed_record(base)?;
+                self.record_field(&record, field).filter(is_scalar)
+            }
+            ExprKind::Call {
+                name,
+                type_arguments,
+                ..
+            } if type_arguments.is_empty() => {
+                self.strings.imported.result(name).and_then(scalar_word)
+            }
             _ => None,
         }
     }

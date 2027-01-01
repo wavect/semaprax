@@ -1258,6 +1258,8 @@ mod lint_copies;
 mod lint_effects;
 #[path = "cli_check_routing_v1/lint_endless.rs"]
 mod lint_endless;
+#[path = "cli_check_routing_v1/lint_fallbacks.rs"]
+mod lint_fallbacks;
 #[path = "cli_check_routing_v1/lint_flow.rs"]
 mod lint_flow;
 #[path = "cli_check_routing_v1/lint_generated.rs"]

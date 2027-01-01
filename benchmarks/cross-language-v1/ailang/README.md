@@ -2,6 +2,13 @@
 
 [Review, observations and limits](../../../docs/AILANG-REVIEW.md)
 
+[Application gaps, 1 January 2027](application-gaps.md) ranks the remaining
+verification, local agent and independent consumer work.
+
+[Bounded expansion and ordered aggregation](collections/README.md)
+compare two SEMAPRAX approaches to list prefixes and duplicate keys,
+including callback order, memory and capacity checks.
+
 The [rounding example](rounding.md) compares a real-number proof with
 the machine result when adding one to 2⁵³.
 

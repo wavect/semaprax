@@ -1,3 +1,14 @@
+## Bounded collections and application diagnostics
+
+- Expand a one-to-many [list pipeline](docs/STANDARD-LIBRARY-V1.md#expand-a-prefix-without-materializing-groups)
+  up to a requested prefix without allocating a group (#4075).
+- [Aggregate repeated keys](examples/ordered-aggregation/README.md)
+  in input order and check capacity before the first callback (#4082).
+- Format floating fields from imported functions and nested Copy records
+  in one expression (#4078, #4084).
+- Opt into [SPX-LINT024](docs/LINT-V1.md#missing-data-that-becomes-an-empty-success)
+  to find missing values disguised as empty successes (#4081).
+
 ## Search, transform and load vectors
 
 - [Effectful map and filter](examples/effectful-list/README.md) can return

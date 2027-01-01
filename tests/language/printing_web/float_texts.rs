@@ -114,6 +114,34 @@ fn every_spelling_without_decimals_prints_the_same_text() {
     );
 }
 
+/// A field of a call, of a nested record and of a branch has its declared type
+/// (#4078). The canonical text has the same graph.
+#[test]
+fn an_f64_field_of_a_result_prints_on_every_engine() {
+    let records = "@id(\"p.spread\")\nrecord Spread {\n    @id(\"p.spread.low\")\n    low: f64,\n}\n\n\
+         @id(\"p.pair\")\nrecord Pair {\n    @id(\"p.pair.spread\")\n    spread: Spread,\n}\n\n\
+         @id(\"p.pair-of\")\nfn pair_of(low: f64) -> Pair\n{\n    Pair { spread: Spread { low: low } }\n}\n\n";
+    let source = super::main_with(
+        "process.stdout.write",
+        records,
+        "    println(\"{} {:.2}\", pair_of(-0.0).spread.low, pair_of(0.125).spread.low);\n    \
+         let pair = pair_of(-2.5);\n    \
+         println(\"{} {:.0} {:08.1}\", pair.spread.low, pair.spread.low, pair_of(-0.04).spread.low);\n    0",
+    );
+    let text = canonical(&source);
+    let path = Path::new("float_texts.spx");
+    let (first, again) = (parse(&source, path).unwrap(), parse(&text, path).unwrap());
+    assert_eq!(format::canonical(&again), text);
+    let graph = semaprax::graph::to_json(&again).unwrap();
+    semaprax::graph::verify_json(&again, &graph).unwrap();
+    assert_eq!(
+        semaprax::graph::to_json(&first).unwrap(),
+        graph,
+        "the canonical text has another graph"
+    );
+    super::default_prints(&source, 0, "-0.0 0.12\n-2.5 -2 -00000.0\n");
+}
+
 /// A method alone brings the provided functions in, and `fmt` leaves them out.
 #[test]
 fn fmt_keeps_the_calls_that_print_an_f64() {

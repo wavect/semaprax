@@ -220,6 +220,15 @@ impl Parser {
             }
         }
         self.reject_duplicate_protocols(&protocols)?;
+        if let Some(span) = self.strings.invalid_precision {
+            return Err(Diagnostic::error(
+                "SPX-T204",
+                "a precision in a format field requires an f64 value",
+                span,
+            )
+            .at_path(&self.path)
+            .with_help("use `{}` for this value or pass an f64 for the requested precision"));
+        }
         if functions.is_empty() {
             return Err(self.error_here("SPX-P101", "a module must declare at least one function"));
         }

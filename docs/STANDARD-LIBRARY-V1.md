@@ -155,6 +155,38 @@ The range and consuming operations work as follows.
   The explicit type lists are `map_to<i64, bool>` and `fold_into<bool, i64>`.
   Both type positions use the [Copy scalar profile](GENERIC-ITERATOR-OPERATIONS-V1.md#checked-signatures).
 
+### Expand a prefix without materializing groups
+
+`std.list.flat_map(values, capacity, width, emit)` and
+`std.list.take_flat_map(values, count, width, emit)` borrow a `Vec<i64>`.
+Both return an `Expansion` with an owned `values` vector, a `status`, the
+number of groups `visited` and the number of items `emitted`. The counters
+include work discarded on failure. Import the [stable IDs](../std/list/src/tests.spx)
+and supply two pure functions.
+
+- `width(item: i64, remaining: usize) -> i64` returns the full group size
+  or a negative application error. It runs once per visited input.
+- `emit(item: i64, index: usize) -> i64` returns the element at a zero-based
+  index within that group. Only retained indices are requested, in order.
+
+| Status | Meaning | Output |
+| --- | --- | --- |
+| 0 | All inputs consumed before a prefix stop | Complete |
+| 1 | Requested prefix reached, including zero and exact boundaries | Prefix |
+| 2 | Next group exceeds remaining `flat_map` capacity | Empty |
+| 3 | Limit above 1,048,576 | Empty |
+| Negative | Error from `width` | Empty |
+
+A prefix stops immediately, even in the middle of a group. A full expansion
+still checks later widths at zero remaining capacity because empty groups
+can follow the last item. A non-fitting group produces no items in full
+mode. Checked failures abort the call before publication.
+
+The helper reserves at most the limit in scalar slots and uses constant
+additional scalar storage. No group owner is built. The caller retains the
+input and the unused output is dropped on failure. The bound excludes
+allocations inside user callbacks. See the [matched loop measurements](../benchmarks/cross-language-v1/ailang/collections/README.md).
+
 ## Sampled measurements
 
 Use `std.list.sample_interpolate_many(xs, ys, queries)` to calibrate a

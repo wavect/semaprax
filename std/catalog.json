@@ -9533,6 +9533,26 @@
           "requires": 0
         },
         {
+          "description": [
+            "Status 0 consumed the input, 1 reached the requested prefix, 2 exhausted",
+            "output capacity, 3 rejected a limit, negative propagated the producer code."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "record Expansion {",
+            "    status: i64,",
+            "    visited: usize,",
+            "    emitted: usize,",
+            "    values: Vec<i64>,",
+            "}"
+          ],
+          "id": "std.list.expansion",
+          "kind": "record",
+          "name": "Expansion",
+          "requires": 0
+        },
+        {
           "description": [],
           "effects": [],
           "ensures": 0,
@@ -9840,6 +9860,45 @@
           "kind": "function",
           "name": "sample_interpolate_many",
           "requires": 2
+        },
+        {
+          "description": [
+            "Width reports the full group size even when only a prefix is wanted.",
+            "No group, including an oversized one, needs a backing vector."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn expand(values: borrow Vec<i64>, limit: usize, prefix: bool, width: fn(i64, usize) -> i64, emit: fn(i64, usize) -> i64) -> Expansion"
+          ],
+          "id": "std.list.expand",
+          "kind": "function",
+          "name": "expand",
+          "requires": 0
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn flat_map(values: borrow Vec<i64>, capacity: usize, width: fn(i64, usize) -> i64, emit: fn(i64, usize) -> i64) -> Expansion"
+          ],
+          "id": "std.list.flat_map",
+          "kind": "function",
+          "name": "flat_map",
+          "requires": 0
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn take_flat_map(values: borrow Vec<i64>, count: usize, width: fn(i64, usize) -> i64, emit: fn(i64, usize) -> i64) -> Expansion"
+          ],
+          "id": "std.list.take_flat_map",
+          "kind": "function",
+          "name": "take_flat_map",
+          "requires": 0
         }
       ],
       "dependency": "std.list = \"^0.1.0\"",

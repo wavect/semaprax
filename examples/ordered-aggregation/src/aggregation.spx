@@ -1,0 +1,57 @@
+module ordered.aggregation;
+
+// Status 1 denotes invalid shape or capacity, 2 too many distinct keys.
+@id("ordered.aggregation.outcome")
+record Outcome {
+    @id("ordered.aggregation.outcome.status")
+    status: i64,
+    @id("ordered.aggregation.outcome.values")
+    values: Map<i64, i64>,
+}
+
+@id("ordered.aggregation.validate")
+fn validate(keys: borrow Vec<i64>, value_len: usize, capacity: usize) -> i64
+{
+    let n = vec_len<i64>(keys);
+    if n > 4096usize || n != value_len || capacity > 4096usize { 1 } else { let mut seen: Map<i64, i64> = map_new<i64, i64>(capacity); let mut i = 0usize; let mut valid = true; while i < n { let key = vec_get<i64>(keys, i); if !map_has<i64, i64>(seen, key) { if map_len<i64, i64>(seen) == capacity { valid = false; } else { seen = map_set<i64, i64>(seen, key, 0); } } i = i + 1usize; 0 } if valid { 0 } else { 2 } }
+}
+
+@id("ordered.aggregation.build")
+fn build(keys: borrow Vec<i64>, values: borrow Vec<i64>, capacity: usize, combine: fn(i64, i64) -> i64) -> Outcome
+{
+    let status = validate(keys, vec_len<i64>(values), capacity);
+    let mut out: Map<i64, i64> = map_new<i64, i64>(if status == 0 { capacity } else { 0usize });
+    if status == 0 { let mut i = 0usize; while i < vec_len<i64>(keys) { let key = vec_get<i64>(keys, i); let value = vec_get<i64>(values, i); let next = if map_has<i64, i64>(out, key) { combine(map_get_or<i64, i64>(out, key, 0), value) } else { value }; out = map_set<i64, i64>(out, key, next); i = i + 1usize; 0 } }
+    Outcome { status: status, values: out }
+}
+
+@id("ordered.aggregation.transform")
+fn transform(input: borrow Map<i64, i64>, callback: fn(i64, i64) -> i64) -> Outcome
+{
+    let n = map_len<i64, i64>(input);
+    let mut out: Map<i64, i64> = map_new<i64, i64>(n);
+    let mut i = 0usize;
+    while i < n {
+        let key = map_key_at<i64, i64>(input, i);
+        out = map_set<i64, i64>(out, key, callback(key, map_value_at<i64, i64>(input, i)));
+        i = i + 1usize;
+        0
+    }
+    Outcome { status: 0, values: out }
+}
+
+@id("ordered.aggregation.filter")
+fn filter(input: borrow Map<i64, i64>, predicate: fn(i64, i64) -> bool) -> Outcome
+{
+    let n = map_len<i64, i64>(input);
+    let mut out: Map<i64, i64> = map_new<i64, i64>(n);
+    let mut i = 0usize;
+    while i < n {
+        let key = map_key_at<i64, i64>(input, i);
+        let value = map_value_at<i64, i64>(input, i);
+        if predicate(key, value) { out = map_set<i64, i64>(out, key, value); }
+        i = i + 1usize;
+        0
+    }
+    Outcome { status: 0, values: out }
+}

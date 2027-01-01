@@ -177,6 +177,7 @@ the manifest's `web_exports` already selects the surface.
 | `examples/first-match` | Search with a predicate and check the returned position | `semaprax run examples/first-match` → `1140` | [First match](first-match/README.md) |
 | `examples/effectful-list` | Map and filter with separately authorized callbacks | `semaprax test examples/effectful-list` | [Effectful map and filter](effectful-list/README.md) |
 | `examples/json-column` | Read a numeric column directly from JSON | `semaprax run examples/json-column` → `0` | [Numeric columns](json-column/README.md) |
+| `examples/ordered-aggregation` | Combine duplicate keys, transform and filter in key order | `semaprax run examples/ordered-aggregation` → `0` | [Ordered aggregation](ordered-aggregation/README.md) |
 | `examples/indexed-updates` | Combine updates to the same destination in order | `semaprax run examples/indexed-updates` → `0` | [Indexed updates](indexed-updates/README.md) |
 | `examples/dense-solve` | Solve a small linear system with a residual check | `semaprax run examples/dense-solve` → `1005167` | [Dense solve](dense-solve/README.md) |
 | `examples/cash-flows` | Discount a series and bracket a rate with an iteration limit | `semaprax run examples/cash-flows` → `0` | [Cash flows](cash-flows/README.md) |

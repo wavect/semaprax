@@ -5458,6 +5458,20 @@ record FoldStopResult {
 }
 ```
 
+### `std.list.expansion`
+
+Status 0 consumed the input, 1 reached the requested prefix, 2 exhausted
+output capacity, 3 rejected a limit, negative propagated the producer code.
+
+```semaprax
+record Expansion {
+    status: i64,
+    visited: usize,
+    emitted: usize,
+    values: Vec<i64>,
+}
+```
+
 ### `std.list.map`
 
 ```semaprax
@@ -5625,6 +5639,27 @@ borrowed columns cannot change before the final query has finished.
 fn sample_interpolate_many(xs: borrow Vec<f64>, ys: borrow Vec<f64>, queries: borrow Vec<f64>) -> Vec<f64>
     requires sample_table_valid(xs, ys)
     requires vec_len<f64>(queries) <= 1048576usize
+```
+
+### `std.list.expand`
+
+Width reports the full group size even when only a prefix is wanted.
+No group, including an oversized one, needs a backing vector.
+
+```semaprax
+fn expand(values: borrow Vec<i64>, limit: usize, prefix: bool, width: fn(i64, usize) -> i64, emit: fn(i64, usize) -> i64) -> Expansion
+```
+
+### `std.list.flat_map`
+
+```semaprax
+fn flat_map(values: borrow Vec<i64>, capacity: usize, width: fn(i64, usize) -> i64, emit: fn(i64, usize) -> i64) -> Expansion
+```
+
+### `std.list.take_flat_map`
+
+```semaprax
+fn take_flat_map(values: borrow Vec<i64>, count: usize, width: fn(i64, usize) -> i64, emit: fn(i64, usize) -> i64) -> Expansion
 ```
 
 ## `std.log`

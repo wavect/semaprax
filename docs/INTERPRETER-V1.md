@@ -368,6 +368,12 @@ fields can also project a field when the record owns text. This includes
 `(2, "a").1`. The interpreter evaluates every initializer in order, moves the
 selected value out of the fresh record and drops its siblings.
 
+A field of a temporary Copy record can itself be a bounded Copy record.
+For example, `pair_of(x).spread.low` evaluates the call once and reads
+the two fields in order. The outer record must pass the bounded construction
+check, be Copy and require no cleanup. Each projection checks the actual
+field identity and its declared type. The temporary class rule stays flat.
+
 Other temporary reads, including function and method results such as
 `f(p).x`, require a flat Copy record or class, with or without `@id`.
 The interpreter checks no generic parameters or arguments, one through eight direct scalar fields, and

@@ -8,6 +8,20 @@ record FoldStopResult {
     stopped: bool,
 }
 
+// Status 0 consumed the input, 1 reached the requested prefix, 2 exhausted
+// output capacity, 3 rejected a limit, negative propagated the producer code.
+@id("std.list.expansion")
+record Expansion {
+    @id("std.list.expansion.status")
+    status: i64,
+    @id("std.list.expansion.visited")
+    visited: usize,
+    @id("std.list.expansion.emitted")
+    emitted: usize,
+    @id("std.list.expansion.values")
+    values: Vec<i64>,
+}
+
 @id("std.list.map")
 fn map<T>(values: own Vec<T>, callback: fn(T) -> T) -> Vec<T>
 {
@@ -338,4 +352,38 @@ fn sample_interpolate_many(xs: borrow Vec<f64>, ys: borrow Vec<f64>, queries: bo
         i < n
     }
     output
+}
+
+// Width reports the full group size even when only a prefix is wanted.
+// No group, including an oversized one, needs a backing vector.
+@id("std.list.expand")
+fn expand(values: borrow Vec<i64>, limit: usize, prefix: bool, width: fn(i64, usize) -> i64, emit: fn(i64, usize) -> i64) -> Expansion
+{
+    let valid = limit <= 1048576usize;
+    let mut output = vec_with_capacity<i64>(if valid { limit } else { 0usize });
+    let mut i = 0usize;
+    let mut used = 0usize;
+    let mut status = if !valid { 3 } else { if prefix && limit == 0usize { 1 } else { 0 } };
+    while status == 0 && i < vec_len<i64>(values) {
+        let item = vec_get<i64>(values, i);
+        i = i + 1usize;
+        let remaining = limit - used;
+        let size = width(item, remaining);
+        let room = i64_from_usize(remaining);
+        if size < 0 { status = size; } else { if size > room && !prefix { status = 2; } else { let count = if size >= room { remaining } else { usize_from_i64(size) }; let mut j = 0usize; while j < count { let next = emit(item, j); output = vec_push<i64>(output, next); j = j + 1usize; 0 } used = used + count; if prefix && used == limit { status = 1; } } }
+        0
+    }
+    if status == 0 || status == 1 { Expansion { status: status, visited: i, emitted: used, values: output } } else { Expansion { status: status, visited: i, emitted: used, values: vec_with_capacity<i64>(0usize) } }
+}
+
+@id("std.list.flat_map")
+fn flat_map(values: borrow Vec<i64>, capacity: usize, width: fn(i64, usize) -> i64, emit: fn(i64, usize) -> i64) -> Expansion
+{
+    expand(values, capacity, false, width, emit)
+}
+
+@id("std.list.take_flat_map")
+fn take_flat_map(values: borrow Vec<i64>, count: usize, width: fn(i64, usize) -> i64, emit: fn(i64, usize) -> i64) -> Expansion
+{
+    expand(values, count, true, width, emit)
 }

@@ -1,0 +1,8 @@
+schema = "semaprax.project.v8"
+name = "event-dashboard"
+version = "0.1.0"
+profile = "owned-data-api.v1"
+entry = "event_dashboard.app"
+sources = ["src/dashboard.spx", "src/tests.spx"]
+web_exports = ["dashboard.accept", "dashboard.cursor", "dashboard.score", "dashboard.select", "dashboard.stop"]
+tests = ["event_dashboard.tests"]

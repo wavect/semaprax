@@ -39,6 +39,10 @@ ticket 2 and then finish ticket 1. The old reply must leave ticket 2 waiting.
   complete** on the Android emulator or iOS Simulator. Physical device
   installation and distribution signing are separate steps.
 
+- **Event dashboard.** [Select a terminal, child and TCP stream](event-dashboard/README.md)
+  in `examples/event-dashboard` with a checked rotating scheduler.
+- **Request tracing.** [Trace a browser order](checked-trace/README.md)
+  through a loopback service in `examples/checked-trace`.
 - **Browser agent.** [Run two checked turns](browser-agent/README.md)
   from `examples/browser-agent` with an explicit browser host grant.
 - **Large downloads.** [Fold arbitrary HTTPS bytes](https-fold/README.md)

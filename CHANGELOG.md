@@ -1,3 +1,10 @@
+## Concurrent streams and application traces
+
+- [Wait for a key while a child and socket are active](examples/event-dashboard/README.md)
+  with checked scheduling and a Node stream host (#4034).
+- [Trace an order from Chromium to Node](examples/checked-trace/README.md)
+  with checked emission, bounded buffering and explicit grants (#4057).
+
 ## Browser agents and streaming responses
 
 - [Build a browser agent](examples/browser-agent/README.md) with checked

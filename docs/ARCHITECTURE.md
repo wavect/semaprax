@@ -3233,7 +3233,9 @@ The compiler and legacy single-source CLI share the private
 `src/native_scratch.rs` helper for exclusive temporary-directory creation,
 retained file identity, and explicit fixed-inventory cleanup. Failed or uncertain
 work retains its scratch; this does not add a deleting destructor, process
-sandbox, or the SDK builder's separate held-tool authority. See
+sandbox, or the SDK builder's separate held-tool authority. Its Unix
+`ownership` child lets the command deadline supervisor reclaim authenticated,
+unchanged scratch after it cancels a worker. See
 [Native compiler scratch v1](NATIVE-SCRATCH-V1.md).
 Private callable and resource lanes are narrower host-integration evidence;
 they do not establish a stable general native ABI.

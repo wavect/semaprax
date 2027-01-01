@@ -309,6 +309,7 @@ fn verify_with_table<'p>(
     check_class_parents(program, &types, &mut class_parents, &mut diagnostics);
     check_class_cycles(program, &class_parents, &mut diagnostics);
     check_class_overrides(program, &types, &class_parents, &mut diagnostics);
+    types.check_derived_equality(program, &mut diagnostics);
 
     let function_value_targets =
         crate::source_verify::function_value_inventory::function_value_targets_in(

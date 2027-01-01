@@ -75,6 +75,65 @@ SDK builder and doctor lifecycle contracts are unchanged. No sandbox, secure
 erasure, crash recovery, checked handle-close settlement, or hostile descendant
 isolation is claimed.
 
+## Supervised ownership and cancellation
+
+Status: implemented on Unix for `run --policy --native --deadline-ms`. Its
+regressions have not yet run on a hosted gate, so the hosted evidence above does
+not cover this section.
+
+A cancelled worker cannot clean up after itself. The supervisor therefore
+creates a private root with one ledger file and retains both identities. It gives
+the worker a random 256-bit key for that run. The first ledger row holds the
+supervisor's process ID. `native_scratch.rs` appends a row when it creates a
+directory, when it finishes writing a source file and when it seals an
+executable. A file row holds the device, inode, length and SHA-256 digest. Each
+row carries an HMAC-SHA256 tag over all earlier rows and itself. The ledger holds
+at most 8 rows after the first and 4096 bytes, and a recorded file may be at most
+32 MiB. Failure to record never changes the worker's result.
+
+A process records only if the key authenticates the ledger and the first row
+names its own parent. An ordinary invocation therefore ignores a key that is set
+in the shell or inherited from a worker, and leaves any ledger in TMPDIR alone.
+
+The supervisor reclaims recorded scratch only after it cancels the worker, reaps
+it, sees both pipes closed and finds no remaining process-group member. It
+accepts the whole ledger or none of it, then repeats the identity, link-count,
+inventory and digest checks for each directory. One refused directory does not
+prevent removal of another. The root and its ledger are removed last, and only if
+nothing else remains.
+
+Shutdown and cleanup share one 250 ms allowance. Cleanup compares a file's
+identity and length before it reads any content, and checks the allowance before
+each 16 KiB read, each artifact and each removal. When the allowance runs out, it
+deletes nothing more. A single blocked filesystem call can still exceed it. The
+worker computes its own digests inside the command deadline, where the group kill
+can stop them.
+
+These cases are retained and reported without a path:
+
+- anything not yet verified and removed when the allowance ends, including a
+  large executable on a slow disk, and any file over 32 MiB
+- an executable that the compiler had started but the worker had not sealed
+- temporary files that the compiler itself places in TMPDIR
+- a changed file or directory, or a directory with an extra file
+- scratch created just before the worker could record it
+- every artifact when the ledger is altered or a group member remains, which
+  includes an unreaped zombie in a container without an init process
+
+A worker that finishes by itself, including after a failed compilation, keeps
+the ordinary rules above. Its failed scratch is still retained for inspection.
+
+The trust boundary is the process group. The compiler, the program and all their
+descendants are trusted to stay in the worker's group. An absent group shows only
+that no member remains. A descendant that starts its own session or group is not
+detected, stopped or contained, and it could still write to scratch during
+cleanup. Do not use this route to confine untrusted tools.
+
+The key separates invocations and keeps the compiler and program from adding
+rows. It is no protection against a process of the same user that reads the
+worker's environment or races the final pathname checks. There is no recovery
+if the supervisor itself is killed.
+
 ## Required evidence
 
 The private helper regressions must cover occupied file/directory candidates,
@@ -103,5 +162,13 @@ cargo test --locked -p semaprax --bin semaprax native_scratch
 cargo test --locked -p semaprax-toolchain --bin semaprax-full native_scratch
 ```
 
-These implemented regression tests have hosted-green v0.4.0 evidence. Formatting and adversarial static review
+The supervised ownership rules have unit regressions under `native_scratch` and
+CLI regressions in the `useful_data` harness:
+
+```sh
+cargo test --locked -p semaprax --bin semaprax native_scratch::ownership
+cargo test --locked -p semaprax --test useful_data command_policy_scratch
+```
+
+Apart from supervised ownership, these implemented regression tests have hosted-green v0.4.0 evidence. Formatting and adversarial static review
 do not prove host execution, release readiness, or completion-matrix promotion.

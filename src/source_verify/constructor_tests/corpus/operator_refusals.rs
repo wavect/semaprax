@@ -66,14 +66,14 @@ const CASES: &[Case] = &[
         source: "module t; @id(\"t.shape\") variant Shape { @id(\"t.shape.dot\") Dot, @id(\"t.shape.empty\") Empty, @id(\"t.shape.square\") Square { @id(\"t.shape.square.side\") side: i64, }, } fn main(left: Shape, right: Shape) -> bool { left == right }",
         original: Type::Bool,
         diagnostics: &[
-            ("SPX-T207", "equality on variant `Shape` requires a non-generic variant whose cases all carry no payload", 212, 225, Some("test the case with `match` instead, e.g. `match value { Shape::Dot {} => true, _ => false, }`")),
+            ("SPX-T207", "equality on variant `Shape` requires a non-generic variant whose cases all carry no payload or that derives `Eq`", 212, 225, Some("test the case with `match` instead, e.g. `match value { Shape::Dot {} => true, _ => false, }`; or declare `variant Shape : Eq` if its payloads are Copy")),
         ],
     },
     Case {
         source: "module t; @id(\"t.shape\") variant Shape { @id(\"t.shape.dot\") Dot, @id(\"t.shape.empty\") Empty, @id(\"t.shape.square\") Square { @id(\"t.shape.square.side\") side: i64, }, } fn main(left: Shape) -> bool { left != Shape::Dot {} }",
         original: Type::Bool,
         diagnostics: &[
-            ("SPX-T207", "equality on variant `Shape` requires a non-generic variant whose cases all carry no payload", 198, 219, Some("test the case with `match` instead, e.g. `match value { Shape::Dot {} => true, _ => false, }`")),
+            ("SPX-T207", "equality on variant `Shape` requires a non-generic variant whose cases all carry no payload or that derives `Eq`", 198, 219, Some("test the case with `match` instead, e.g. `match value { Shape::Dot {} => true, _ => false, }`; or declare `variant Shape : Eq` if its payloads are Copy")),
         ],
     },
     Case {

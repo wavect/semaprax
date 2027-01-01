@@ -132,7 +132,9 @@ impl<'v, 'p> Resolver<'v, 'p> {
             if matches!(&first.ty, crate::ast::Type::Named { name, .. } if name == "Option")
                 && super::generic_result::option_slot(
                     &self.resolve_function_type_ref(function, &first.ty, first.span)?,
-                    &self.declarations.held_identity(&function.payload().stable_id),
+                    &self
+                        .declarations
+                        .held_identity(&function.payload().stable_id),
                     function.payload().type_parameters.len(),
                 )
             {
@@ -141,7 +143,9 @@ impl<'v, 'p> Resolver<'v, 'p> {
         }
         if super::generic_result::option_slot(
             &result_type,
-            &self.declarations.held_identity(&function.payload().stable_id),
+            &self
+                .declarations
+                .held_identity(&function.payload().stable_id),
             function.payload().type_parameters.len(),
         ) {
             return Ok(super::generic_variant::arguments(arguments));
@@ -384,6 +388,7 @@ impl<'v, 'p> Resolver<'v, 'p> {
                     id,
                     name: declaration.name.clone(),
                     kind,
+                    derives_equality: declaration.derives_equality(),
                     span: declaration.span,
                 })
             })

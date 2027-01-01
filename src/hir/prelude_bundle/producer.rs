@@ -110,6 +110,7 @@ fn nominal<P: Payer>(
         name: paid::string(schema.name, payer)?,
         type_parameters: parameters,
         kind: ResolvedTypeDeclarationKind::Variant { cases },
+        derives_equality: false,
         span: Span::default(),
     })
 }

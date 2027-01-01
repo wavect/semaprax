@@ -256,7 +256,9 @@ before the later negative-number guard. See
 [Refutable match v1](REFUTABLE-MATCH-V1.md).
 
 A variant whose cases carry no payload also compares with `==` and `!=`, and
-`|` joins several of its cases in one arm.
+`|` joins several of its cases in one arm. A Copy record or a variant with
+payloads compares after it opts in with `: Eq`; see
+[Derived equality](RECORD-INVARIANTS-V1.md#derived-equality-on-copy-records-and-payload-variants).
 
 From [examples/record_rules.spx](../examples/record_rules.spx):
 

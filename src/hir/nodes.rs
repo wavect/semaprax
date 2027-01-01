@@ -631,6 +631,9 @@ pub struct ResolvedTypeDeclaration {
     pub name: String,
     pub type_parameters: super::NominalPayload<ResolvedTypeParameterDeclaration>,
     pub kind: ResolvedTypeDeclarationKind,
+    /// Whether the record or variant opts in to `==` and `!=` with `: Eq`.
+    /// `validate` requires the declaration index to agree.
+    pub derives_equality: bool,
     pub span: Span,
 }
 

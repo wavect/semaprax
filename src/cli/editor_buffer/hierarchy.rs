@@ -70,7 +70,9 @@ fn classes<'a>(program: &'a Program, nodes: &mut Nodes<'_>) -> Option<Vec<(&'a s
     }
     let mut edges = Vec::new();
     for ty in &program.types {
-        let Some(base) = &ty.extends else { continue };
+        let Some(base) = ty.class_parent() else {
+            continue;
+        };
         let Type::Named { name, arguments } = base else {
             return None;
         };

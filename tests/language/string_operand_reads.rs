@@ -530,6 +530,12 @@ fn main() -> i64 {
             .unwrap();
     assert!(!resource.contains("find_interval"));
     assert!(resource.contains("spx_string_find_v1(spx_ctx,"));
+    let network = command.replace("fs.read", "network.http");
+    let ast = parse(&network, Path::new("network.spx")).unwrap();
+    let error =
+        semaprax::codegen::emit_hir_c_with_source_resource_command(&hir::resolve(&ast).unwrap())
+            .unwrap_err();
+    assert_eq!(error.code, "SPX-T273");
     if !command_available("clang") {
         return;
     }

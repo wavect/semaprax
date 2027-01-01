@@ -213,6 +213,16 @@ now share one direct verification. The expected count falls from two
 to one, excluding the resolver's own checks. The test-only counter and
 mid-command replacement test were not run in this measurement.
 
+A separate local profiling run counted two direct subject replays for the
+scalar refusal followed by separate joined loading, one for a joined lock
+with the handoff and one for the instance query. Replacing the subject
+during the callback returned `SPX-J102` when reading and `SPX-J103` on
+the publication route. The existing lock stayed byte-identical.
+
+```sh
+cargo test --locked -p semaprax --features unstable-workflow-profiling --test project -- generic_callback_joined_handoff_replays_once generic_callback_program_lock_replays_and_detects_drift --test-threads=1
+```
+
 ## Grouped imports
 
 The [grouped application](grouped.spx) names each stable ID and alias under

@@ -159,7 +159,7 @@ impl Emitter<'_> {
                 } else if self.program.is_payload_free_variant(value_type(&left)) {
                     self.emit_case_equality(op, &left, &right, destination)?;
                 } else if is_aggregate(self.program, value_type(&left))? {
-                    return Err(error("record equality is outside executable records v1"));
+                    self.emit_structural_equality(op, &left, &right, destination)?;
                 } else {
                     require_type(value_type(&left), value_type(&right), "equality operands")?;
                     self.get_scalar(&left);

@@ -350,6 +350,9 @@ pub(crate) fn write_canonical_commented(
             TypeDeclarationKind::Record { fields } => {
                 write!(output, "record {}", declaration.name).unwrap();
                 write_type_parameters(output, &declaration.type_parameters);
+                if declaration.derives_equality() {
+                    write!(output, " : Eq").unwrap();
+                }
                 writeln!(output, " {{").unwrap();
                 for field in fields {
                     placement.leading(output, field.span.start, 1);
@@ -374,6 +377,9 @@ pub(crate) fn write_canonical_commented(
             TypeDeclarationKind::Variant { cases } => {
                 write!(output, "variant {}", declaration.name).unwrap();
                 write_type_parameters(output, &declaration.type_parameters);
+                if declaration.derives_equality() {
+                    write!(output, " : Eq").unwrap();
+                }
                 writeln!(output, " {{").unwrap();
                 for case in cases {
                     placement.leading(output, case.span.start, 1);

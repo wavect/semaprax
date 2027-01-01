@@ -332,10 +332,10 @@ fn mixed_string_ordering_reports_only_the_type_mismatch_diagnostic() {
 fn aggregate_equality_in_ensures_is_rejected_with_clause_location() {
     let source = r#"module habit.aggregate_contract;
 @id("habit.option")
-fn option() -> Option<i64>
-    ensures result != Option<i64>::Some { value: -1 }
+fn option() -> Option<bool>
+    ensures result != Option<bool>::Some { value: true }
 {
-    Option<i64>::None {}
+    Option<bool>::None {}
 }
 @id("app.main") fn main() -> i64 { 0 }
 "#;

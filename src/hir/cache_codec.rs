@@ -195,6 +195,7 @@ impl Codec for DeclarationIndex {
             self.native_rust_imports_by_name.encode(encoder)?;
             self.type_facts_by_id.encode(encoder)?;
             self.class_parents.encode(encoder)?;
+            self.derived_equality.encode(encoder)?;
             self.byte_slice_roots.encode(encoder)?;
             Ok(())
         })
@@ -216,6 +217,7 @@ impl Codec for DeclarationIndex {
                 native_rust_imports_by_name: Codec::decode(decoder)?,
                 type_facts_by_id: Codec::decode(decoder)?,
                 class_parents: Codec::decode(decoder)?,
+                derived_equality: Codec::decode(decoder)?,
                 byte_slice_roots: Codec::decode(decoder)?,
             })
         })
@@ -251,6 +253,7 @@ codec_struct!(ResolvedTypeDeclaration {
     name,
     type_parameters,
     kind,
+    derives_equality,
     span
 });
 codec_struct!(ResolvedTypeParameterDeclaration { name, index, span });

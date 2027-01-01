@@ -213,4 +213,75 @@ fn other<T>(values: own Vec<T>, callback: fn(T) -> T) -> Vec<T>
     )
     .unwrap_err();
     assert!(errors.iter().any(|e| e.code == "SPX-J102"), "{errors:?}");
+    fs::write(root.join("src/tests.spx"), &tests).unwrap();
+
+    let subject = root.join("vendor/pipeline.json");
+    let original = fs::read(&subject).unwrap();
+    for (write, code) in [(false, "SPX-J102"), (true, "SPX-J103")] {
+        let errors = semaprax::project::with_program_lock(
+            &fixture.manifest(),
+            write,
+            |_| panic!("the scalar linker refuses this project"),
+            |_, _, _, _| {
+                let staged = root.join("vendor/replacement.json");
+                fs::write(&staged, &changed_version).unwrap();
+                fs::rename(staged, &subject).unwrap();
+                Ok(())
+            },
+        )
+        .unwrap_err();
+        assert!(errors.iter().any(|e| e.code == code), "{errors:?}");
+        assert_eq!(fs::read(root.join("semaprax.lock")).unwrap(), lock);
+        fs::write(&subject, &original).unwrap();
+    }
+}
+
+#[cfg(feature = "unstable-workflow-profiling")]
+#[test]
+fn generic_callback_joined_handoff_replays_once() {
+    let source =
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("benchmarks/cross-language-v1/ailang/pipeline");
+    let read = |name: &str| fs::read_to_string(source.join(name)).unwrap();
+    let provider = read("provider.spx");
+    let manifest = read("semaprax.toml");
+    let app = read("src/app.spx");
+    let tests = read("src/tests.spx");
+    let fixture = crate::dependency_fixture::project(
+        "generic-callback-replay-count",
+        "acme.pipeline",
+        "vendor/pipeline.json",
+        &provider,
+        &manifest,
+        &[("src/app.spx", &app), ("src/tests.spx", &tests)],
+    );
+    let manifest = fixture.manifest();
+    let count = semaprax::package_lock_v3::subject_replay_count;
+    let before = count();
+    let errors =
+        semaprax::project::with_authenticated_project(&manifest, |snapshot| snapshot.check())
+            .expect_err("scalar profile must refuse the callback project");
+    assert!(ProjectProgram::may_follow(&errors), "{errors:?}");
+    ProjectProgram::after_refusal(&manifest, errors).unwrap();
+    assert_eq!(count() - before, 2);
+
+    let before = count();
+    let lock = semaprax::project::with_program_lock(
+        &manifest,
+        false,
+        |_| panic!("scalar profile must refuse the callback project"),
+        |_, _, lock, _| Ok(lock.to_owned()),
+    )
+    .unwrap();
+    assert_eq!(count() - before, 1);
+    let lock: serde_json::Value = serde_json::from_str(&lock).unwrap();
+    let options = semaprax::project::ImageFacetOptions::new(1, 1024 * 1024).unwrap();
+    let before = count();
+    let page =
+        semaprax::project::joined_instances(&manifest, "gc.map", None, None, options, |_| {
+            panic!("scalar profile must refuse the callback project")
+        })
+        .unwrap();
+    assert_eq!(count() - before, 1);
+    let page: serde_json::Value = serde_json::from_str(&page).unwrap();
+    assert_eq!(page["lock_digest"], lock["digest"]);
 }

@@ -395,6 +395,7 @@ fn workspace_compiler_prelude_selected(
                 kind,
                 id: id.clone(),
                 name: declaration.name.clone(),
+                derives_equality: declaration.derives_equality(),
                 span: declaration.span,
             })
         })

@@ -194,7 +194,7 @@ fn a_body_that_cannot_own_a_text_is_refused_at_the_place() {
         let help = refused[0].help.as_deref().unwrap();
         assert!(help.contains("a call uses `twice<string>`"), "{help}");
     }
-    // Records have no `==`.
+    // A record without `: Eq` has no `==`.
     let refused = errors(
         "@id(\"p\") record P { @id(\"p.x\") x: i64, }\n@id(\"eq\") fn eq<T>(x: T, y: T) -> bool { x == y }",
         "if eq<P>(P { x: 1 }, P { x: 1 }) { 1 } else { 0 }",

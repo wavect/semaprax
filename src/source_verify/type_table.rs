@@ -9,6 +9,7 @@ use crate::ast::{
 };
 use std::collections::{HashMap, HashSet};
 
+mod derived_equality;
 mod native_containers;
 mod nested_generic_function;
 
@@ -219,8 +220,8 @@ impl<'a> TypeTable<'a> {
         }
     }
 
-    /// A non-generic variant whose every case is payload-free: the only
-    /// variant shape admitted by `==` and `!=`.
+    /// A non-generic variant whose every case is payload-free: `==` and `!=`
+    /// admit it without `: Eq`.
     pub(super) fn payload_free_variant(&self, ty: &Type) -> bool {
         let Type::Named { name, arguments } = ty else {
             return false;

@@ -160,6 +160,8 @@ fn write_and_compile_c_with_runner_and_libraries(
         )
     })?;
     let mut compiler = Command::new("clang");
+    // A tool must not be able to extend the supervisor's scratch inventory.
+    compiler.env_remove(native_scratch::INVENTORY_KEY);
     compiler.args([
         "-std=c11",
         "-O2",

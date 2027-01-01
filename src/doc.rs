@@ -499,6 +499,9 @@ fn type_entry(declaration: &TypeDeclaration, placement: &Placement) -> Entry {
         TypeDeclarationKind::Record { fields } => {
             write!(signature, "record {}", declaration.name).unwrap();
             write_type_parameters(&mut signature, &declaration.type_parameters);
+            if declaration.derives_equality() {
+                signature.push_str(" : Eq");
+            }
             signature.push_str(" {\n");
             field_members(fields, "field", &mut signature, "    ", &mut members);
             signature.push_str("}\n");
@@ -515,6 +518,9 @@ fn type_entry(declaration: &TypeDeclaration, placement: &Placement) -> Entry {
         TypeDeclarationKind::Variant { cases } => {
             write!(signature, "variant {}", declaration.name).unwrap();
             write_type_parameters(&mut signature, &declaration.type_parameters);
+            if declaration.derives_equality() {
+                signature.push_str(" : Eq");
+            }
             signature.push_str(" {\n");
             for case in cases {
                 if case.explicit_id {

@@ -47,6 +47,7 @@ mod owned_text_record_loans;
 mod process;
 mod retained_authority;
 pub(crate) use retained_authority::RetainedAuthority;
+mod derived_equality;
 mod laws;
 mod protocol_bounds;
 mod session_protocol_decl;
@@ -178,6 +179,7 @@ fn attach_source(
         .map(|graph| audited_calls::attach(program, graph))
         .map(|graph| test_inputs::attach(program, graph))
         .map(|graph| laws::attach(program, graph))
+        .map(|graph| derived_equality::attach(program, graph))
         .map(|graph| protocol_bounds::attach(program, graph))
         .map_err(|diagnostic| vec![diagnostic])
 }
@@ -4096,9 +4098,7 @@ fn render_graph_json(
                         "null".to_owned(),
                     )
                 };
-                // Class Inheritance v1: the declared parent is an additive
-                // graph fact; parentless classes omit the key entirely so
-                // pre-inheritance projections stay byte-identical.
+                // Additive Class Inheritance v1 fact; a parentless class has no key.
                 let extends = program
                     .declarations
                     .class_parent(&declaration.id)

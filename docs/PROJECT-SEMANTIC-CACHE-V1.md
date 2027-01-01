@@ -390,3 +390,9 @@ successor selects `semaprax.project-checked-module-hir.v11`: it retains the
 Explicit/Traversal form of each scoped field read and independently replays it
 against canonical source. v10 payloads are not decoded under v11; frontend AST
 wire is unchanged. Actual owning cache qualification remains pending.
+
+`semaprax.project-checked-module-hir.v13` retains the `: Eq` opt-in of each
+record and variant, in the resolved type and in the declaration index
+([derived equality](RECORD-INVARIANTS-V1.md#derived-equality-on-copy-records-and-payload-variants)).
+Earlier payloads are not decoded under v13; their modules are checked from
+source again.

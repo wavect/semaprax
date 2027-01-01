@@ -1,3 +1,16 @@
+## Compare Copy values and check command boundaries
+
+- Declare [structural equality](docs/RECORD-INVARIANTS-V1.md#derived-equality-on-copy-records-and-payload-variants)
+  on Copy records and payload variants with `: Eq`. The checked module cache
+  now retains the opt-in. Earlier entries require a fresh source check (#3977).
+- Count subject replays with the optional workflow profiling feature and test
+  replacement of a held dependency during lock rendering (#3882).
+- Track [native scratch](docs/NATIVE-SCRATCH-V1.md) during a supervised
+  command. On cancellation the supervisor verifies identities and content
+  before removing recorded files within the shutdown allowance (#3960).
+- Expose the checked resource-output C emitter and exercise its String search
+  policy through the language integration harness (#4001).
+
 ## Read documents, follow live changes and verify mixed tuples
 
 - Inspect [ZIP entries](std/zip/README.md) and traverse

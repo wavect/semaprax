@@ -436,10 +436,10 @@ The deadline grants no additional authority.
 
 The Unix CLI starts one fresh copy of the trusted executable in a new
 process group. The worker receives only PATH and TMPDIR from the
-environment. It reads the policy and source, takes the usual input
-snapshot and applies the ordinary limits across nested calls. Waiting
-for input, preflight, compilation, the program and the Node adapter
-consume the same monotonic time allowance. The language clock cannot
+environment, plus a scratch ledger key for a native run. It reads the
+policy and source, takes the usual input snapshot and applies the
+ordinary limits across nested calls. Waiting for input, preflight,
+compilation, the program and the Node adapter consume the same monotonic time allowance. The language clock cannot
 change that allowance. The supervisor buffers each pipe up to 256 KiB
 including diagnostics. The smaller language publication limits still
 apply. It releases a completed result only after both pipes close and
@@ -463,16 +463,21 @@ If termination is unconfirmed, text output says so and the JSON deadline
 receipt adds `"termination":"unconfirmed"`. A blocked kernel operation or a
 descendant retaining a pipe can outlive that allowance. The supervisor does
 not send a late signal after reaping and does not remove unreconciled worker
-scratch. Interrupted native compilation or execution can leave private scratch
-for inspection (#3960); settled output delivery can take additional time.
+scratch. Settled output delivery can take additional time.
 For a supervised native run the parent creates an identity-held private TMPDIR
-for that worker. After confirmed termination it removes that root only when its
-identity is unchanged and it is empty. Any inner compiler scratch, unexpected
-entry, changed identity or unconfirmed worker is retained; the supervisor does
-not authenticate or delete child-created files. Retention adds
-`"scratch":"retained_unconfirmed"` to a deadline JSON receipt, or a fixed
-path-free text warning. This conservative boundary does not yet reclaim
-interrupted compiler artifacts whose ownership has not been handed off. Non-Unix hosts refuse the option (#3959).
+for that worker, with a bounded ledger of the scratch the worker creates. The
+worker also receives a fresh ledger key in its environment and does not pass it
+to the compiler or program. After cancellation, the supervisor removes recorded
+artifacts that are unchanged, but only once the worker is reaped, both pipes are
+closed and the process group is gone. This cleanup uses what is left of the same
+250 ms allowance. It keeps whatever it could not verify in time, an unfinished compiler output,
+any changed or unexpected file and all scratch of an unconfirmed worker.
+Retention adds `"scratch":"retained_unconfirmed"` to a deadline JSON receipt, or
+a fixed path-free text warning, and does not replace the selected failure. See
+[supervised ownership](NATIVE-SCRATCH-V1.md#supervised-ownership-and-cancellation)
+for the exact rules and limits. Non-Unix hosts refuse the option (#3959).
+The [scratch regressions](../tests/useful_data/command_policy_scratch.rs)
+interrupt compilation and execution through the CLI.
 The [focused regression](../scripts/test-command-deadline.py) exercises
 nested grants, publication denial, blocked input, a loop after a buffered
 write and a stalled Wasm host with a child.

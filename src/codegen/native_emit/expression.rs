@@ -2336,15 +2336,8 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         }
         let reduction = super::narrow_remainder::bounded_sum(op, left, right);
         let left = self.emit_expr(left)?;
-        if matches!(op, BinaryOp::Eq | BinaryOp::Ne)
-            && self.program.is_payload_free_variant(&left.ty)
-        {
-            return self.emit_case_equality(op, left, right, result_type);
-        }
         if matches!(op, BinaryOp::Eq | BinaryOp::Ne) && is_aggregate_type(self.program, &left.ty)? {
-            return Err(backend_error(
-                "aggregate equality is outside executable copy variants v1",
-            ));
+            return self.emit_aggregate_equality(op, left, right, result_type);
         }
         // Owned strings compare by UTF-8 contents; their canonical plan
         // regions retain cleanup responsibility after the comparison.

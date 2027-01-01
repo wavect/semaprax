@@ -566,7 +566,7 @@ impl Parser {
     ) -> Result<TypeDeclaration, Diagnostic> {
         let start = self.keyword("record")?.span;
         let (name, name_span) = self.type_binding("record name")?;
-        let type_parameters = self.type_parameters()?;
+        let (type_parameters, extends) = self.copy_type_header()?;
         let explicit_id = stable_id.is_some();
         let stable_id = stable_id.unwrap_or_else(|| format!("auto:record:{module}.{name}"));
         self.expect(&TokenKind::LBrace, "`{` before record fields")?;
@@ -613,7 +613,7 @@ impl Parser {
             name_span,
             type_parameters,
             kind: TypeDeclarationKind::Record { fields },
-            extends: None,
+            extends,
             invariants: (!invariants.is_empty()).then(|| Box::new(invariants)),
             span: start.merge(end),
         })
@@ -626,7 +626,7 @@ impl Parser {
     ) -> Result<TypeDeclaration, Diagnostic> {
         let start = self.keyword("variant")?.span;
         let (name, name_span) = self.type_binding("variant name")?;
-        let type_parameters = self.type_parameters()?;
+        let (type_parameters, extends) = self.copy_type_header()?;
         let explicit_id = stable_id.is_some();
         let stable_id = stable_id.unwrap_or_else(|| format!("auto:variant:{module}.{name}"));
         self.expect(&TokenKind::LBrace, "`{` before variant cases")?;
@@ -683,7 +683,7 @@ impl Parser {
             name_span,
             type_parameters,
             kind: TypeDeclarationKind::Variant { cases },
-            extends: None,
+            extends,
             invariants: None,
             span: start.merge(end),
         })

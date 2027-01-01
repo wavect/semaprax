@@ -468,8 +468,8 @@ fn main() -> i64
 }
 ```
 
-- `==` and `!=` compare one non-generic variant whose cases all lack payloads:
-  `status == Status::Done {}`; otherwise `SPX-T207`, so `match`. In a body `a == b`
+- `==` and `!=` compare payload-free variants, `Option<i64>` and Copy types
+  declared `record P : Eq {` or `variant V : Eq {`; otherwise `SPX-T207`, so `match`. In a body `a == b`
   also compares two lists of scalars or `string`. Parenthesize a
   condition or contract ending in `Type::Case {}`.
 - `requires` after a record declares effect-free `bool` field invariants,
@@ -1307,7 +1307,7 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 | fn first<T>(items: Vec<T>)|SPX-T224|Generic parameters are scalars by value: per type, items: borrow Vec<i64>|
 | Map<K, V> with V an Option, a variant with owned payloads or a record of another module|SPX-T274|For optional scalars use missing keys. For owned payloads store case numbers and keep the data separately.|
 | grid[r][c] on Vec<Vec<i64>>|SPX-T281|vec_cell<Vec<i64>>(grid, r, c); vec_row_len<Vec<i64>>(grid, r)|
-| payload/generic ==|SPX-T207|Match; == only payload-free/nongeneric variants|
+| payload/generic ==|SPX-T207|Match, or opt a non-generic Copy record or variant into `: Eq`; only `Option<i64>` is admitted among generic variants|
 | invalid/duplicate pattern binding|SPX-M104|Fresh unique local; result is reserved; record/variant payloads: field: fresh_alias; keep field names unchanged|
 | payload in or-pattern|SPX-M105|Payload-free only; split payload arms|
 | String/int/invalid Vec|`SPX-T001`/`SPX-T281`|String/scalars; explicit Copy Vec<T>; authenticated imports|

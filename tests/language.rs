@@ -99,6 +99,8 @@ mod collection_law_pack;
 mod control_flow;
 #[path = "language/conversions.rs"]
 mod conversions;
+#[path = "language/copy_equality.rs"]
+mod copy_equality;
 #[path = "support/copy_payloads.rs"]
 mod copy_payloads;
 #[path = "language/copy_scalar_payloads.rs"]

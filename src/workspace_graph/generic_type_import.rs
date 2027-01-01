@@ -75,7 +75,7 @@ pub(super) fn rewrite_declaration_runtime_cost(
         }
         Ok(())
     })?;
-    if let Some(parent) = &declaration.extends {
+    if let Some(parent) = declaration.class_parent() {
         super::expected_projection::rewrite_type_runtime_cost(
             parent,
             target_module,
@@ -179,8 +179,10 @@ pub(super) fn rewrite_declaration(
         }
         Ok(())
     })?;
-    if let Some(parent) = &mut declaration.extends {
-        super::expected_projection::rewrite_type(parent, target_module, caller, programs)?;
+    if !declaration.derives_equality() {
+        if let Some(parent) = &mut declaration.extends {
+            super::expected_projection::rewrite_type(parent, target_module, caller, programs)?;
+        }
     }
     let bytes = super::class_shapes::import_methods(declaration);
     if bytes > 0 {

@@ -191,8 +191,8 @@ variant Shape {
 fn main() -> i64
 {
     let a = Shape::Dot {};
-    let o = Option<i64>::None {};
-    if a == Shape::Dot {} { 1 } else { if o != Option<i64>::None {} { 2 } else { 0 } }
+    let o = Option<bool>::None {};
+    if a == Shape::Dot {} { 1 } else { if o != Option<bool>::None {} { 2 } else { 0 } }
 }
 "#;
     let found = diagnostics(source);
@@ -211,10 +211,11 @@ fn main() -> i64
         rendered,
         [
             "SPX-T207 equality on variant `Shape` requires a non-generic variant whose cases \
-             all carry no payload | test the case with `match` instead, e.g. \
-             `match value { Shape::Dot {} => true, _ => false, }`",
-            "SPX-T207 equality on variant `Option<i64>` requires a non-generic variant whose \
-             cases all carry no payload | test the case with `match` instead, e.g. \
+             all carry no payload or that derives `Eq` | test the case with `match` instead, e.g. \
+             `match value { Shape::Dot {} => true, _ => false, }`; or declare \
+             `variant Shape : Eq` if its payloads are Copy",
+            "SPX-T207 equality on variant `Option<bool>` requires a non-generic variant whose \
+             cases all carry no payload or that derives `Eq` | test the case with `match` instead, e.g. \
              `match value { Option::None {} => true, _ => false, }`",
         ],
         "{found:?}"

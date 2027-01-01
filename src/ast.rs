@@ -1,5 +1,6 @@
 use std::{fmt, mem};
 
+mod derived_equality;
 #[cfg(test)]
 #[path = "ast/drop_method_original.rs"]
 mod drop_method_original;
@@ -692,7 +693,8 @@ pub struct TypeDeclaration {
     pub type_parameters: Vec<TypeParameterDeclaration>,
     pub kind: TypeDeclarationKind,
     /// Class Inheritance v1: the single named parent of a `class C : P` block.
-    /// `None` for every other declaration and for parentless classes.
+    /// On a record or variant it is the `: Eq` opt-in to structural equality,
+    /// which names no declaration. `None` everywhere else.
     pub extends: Option<Type>,
     /// Record Invariants v1: the `requires` clauses after a record's closing
     /// brace, each a bool expression over the record's fields by bare name.

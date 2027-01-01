@@ -111,8 +111,10 @@ fn ordinary(
         }
         TypeDeclarationKind::Resource { .. } => unreachable!("resource imports are rejected"),
     }
-    if let Some(parent) = &mut declaration.extends {
-        one(parent, &parameters, target_module, caller, programs, owner)?;
+    if !declaration.derives_equality() {
+        if let Some(parent) = &mut declaration.extends {
+            one(parent, &parameters, target_module, caller, programs, owner)?;
+        }
     }
     drop(parameters);
     let bytes = crate::workspace_graph::class_shapes::import_methods(declaration);

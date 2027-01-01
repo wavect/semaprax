@@ -422,6 +422,7 @@ fn resource(id: &str, name: &str, finalizer: &ResolvedImport) -> ResolvedTypeDec
                 },
             },
         },
+        derives_equality: false,
         span: Span::default(),
     }
 }

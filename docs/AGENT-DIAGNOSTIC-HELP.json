@@ -395,7 +395,7 @@
       "code": "SPX-T207",
       "rows": [
         {
-          "fix": "Match; == only payload-free/nongeneric variants",
+          "fix": "Match, or opt a non-generic Copy record or variant into `: Eq`; only `Option<i64>` is admitted among generic variants",
           "wrote": "payload/generic =="
         }
       ]

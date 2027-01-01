@@ -5344,7 +5344,7 @@ fn exposed_types_are_directly_imported(
         TypeDeclarationKind::Resource { .. } => return false,
         TypeDeclarationKind::Record { fields } | TypeDeclarationKind::Class { fields, .. } => {
             let members = fields.iter().map(|field| &field.ty);
-            members.chain(&declaration.extends).all(|ty| {
+            members.chain(declaration.class_parent()).all(|ty| {
                 exposed_type_reference_is_directly_imported(
                     caller, module, ty, authored, programs, visiting,
                 )
@@ -5437,7 +5437,7 @@ fn type_is_admitted(
         TypeDeclarationKind::Record { fields } | TypeDeclarationKind::Class { fields, .. } => {
             let members = fields.iter().map(|field| &field.ty);
             members
-                .chain(&declaration.extends)
+                .chain(declaration.class_parent())
                 .all(|ty| type_reference_is_admitted(module, ty, authored, programs, visiting))
         }
         TypeDeclarationKind::Variant { cases } => {

@@ -60,7 +60,6 @@
 //! persistence, no hot reload, no debugger mapping, executes no target, and
 //! changes no source.
 mod api_admission;
-pub(crate) mod private_deadline;
 mod binding_slots;
 #[allow(
     dead_code,
@@ -75,11 +74,13 @@ pub mod command_journal;
 mod command_state;
 pub(crate) mod construction_fusion;
 pub mod contract_trace;
+mod copy_equality;
 mod copy_projection;
 mod copy_try;
 pub(crate) mod hosted_batch;
 pub mod hosted_budget;
 pub mod partition_source;
+pub(crate) mod private_deadline;
 use construction_fusion::{BorrowedSliceValue, OwnedBytesValue};
 mod static_text;
 use field_map::FieldMap;
@@ -4180,7 +4181,10 @@ impl Evaluator<'_> {
     /// Charges one step before evaluating a node and observes cancellation at
     /// that exact deterministic boundary.
     fn charge(&mut self) -> Result<(), Flow> {
-        if private_deadline::expired() { self.steps = self.budget; return Err(Flow::Exhausted); }
+        if private_deadline::expired() {
+            self.steps = self.budget;
+            return Err(Flow::Exhausted);
+        }
         if self.steps >= self.budget {
             return Err(Flow::Exhausted);
         }
@@ -4780,15 +4784,9 @@ fn combine_operands(
             BinaryOp::Ne => Some(Ok(Value::Bool(a != b))),
             _ => None,
         },
-        // Payload-free variants compare by their authenticated case.
-        (Value::Variant(a), Value::Variant(b))
-            if a.variant == b.variant && a.fields.is_empty() && b.fields.is_empty() =>
-        {
-            match op {
-                BinaryOp::Eq => Some(Ok(Value::Bool(a.case == b.case))),
-                BinaryOp::Ne => Some(Ok(Value::Bool(a.case != b.case))),
-                _ => None,
-            }
+        // Copy aggregates compare by identity, case and then active payload.
+        (Value::Record(_), Value::Record(_)) | (Value::Variant(_), Value::Variant(_)) => {
+            copy_equality::compare(op, lhs, rhs).map(Ok)
         }
         // Borrowed views compare exact bytes without cloning their owners.
         (Value::BorrowedStr(a), Value::BorrowedStr(b)) => {

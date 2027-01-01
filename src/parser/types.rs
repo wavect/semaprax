@@ -314,6 +314,29 @@ impl Parser {
         ))
     }
 
+    /// What may stand between the name of a record or variant and its `{`: type
+    /// parameters, then the `: Eq` opt-in to structural equality.
+    pub(super) fn copy_type_header(
+        &mut self,
+    ) -> Result<(Vec<TypeParameterDeclaration>, Option<Type>), Diagnostic> {
+        let parameters = self.type_parameters()?;
+        if !self.take(&TokenKind::Colon) {
+            return Ok((parameters, None));
+        }
+        let (name, span) = self.ident("`Eq` after `:`")?;
+        if name != "Eq" {
+            return Err(Diagnostic::error(
+                "SPX-P106",
+                format!("a record or variant can derive only `Eq`, not `{name}`"),
+                span,
+            )
+            .at_path(&self.path)
+            .with_help("write `: Eq` to admit `==` and `!=`, or remove the `:`"));
+        }
+        let arguments = Vec::new();
+        Ok((parameters, Some(Type::Named { name, arguments })))
+    }
+
     pub(super) fn type_parameters(&mut self) -> Result<Vec<TypeParameterDeclaration>, Diagnostic> {
         if !self.take(&TokenKind::Lt) {
             return Ok(Vec::new());

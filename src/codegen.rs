@@ -227,8 +227,9 @@ pub use native_selected_file_command::{
 };
 
 /// Emit the additive Project-v28 source command with resource-sized Strings
-/// and a heap-backed staged output envelope.
-pub(crate) fn emit_hir_c_with_source_resource_command(
+/// and a heap-backed staged output envelope. Validates the HIR, command
+/// authority and operation profile before emitting C. Does not compile or run it.
+pub fn emit_hir_c_with_source_resource_command(
     program: &ResolvedProgram,
 ) -> Result<String, Diagnostic> {
     hir::validate(program)?;

@@ -1,5 +1,6 @@
 //! Supervise exactly one ordinary policy invocation. The parent never reads
 //! the source, policy or stdin, and performs no second interpretation.
+use super::super::super::native_scratch::Inventory;
 use super::{cli, refuse, CommandPolicy, ExecutionInput, ExecutionOptions};
 use std::io::{self, Read, Write};
 use std::os::unix::process::CommandExt;
@@ -74,11 +75,18 @@ fn collect(
     Err(expired())
 }
 
+/// `reclaim` is set only after a cancelled worker is reaped, both of its pipes
+/// are closed and no member of its process group remains. It then holds the end
+/// of the one shutdown allowance, which scratch cleanup shares.
+///
+/// Trust boundary: the compiler, the program and their descendants must stay in
+/// this group. A descendant that leaves it is neither seen nor contained.
 fn supervise(
     options: &ExecutionOptions,
     policy: &CommandPolicy,
     end: Instant,
-    scratch: Option<&std::path::Path>,
+    scratch: Option<&Inventory>,
+    reclaim: &mut Option<Instant>,
 ) -> io::Result<(ExitStatus, [Vec<u8>; 2])> {
     let ExecutionInput::Source(source) = &options.input else {
         return Err(io::ErrorKind::InvalidInput.into());
@@ -92,8 +100,8 @@ fn supervise(
             command.env(key, value);
         }
     }
-    if let Some(directory) = scratch {
-        command.env("TMPDIR", directory);
+    if let Some(inventory) = scratch {
+        inventory.attach(&mut command);
     }
     command
         .arg("run")
@@ -132,9 +140,10 @@ fn supervise(
         Err(error) => {
             // Signal once while the leader is still unreaped, preventing a
             // recycled process-group identity from receiving a later signal.
-            use rustix::process::{kill_process_group, Pid, Signal};
+            use rustix::process::{kill_process_group, test_kill_process_group, Pid, Signal};
             let stop = Instant::now() + SHUTDOWN;
-            if kill_process_group(Pid::from_child(&child), Signal::KILL).is_err() {
+            let group = Pid::from_child(&child);
+            if kill_process_group(group, Signal::KILL).is_err() {
                 let _ = child.kill();
             }
             if shutdown_until(
@@ -142,6 +151,15 @@ fn supervise(
                 || child.try_wait().map(|s| s.is_some()),
                 || closed.load(Ordering::Acquire) == 2,
             ) {
+                // The worker alone holds these pipes, so their closure says
+                // nothing about its compiler or program. This probe sends no
+                // signal; only an absent group permits reclaiming scratch.
+                *reclaim = shutdown_until(
+                    stop,
+                    || Ok(true),
+                    || test_kill_process_group(group) == Err(rustix::io::Errno::SRCH),
+                )
+                .then_some(stop);
                 Err(error)
             } else {
                 Err(io::Error::new(error.kind(), Unconfirmed))
@@ -176,22 +194,19 @@ fn shutdown_until(
 pub(super) fn run(options: &ExecutionOptions, policy: &CommandPolicy, ms: u64) -> Result<(), u8> {
     cli::help::mark_program_exit_status();
     let end = Instant::now() + Duration::from_millis(ms);
-    // The parent retains the directory identity. The worker creates its own
-    // inner scratch under it; those entries are not authenticated to us.
+    // The parent retains the root and ledger identities. The worker records
+    // the inner scratch it creates there under a key for this run only.
     let scratch = if options.native {
-        Some(
-            super::super::super::native_scratch::Scratch::create("unused", None)
-                .map_err(|_| refuse("cannot create private policy scratch"))?,
-        )
+        Some(Inventory::create().map_err(|_| refuse("cannot create private policy scratch"))?)
     } else {
         None
     };
-    let root = scratch.as_ref().and_then(|owner| owner.path().parent());
-    let result = supervise(options, policy, end, root);
+    let mut reclaim = None;
+    let result = supervise(options, policy, end, scratch.as_ref(), &mut reclaim);
     let unconfirmed =
         matches!(&result, Err(e) if e.get_ref().is_some_and(|inner| inner.is::<Unconfirmed>()));
     let retained = match scratch {
-        Some(owner) if !unconfirmed => owner.remove_empty().is_err(),
+        Some(owner) if !unconfirmed => owner.settle(reclaim).is_err(),
         Some(_) => true,
         None => false,
     };

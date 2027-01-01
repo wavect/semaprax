@@ -194,6 +194,7 @@ pub use agent_nodes::{
     ResolvedAgentTypeRoleKind,
 };
 pub(crate) use agent_validation::embedded::replay_agent_source_associations;
+pub(crate) use variant_equality::{MAX_EQUALITY_DEPTH, MAX_EQUALITY_FIELDS};
 pub(crate) use workspace_link::compiler_prelude_declarations;
 pub(crate) use workspace_link::native_owner::admitted_helper as indexed_owner_helper_signature;
 pub(crate) use workspace_link::native_owner::{
@@ -226,6 +227,7 @@ fn validate_selected_with_static_text(
     let _scope = crate::program_scope::enter(program);
     crate::typed_holes::refuse_resolved(program)?;
     byte_partition::refuse_default(program)?;
+    variant_equality::validate_opt_ins(program)?;
     {
         #[cfg(test)]
         let _allocation_phase = crate::test_allocation_observer::function_phase_guard(

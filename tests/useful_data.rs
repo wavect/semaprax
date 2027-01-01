@@ -62,6 +62,9 @@ mod command_policy_clock;
 mod command_policy_files;
 #[path = "useful_data/command_policy_replay.rs"]
 mod command_policy_replay;
+#[cfg(unix)]
+#[path = "useful_data/command_policy_scratch.rs"]
+mod command_policy_scratch;
 #[path = "useful_data/command_v1.rs"]
 mod command_v1;
 #[path = "useful_data/command_v2.rs"]

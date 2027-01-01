@@ -122,10 +122,68 @@ that relate several records; static discharge of the checks.
 `a == b` and `a != b` are admitted when both operands have one non-generic
 variant type whose every case has no payload, including against a constructor
 such as `Status::Done {}`. The result is `bool` and compares the case. Both
-verifiers share the admission check; any other variant stays `SPX-T207`, whose
-help names `match`. The HIR keeps the ordinary `binary` node over the nominal
+verifiers share the admission check; a variant with payloads needs `: Eq` as
+described below and is otherwise `SPX-T207`, whose help names `match`. The HIR keeps the ordinary `binary` node over the nominal
 operands; the interpreter compares the authenticated case, native C compares
 `spx_tag`, and Wasm compares the `i32` tag at offset zero.
+
+## Derived equality on Copy records and payload variants
+
+Status: Partial. The three-engine checks cover single-file programs.
+
+```text
+record Point : Eq { x: i64, y: i64, }
+variant Shape : Eq { Dot, Square { side: i64, }, }
+```
+
+`==` and `!=` compare two values of one non-generic record or variant whose
+declaration derives `Eq`. `Option<i64>` needs no declaration. The opt-in is
+required because a comparison exposes every field: a record that wraps a secret
+or an identity, such as `Secret<T>`, keeps its `SPX-T207`.
+
+Each operand is evaluated once, the left one completely before the right one,
+and neither is moved. Two variants compare their case first and then only the
+payload of that case; fields compare in declaration order with the rule of their
+own type. A `NaN` field therefore makes a value differ from itself, and `0.0`
+equals `-0.0`. `a != b` is always `!(a == b)`. A comparison cannot fail.
+
+A field is a Copy scalar (`i64`, `i32`, `u8`, `usize`, `char`, `f32`, `f64`,
+`bool`), a payload-free variant, `Option<i64>`, or another type that derives
+`Eq`, where the record or variant may hold such a field at all. One comparison
+reaches at most 32 levels and 4,096 fields. `SPX-T207` refuses:
+
+- an opt-in on a generic, recursive or larger type, or with another field type,
+  at the declaration;
+- `==` on a type without the opt-in, on operands of two nominal types, and on
+  generic instances other than `Option<i64>`, at the operator.
+
+A generic body such as `fn same<T>(a: T, b: T) -> bool { a == b }` accepts a
+type argument that derives `Eq`; another one is refused at the operator, and the
+help names the call. `Option<i64>` is not a type argument (`SPX-T225`).
+
+The formatter writes `: Eq`, and the source revision includes it. The graph
+keeps an ordinary `binary` node over nominal operands and lists the declarations
+in the additive member `derived_equality`. The resolved type and the declaration
+index both keep the opt-in, through the checked-module cache and Project linking.
+HIR validation does not trust source verification: it refuses a program whose
+types and index disagree about an opt-in, and a nominal comparison whose type, or
+the type of a field it reaches, has no opt-in or another shape (`SPX-H006`). A
+payload-free variant and `Option<i64>` need none. Native C and Core Wasm check
+the opt-in and the shape again before they read a field, and the interpreter
+stops at a value that has no rule. A caller that forges the opt-in in the types
+and in the index alike states a different program; validation has no source to
+compare it with.
+
+Contracts may use the comparison and check it at run time. The static proof
+routes have no sort for a record or variant and report the clause as
+unsupported. The imported-type regression exercises the linked interpreter,
+graph and opt-in metadata. Native and Wasm execution of that imported example
+remain unverified. Classes, `[u8; N]` and `u32` fields, ordering, hashing and
+source shorthands that look for `{` directly after the declaration name remain
+outside this scope.
+
+The owning gates are `language::copy_equality` and the unit test
+`hir::variant_equality`.
 
 ## Or-patterns over payload-free cases
 

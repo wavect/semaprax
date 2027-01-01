@@ -2,6 +2,7 @@ module std.zip.tests;
 use type @id("std.zip.content") from std.zip as Content;
 use type @id("std.zip.draft") from std.zip as Draft;
 use type @id("std.zip.entry") from std.zip as Entry;
+use type @id("std.zip.stream") from std.zip as Stream;
 use function @id("std.zip.add-entry") from std.zip as add_entry;
 use function @id("std.zip.crc32") from std.zip as crc32;
 use function @id("std.zip.entry-at") from std.zip as entry_at;
@@ -11,6 +12,15 @@ use function @id("std.zip.finish") from std.zip as finish;
 use function @id("std.zip.inspect") from std.zip as inspect;
 use function @id("std.zip.new-draft") from std.zip as new_draft;
 use function @id("std.zip.read") from std.zip as read;
+use function @id("std.zip.stream-consumed") from std.zip as stream_consumed;
+use function @id("std.zip.stream-decoded") from std.zip as stream_decoded;
+use function @id("std.zip.stream-end") from std.zip as stream_end;
+use function @id("std.zip.stream-fault") from std.zip as stream_fault;
+use function @id("std.zip.stream-next") from std.zip as stream_next;
+use function @id("std.zip.stream-open") from std.zip as stream_open;
+use function @id("std.zip.stream-start") from std.zip as stream_start;
+use function @id("std.zip.stream-status") from std.zip as stream_status;
+use function @id("std.zip.stream-stop") from std.zip as stream_stop;
 
 @id("std.zip.tests.holds")
 fn holds(content: borrow Content, length: usize, crc: usize) -> bool
@@ -143,10 +153,42 @@ fn duplicated() -> i64
     if refuses(archive, 4usize) { 0 } else { 1024 }
 }
 
+@id("std.zip.tests.chunk")
+fn chunk_byte(cursor: borrow Stream) -> i64
+{
+    let start = usize_from_i64(stream_start(cursor));
+    match borrow cursor { Stream { data, position } => match byte_get(bytes_as_slice(data), start) { Option::Some { value } => i64_from_u8(value), Option::None {} => -1, }, }
+}
+
+@id("std.zip.tests.prefix")
+fn prefix(archive: borrow Slice<u8>) -> i64
+{
+    let reader = stream_open(archive, 0usize, 3);
+    let first = stream_next(reader, archive, 5);
+    let valid = stream_status(first) == 1 && stream_end(first) - stream_start(first) == 3 && chunk_byte(first) == 49;
+    let stopped = stream_stop(first);
+    let sealed = stream_next(stopped, archive, 2);
+    if valid && stream_status(sealed) == 3 && stream_start(sealed) == 0 && stream_end(sealed) == 0 && stream_consumed(sealed) == 3 && stream_decoded(sealed) == 3 { 0 } else { 1 }
+}
+
+@id("std.zip.tests.stream")
+fn streamed(archive: borrow Slice<u8>, limit: i64, expected: i64) -> i64
+{
+    let mut cursor = stream_open(archive, 1usize, limit);
+    let mut chunks = 0;
+    while stream_status(cursor) <= 1 && chunks < 12 {
+        cursor = stream_next(cursor, archive, 1);
+        chunks = chunks + 1;
+        0
+    }
+    let status = if expected == 0 { 2 } else { 4 };
+    if stream_status(cursor) == status && stream_fault(cursor) == expected && stream_decoded(cursor) == limit && chunks == limit + 1 { 0 } else { 1 }
+}
+
 @id("std.zip.tests.main")
 fn main() -> i64
 {
     let raw = [80u8, 75u8, 3u8, 4u8, 20u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 38u8, 57u8, 244u8, 203u8, 9u8, 0u8, 0u8, 0u8, 9u8, 0u8, 0u8, 0u8, 5u8, 0u8, 0u8, 0u8, 97u8, 46u8, 116u8, 120u8, 116u8, 49u8, 50u8, 51u8, 52u8, 53u8, 54u8, 55u8, 56u8, 57u8, 80u8, 75u8, 3u8, 4u8, 20u8, 0u8, 0u8, 8u8, 8u8, 0u8, 0u8, 0u8, 0u8, 0u8, 133u8, 17u8, 74u8, 13u8, 13u8, 0u8, 0u8, 0u8, 11u8, 0u8, 0u8, 0u8, 6u8, 0u8, 0u8, 0u8, 195u8, 169u8, 46u8, 120u8, 109u8, 108u8, 203u8, 72u8, 205u8, 201u8, 201u8, 87u8, 40u8, 207u8, 47u8, 202u8, 73u8, 1u8, 0u8, 80u8, 75u8, 1u8, 2u8, 20u8, 0u8, 20u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 38u8, 57u8, 244u8, 203u8, 9u8, 0u8, 0u8, 0u8, 9u8, 0u8, 0u8, 0u8, 5u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 97u8, 46u8, 116u8, 120u8, 116u8, 80u8, 75u8, 1u8, 2u8, 20u8, 0u8, 20u8, 0u8, 0u8, 8u8, 8u8, 0u8, 0u8, 0u8, 0u8, 0u8, 133u8, 17u8, 74u8, 13u8, 13u8, 0u8, 0u8, 0u8, 11u8, 0u8, 0u8, 0u8, 6u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 44u8, 0u8, 0u8, 0u8, 195u8, 169u8, 46u8, 120u8, 109u8, 108u8, 80u8, 75u8, 5u8, 6u8, 0u8, 0u8, 0u8, 0u8, 2u8, 0u8, 2u8, 0u8, 103u8, 0u8, 0u8, 0u8, 93u8, 0u8, 0u8, 0u8, 0u8, 0u8];
     let archive = array_as_slice(raw);
-    check_values() + empty_archive() + listing(archive) + stored(archive) + deflated(archive) + absent(archive) + truncated(archive) + corrupted(archive) + over_budget() + ordered() + duplicated()
+    check_values() + empty_archive() + listing(archive) + stored(archive) + deflated(archive) + absent(archive) + truncated(archive) + corrupted(archive) + over_budget() + ordered() + duplicated() + prefix(archive) + streamed(archive, 11, 0) + streamed(archive, 10, 2)
 }

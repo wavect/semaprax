@@ -10284,6 +10284,18 @@ record Draft {
 }
 ```
 
+### `std.zip.stream`
+
+An incremental entry reader. Treat its storage as opaque except for the
+current chunk between stream_start and stream_end.
+
+```semaprax
+record Stream {
+    data: Bytes,
+    position: usize,
+}
+```
+
 ### `std.zip.crc32`
 
 The CRC-32 that ZIP records use (reflected polynomial 0xEDB88320).
@@ -10370,4 +10382,83 @@ unsigned byte order of their names, or empty data and the first fault.
 ```semaprax
 fn finish(draft: own Draft) -> Content
     ensures result.fault <= 5usize
+```
+
+### `std.zip.stream-open`
+
+Begin reading the entry at `index` in chunks. All storage, 33,896 bytes, is
+allocated here. `limit` bounds the decoded bytes, from 1 to 16777215. A
+declared size above it is not refused until output would pass the limit.
+
+```semaprax
+fn stream_open(archive: borrow Slice<u8>, index: usize, limit: i64) -> Stream
+```
+
+### `std.zip.stream-status`
+
+0 ready, 1 a chunk is available, 2 the whole entry was read and its CRC
+matched, 3 stopped on request without judging the rest, 4 refused.
+
+```semaprax
+fn stream_status(cursor: borrow Stream) -> i64
+```
+
+### `std.zip.stream-fault`
+
+A fault code, zero unless the status is 4.
+
+```semaprax
+fn stream_fault(cursor: borrow Stream) -> i64
+```
+
+### `std.zip.stream-start`
+
+The current chunk is `start..end` of the cursor's `data`, until the next call
+that consumes the cursor. Both are zero when there is no chunk.
+
+```semaprax
+fn stream_start(cursor: borrow Stream) -> i64
+```
+
+### `std.zip.stream-end`
+
+```semaprax
+fn stream_end(cursor: borrow Stream) -> i64
+```
+
+### `std.zip.stream-decoded`
+
+The decoded bytes handed out so far, the current chunk included.
+
+```semaprax
+fn stream_decoded(cursor: borrow Stream) -> i64
+```
+
+### `std.zip.stream-consumed`
+
+The compressed bytes read so far; a byte read in part counts.
+
+```semaprax
+fn stream_consumed(cursor: borrow Stream) -> i64
+```
+
+### `std.zip.stream-next`
+
+Decode the next 1 to `chunk` bytes, where `chunk` is 1 to 32768; any other
+value is fault 2. Pass the same archive bytes each time; another length is
+fault 1. The last bytes come with status 1, and one more call gives 2 or 4.
+Until status 2 every chunk is provisional: the CRC covers the whole entry. A
+finished, stopped or refused cursor is returned unchanged. Nothing allocates.
+
+```semaprax
+fn stream_next(cursor: own Stream, archive: borrow Slice<u8>, chunk: i64) -> Stream
+```
+
+### `std.zip.stream-stop`
+
+End the reading here and drop the current chunk. Status 3 says nothing about
+the unread bytes or the CRC. A finished or refused cursor keeps its status.
+
+```semaprax
+fn stream_stop(cursor: own Stream) -> Stream
 ```

@@ -59,6 +59,16 @@ record Draft {
     position: usize,
 }
 
+// An incremental entry reader. Treat its storage as opaque except for the
+// current chunk between stream_start and stream_end.
+@id("std.zip.stream")
+record Stream {
+    @id("std.zip.stream.data")
+    data: Bytes,
+    @id("std.zip.stream.position")
+    position: usize,
+}
+
 // Callers establish the extent first; a missing word reads as zero.
 @id("std.zip.internal.word")
 fn word(view: borrow Slice<u8>, offset: usize, width: usize) -> usize
@@ -1059,4 +1069,376 @@ fn finish(draft: own Draft) -> Content
     ensures result.fault <= 5usize
 {
     match own draft { Draft { data, position } => assemble(data, position), }
+}
+
+@id("std.zip.internal.into-stream")
+fn into_stream(buffer: own Buffer) -> Stream
+{
+    match own buffer { Buffer { data, position } => Stream { data: data, position: position }, }
+}
+
+@id("std.zip.internal.into-buffer")
+fn into_buffer(cursor: own Stream) -> Buffer
+{
+    match own cursor { Stream { data, position } => Buffer { data: data, position: position }, }
+}
+
+@id("std.zip.internal.stream-word")
+fn stream_word(cursor: borrow Stream, at: i64) -> i64
+{
+    match borrow cursor { Stream { data, position } => i64_from_usize(word(bytes_as_slice(data), usize_from_i64(at), 4usize)), }
+}
+
+// Incremental reading. A cursor is a `Buffer` of fixed size: the decoder tables
+// at 0, a 32,768-byte window of decoded bytes at 1056 and four-byte fields from
+// 33824. `position` is scratch. Fields: 33824 status, 33828 fault, 33832 chunk
+// start, 33836 chunk end, 33840 decoded bytes, 33844 source bit cursor, 33848
+// bytes left of the current copy, 33852 its distance or 0 for source bytes,
+// 33856 mode, 33860 mode after this block, 33864 header work, 33868 running
+// CRC, 33872 output limit, 33876 declared size, 33880 declared CRC, 33884
+// content start, 33888 compressed size and 33892 archive length. Mode 0 expects
+// a block header, 1 a symbol and 2 the end of the entry.
+@id("std.zip.internal.stream-refuse")
+fn stream_refuse(cursor: own Buffer, fault: i64) -> Buffer
+{
+    let marked = store4(cursor, 33824, 4);
+    let reasoned = store4(marked, 33828, fault);
+    let started = store4(reasoned, 33832, 0);
+    store4(started, 33836, 0)
+}
+
+// A stored entry is one pending copy of source bytes.
+@id("std.zip.internal.stream-prepare")
+fn stream_prepare(cursor: own Buffer, item: Entry, limit: i64, length: i64) -> Buffer
+{
+    let size = i64_from_usize(item.size);
+    let deflated = item.method == 8usize;
+    let pending = store4(cursor, 33848, if deflated { 0 } else { size });
+    let moded = store4(pending, 33856, if deflated { 0 } else { 2 });
+    let summed = store4(moded, 33868, 4294967295);
+    let limited = store4(summed, 33872, limit);
+    let sized = store4(limited, 33876, size);
+    let checked = store4(sized, 33880, i64_from_usize(item.crc));
+    let located = store4(checked, 33884, i64_from_usize(item.content_start));
+    let measured = store4(located, 33888, i64_from_usize(item.compressed));
+    store4(measured, 33892, length)
+}
+
+// Begin reading the entry at `index` in chunks. All storage, 33,896 bytes, is
+// allocated here. `limit` bounds the decoded bytes, from 1 to 16777215. A
+// declared size above it is not refused until output would pass the limit.
+@id("std.zip.stream-open")
+fn stream_open(archive: borrow Slice<u8>, index: usize, limit: i64) -> Stream
+{
+    let item = entry_at(archive, index);
+    let bounded = limit >= 1 && limit <= 16777215;
+    let fault = if item.fault != 0usize { i64_from_usize(item.fault) } else { if bounded { 0 } else { 2 } };
+    let storage = bytes_zeroed(33896usize);
+    let blank = Buffer { data: storage, position: 0usize };
+    let ready = if fault == 0 { stream_prepare(blank, item, limit, i64_from_usize(byte_len(archive))) } else { stream_refuse(blank, fault) };
+    into_stream(ready)
+}
+
+// 0 ready, 1 a chunk is available, 2 the whole entry was read and its CRC
+// matched, 3 stopped on request without judging the rest, 4 refused.
+@id("std.zip.stream-status")
+fn stream_status(cursor: borrow Stream) -> i64
+{
+    stream_word(cursor, 33824)
+}
+
+// A fault code, zero unless the status is 4.
+@id("std.zip.stream-fault")
+fn stream_fault(cursor: borrow Stream) -> i64
+{
+    stream_word(cursor, 33828)
+}
+
+// The current chunk is `start..end` of the cursor's `data`, until the next call
+// that consumes the cursor. Both are zero when there is no chunk.
+@id("std.zip.stream-start")
+fn stream_start(cursor: borrow Stream) -> i64
+{
+    stream_word(cursor, 33832)
+}
+
+@id("std.zip.stream-end")
+fn stream_end(cursor: borrow Stream) -> i64
+{
+    stream_word(cursor, 33836)
+}
+
+// The decoded bytes handed out so far, the current chunk included.
+@id("std.zip.stream-decoded")
+fn stream_decoded(cursor: borrow Stream) -> i64
+{
+    stream_word(cursor, 33840)
+}
+
+// The compressed bytes read so far; a byte read in part counts.
+@id("std.zip.stream-consumed")
+fn stream_consumed(cursor: borrow Stream) -> i64
+{
+    i64_min((stream_word(cursor, 33844) + 7) / 8, stream_word(cursor, 33888))
+}
+
+// Write the decoded byte with this ordinal into the window.
+@id("std.zip.internal.stream-put")
+fn stream_put(cursor: own Buffer, ordinal: i64, value: i64) -> Buffer
+{
+    store1(cursor, 1056 + ordinal % 32768, value)
+}
+
+@id("std.zip.internal.stream-replay")
+fn stream_replay(cursor: own Buffer, count: i64, distance: i64, length: i64) -> Buffer
+{
+    let mut next = cursor;
+    let mut copied = 0;
+    while copied < length {
+        let value = load1(next, 1056 + (count + copied - distance) % 32768);
+        next = stream_put(next, count + copied, value);
+        copied = copied + 1;
+        0
+    }
+    next
+}
+
+@id("std.zip.internal.stream-append")
+fn stream_append(cursor: own Buffer, source: borrow Slice<u8>, start: i64, count: i64, length: i64) -> Buffer
+{
+    let mut next = cursor;
+    let mut copied = 0;
+    while copied < length {
+        let value = byte_or_zero(source, start + copied);
+        next = stream_put(next, count + copied, value);
+        copied = copied + 1;
+        0
+    }
+    next
+}
+
+// Continue the pending copy up to `goal` decoded bytes. Its length was checked
+// against the declared size, so only the output limit can leave it no room.
+@id("std.zip.internal.stream-copy")
+fn stream_copy(cursor: own Buffer, source: borrow Slice<u8>, goal: i64) -> Buffer
+{
+    let count = load4(cursor, 33840);
+    let at = load4(cursor, 33844);
+    let pending = load4(cursor, 33848);
+    let distance = load4(cursor, 33852);
+    let taken = i64_min(pending, goal - count);
+    let copied = if distance > 0 { stream_replay(cursor, count, distance, taken) } else { stream_append(cursor, source, at / 8, count, taken) };
+    let counted = store4(copied, 33840, count + taken);
+    let moved = store4(counted, 33844, if distance > 0 { at } else { at + taken * 8 });
+    let rested = store4(moved, 33848, pending - taken);
+    if taken == 0 { store4(rested, 33828, 2) } else { rested }
+}
+
+// The length words of a stored block, which begin at the byte boundary `at`.
+@id("std.zip.internal.stream-stored")
+fn stream_stored(cursor: own Buffer, source: borrow Slice<u8>, at: i64, end: i64) -> Buffer
+{
+    let span = peek_bits(source, at, 16);
+    let check = peek_bits(source, at + 16, 16);
+    let body = at + 32;
+    let room = load4(cursor, 33876) - load4(cursor, 33840);
+    let after = load4(cursor, 33860);
+    let refused_block = body + span * 8 > end || span + check != 65535 || span > room;
+    let moved = store4(cursor, 33844, body);
+    let pending = store4(moved, 33848, span);
+    let direct = store4(pending, 33852, 0);
+    let moded = store4(direct, 33856, after);
+    if refused_block { store4(moded, 33828, 6) } else { moded }
+}
+
+@id("std.zip.internal.stream-tables")
+fn stream_tables(cursor: own Buffer, source: borrow Slice<u8>, fixed: bool, at: i64, end: i64) -> Buffer
+{
+    let built = if fixed { fixed_tables(cursor) } else { dynamic_tables(cursor, source, at, end) };
+    let body = if fixed { at } else { i64_from_usize(position_of(built)) };
+    let moved = store4(built, 33844, i64_max(body, at));
+    let moded = store4(moved, 33856, 1);
+    if body == 0 { store4(moded, 33828, 6) } else { moded }
+}
+
+// Each block costs 1,024 work units and a dynamic one 5,088 more, limited to
+// 67,108,864 for the entry. Symbols need no charge: each takes a source bit.
+@id("std.zip.internal.stream-header")
+fn stream_header(cursor: own Buffer, source: borrow Slice<u8>) -> Buffer
+{
+    let end = i64_from_usize(byte_len(source)) * 8;
+    let at = load4(cursor, 33844);
+    let after = if peek_bits(source, at, 1) == 1 { 2 } else { 0 };
+    let kind = peek_bits(source, at + 1, 2);
+    let work = load4(cursor, 33864) + if kind == 2 { 6112 } else { 1024 };
+    let fault = if at + 3 > end || kind == 3 { 6 } else { if work > 67108864 { 2 } else { 0 } };
+    let planned = store4(cursor, 33860, after);
+    let charged = store4(planned, 33864, work);
+    if fault != 0 { store4(charged, 33828, fault) } else { if kind == 0 { stream_stored(charged, source, (at + 10) / 8 * 8, end) } else { stream_tables(charged, source, kind == 1, at + 3, end) } }
+}
+
+// Decode symbols up to `goal` decoded bytes or the end of the block. A match
+// that does not fit stays pending. A literal without room is refused.
+@id("std.zip.internal.stream-symbols")
+fn stream_symbols(cursor: own Buffer, source: borrow Slice<u8>, goal: i64) -> Buffer
+{
+    let end = i64_from_usize(byte_len(source)) * 8;
+    let size = load4(cursor, 33876);
+    let after = load4(cursor, 33860);
+    let mut at = load4(cursor, 33844);
+    let mut count = load4(cursor, 33840);
+    let mut next = cursor;
+    let mut pending = 0;
+    let mut distance = 0;
+    let mut mode = 1;
+    let mut fault = 0;
+    let mut going = true;
+    while going {
+        let step = next_symbol(next, source, false, at, end);
+        let value = if step < 0 { 286 } else { step % 1024 };
+        at = if step < 0 { at } else { step / 1024 };
+        if value < 256 { if count < goal { next = stream_put(next, count, value); count = count + 1; } else { fault = if count == size { 6 } else { 2 }; } }
+        if value == 256 { mode = after; }
+        if value > 285 { fault = 6; }
+        if value > 256 && value < 286 { let extra = length_extra(value - 257); let span = length_base(value - 257) + peek_bits(source, at, extra); let far = next_symbol(next, source, true, at + extra, end); let choice = if far < 0 { 30 } else { far % 1024 }; if choice > 29 { fault = 6; } else { let width = distance_extra(choice); distance = distance_base(choice) + peek_bits(source, far / 1024, width); at = far / 1024 + width; if at > end || distance > count || span > size - count { fault = 6; } else { let taken = i64_min(span, goal - count); next = stream_replay(next, count, distance, taken); count = count + taken; pending = span - taken; } } }
+        going = fault == 0 && mode == 1 && pending == 0 && count < goal;
+        0
+    }
+    let counted = store4(next, 33840, count);
+    let moved = store4(counted, 33844, at);
+    let rested = store4(moved, 33848, pending);
+    let reached = store4(rested, 33852, distance);
+    let moded = store4(reached, 33856, mode);
+    store4(moded, 33828, fault)
+}
+
+@id("std.zip.internal.stream-step")
+fn stream_step(cursor: own Buffer, source: borrow Slice<u8>, goal: i64) -> Buffer
+{
+    let pending = load4(cursor, 33848) > 0;
+    let header = load4(cursor, 33856) == 0;
+    if pending { stream_copy(cursor, source, goal) } else { if header { stream_header(cursor, source) } else { stream_symbols(cursor, source, goal) } }
+}
+
+@id("std.zip.internal.stream-unfinished")
+fn stream_unfinished(cursor: borrow Buffer) -> bool
+{
+    load4(cursor, 33828) == 0 && (load4(cursor, 33848) > 0 || load4(cursor, 33856) != 2)
+}
+
+// Decode until `goal` bytes, the end of the entry or a fault. Without room for
+// a byte, read on: the entry may end here, and any further output is a fault.
+@id("std.zip.internal.stream-run")
+fn stream_run(cursor: own Buffer, source: borrow Slice<u8>, goal: i64) -> Buffer
+{
+    let full = load4(cursor, 33840) == goal;
+    let mut next = cursor;
+    let mut going = stream_unfinished(next);
+    while going {
+        next = stream_step(next, source, goal);
+        let count = load4(next, 33840);
+        going = stream_unfinished(next) && (full || count < goal);
+        0
+    }
+    next
+}
+
+@id("std.zip.internal.stream-crc-range")
+fn stream_crc_range(view: borrow Slice<u8>, start: i64, end: i64, seed: i64) -> i64
+{
+    let mut crc = seed;
+    let mut index = start;
+    while index < end {
+        crc = i64_bit_xor(crc, byte_or_zero(view, index));
+        crc = i64_bit_xor(i64_ushr(crc, 4), crc_nibble(i64_bit_and(crc, 15)));
+        crc = i64_bit_xor(i64_ushr(crc, 4), crc_nibble(i64_bit_and(crc, 15)));
+        index = index + 1;
+        0
+    }
+    crc
+}
+
+@id("std.zip.internal.stream-crc")
+fn stream_crc(cursor: borrow Buffer, start: i64, end: i64, seed: i64) -> i64
+{
+    match borrow cursor { Buffer { data, position } => stream_crc_range(bytes_as_slice(data), start, end, seed), }
+}
+
+@id("std.zip.internal.stream-publish")
+fn stream_publish(cursor: own Buffer, before: i64, count: i64) -> Buffer
+{
+    let start = 1056 + before % 32768;
+    let end = start + count - before;
+    let crc = stream_crc(cursor, start, end, load4(cursor, 33868));
+    let summed = store4(cursor, 33868, crc);
+    let started = store4(summed, 33832, start);
+    let ended = store4(started, 33836, end);
+    store4(ended, 33824, 1)
+}
+
+// The end of the entry: every source byte used, the declared size and the CRC.
+@id("std.zip.internal.stream-verify")
+fn stream_verify(cursor: own Buffer) -> Buffer
+{
+    let used = (load4(cursor, 33844) + 7) / 8 == load4(cursor, 33888);
+    let filled = load4(cursor, 33840) == load4(cursor, 33876);
+    let matched = i64_bit_xor(load4(cursor, 33868), 4294967295) == load4(cursor, 33880);
+    let fault = if !used || !filled { 6 } else { if matched { 0 } else { 7 } };
+    let started = store4(cursor, 33832, 0);
+    let ended = store4(started, 33836, 0);
+    if fault == 0 { store4(ended, 33824, 2) } else { stream_refuse(ended, fault) }
+}
+
+// A fault withholds the bytes decoded in the same call.
+@id("std.zip.internal.stream-settle")
+fn stream_settle(cursor: own Buffer, before: i64) -> Buffer
+{
+    let fault = load4(cursor, 33828);
+    let count = load4(cursor, 33840);
+    if fault != 0 { stream_refuse(store4(cursor, 33840, before), fault) } else { if count > before { stream_publish(cursor, before, count) } else { stream_verify(cursor) } }
+}
+
+// A chunk ends at the latest where the window wraps, so it is one range.
+@id("std.zip.internal.stream-advance")
+fn stream_advance(cursor: own Buffer, archive: borrow Slice<u8>, chunk: i64) -> Buffer
+{
+    let start = load4(cursor, 33884);
+    let stop = start + load4(cursor, 33888);
+    let before = load4(cursor, 33840);
+    let most = i64_min(load4(cursor, 33872), load4(cursor, 33876));
+    let room = i64_min(i64_min(chunk, 32768 - before % 32768), most - before);
+    let source = byte_range(archive, usize_from_i64(start), usize_from_i64(stop));
+    let run = stream_run(cursor, source, before + room);
+    stream_settle(run, before)
+}
+
+// Decode the next 1 to `chunk` bytes, where `chunk` is 1 to 32768; any other
+// value is fault 2. Pass the same archive bytes each time; another length is
+// fault 1. The last bytes come with status 1, and one more call gives 2 or 4.
+// Until status 2 every chunk is provisional: the CRC covers the whole entry. A
+// finished, stopped or refused cursor is returned unchanged. Nothing allocates.
+@id("std.zip.stream-next")
+fn stream_next(cursor: own Stream, archive: borrow Slice<u8>, chunk: i64) -> Stream
+{
+    let open = stream_status(cursor) <= 1;
+    let same = stream_word(cursor, 33892) == i64_from_usize(byte_len(archive));
+    let fault = if !same { 1 } else { if chunk < 1 || chunk > 32768 { 2 } else { 0 } };
+    if !open { cursor } else { let active = into_buffer(cursor); let result_cursor = if fault == 0 { stream_advance(active, archive, chunk) } else { stream_refuse(active, fault) }; into_stream(result_cursor) }
+}
+
+@id("std.zip.internal.stream-halt")
+fn stream_halt(cursor: own Buffer) -> Buffer
+{
+    let started = store4(cursor, 33832, 0);
+    let ended = store4(started, 33836, 0);
+    store4(ended, 33824, 3)
+}
+
+// End the reading here and drop the current chunk. Status 3 says nothing about
+// the unread bytes or the CRC. A finished or refused cursor keeps its status.
+@id("std.zip.stream-stop")
+fn stream_stop(cursor: own Stream) -> Stream
+{
+    let open = stream_status(cursor) <= 1;
+    if open { into_stream(stream_halt(into_buffer(cursor))) } else { cursor }
 }

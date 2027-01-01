@@ -17630,6 +17630,24 @@
         },
         {
           "description": [
+            "An incremental entry reader. Treat its storage as opaque except for the",
+            "current chunk between stream_start and stream_end."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "record Stream {",
+            "    data: Bytes,",
+            "    position: usize,",
+            "}"
+          ],
+          "id": "std.zip.stream",
+          "kind": "record",
+          "name": "Stream",
+          "requires": 0
+        },
+        {
+          "description": [
             "The CRC-32 that ZIP records use (reflected polynomial 0xEDB88320)."
           ],
           "effects": [],
@@ -17768,6 +17786,139 @@
           "id": "std.zip.finish",
           "kind": "function",
           "name": "finish",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Begin reading the entry at `index` in chunks. All storage, 33,896 bytes, is",
+            "allocated here. `limit` bounds the decoded bytes, from 1 to 16777215. A",
+            "declared size above it is not refused until output would pass the limit."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn stream_open(archive: borrow Slice<u8>, index: usize, limit: i64) -> Stream"
+          ],
+          "id": "std.zip.stream-open",
+          "kind": "function",
+          "name": "stream_open",
+          "requires": 0
+        },
+        {
+          "description": [
+            "0 ready, 1 a chunk is available, 2 the whole entry was read and its CRC",
+            "matched, 3 stopped on request without judging the rest, 4 refused."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn stream_status(cursor: borrow Stream) -> i64"
+          ],
+          "id": "std.zip.stream-status",
+          "kind": "function",
+          "name": "stream_status",
+          "requires": 0
+        },
+        {
+          "description": [
+            "A fault code, zero unless the status is 4."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn stream_fault(cursor: borrow Stream) -> i64"
+          ],
+          "id": "std.zip.stream-fault",
+          "kind": "function",
+          "name": "stream_fault",
+          "requires": 0
+        },
+        {
+          "description": [
+            "The current chunk is `start..end` of the cursor's `data`, until the next call",
+            "that consumes the cursor. Both are zero when there is no chunk."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn stream_start(cursor: borrow Stream) -> i64"
+          ],
+          "id": "std.zip.stream-start",
+          "kind": "function",
+          "name": "stream_start",
+          "requires": 0
+        },
+        {
+          "description": [],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn stream_end(cursor: borrow Stream) -> i64"
+          ],
+          "id": "std.zip.stream-end",
+          "kind": "function",
+          "name": "stream_end",
+          "requires": 0
+        },
+        {
+          "description": [
+            "The decoded bytes handed out so far, the current chunk included."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn stream_decoded(cursor: borrow Stream) -> i64"
+          ],
+          "id": "std.zip.stream-decoded",
+          "kind": "function",
+          "name": "stream_decoded",
+          "requires": 0
+        },
+        {
+          "description": [
+            "The compressed bytes read so far; a byte read in part counts."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn stream_consumed(cursor: borrow Stream) -> i64"
+          ],
+          "id": "std.zip.stream-consumed",
+          "kind": "function",
+          "name": "stream_consumed",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Decode the next 1 to `chunk` bytes, where `chunk` is 1 to 32768; any other",
+            "value is fault 2. Pass the same archive bytes each time; another length is",
+            "fault 1. The last bytes come with status 1, and one more call gives 2 or 4.",
+            "Until status 2 every chunk is provisional: the CRC covers the whole entry. A",
+            "finished, stopped or refused cursor is returned unchanged. Nothing allocates."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn stream_next(cursor: own Stream, archive: borrow Slice<u8>, chunk: i64) -> Stream"
+          ],
+          "id": "std.zip.stream-next",
+          "kind": "function",
+          "name": "stream_next",
+          "requires": 0
+        },
+        {
+          "description": [
+            "End the reading here and drop the current chunk. Status 3 says nothing about",
+            "the unread bytes or the CRC. A finished or refused cursor keeps its status."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn stream_stop(cursor: own Stream) -> Stream"
+          ],
+          "id": "std.zip.stream-stop",
+          "kind": "function",
+          "name": "stream_stop",
           "requires": 0
         }
       ],

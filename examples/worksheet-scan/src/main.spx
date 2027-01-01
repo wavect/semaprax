@@ -1,0 +1,25 @@
+module app.main;
+use type @id("std.zip.content") from std.zip as Content;
+use type @id("std.zip.draft") from std.zip as Draft;
+use function @id("app.worksheet.read") from app.worksheet as worksheet;
+use function @id("std.zip.add-entry") from std.zip as add_entry;
+use function @id("std.zip.finish") from std.zip as finish;
+use function @id("std.zip.new-draft") from std.zip as new_draft;
+
+// A small stored worksheet with a foreign row before the two selected ones.
+@id("app.sample")
+fn sample(take: i64, chunk: i64, limit: i64) -> i64
+{
+    let name = str"xl/worksheets/sheet1.xml";
+    let xml = str"<worksheet xmlns='http://schemas.openxmlformats.org/spreadsheetml/2006/main'><sheetData><row xmlns='urn:other' r='0'/><row r='1'/><row r='2'/></sheetData></worksheet>";
+    let draft = new_draft(1usize, 512usize);
+    let entry = add_entry(draft, str_as_bytes(name), str_as_bytes(xml));
+    let archive = finish(entry);
+    match borrow archive { Content { data, fault } => if fault == 0usize { worksheet(bytes_as_slice(data), take, chunk, limit) } else { 0 - i64_from_usize(fault) }, }
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    sample(2, 7, 150)
+}

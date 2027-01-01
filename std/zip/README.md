@@ -29,6 +29,50 @@ Use it from an `owned-data-api.v1` project with `std.zip = "^0.1.0"` in
 The name of an entry is
 `byte_range(archive, item.name_start, item.name_start + item.name_length)`.
 
+## Reading an entry incrementally
+
+Use a `Stream` (ID `std.zip.stream`) to read stored and DEFLATE entries
+that exceed the whole-entry limits. The [worksheet example](../../examples/worksheet-scan/)
+feeds each chunk to a namespace-aware XML scanner before requesting the next.
+
+1. Call `stream_open(archive, index, limit)` with a directory index and a
+   decoded-byte budget from 1 through 16,777,215. The directory is checked here.
+2. While `stream_status(cursor)` is 0 or 1, use
+   `cursor = stream_next(cursor, archive, chunk)` with 1 through 32,768 bytes.
+   Use the **same immutable archive** every time. Only its length is rechecked.
+3. At status 1, borrow the cursor and read the half-open range
+   `stream_start(cursor)..stream_end(cursor)` of its `data`. Release the
+   borrow before advancing. Chunks can end early at a window boundary.
+   Treat all other cursor bytes and fields as opaque. Never construct or
+   alter a cursor by hand.
+4. To stop after a prefix call `stream_stop(cursor)`. To validate the entry
+   keep advancing, including once after the last nonempty chunk.
+
+| Status | Meaning |
+| --- | --- |
+| 0 | Ready for the first request |
+| 1 | Provisional bytes available |
+| 2 | Compressed extent, decoded length and CRC-32 all checked |
+| 3 | Intentional stop. No integrity claim, even after the last chunk |
+| 4 | Refused. Read `stream_fault(cursor)` for the ZIP fault |
+
+Statuses 2 through 4 are final. Only status 1 has a byte range. A failing
+call withholds its own bytes. Earlier chunks remain provisional, so defer
+publication that depends on integrity until status 2. CRC-32 detects accidental
+corruption and provides no authentication.
+
+`stream_decoded` counts bytes delivered. `stream_consumed` counts compressed
+payload bytes including a partially consumed byte. The caller supplies the
+whole archive, up to 1,048,576 bytes. The cursor allocates 33,896 bytes once
+for the 32,768-byte sliding window, 1,056 bytes of tables and 72 bytes of
+state. Calls to advance and stop make no further allocations. The decoded
+limit applies to delivered bytes, so a prefix can fit even when the declared
+size is larger. Trying to read beyond that limit gives fault 2.
+
+DEFLATE work is bounded separately. Each symbol consumes at least one source
+bit. Each block charges 1,024 units plus 5,088 for a dynamic header, up to
+67,108,864 units per stream. Archive names remain inert throughout.
+
 ## Export
 
 ```text
@@ -80,7 +124,7 @@ limit stays listed and only its `read` gives 2.
 `finish` reports only 2, 4 and 5. Fault 5 includes an empty name and a directory
 name with content.
 
-## Limits
+## Whole-entry and export limits
 
 | Subject | Limit |
 | --- | --- |
@@ -112,7 +156,7 @@ Unicode are distinct names.
 - An archive comment is refused, as is any prefix or suffix.
 - Central extra fields other than the two named above are ignored when well
   formed; local extra fields, timestamps and attributes are not interpreted.
-- Every call validates the directory again. Keep the `Entry` instead of
+- Each lookup validates the directory again. Keep the `Entry` instead of
   asking for it repeatedly.
 - `read` allocates, so it cannot be called in a `while` loop (`SPX-T267`). One
   execution path admits 32 allocations and each `read` counts as up to three,

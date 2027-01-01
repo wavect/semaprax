@@ -735,6 +735,22 @@ function actionControl(field) {
 // Never persist the preference or an opened row across document loads.
 let guardActions = false;
 
+// Announce an action only on the refreshed row it started, in the same
+// session. Any newer route, notice or sign-in owns the page and its focus.
+let confirmation = null; // { node, hash, pin } for the displayed row
+async function confirmAction(e, row, label) {
+  const view = visible, pin = PIN, refreshed = route(), mine = seq;
+  await refreshed;
+  if (mine !== seq || visible === view || !visible.current() || pin !== PIN || !I[e.path]?.has(row.id)) return;
+  const node = h("p", { class: "banner", id: "flash", role: "status", tabindex: "-1" },
+    `${label} completed for ${e.name} #${row.id}.`);
+  flash(null);
+  confirmation = { node, hash: location.hash, pin };
+  $main.prepend(node);
+  // The redraw removed the used control. Leave any other focus alone.
+  if (document.activeElement === document.body) node.focus();
+}
+
 // Check a local proposal for availability only. Send the declared arguments,
 // never the previewed row. The server applies them to its own current data.
 function rowActions(e, row) {
@@ -764,7 +780,7 @@ function rowActions(e, row) {
       guard.disabled = true;
       try {
         await mutate("POST", original ? endpoint + "/guarded" : endpoint, body, (res) => {
-          if (res.status === 200) return route();
+          if (res.status === 200) return confirmAction(e, row, label);
           if (original && res.status === 412) {
             return flash(h("div", {}, "This row changed. Review the latest values before trying again.",
               compareChanges(e, row, visible.current)));
@@ -1394,6 +1410,7 @@ function watchLifetime(text, wall, monotonic) {
   check();
 }
 function clearSession() {
+  confirmation = null;
   cancelLifetime();
   stopLive();
   liveDirty = false; liveCursor = null;
@@ -1803,6 +1820,7 @@ async function route() {
   const my = ++seq, hash = location.hash;
   const current = () => my === seq && hash === location.hash && !expireIfDue();
   const target = destination(hash);
+  if (confirmation?.hash !== hash) confirmation = null;
   viewCursor = null;
   let tiles, links, listing, sessions, initial;
   try {
@@ -1858,7 +1876,13 @@ async function route() {
   startLive();
   // Keep the already visible public dashboard only on an exact DOM match.
   if (initial && $main.childNodes.length === 1 && view.isEqualNode($main.firstChild)) return;
-  $main.replaceChildren(...(SETUP ? [h("div", { class: "banner", role: "status" }, "Setup mode: no account has a password yet. Create the first " + ents[ACC.entity].name + " with a password, then sign in.")] : []), view);
+  const content = [...(SETUP ? [h("div", { class: "banner", role: "status" }, "Setup mode: no account has a password yet. Create the first " + ents[ACC.entity].name + " with a password, then sign in.")] : []), view];
+  // A live refresh of the same row keeps its confirmation in place. Moving
+  // the node would drop its focus and could announce it again.
+  const kept = kind === "detail" && confirmation?.node.isConnected && confirmation.pin === PIN && I[e.path]?.has(key) && confirmation.node;
+  if (!kept) return $main.replaceChildren(...content);
+  for (const node of [...$main.childNodes]) if (node !== kept) node.remove();
+  $main.append(...content);
 }
 // A same-origin message is only a reason to discard a view. Never send
 // identities, pins or credentials, or perform a request on the sender's say-so.

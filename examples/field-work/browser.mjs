@@ -94,6 +94,17 @@ async function dashboard(browser) {
     const heading = (page, level, name) => page.getByRole("heading", { level, name, exact: true }).waitFor();
     const cell = (scope, name) => scope.getByRole("cell", { name, exact: true });
     const decisions = page => page.getByRole("group", { name: "Observation actions", exact: true });
+    // A completed action names its row, takes focus and leads on to the controls.
+    const completions = page => page.getByRole("status").filter({ hasText: / completed for / });
+    const completed = async (page, action, route) => {
+      const note = completions(page);
+      await note.waitFor();
+      assert.equal(await note.textContent(), `${action} completed for Observation #${route.split("/").pop()}.`);
+      assert.equal(await note.evaluate(node => node === document.activeElement), true, action + " confirmation is not focused");
+      await page.keyboard.press("Tab");
+      assert.equal(await page.evaluate(() => document.activeElement.matches("#main a, #main button, #main input")), true,
+        "Tab does not continue to the row's controls");
+    };
     // From the menu to both competing readings, without typing an address or ID.
     const compare = async page => {
       await press(page, page.locator("nav").getByRole("link", { name: "Assignment", exact: true }));
@@ -151,6 +162,7 @@ async function dashboard(browser) {
       await form.getByLabel("Reading", { exact: true }).fill(reading);
       await form.getByRole("button", { name: "Correct", exact: true }).click();
       await sees(ben, "Reading " + reading);
+      await completed(ben, "Correct", second);
     }
     await compare(ben);
     await choose(ben, 100);
@@ -168,6 +180,7 @@ async function dashboard(browser) {
     await choose(north, 100);
     await press(north, decisions(north).getByRole("button", { name: "Accept", exact: true }), "Space");
     await sees(north, "Accepted");
+    await completed(north, "Accept", first);
 
     // A supervisor with a stale page is told, and the decision stands.
     await button(nora, "Reject").click();
@@ -177,6 +190,7 @@ async function dashboard(browser) {
     await changes.getByRole("heading", { name: "Decision", exact: true }).waitFor();
     assert.deepEqual(await changes.locator("dt").allTextContents(), ["When opened", "Latest"]);
     assert.deepEqual((await changes.locator("dd").allTextContents()).map(text => JSON.parse(text)), ["Pending", "Accepted"]);
+    assert.equal(await completions(nora).count(), 0);
     await nora.reload();
     await sees(nora, "Accepted");
 
@@ -185,14 +199,36 @@ async function dashboard(browser) {
     await sees(north, "Condition: needs attention");
     await button(north, "Accept").click();
     await alert(north, "Action unavailable. Refresh to see the current row.");
+    assert.equal(await completions(north).count(), 0);
     await north.reload();
     await sees(north, "Needs review");
     await open(north, first, "Reading 100");
+    // Leave while the refresh after a committed action is still in flight.
+    // Its late reply must not announce anything or move focus.
+    const rowUrl = desk.url + "/api/" + first;
+    let release;
+    const gate = new Promise(ok => { release = ok; });
+    await north.route(rowUrl, async route => { await gate; await route.continue(); });
+    const reached = north.waitForRequest(rowUrl, { timeout: 8000 });
     await button(north, "Reject").click();
-    await sees(north, "Rejected");
+    await reached;
+    const menu = north.locator("nav").getByRole("link", { name: "Assignment", exact: true });
+    await menu.click();
+    await heading(north, 1, "Assignment list");
+    await menu.focus();
+    const late = north.waitForResponse(rowUrl);
+    release();
+    await (await late).finished();
+    await north.evaluate(() => new Promise(ok => requestAnimationFrame(() => requestAnimationFrame(() => ok()))));
+    assert.equal(await completions(north).count(), 0);
+    assert.equal(await menu.evaluate(node => node === document.activeElement), true);
+    await north.unroute(rowUrl);
+    await open(north, first, "Rejected");
+    assert.equal(await completions(north).count(), 0);
     await open(north, second, "Reading 240");
     await button(north, "Accept").click();
     await sees(north, "Accepted");
+    await completed(north, "Accept", second);
     await open(north, "assignment/" + pump, "Settled");
 
     // Neither role in the other team can list or open these rows.
@@ -263,6 +299,7 @@ async function dashboard(browser) {
     await north.keyboard.type("5");
     await north.keyboard.press("Enter");
     await heading(north, 2, "Reading 85");
+    await completed(north, "Correct", "observation/" + sent.id);
     await sees(north, "reading: 80 → 85");
     assert.deepEqual(versions(await stored()), [[0, 85]]);
 

@@ -128,6 +128,13 @@ but get no actions on another worker's row. They can correct their own pending
 reading, as they already could with **Edit**. The server refuses a correction
 from a teammate with 403 and from another team with 404.
 
+After a successful refresh, the generated page confirms the action and
+observation number. Press Tab to continue to the row controls. Chromium
+151.0.7922.34 passed the confirmation and focus checks for **Accept** and
+**Correct**, the stale and failed cases, and navigation away while a
+refresh was delayed. This run used the updated browser template in the
+same generated site. No screen reader was exercised.
+
 ## Generate mobile bindings
 
 The [mobile generator](../mobile-bindings/README.md) takes the same file.
@@ -227,9 +234,8 @@ supervisors and workers. Supervisors create assignments and devices.
 - A view reads only the stored fields of its own row, so competing readings
   cannot appear side by side on the assignment page. The links listed there
   show row numbers, because an observation has no stored text to use as a label.
-- The generated page does not move focus or announce the result after a
-  navigation or a successful action. Detail pages use stored field names, and
-  every row link in a table is called **view**. These need projection changes.
+- Detail pages use stored field names and every table row link is called
+  **view**. General navigation has no focus announcement.
 - The browser regression uses headless desktop Chromium. It does not cover
   Firefox, WebKit, mobile browsers, assistive technology, HTTPS or a browser
   restart. Nothing caches the page, so it cannot be loaded while offline.

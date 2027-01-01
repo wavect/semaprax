@@ -116,6 +116,10 @@ runtime files implement:
   A well-formed proposal denied by the write policy still receives 403.
   A deletion blocked by a reference returns 409. It identifies the blocking
   row only when the caller can read it. The conflict itself remains visible.
+  After a successful row action and refresh, the detail page shows a status
+  message naming the action and row. It takes keyboard focus if the previous
+  control was removed and focus returned to the document body. A stale
+  request, navigation or session change cancels pending feedback.
   The UI hides actions the account cannot take. Row-aware
   write policies gain a compiler-derived `create(u)` preview with `true`,
   `false`, or `null` for unknown prospective row values. Only definitely false

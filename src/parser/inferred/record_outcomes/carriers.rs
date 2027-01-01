@@ -60,7 +60,10 @@ fn bound(program: &mut Program, visit: &mut dyn FnMut(&mut String, bool)) {
                 if let Statement::Let { syntax, name, .. } = statement {
                     visit(
                         name,
-                        !matches!(syntax, LetSyntax::Authored | LetSyntax::ScopedPair(_)),
+                        !matches!(
+                            syntax,
+                            LetSyntax::Authored | LetSyntax::ScopedPair(_) | LetSyntax::Task
+                        ),
                     );
                 }
             }

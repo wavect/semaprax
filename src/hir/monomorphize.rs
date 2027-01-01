@@ -995,6 +995,7 @@ fn materialize_statement(
             ResolvedStatement::CopyDiscard { value, span: *span }
         }
         ResolvedStatement::Let {
+            task,
             binding,
             mutable,
             value,
@@ -1011,6 +1012,7 @@ fn materialize_statement(
             let id = ValueId::local(execution, path);
             block_values.insert(binding.id.clone(), id.clone());
             ResolvedStatement::Let {
+                task: *task,
                 binding: ResolvedBinding {
                     id,
                     name: binding.name.clone(),

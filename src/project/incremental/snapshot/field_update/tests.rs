@@ -8,7 +8,7 @@ const SOURCE: &str = r#"module replay.update;
 #[test]
 fn coherent_same_type_field_substitution_fails_source_and_cache_replay() {
     let current_profile = crate::project::PROJECT_SEMANTIC_CACHE_COMPATIBILITY;
-    assert_eq!(current_profile, "semaprax.project-checked-module-hir.v14");
+    assert_eq!(current_profile, "semaprax.project-checked-module-hir.v15");
     let manifest_source = include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/examples/calculator-project/semaprax.toml"

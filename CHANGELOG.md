@@ -1,3 +1,10 @@
+## Checked task scopes
+
+- Name dependencies between pure scalar calls and select a result with
+  [`tasks { … join result }`](docs/TASK-SCOPES-V1.md). Inspect the checked
+  edges in the graph and agent context. Execution uses a sequential
+  reference schedule (#4144).
+
 ## Scoped worker cancellation
 
 - A [panicking Rust worker](docs/STRUCTURED-TASKS-RUNTIME-V1.md) now signals

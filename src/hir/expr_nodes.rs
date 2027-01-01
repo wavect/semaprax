@@ -480,6 +480,8 @@ pub enum ResolvedStatement {
     /// An ordinary Let initializer never acquires this boundary implicitly.
     CopyDiscard { value: ResolvedExpr, span: Span },
     Let {
+        /// Every binding in a source task scope is an ordered, joined call.
+        task: bool,
         binding: ResolvedBinding,
         /// Explicit Mutation v1: `true` when the source declared `let mut`.
         mutable: bool,

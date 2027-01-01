@@ -43,7 +43,7 @@ mod statement_if;
 #[path = "format/vec_for.rs"]
 mod vec_for;
 use crate::ast::loop_invariants;
-use block_statement::{statement_span, write_block_items};
+use block_statement::{statement_span, tasks, write_block_items};
 use capacity::{
     legacy_canonical_temporary_bytes, legacy_expr_temporary_bytes, rendered_expr_lengths,
     write_expr_measured,
@@ -63,6 +63,7 @@ enum ExprFormatFrame<'a> {
     Block(&'a [Statement], Option<&'a Expr>, usize),
     BlockNext(&'a [Statement], Option<&'a Expr>, usize),
     BlockNextAfterUnsafe(&'a [Statement], Option<&'a Expr>, usize),
+    Tasks(&'a Expr, usize),
     WhileBody(&'a Expr),
     WhileClauses(&'a Expr, &'a Expr, usize),
     MeasuredBody(&'a Expr),
@@ -752,9 +753,8 @@ fn write_format_frames(
                             output.write_str("own ").unwrap();
                         }
                         closure::write_signature(&mut output, params, return_type);
-                        frames.push(Frame::Expr(body, 0));
+                        tasks::push_body(&mut output, &mut frames, body);
                     }
-
                     ExprKind::VecConstructor {
                         element,
                         value: normalized,
@@ -805,6 +805,9 @@ fn write_format_frames(
                         }
                         frames.push(Frame::BinaryRight(right, *op, delimited));
                         frames.push(Frame::Expr(left, precedence));
+                    }
+                    ExprKind::Block { .. } if tasks::is_scope(value) => {
+                        frames.push(Frame::Tasks(value, 0));
                     }
                     ExprKind::Block { statements, tail } => {
                         output.write_str("{ ").unwrap();
@@ -973,7 +976,7 @@ fn write_format_frames(
                     .expect("measurement frames require a length table")
                     .insert((expression, precedence), output.bytes.saturating_sub(start));
             }
-
+            Frame::Tasks(scope, index) => tasks::step(&mut output, &mut frames, scope, index),
             Frame::ConstructorItems(statements, index) => {
                 if let Some(Statement::Let { value, .. }) = statements.get(index) {
                     let ExprKind::Call { args, .. } = &value.kind else {
@@ -1058,7 +1061,7 @@ fn write_format_frames(
                             frames.push(Frame::BlockNextAfterWhile(statements, tail, index + 1));
                             frames.push(Frame::WhileClauses(condition, body, 0));
                             let (_, condition) = loop_invariants::of_loop(condition, body);
-                            frames.push(Frame::Expr(condition, 0));
+                            tasks::push_head(&mut output, &mut frames, condition);
                         }
                         Statement::For {
                             item, values, body, ..
@@ -1072,7 +1075,7 @@ fn write_format_frames(
                             block_statement::write_traversal_header(&mut output, statement, item);
                             frames.push(Frame::BlockNextAfterWhile(statements, tail, index + 1));
                             frames.push(Frame::WhileBody(body));
-                            frames.push(Frame::Expr(values, 0));
+                            tasks::push_head(&mut output, &mut frames, values);
                         }
                     }
                 } else {
@@ -1154,7 +1157,6 @@ fn write_format_frames(
                         statement_if::measure_erased(value, tails, alternative, lengths);
                     }
                 }
-
                 let ExprKind::If {
                     condition,
                     then_branch,
@@ -1198,11 +1200,11 @@ fn write_format_frames(
             Frame::IfThen(then_branch, else_branch) => {
                 output.write_char(' ').unwrap();
                 frames.push(Frame::IfElse(else_branch));
-                frames.push(Frame::Expr(then_branch, 0));
+                tasks::push_body(&mut output, &mut frames, then_branch);
             }
             Frame::IfElse(else_branch) => {
                 output.write_str(" else ").unwrap();
-                frames.push(Frame::Expr(else_branch, 0));
+                tasks::push_body(&mut output, &mut frames, else_branch);
             }
             Frame::Fields(fields, index, suffix) => {
                 if let Some(field) = fields.get(index) {

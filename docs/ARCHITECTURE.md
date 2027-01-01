@@ -3345,6 +3345,14 @@ owns the narrow `-lcurl` link route; ordinary native profiles retain their
 existing linker inputs. The explicit test-CA override exists only in generated-C
 loopback tests and is never selected by production emission.
 
+[Checked task scopes](TASK-SCOPES-V1.md) enter through
+`src/parser/task_scope.rs`. The source verifier checks signatures after
+import resolution. `src/hir/validation/task_scope.rs` authenticates task
+bindings and dependencies alongside ordinary block checks. The interpreter,
+native and Web backends execute the same lexical schedule through their
+existing block lowering. `src/graph/task_scopes.rs` exposes the checked
+edges in graph and bounded context facts.
+
 `src/structured_tasks.rs` owns the bounded Rust scoped-thread runtime and its
 invocation-owned HTTPS task adapter. A provider moves into one lexical task,
 settles exactly once on every exit path, and publishes a typed result only

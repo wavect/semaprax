@@ -66,8 +66,8 @@ fn byte_traversal_roundtrips_source_graph_and_both_cache_projections() {
     // The checked-HIR wire that may carry tag 3 is owned by cache v8.
     assert_eq!(
         crate::project::PROJECT_SEMANTIC_CACHE_COMPATIBILITY,
-        // v14 rechecks the package export boundary introduced after v13.
-        "semaprax.project-checked-module-hir.v14"
+        // v15 retains task provenance as well as the v14 package boundary.
+        "semaprax.project-checked-module-hir.v15"
     );
 }
 

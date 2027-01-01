@@ -4,6 +4,8 @@ use super::*;
 
 #[path = "block_statement/pairs.rs"]
 pub(super) mod pairs;
+#[path = "block_statement/tasks.rs"]
+pub(super) mod tasks;
 
 /// Renders one statement of a multi-line block body. Unsafe boundary
 /// statements open their own indented braces; their ordinary block bodies
@@ -57,7 +59,7 @@ fn write_block_statement(
             let (clauses, condition) = loop_invariants::of_loop(condition, body);
             write_indent(output, depth);
             write!(output, "while ").unwrap();
-            write_expr(output, condition, 0);
+            tasks::write_head(output, condition);
             for clause in clauses {
                 write!(output, " invariant ").unwrap();
                 write_record_literal_delimited_expr(output, clause);
@@ -87,7 +89,7 @@ fn write_block_statement(
         } => {
             write_indent(output, depth);
             write_traversal_header(output, statement, item);
-            write_expr(output, values, 0);
+            tasks::write_head(output, values);
             writeln!(output, " {{").unwrap();
             let ExprKind::Block { statements, tail } = &body.kind else {
                 unreachable!("for bodies always parse as blocks");

@@ -319,7 +319,7 @@ mod ast {
     codec_enum!(LetSyntax {
         0 => Authored, 1 => StatementIf(syntax), 2 => BranchTail, 3 => ExpressionStatement,
         4 => RangeFor, 5 => Audited(audited), 6 => Decreases,
-        7 => InvariantEntry, 8 => InvariantPass, 9 => ScopedPair(pair)
+        7 => InvariantEntry, 8 => InvariantPass, 9 => ScopedPair(pair), 10 => Task
     });
     codec_struct!(ScopedPairSyntax { left, right });
     codec_struct!(AuditedCall { reason, discarded });
@@ -658,6 +658,7 @@ mod tests {
         roundtrip(&LetSyntax::Decreases);
         roundtrip(&LetSyntax::InvariantEntry);
         roundtrip(&LetSyntax::InvariantPass);
+        roundtrip(&LetSyntax::Task);
         roundtrip(&LetSyntax::Audited(Box::new(crate::ast::AuditedCall {
             reason: "shown on purpose".into(),
             discarded: true,

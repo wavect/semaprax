@@ -99,6 +99,46 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                 value,
                 ..
             } => {
+                if matches!(
+                    &statements[index],
+                    Statement::Let {
+                        syntax: crate::ast::LetSyntax::Task,
+                        ..
+                    }
+                ) {
+                    let allowed = match &value.kind {
+                        crate::ast::ExprKind::Call {
+                            name,
+                            type_arguments,
+                            args,
+                        } => {
+                            !self.scopes[block_scope].bindings.contains_key(name)
+                                && type_arguments.is_empty()
+                                && args.len() <= 8
+                                && self.functions.get(name.as_str()).is_some_and(|target| {
+                                    let f = target.payload();
+                                    f.type_parameters.is_empty()
+                                        && f.effects.is_empty()
+                                        && f.yields.is_none()
+                                        && f.session_follows().is_none()
+                                        && is_scalar_source_type(&f.return_type)
+                                        && f.params.iter().all(|p| {
+                                            p.mode == ParamMode::Value
+                                                && is_scalar_source_type(&p.ty)
+                                        })
+                                })
+                        }
+                        _ => false,
+                    };
+                    if !allowed {
+                        self.diagnostics.push(error(
+                            self.program,
+                            "SPX-T398",
+                            "a task requires a pure, monomorphic function with by-value scalar inputs and result",
+                            value.span,
+                        ));
+                    }
+                }
                 #[cfg(test)]
                 let check_refused_name = !self.operators_before_799;
                 #[cfg(not(test))]

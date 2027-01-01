@@ -275,6 +275,8 @@ mod scalar_payloads;
 mod scalar_web_records;
 #[path = "project/scalar_wit_interface.rs"]
 mod scalar_wit_interface;
+#[path = "project/scoped_tasks.rs"]
+mod scoped_tasks;
 #[path = "project/semantic_cache.rs"]
 mod semantic_cache;
 #[path = "project/semantic_image_cli.rs"]

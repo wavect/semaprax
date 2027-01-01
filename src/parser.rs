@@ -96,6 +96,7 @@ mod statement_if;
 mod statement_match;
 mod static_text;
 mod string_plus;
+mod task_scope;
 mod test_inputs;
 mod text_for;
 mod text_match;

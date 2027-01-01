@@ -405,3 +405,8 @@ still pass import validation against the current provider on a cache hit.
 The session protocol list now stores a fixed-length slice after parsing.
 This keeps the size of the program header unchanged when adding the
 optional export pointer. The export lists are charged separately.
+
+`semaprax.project-checked-module-hir.v15` preserves the task flag on each
+resolved let. `semaprax.project-frontend-canonical-ast.v5` retains the
+corresponding syntax tag. Recheck earlier entries from source before
+rendering [task dependencies](TASK-SCOPES-V1.md#inspection).

@@ -47,6 +47,7 @@ fn rich() -> ResolvedExpr {
         count: 7,
         statements: vec![
             ResolvedStatement::Let {
+                task: false,
                 binding: binding.clone(),
                 mutable: true,
                 value: leaf.clone(),

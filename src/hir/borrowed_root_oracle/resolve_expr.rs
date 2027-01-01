@@ -1,5 +1,4 @@
 //! Iterative expression resolution without host recursion.
-
 use super::expr_nodes::{
     PatternValue, ResolvedExpr, ResolvedExprKind, ResolvedFieldInitializer, ResolvedMatchArm,
     ResolvedMatchPattern, ResolvedMatchPatternField, ResolvedStatement,
@@ -19,7 +18,6 @@ use crate::diagnostic::Diagnostic;
 use path_arena::{PathArena, PathId, Seg, Step};
 use std::collections::BTreeMap;
 use std::rc::Rc;
-
 mod byte_view;
 #[cfg(test)]
 mod capacity;
@@ -34,7 +32,6 @@ mod super_method;
 mod variable;
 pub(super) mod vec_constructor;
 mod vec_field;
-
 impl Resolver<'_, '_> {
     pub(super) fn resolve_expr_iterative(
         &self,
@@ -1532,6 +1529,7 @@ impl Resolver<'_, '_> {
                         mutable,
                         declared,
                         span: statement_span,
+                        syntax,
                         ..
                     } = &statements[index]
                     else {
@@ -1635,6 +1633,7 @@ impl Resolver<'_, '_> {
                         },
                     );
                     resolved.push(ResolvedStatement::Let {
+                        task: matches!(syntax, crate::ast::LetSyntax::Task),
                         binding,
                         mutable: *mutable,
                         value,

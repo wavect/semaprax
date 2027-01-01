@@ -554,12 +554,14 @@ pub(super) fn lower_profile(
         kind: ResolvedExprKind::Block {
             statements: vec![
                 ResolvedStatement::Let {
+                    task: false,
                     binding: item,
                     mutable: false,
                     value: get_value,
                     span,
                 },
                 ResolvedStatement::Let {
+                    task: false,
                     binding: authored,
                     mutable: false,
                     value: authored_body,
@@ -588,12 +590,14 @@ pub(super) fn lower_profile(
         kind: ResolvedExprKind::Block {
             statements: vec![
                 ResolvedStatement::Let {
+                    task: false,
                     binding: length,
                     mutable: false,
                     value: length_value,
                     span,
                 },
                 ResolvedStatement::Let {
+                    task: false,
                     binding: index.clone(),
                     mutable: true,
                     value: usize_literal(function, &format!("{index_path}.value"), 0, span),
@@ -619,6 +623,7 @@ pub(super) fn lower_profile(
         span,
     };
     ResolvedStatement::Let {
+        task: false,
         binding: ResolvedBinding {
             id: ValueId::local(function, statement_path),
             name: profile.wrapper.to_owned(),

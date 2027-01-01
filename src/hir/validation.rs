@@ -6,6 +6,7 @@ mod continuation_frame;
 mod frame_reuse;
 mod function_lookup;
 mod function_scope;
+mod task_scope;
 use continuation_frame::Frame;
 mod identity_directory;
 mod identity_insert;
@@ -1595,6 +1596,7 @@ impl<'a> HirValidator<'a> {
                 statements, tail, ..
             } => {
                 super::vec_constructor::authenticate(expression)?;
+                task_scope::authenticate(self, expression, statements, tail)?;
                 let mut block_values = values.checkpoint()?;
                 for (index, statement) in statements.iter().enumerate() {
                     self.validate_template_statement(
@@ -2602,6 +2604,7 @@ impl<'a> HirValidator<'a> {
                     statements, tail, ..
                 } => {
                     super::vec_constructor::authenticate(expression)?;
+                    task_scope::authenticate(validator, expression, statements, tail)?;
                     validator.validate_record_traversal(expression, &scope)?;
                     let outer_ids = scope.ids();
                     let outer = scope.clone();
@@ -6662,6 +6665,7 @@ impl<'a> HirValidator<'a> {
                 statements, tail, ..
             } => {
                 super::vec_constructor::authenticate(expression)?;
+                task_scope::authenticate(self, expression, statements, tail)?;
                 self.validate_record_traversal(expression, scope)?;
                 let mut block_scope = scope.clone();
                 for (index, statement) in statements.iter().enumerate() {

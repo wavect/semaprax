@@ -1173,6 +1173,10 @@ mod remainders;
 mod row_vectors;
 #[path = "printing_web/scoped_pair.rs"]
 mod scoped_pair;
+#[path = "printing_web/scoped_task_counts.rs"]
+mod scoped_task_counts;
+#[path = "printing_web/scoped_tasks.rs"]
+mod scoped_tasks;
 #[path = "printing_web/split.rs"]
 mod split;
 #[path = "printing_web/statistics.rs"]

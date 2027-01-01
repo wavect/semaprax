@@ -323,6 +323,7 @@ pub(super) fn lower(
         OwnershipMode::Own,
         ResolvedExprKind::Block {
             statements: vec![ResolvedStatement::Let {
+                task: false,
                 binding: binding(
                     &format!("{yp}.s0"),
                     "#for-own-body",
@@ -374,6 +375,7 @@ pub(super) fn lower(
         },
     );
     ResolvedStatement::Let {
+        task: false,
         binding: binding(path, "#for-own", ResolvedType::I64, OwnershipMode::Value),
         mutable: false,
         span,
@@ -384,6 +386,7 @@ pub(super) fn lower(
             ResolvedExprKind::Block {
                 statements: vec![
                     ResolvedStatement::Let {
+                        task: false,
                         binding: step,
                         mutable: true,
                         value: next(&format!("{sp}.value"), source),

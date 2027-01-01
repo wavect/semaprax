@@ -4,6 +4,7 @@
 //! identity and fact in graph v10-v14; spans and display names are metadata only.
 mod agent_block;
 mod call_inventory;
+mod task_scopes;
 use crate::ast::{BinaryOp, Program, UnaryOp};
 use crate::bounded_output::BudgetedJoin as _;
 use crate::call_index::PersistentCallIndex;
@@ -968,6 +969,12 @@ fn agent_template_json(
         type_parameters_json(&template.id, &template.type_parameters),
         instances,
         agent_contract_expr_json(&template.body)?
+    );
+    task_scopes::append(
+        &mut output,
+        &template.requires,
+        &template.body,
+        &template.ensures,
     );
     if filters.contains(&AgentContextFilter::Contracts) {
         write!(
@@ -4465,6 +4472,12 @@ fn render_graph_json(
             cleanup
         )
         .expect("writing to a string cannot fail");
+        task_scopes::append(
+            &mut output,
+            &function.requires,
+            &function.body,
+            &function.ensures,
+        );
         if graph_schema_includes_loans(schema) {
             write!(
                 output,
@@ -4517,7 +4530,7 @@ fn render_graph_json(
         let identity_origin = identity_origin(program, &template.id)?;
         write!(
             output,
-            "{{\"id\":{},\"kind\":\"function_template\",\"name\":{},\"identity_origin\":{},\"persistent\":{},\"type_parameters\":[{}],\"params\":[{}],\"result_id\":{},\"return_type\":{},\"effects\":{},\"requires_graph\":[{}],\"ensures_graph\":[{}],\"body\":{}}}",
+            "{{\"id\":{},\"kind\":\"function_template\",\"name\":{},\"identity_origin\":{},\"persistent\":{},\"type_parameters\":[{}],\"params\":[{}],\"result_id\":{},\"return_type\":{},\"effects\":{},\"requires_graph\":[{}],\"ensures_graph\":[{}],\"body\":{}",
             quote_json(template.id.as_str()),
             quote_json(&template.name),
             quote_json(identity_origin.text()),
@@ -4532,6 +4545,13 @@ fn render_graph_json(
             expr_json(program, &template.body)?
         )
         .expect("writing to a string cannot fail");
+        task_scopes::append(
+            &mut output,
+            &template.requires,
+            &template.body,
+            &template.ensures,
+        );
+        output.push('}');
     }
     for instance in &program.function_instances {
         if !selected_functions.contains(&instance.template) {
@@ -4589,6 +4609,12 @@ fn render_graph_json(
             crate::graph_cleanup::cleanup_plan_json(&function.cleanup_plan)
         )
         .expect("writing to a string cannot fail");
+        task_scopes::append(
+            &mut output,
+            &function.requires,
+            &function.body,
+            &function.ensures,
+        );
         if graph_schema_includes_loans(schema) {
             write!(
                 output,

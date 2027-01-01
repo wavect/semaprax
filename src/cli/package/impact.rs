@@ -258,6 +258,7 @@ impl Review<'_> {
             )?;
         }
         let staged = work.to_path_buf();
+        #[cfg(any(target_os = "linux", target_vendor = "apple"))]
         drop(stage);
         if staged
             .try_exists()

@@ -4,9 +4,10 @@
 guidance for each model, then checks that choice on held-out tasks. It works
 offline from recorded attempts.
 
-**Status: the tool exists and the study has not been run.** This directory
-contains no model results and recommends no guidance level. The
-[tests](test_calibrate.py) use synthetic records.
+The [local Qwen micro-edit study](micro/README.md) records 24 first attempts
+and an offline replay. Its recommendation applies only to choosing a
+fragment from three options. The [evaluator tests](test_calibrate.py) use
+synthetic records.
 
 The existing [bank](../README.md), [suite](../suite/README.md) and
 [paired runs](../suite/paired/README.md) do not qualify as input. They have no

@@ -1,0 +1,26 @@
+Our shop charged 499 cents delivery on every basket. Marketing now promises free delivery once the subtotal reaches 5000 cents, while smaller baskets keep paying the old fee. Amounts are whole cents. Rewrite the body of delivery_fee to follow the new rule and leave the total function as it is.
+
+module held.checkout;
+
+@id("checkout.delivery_fee")
+fn delivery_fee(subtotal: i64) -> i64
+{
+    @HOLE@
+}
+
+@id("checkout.total")
+fn total(subtotal: i64) -> i64
+{
+    subtotal + delivery_fee(subtotal)
+}
+
+@id("checkout.main")
+fn main() -> i64
+{
+    total(1200)
+}
+
+Options:
+499
+if subtotal >= 5000 { 499 } else { 0 }
+if subtotal >= 5000 { 0 } else { 499 }

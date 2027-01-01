@@ -1,0 +1,22 @@
+A rate limiter admits as many queued calls as were requested, but never above the burst capacity. The admitted function already computes that number. Its postcondition is missing. Supply the condition after the ensures keyword which guarantees to every caller that the admitted count stays at or under capacity.
+
+module held.burst;
+
+@id("burst.admitted")
+fn admitted(requested: i64, capacity: i64) -> i64
+    requires requested >= 0 && capacity >= 0
+    ensures @HOLE@
+{
+    if requested > capacity { capacity } else { requested }
+}
+
+@id("burst.main")
+fn main() -> i64
+{
+    admitted(250, 4096)
+}
+
+Options:
+result <= capacity
+result >= capacity
+result == requested

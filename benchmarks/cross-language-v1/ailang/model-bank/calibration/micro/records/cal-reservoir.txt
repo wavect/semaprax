@@ -1,0 +1,16 @@
+A controller adds change to the water depth once. Below 500 the depth rises by 12. At 500 or above it must fall by 30. Fill the hole with the signed change for the falling case.
+
+module calib.reservoir;
+
+@id("calib.reservoir.main")
+fn main() -> i64
+{
+    let depth = 640;
+    let change = if depth >= 500 { @HOLE@ } else { 12 };
+    depth + change
+}
+
+Options:
+30
+-30
+0

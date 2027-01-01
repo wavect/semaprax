@@ -1,0 +1,15 @@
+A timer stores a duration in whole minutes. Fill the hole so that main returns the same duration in seconds. One minute has 60 seconds.
+
+module calib.minutes;
+
+@id("calib.minutes.main")
+fn main() -> i64
+{
+    let minutes = 7;
+    @HOLE@
+}
+
+Options:
+minutes * 60
+minutes + 60
+minutes / 60

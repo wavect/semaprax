@@ -1,0 +1,21 @@
+The compiler refused this file with SPX-T208 at the line let next = page + 1i32; because page is a usize while 1i32 is an i32, and the two never mix without a conversion. Repair the right-hand side of that line. It must still add one to page, and next has to remain a usize for the conversion that follows.
+
+module held.pager;
+
+@id("pager.offset")
+fn offset(page: usize) -> i64
+{
+    let next = @HOLE@;
+    i64_from_usize(next) * 25
+}
+
+@id("pager.main")
+fn main() -> i64
+{
+    offset(usize_from_i64(9))
+}
+
+Options:
+page + 1i32
+i64_from_usize(page) + 1
+page + 1usize

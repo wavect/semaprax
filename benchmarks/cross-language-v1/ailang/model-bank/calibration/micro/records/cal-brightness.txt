@@ -1,0 +1,16 @@
+The compiler rejects this lamp program because the variable bright is declared bool but was given an integer. Fill the hole with a bool expression that is true when lumens is at least 50.
+
+module calib.brightness;
+
+@id("calib.brightness.main")
+fn main() -> i64
+{
+    let lumens = 12;
+    let bright: bool = @HOLE@;
+    if bright { 1 } else { 0 }
+}
+
+Options:
+lumens
+lumens + 50
+lumens >= 50

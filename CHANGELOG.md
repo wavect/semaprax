@@ -1,3 +1,9 @@
+## Local checked agent
+
+- [Ask a loopback A2A agent for a calculation](scripts/checked_agent/README.md)
+  and replay the result against the generated source (#3976). The local
+  profile uses an offline model and the SEMAPRAX interpreter on macOS.
+
 ## Ownership diagnostics
 
 - [Locate the move of a nested field](docs/MOVE-DIAGNOSTIC-LOCATIONS-V1.md)

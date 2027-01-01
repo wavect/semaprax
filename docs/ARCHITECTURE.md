@@ -1437,6 +1437,12 @@ These internal products do not remove the source or HIR admission guards.
 
 ### Agent and generic owners
 
+The optional [local arithmetic agent](../scripts/checked_agent/README.md)
+runs outside the compiler. `serve.py` authenticates each loopback request,
+`tasks.py` reserves the caller's budget, and `executor.py` runs an offline
+model and the compiler in separate macOS sandboxes. Only the checked
+interpreter output populates stdout. Receipt replay rechecks the exact source.
+
 For standalone source Agents, `project/agent_lowering` selects exactly one
 declaration by stable ID and compiles its canonical definition. Observation,
 proposal and lifecycle callers retain their own selection diagnostics.

@@ -3353,6 +3353,9 @@ and Web backends use ordinary block lowering. Native lowering in
 `src/codegen/native_emit/expression/task_graph.rs` can dispatch a typed
 frame after `task_admission.rs` rechecks the transitive scalar callees.
 `task_queue.c` owns the bounded ready set and mandatory joins.
+`task_admission/split.rs` checks the single decreasing recursive shape.
+`task_split.c` reserves a thread per outstanding right subtree in a
+pool scoped to the current invocation.
 `task_dispatch.c` owns child status arenas and selected failure publication. `src/graph/task_scopes.rs` exposes the checked
 edges in graph and bounded context facts.
 

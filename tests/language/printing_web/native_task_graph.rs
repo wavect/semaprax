@@ -180,3 +180,79 @@ fn native_task_graph_carries_typed_results_and_repeated_dependencies() {
     assert!(c.contains("spx_status = spx_task_dispatch("));
     super::default_prints(source, 42, "");
 }
+
+const SPLIT: &str = r#"module split;
+@id("split.leaf") fn leaf(seed: i64) -> i64 { seed }
+@id("split.combine") fn combine(a: i64, b: i64) -> i64 { 3 * a + b }
+@id("split.tree")
+fn tree(depth: i64, seed: i64) -> i64
+    requires depth >= 0 && depth <= 12
+    decreases depth
+{
+    if depth == 0 { leaf(seed) } else {
+        let smaller = depth - 1;
+        let left_seed = seed * 2;
+        let right_seed = left_seed + 1;
+        tasks {
+            let a = tree(smaller, left_seed);
+            let b = tree(smaller, right_seed);
+            let r = combine(a, b);
+            join r
+        }
+    }
+}
+@id("split.main") fn main() -> i64 { tree(4, 1) }
+"#;
+
+fn emits_split(text: &str) -> bool {
+    let source = parse(text, "split.spx").unwrap();
+    codegen::emit_c(&source)
+        .unwrap()
+        .contains("spx_status = spx_split_dispatch(")
+}
+
+#[test]
+fn nested_split_keeps_the_order_and_bounds_of_checked_source() {
+    let parsed = parse(SPLIT, "split.spx").unwrap();
+    let canonical = format::canonical(&parsed);
+    assert_eq!(
+        format::canonical(&parse(&canonical, "split.spx").unwrap()),
+        canonical
+    );
+    assert!(emits_split(SPLIT));
+    assert!(emits_split(&canonical));
+    let graph: serde_json::Value = serde_json::from_str(&graph::to_json(&parsed).unwrap()).unwrap();
+    let tree = graph["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["id"] == "split.tree")
+        .unwrap();
+    assert_eq!(
+        tree["task_scopes"][0]["tasks"][2]["dependencies"]
+            .as_array()
+            .unwrap()
+            .len(),
+        2
+    );
+    // Each level weights a left child three times as much as a right child.
+    super::default_prints(&canonical, 5056, "");
+    for serial in [
+        SPLIT.replace("depth <= 12", "depth <= 13"),
+        SPLIT.replace("depth >= 0 && ", ""),
+        SPLIT.replace("tree(smaller, right_seed)", "tree(smaller, a)"),
+        SPLIT.replace("let smaller = depth - 1", "let smaller = depth - 2"),
+    ] {
+        assert!(!emits_split(&serial));
+    }
+}
+
+#[test]
+fn nested_split_keeps_selected_failure_and_worker_detail() {
+    let right = SPLIT.replace("-> i64 { seed }", "-> i64 requires seed < 24 { seed }");
+    assert!(emits_split(&right));
+    super::default_fails(&right, ["requires seed < 24"; 2], "semaprax.contract.v1 1");
+    let both = right.replace("{ seed }", "{ 1 / (seed - 16) }");
+    assert!(emits_split(&both));
+    super::default_fails(&both, super::ARITHMETIC, "semaprax.arithmetic.v1 4");
+}

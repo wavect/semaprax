@@ -38,7 +38,7 @@ fn graph<'x>(
     functions: &'x HashMap<FunctionExecutionId, CFunction>,
     block: &'x ResolvedExpr,
     statements: &'x [ResolvedStatement],
-) -> Option<Vec<Node<'x>>> {
+) -> Option<(Vec<Node<'x>>, bool)> {
     if !matches!(block.kind, ResolvedExprKind::Block { .. })
         || statements.is_empty()
         || statements.len() > MAX_TASKS
@@ -118,7 +118,11 @@ fn graph<'x>(
         });
     }
     // The costlier transitive check of the callees runs on a fitting shape only.
-    scoped_pair::task_admission::admit(program, block).then_some(nodes)
+    if scoped_pair::task_admission::admit(program, block) {
+        Some((nodes, false))
+    } else {
+        scoped_pair::task_admission::split::admit(program, block).then_some((nodes, true))
+    }
 }
 
 /// An expression identity is unique in the program. Hex keeps it so in C.
@@ -159,7 +163,7 @@ pub(in crate::codegen::native_emit) fn emit_graphs(
     let mut pending = vec![&function.body];
     while let Some(expression) = pending.pop() {
         if let ResolvedExprKind::Block { statements, .. } = &expression.kind {
-            if let Some(nodes) = graph(e.program, e.functions, expression, statements) {
+            if let Some((nodes, _)) = graph(e.program, e.functions, expression, statements) {
                 emit_graph(out, &graph_symbol(&expression.id), &nodes, e)?;
             }
         }
@@ -250,7 +254,7 @@ impl<O: COutput> CEmitter<'_, O> {
         {
             return Ok(false);
         }
-        let Some(nodes) = graph(self.program, self.functions, expr, statements) else {
+        let Some((nodes, split)) = graph(self.program, self.functions, expr, statements) else {
             return Ok(false);
         };
         if !self.has_task_thunk(expr) {
@@ -277,19 +281,28 @@ impl<O: COutput> CEmitter<'_, O> {
                 ));
             }
         }
-        let count = nodes.len();
-        let dependencies = nodes
-            .iter()
-            .map(|node| format!("UINT32_C({})", node.dependencies))
-            .collect::<Vec<_>>()
-            .budgeted_join(", ");
-        self.line(&format!(
-            "const uint32_t {masks}[{count}] = {{{dependencies}}};"
-        ));
         self.line(&format!("uint32_t {failed} = UINT32_C(0);"));
-        self.line(&format!(
+        if split {
+            // Admission proves both child depths are the same snapshot of
+            // parent depth minus one. The parent depth lies in 1..=12 here.
+            let smaller = argument_field(0, 0);
+            self.line(&format!(
+                "spx_status = spx_split_dispatch(spx_ctx, {frame}.{smaller} + INT64_C(1), {symbol}_call, &{frame}, &{failed});"
+            ));
+        } else {
+            let count = nodes.len();
+            let dependencies = nodes
+                .iter()
+                .map(|node| format!("UINT32_C({})", node.dependencies))
+                .collect::<Vec<_>>()
+                .budgeted_join(", ");
+            self.line(&format!(
+                "const uint32_t {masks}[{count}] = {{{dependencies}}};"
+            ));
+            self.line(&format!(
             "spx_status = spx_task_dispatch(spx_ctx, UINT32_C({count}), {masks}, {symbol}_call, &{frame}, &{failed});"
         ));
+        }
         // Exact terminal routes were refused above. Every failed task leaves
         // through the common epilogue, so its index selects no other exit.
         self.line(&format!("(void){failed};"));

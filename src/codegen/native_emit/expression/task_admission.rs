@@ -4,6 +4,8 @@
 //! the HIR alone that each task and everything it can call, contracts
 //! included, is pure scalar code with a finite, bounded run. A refusal is
 //! not an error: the caller lowers the same block serially.
+#[path = "task_admission/split.rs"]
+pub(in crate::codegen::native_emit) mod split;
 use super::*;
 use crate::hir::ResolvedStatement;
 use std::collections::BTreeMap;

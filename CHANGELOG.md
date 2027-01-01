@@ -19,6 +19,9 @@
 
 ## Native task scheduling
 
+- Run [bounded recursive splits](docs/TASK-SCOPES-V1.md#native-recursive-splits)
+  on native workers with a serial cutoff and fixed frontier (#4145).
+
 - [Record, replay and reduce](scripts/task_schedule/README.md) native task schedules (#4149).
 
 - Run [bounded graphs of pure scalar calls](docs/TASK-SCOPES-V1.md#native-scheduling)

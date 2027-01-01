@@ -545,6 +545,21 @@ fn emit_hir_c_with_validated_kind(
         output.push_str(include_str!("expression/task_queue.c"));
         output.push_str("#endif\n");
         output.push_str(include_str!("expression/task_dispatch.c"));
+        if program.functions.iter().any(|function| {
+            let mut pending = vec![&function.body];
+            while let Some(expr) = pending.pop() {
+                if matches!(&expr.kind, ResolvedExprKind::Block { statements, .. }
+                    if statements.len() == 3 && matches!(statements.first(), Some(hir::ResolvedStatement::Let { task: true, .. })))
+                    && scoped_pair::task_admission::split::admit(program, expr)
+                {
+                    return true;
+                }
+                hir::push_resolved_expression_children_in_authored_order(expr, &mut pending);
+            }
+            false
+        }) {
+            output.push_str(include_str!("expression/task_split.c"));
+        }
     }
     emit_fixed_byte_array_declarations(&mut output, program)?;
     emit_aggregate_declarations_for_profile(

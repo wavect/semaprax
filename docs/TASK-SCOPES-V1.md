@@ -105,7 +105,7 @@ does not interrupt a running call.
 The emitter rechecks the entire callee graph, including contracts.
 It admits scalar expressions, immutable locals, conditionals, direct
 calls to other eligible helpers and the [bounded countdown fold](SCOPED-PAIR-V1.md#bounded-countdown-folds).
-It refuses cycles and nested worker scopes. It checks at most 65,536
+The ready queue refuses cycles and nested worker scopes. It checks at most 65,536
 expressions per scope, caps the sum of calls and countdown steps per
 task at 67,108,864, and limits a call path to 4,096 expression and
 frame units (16 units per frame). These are admission limits, not
@@ -122,6 +122,53 @@ See [native measurements and queue checks](../benchmarks/native-task-graph-v1/RE
 
 For one provider-free scope, [record and replay native queue decisions](../scripts/task_schedule/README.md)
 or explore failure and deadline races in a bounded model (#4149).
+
+## Native recursive splits
+
+One recursive shape can instead use a bounded pool (#4145). For example,
+the [checked tree fixture](../tests/language/printing_web/native_task_graph.rs)
+has an i64 depth and seed, requires `depth >= 0 && depth <= 12` and
+declares `decreases depth`. The zero-depth branch computes a leaf. In
+the other branch the following scope splits the input.
+
+```spx
+let smaller = depth - 1;
+let left_seed = seed * 2;
+let right_seed = left_seed + 1;
+tasks {
+    let a = tree(smaller, left_seed);
+    let b = tree(smaller, right_seed);
+    let r = combine(a, b);
+    join r
+}
+```
+
+The two direct self calls must both take the same checked decrement
+and independent seed arguments. Only the third task may read those
+results. It calls a different helper and supplies the joined value.
+The emitter rechecks the enclosing body, contracts and reachable callees,
+including both branches. A stricter upper bound is fine. At most 8,191
+nodes can run, with at most 16,777,216 calls and countdown steps charged
+per node, excluding its two subtrees. The call path charge includes
+all recursive levels. Other recursion and nested task shapes stay serial.
+
+On supported POSIX builds each invocation above the cutoff owns a pool.
+`SPX_TASK_WORKERS` includes the caller. `SPX_SPLIT_FRONTIER` limits
+outstanding right subtrees to 1 through 16 (default 16).
+`SPX_SPLIT_CUTOFF` sets the remaining depth at which an entire subtree
+runs inline (0 through 12, default 2). A worker requests a 1 MiB stack
+by default. A failed pool setup runs inline. Failed thread creation
+disables new starts and leaves existing workers available.
+
+Assigning a right subtree to a reserved thread commits that call to run.
+The caller computes the left side, then waits for that assignment to settle.
+Without a free thread or frontier slot it does both in source order and
+descendants can ask again. No unassigned child blocks a parent. An assigned
+right call may run even after a left failure. It can skip later nested
+splits above the cutoff once it sees the failure. Started work drains,
+and the caller selects left failure before right failure before combine.
+No external cancellation, timer or I/O authority is introduced.
+See the [measurements and forced interleavings](../benchmarks/native-split-v1/README.md).
 
 ## Inspection
 

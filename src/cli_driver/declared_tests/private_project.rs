@@ -1,5 +1,7 @@
 //! Explicit physical private files for joined Project interpreter tests.
+#[cfg(unix)]
 use super::*;
+#[cfg(unix)]
 use std::time::{Duration, Instant};
 
 pub(super) fn run(args: &[String]) -> Result<(), u8> {

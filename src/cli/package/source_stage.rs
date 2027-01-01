@@ -331,7 +331,7 @@ impl Stage {
     pub(super) fn replacing(_: &Path) -> Result<Self, String> {
         Err("safe staging is unavailable".into())
     }
-    pub(super) fn exchange(self) -> Result<PathBuf, String> {
+    pub(super) fn exchange(self) -> Result<std::path::PathBuf, String> {
         Err("safe staging is unavailable".into())
     }
     pub(super) fn path(&self) -> &Path {

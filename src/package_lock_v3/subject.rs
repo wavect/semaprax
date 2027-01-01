@@ -98,6 +98,9 @@ fn parse_subject_impl(
     if bytes.len() > MAX_SUBJECT_BYTES {
         return Err(WIRE.limit_error("semantic subject exceeds max_subject_bytes"));
     }
+    if super::producer::recognizes(bytes) {
+        return super::producer::replay(bytes, work);
+    }
     let declared = bytes
         .strip_prefix("{\"schema\":\"")
         .is_some_and(|s| s.starts_with(SUBJECT_SCHEMA_V4));
@@ -215,6 +218,7 @@ fn parse_subject_impl(
     }
     Ok((
         Subject {
+            project: None,
             coordinate,
             digest: domain_digest(domain, payload.as_bytes()),
             bytes: bytes.len(),
@@ -349,7 +353,7 @@ fn validate_identity(package: &str) -> Result<(), Diagnostic> {
     Ok(())
 }
 
-fn validate_coordinate(value: &Coordinate) -> Result<(), Diagnostic> {
+pub(super) fn validate_coordinate(value: &Coordinate) -> Result<(), Diagnostic> {
     validate_identity(&value.package)?;
     crate::package_range::parse_version(&value.version, confusion_owned).map(|_| ())
 }

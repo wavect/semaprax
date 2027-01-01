@@ -9,7 +9,7 @@ import struct
 def _with_dependency(raw: bytes) -> bytes:
     """Bind a dependency to a CLI subject using the Subject-v3 wire format.
 
-    The subject command currently has no dependency option. Catalog creation
+    This fixture requires a range-only edge. Project subjects pin an exact leaf. Catalog creation
     replays these envelopes through the compiler before either consumer uses them.
     """
     envelope = json.loads(raw)

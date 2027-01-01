@@ -102,7 +102,7 @@ SPX="$SPX" TMPDIR="$TMPDIR" python3 -IB scripts/package_proposals/test_workflow.
 The live test uses two local consumers of a versioned leaf. The diamond's
 two roots declare the shared dependency in compiler-replayed Subject-v3
 metadata created by [the fixture](fixtures.py). The consumer calls the leaf.
-The roots do not import it in their own bodies. Publishing such a library
-through the standard author CLI is tracked in
-[#4114](https://github.com/wavect/semaprax/issues/4114).
+The roots do not import it in their own bodies. The separate [author test](../test-package-project.py)
+uses genuine imports through [locked library publication](../../docs/PACKAGE-PUBLISH-V1.md#publish-a-locked-library).
+Those releases pin the tested leaf, so they cannot model a range-only update.
 These fixtures provide no independent adoption or hosted delivery evidence.

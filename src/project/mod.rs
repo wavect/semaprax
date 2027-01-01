@@ -92,10 +92,12 @@ mod project_lock;
 mod public_api;
 pub(crate) use public_api::replay_public_api_descriptor_validated;
 mod program_link;
+pub(crate) use external_dependencies::dependency_path as package_dependency_path;
 pub use program_link::contracts::with_locked_contract_source;
 pub use program_link::evidence::{
     joined_instances, with_locked_list_law_source, with_program_lock,
 };
+pub(crate) use program_link::producer_projection;
 pub use program_link::{
     overlay_sources, reached_yield, with_readable_project, with_session_inputs, without_unreached,
     without_untested, JoinedSource, ProjectProgram, ProjectSessionEntry, ProjectSessionInputs,

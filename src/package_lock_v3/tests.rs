@@ -61,6 +61,7 @@ fn exact_v2_subject_lock_and_replay_are_deterministic() {
 #[test]
 fn ternary_targets_preserve_unproven() {
     let subject = |status: &str| Subject {
+        project: None,
         coordinate: Coordinate {
             package: status.to_owned(),
             version: "1.0.0".to_owned(),

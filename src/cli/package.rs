@@ -32,6 +32,10 @@ mod update;
 mod update_policy;
 #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
 mod update_selection;
+#[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+mod producer;
+#[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+pub(crate) use producer::project_subject;
 
 pub(crate) fn sources(args: &[String]) -> Result<(), u8> {
     #[cfg(any(target_arch = "wasm32", target_arch = "wasm64"))]

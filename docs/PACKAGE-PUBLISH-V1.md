@@ -111,6 +111,41 @@ Publishing the release record without replacement is the commit. An attempt
 that stops earlier can leave an unused object, which a retry reuses. Publication
 requires hard links within the store filesystem.
 
+## Publish a locked library
+
+Use `publish-project` for a pure scalar library that imports functions from
+one to three self-contained packages already released in the same store.
+The package name must equal the entry module. Supply a package version, a
+canonical entry source and one canonical test module with a named test.
+List the same function IDs in the entry's `export v1` block and the manifest's
+`[exports]` web list. Import and use each direct dependency in the entry.
+Keep credentials, unrelated files and scratch outside the project.
+
+Install the dependencies into the producer and verify its lock. With the
+example grant above, review an existing library named `acme.stats` as follows.
+
+```sh
+"$SPX" lock stats --verify
+"$SPX" package subject --project stats > stats.subject.json
+python3 -IB scripts/package-publish.py publish-project --store store \
+  --compiler "$SPX" --token-file acme.token --package acme.stats \
+  --version 1.0.0 --project stats
+```
+
+The subject command only inspects locked inputs. The publisher also runs the
+author tests and replays a catalog with the exact dependency objects. Review
+the reported ranges, selected objects, minimum compiler, targets and empty
+capabilities. Repeat the last command with `--approve sha256:…` using the
+returned `review` value. For a new release this repeats the checks and binds
+the decision to the project tree, compiler digest, namespace, coordinate and
+release contents. An identical published tree returns its stored receipt.
+Publish a new library version to change a tested dependency.
+
+**Both source modules, including tests, and all input subjects are distributed.**
+The [Subject-v5 rules](OFFLINE-SEMANTIC-PACKAGE-LOCK-V3.md#subject-v5-locked-producers)
+exclude nested producers, test dependencies, dependency policy, Rust bindings,
+effects and host authority. The ordinary snapshot and install commands follow.
+
 ## Release a catalog and install
 
 ```sh
@@ -152,8 +187,9 @@ Existing installations keep working and receive no notice.
   separate signed route that this script does not use.
 - Tests show only the cases they run. Publication does not prove contracts or
   measure coverage.
-- A release is one source file without package dependencies, as
-  `package subject` produces. The tests in that file are part of the release.
+- Single-file `publish` includes the source tests and has no dependencies.
+  For `publish-project`, the combined sources and input objects and the final
+  encoded subject must each fit 4 MiB. Replay limits may reduce this further.
 - Source is limited to 4 MiB and a subject to 16 MiB. A snapshot holds 1 to 64
   unrevoked releases.
 - The compiler you select is trusted. Its digest is recorded as information.
@@ -162,9 +198,12 @@ Existing installations keep working and receive no notice.
 
 ```sh
 SPX=/absolute/path/to/semaprax TMPDIR=/absolute/scratch python3 -IB scripts/test-package-publish.py -v
+SPX=/absolute/path/to/semaprax TMPDIR=/absolute/scratch python3 -IB scripts/test-package-project.py -v
 ```
 
-The fixture creates random credentials in scratch. It covers refused
+The project fixture publishes two libraries over the same package, verifies
+the consumer after deleting the catalog and checks refusals and stale reviews.
+The single-file fixture creates random credentials in scratch. It covers refused
 publications, retry, a changed version, a simulated stop before the commit
 and revocation. The consumer then installs from copied catalogs after all
 producer state is deleted, and runs with the catalogs deleted too. This is

@@ -246,7 +246,7 @@ This workflow has no outbound delivery or merge command.
   domain. In a consumer, the first 16 hex digits form a directory
   under `vendor/` and the remaining 48 form the filename stem. This keeps
   every path segment within the portable limit. Search uses a case-sensitive substring and only inspects the index.
-- Installation verifies exact bytes, [Subject v3 or v4](OFFLINE-SEMANTIC-PACKAGE-LOCK-V3.md)
+- Installation verifies exact bytes, [Subject v3, v4 or v5](OFFLINE-SEMANTIC-PACKAGE-LOCK-V3.md)
   and its embedded report before following any dependency. Only the exact
   root and versions of reachable dependencies are read. The [resolver](OFFLINE-PACKAGE-RESOLVER-V2.md)
   checks requirements and capability policy for each declared target.

@@ -514,7 +514,7 @@ fn verify_envelope_impl(
     })
 }
 
-fn build_from_canonical_source(
+pub(crate) fn build_from_canonical_source(
     canonical_source: &str,
     options: &PackageReportV2Options,
 ) -> Result<String, Vec<Diagnostic>> {

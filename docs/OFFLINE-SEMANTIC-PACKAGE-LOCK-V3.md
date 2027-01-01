@@ -6,7 +6,7 @@ The package surface remains unpublished and unpromoted.
 
 Audience: package-tool authors and compiler contributors.
 
-Lock v3 proves one to four caller-supplied Semantic Package Subject-v3 or v4
+Lock v3 proves one to four caller-supplied Semantic Package Subject-v3, v4 or v5
 envelopes without gaining authority. Each subject authenticates an exact
 Package Report-v2 envelope and a dependency list sorted strictly by package.
 Requirements use only `=x.y.z`, `~x.y.z`, or `^x.y.z`, with canonical `u32`
@@ -51,6 +51,33 @@ order. Target aggregation gives `unproven` precedence over `unavailable` over
 JSON depth is at most 128; logical work is at most 8 Mi units and cumulative
 rendered strings are bounded at 64 MiB. These are content and logical-work
 bounds, not a process heap, CPU, or complete denial-of-service proof.
+
+## Subject-v5 locked producers
+
+The [local author workflow](PACKAGE-PUBLISH-V1.md#publish-a-locked-library)
+emits `semaprax.offline-semantic-package-subject.v5`. It uses that schema in
+both positions and the digest framing above. The compact JSON payload uses
+lexicographically sorted object keys. It binds the coordinate, canonical
+manifest, two canonical `sources` in manifest order, exact leaf subject texts
+in `objects`, and `inputs` containing each package, version and SHA-256 of
+the complete leaf envelope. It also binds `dependencies` with authored ranges,
+`minimum_compiler`, empty `capabilities`, `targets`, `schema` and `report_digest`.
+The two sources and objects together must fit 4 MiB. The encoded envelope
+must independently fit 4 MiB. All ordinary work and report limits apply.
+
+Replay authenticates one to three dependency-free Subject-v3 or v4 inputs.
+Each must satisfy its range and all requested targets. The checker links the
+pure entry and these imports, restores its declared exports and regenerates
+Report v2 over the standalone linked source. Its revision identifies this
+projection. The consumer links the original importing entry, preserving one
+copy of a shared dependency. Replay must reproduce the whole envelope exactly.
+No test execution or publication authority follows from replay.
+
+Resolution intersects the author's range with the tested version. Lock
+generation also requires the tested subject digest, even for an alternative
+with the same version. The lock retains the authored ranges. A newer compatible
+dependency needs a new producer review and release. This is local evidence
+independent of the historical hosted baseline.
 
 ## Subject-v4 minimum compiler
 

@@ -38,6 +38,8 @@ use crate::hir::ResolvedProgram;
 use crate::lexer::{lex, TokenKind};
 use crate::semantic_workspace::SemanticWorkspaceSource;
 
+mod producer;
+pub(crate) use producer::producer_projection;
 pub(super) mod contracts;
 pub(super) mod evidence;
 mod exports;

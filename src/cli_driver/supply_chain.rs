@@ -4,6 +4,12 @@
 use super::{cli, report, write_package_resolver_stdout};
 
 pub(super) fn package_subject(args: &[String]) -> Result<(), u8> {
+    #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+    if let [option, directory] = args {
+        if option == "--project" && !directory.is_empty() && !directory.starts_with('-') {
+            return cli::package::project_subject(directory);
+        }
+    }
     let usage = || {
         eprintln!(
             "usage: semaprax package subject FILE --version X.Y.Z [--minimum-compiler SEMVER]"

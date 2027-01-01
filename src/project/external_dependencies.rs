@@ -1,6 +1,6 @@
 //! Exact project-local SEMAPRAX dependency closure.
 //!
-//! Each manifest row names one local Subject-v3 or v4 envelope. We independently
+//! Each manifest row names one local Subject-v3, v4 or v5 envelope. We independently
 //! replay every embedded Report-v2 source, resolve the complete finite set for
 //! every declared target, require every supplied coordinate to be selected,
 //! and then lend only the authenticated source bytes to the ordinary workspace
@@ -244,7 +244,7 @@ fn source(subject: VerifiedDependencySubject) -> (SemanticWorkspaceSource, Insta
     )
 }
 
-pub(super) fn dependency_path(subject_digest: &str) -> String {
+pub(crate) fn dependency_path(subject_digest: &str) -> String {
     let digest = subject_digest
         .strip_prefix("sha256:")
         .unwrap_or(subject_digest);

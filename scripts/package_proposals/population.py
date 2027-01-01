@@ -22,6 +22,7 @@ MANIFESTS = {"semaprax.manifest.v1", "semaprax.manifest.v2"}
 SUBJECTS = {
     "semaprax.offline-semantic-package-subject.v3",
     "semaprax.offline-semantic-package-subject.v4",
+    "semaprax.offline-semantic-package-subject.v5",
 }
 NAME = re.compile(r"[a-z][a-z0-9_-]*(\.[a-z0-9_-]+)*")
 HEADER = re.compile(r"\[([a-z][a-z-]*)\]")
@@ -143,6 +144,13 @@ def _dependencies(text, package):
         and payload.get("package") == package,
         f"package subject does not describe {package}",
     )
+    if subject["schema"].endswith(".v5"):
+        _require(
+            type(payload.get("inputs")) is list
+            and type(payload.get("objects")) is list
+            and 1 <= len(payload["inputs"]) == len(payload["objects"]) <= 3,
+            "unsupported package subject input table",
+        )
     rows = payload.get("dependencies")
     _require(
         type(rows) is list

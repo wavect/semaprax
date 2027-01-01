@@ -5162,6 +5162,12 @@ publication surfaces and gain no registry, network, acquisition, cache, build,
 execution, or publication authority. See [Lock v3](OFFLINE-SEMANTIC-PACKAGE-LOCK-V3.md)
 and [Resolver v2](OFFLINE-PACKAGE-RESOLVER-V2.md).
 
+For [locked library publication](PACKAGE-PUBLISH-V1.md#publish-a-locked-library),
+`cli/package/producer` reads lock-bound sources. `project/program_link/producer`
+checks the exported entry and links its imports. `package_lock_v3/producer`
+reconstructs the report for replay and binds exact leaf objects. Only the local
+publisher checks credentials, runs the author tests and commits store records.
+
 `package_registry::leaf_manifest_v1` owns dependency-free Build-v1 producer
 admission and exact Subject-v3/Subject-v2 source/report association, separately
 from byte-only inspection. `package_registry::registry_v3` composes admitted

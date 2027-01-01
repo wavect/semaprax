@@ -9,8 +9,10 @@ use crate::diagnostic::Diagnostic;
 mod diagnostics;
 mod graph;
 mod model;
+mod producer;
 mod subject;
 use crate::package_lock::wire::WireProfile;
+pub use producer::{create_project_subject, SUBJECT_SCHEMA_V5};
 
 pub const SCHEMA: &str = "semaprax.offline-semantic-package-lock.v3";
 pub const SUBJECT_SCHEMA: &str = "semaprax.offline-semantic-package-subject.v3";
@@ -114,11 +116,23 @@ pub(crate) fn authenticate_subject_for_resolution(
 ) -> Result<ResolutionSubject, Diagnostic> {
     let (result, overflowed) = crate::bounded_output::with_limit(MAX_RENDER_BYTES, || {
         let (subject, _) = subject::parse_subject_for_resolution(bytes, work)?;
+        // The resolver must select the tested version, even if a newer
+        // release satisfies the declared range. Lock replay also checks bytes.
+        let mut dependencies = subject.dependencies;
+        if let Some(producer) = subject.project {
+            for requirement in &mut dependencies {
+                let locked = producer
+                    .versions
+                    .get(&requirement.package)
+                    .ok_or_else(|| WIRE.authentication_error("missing producer selection"))?;
+                requirement.range = format!("={locked}");
+            }
+        }
         Ok(ResolutionSubject {
             coordinate: subject.coordinate,
             subject_digest: subject.digest,
             subject_bytes: subject.bytes,
-            dependencies: subject.dependencies,
+            dependencies,
             capabilities: subject.capabilities,
             targets: subject.targets,
         })
@@ -207,6 +221,10 @@ pub fn verify_dependency_subject_with_minimum_compiler(
                 "semantic dependency source differs from its subject coordinate",
             ));
         }
+        let canonical_source = match subject.project {
+            Some(project) => project.source,
+            None => source.canonical_source,
+        };
         Ok((
             VerifiedDependencySubject {
                 coordinate: subject.coordinate,
@@ -214,7 +232,7 @@ pub fn verify_dependency_subject_with_minimum_compiler(
                 report_digest: subject.report_digest,
                 report: subject.report,
                 source_revision: subject.revision,
-                canonical_source: source.canonical_source,
+                canonical_source,
                 dependencies: subject.dependencies,
                 capabilities: subject.capabilities,
                 targets: subject.targets,

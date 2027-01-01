@@ -21,9 +21,14 @@ import subprocess
 import sys
 import tempfile
 
+sys.path.insert(0, str(Path(__file__).resolve().parent / "package_proposals"))
+from snapshot import snapshot as snapshot_tree  # noqa: E402
+
 AUTHORITY = "semaprax.package-authority.v1"
 RELEASE = "semaprax.package-release.v1"
 REVOCATION = "semaprax.package-revocation.v1"
+PROJECT_REVIEW = "semaprax.package-project-review.v1"
+PROJECT_SUBJECT = "semaprax.offline-semantic-package-subject.v5"
 MAX_SOURCE = 4 * 1024 * 1024
 MAX_SUBJECT = 16 * 1024 * 1024
 MAX_RECORD = 64 * 1024
@@ -238,6 +243,50 @@ class Store:
             raise Refused("stored package coordinate differs from release")
         return data
 
+    def settled(self, name, source):
+        """The release holding a coordinate, or None if it is free."""
+        coordinate = name.removesuffix(".json")
+        if self.revoked(name):
+            raise Refused(f"{coordinate} is revoked. Publish a new version")
+        release = self.release(name)
+        if release is None:
+            return None
+        if release["source"] != source:
+            raise Refused(f"{coordinate} is immutable and holds other source")
+        self.pinned(self.subject(release))
+        return release
+
+    def pinned(self, data):
+        """Exact objects a Project subject was built with. All must be live.
+
+        Call this with the store locked. Other subject schemas pin no inputs.
+        """
+        subject = json.loads(data)
+        if subject["schema"] != PROJECT_SUBJECT:
+            return []
+        payload = subject["payload"]
+        objects, names = [], set()
+        for row in payload["inputs"]:
+            if set(row) != {"package", "version", "sha256"}:
+                raise Refused("invalid pinned input")
+            package, version = check_name(row["package"]), check_version(row["version"])
+            coordinate = f"{package}@{version}"
+            if package in names:
+                raise Refused(f"pinned input is repeated: {package}")
+            names.add(package)
+            release = self.release(coordinate + ".json")
+            if release is None:
+                raise Refused(f"pinned input {coordinate} is not published in this store")
+            if self.revoked(coordinate + ".json"):
+                raise Refused(f"pinned input {coordinate} is revoked")
+            if release["subject"] != row["sha256"]:
+                raise Refused(f"pinned input {coordinate} differs from the published release")
+            objects.append(self.subject(release))
+        for row in payload["dependencies"]:
+            if row["package"] not in names:
+                raise Refused(f"dependency {row['package']} has no pinned input")
+        return objects
+
 
 def initialize(args):
     namespaces = {}
@@ -384,22 +433,10 @@ def publish(args):
                 + text.rstrip()[:4096]
             )
 
-    def settled():
-        """The receipt for a coordinate that exists, or None if it is free."""
-        if store.revoked(name):
-            raise Refused(f"{package}@{version} is revoked. Publish a new version")
-        release = store.release(name)
-        if release is None:
-            return None
-        if release["source"] != digest(source):
-            raise Refused(f"{package}@{version} is immutable and holds other source")
-        store.subject(release)
-        return {**release, "status": "already-published"}
-
     with store.locked():
-        receipt = settled()
-    if receipt:
-        return receipt
+        existing = store.settled(name, digest(source))
+    if existing:
+        return {**existing, "status": "already-published"}
     compiler_digest = compiler_hash(args.compiler)
     if inspected_by is not None and compiler_digest != inspected_by:
         raise Refused("compiler changed after package quality inspection")
@@ -417,13 +454,135 @@ def publish(args):
     }
     with store.locked():
         # Another publisher can have finished while the compiler ran.
-        receipt = settled()
-        if receipt:
-            return receipt
+        existing = store.settled(name, digest(source))
+        if existing:
+            return {**existing, "status": "already-published"}
         write_once(store.objects / (digest(subject)[7:] + ".json"), subject)
         # This rename is the commit. An object without a record is inert.
         write_once(store.releases / name, encoded(release))
     return {**release, "status": "published"}
+
+
+def check_project_tests(report):
+    """Require at least one named test and a pass from every reported row."""
+    schema = report.get("schema") if isinstance(report, dict) else None
+    if schema == "semaprax.project-execution.v1":
+        tests = report["cases"]
+        passed = report["role"] == "test" and all(
+            row["outcome"].get("kind") == "returned" and row["outcome"].get("value") == "0"
+            for row in (report, *tests)
+        )
+    elif schema == "semaprax.declared-input-tests.v1":
+        tests = report["tests"]
+        passed = report["passed"] is True and all(row["passed"] is True for row in tests)
+    else:
+        raise Refused("compiler returned an unknown test report")
+    if not tests or (schema == "semaprax.declared-input-tests.v1" and
+                     not any(row.get("name", "").startswith("test_") for row in tests)):
+        raise Refused("project declares no named test")
+    if not passed:
+        raise Refused("project tests did not pass")
+
+
+def checked_project(store, compiler, work, package, version):
+    """Verify the lock, run the tests and build a subject from work/project."""
+    run_compiler(compiler, work, "lock", "project", "--verify")
+    check_project_tests(json.loads(run_compiler(compiler, work, "test", "project", "--json")))
+    subject = run_compiler(compiler, work, "package", "subject", "--project", "project")
+    if len(subject) > MAX_SUBJECT:
+        raise Refused("package subject is too large")
+    value = json.loads(subject)
+    if value["schema"] != PROJECT_SUBJECT:
+        raise Refused("compiler returned an unexpected project subject")
+    payload = value["payload"]
+    if (payload["package"], payload["version"]) != (package, version):
+        raise Refused(
+            f"project declares {payload['package']}@{payload['version']}, "
+            f"requested {package}@{version}"
+        )
+    with store.locked():
+        objects = [subject, *store.pinned(subject)]
+    files = []
+    for index, data in enumerate(objects):
+        files.append(f"{index}.json")
+        (work / files[-1]).write_bytes(data)
+    # The compiler replays the subject beside the exact inputs it pins.
+    run_compiler(
+        compiler, work, "package", "catalog", "--out", work / "probe",
+        "--issued", "0", "--expires", "1", *files,
+    )  # fmt: skip
+    entries = json.loads((work / "probe/index.json").read_bytes())["packages"]
+    if (package, version, digest(subject)) not in {
+        (entry["package"], entry["version"], entry["digest"]) for entry in entries
+    }:
+        raise Refused("compiler catalog holds different package bytes")
+    return subject, payload
+
+
+def project_receipt(release, status, approve):
+    """Bind a review to every release field. A given approval must match it."""
+    review = digest(encoded({**release, "schema": PROJECT_REVIEW}))
+    if approve is not None and approve != review:
+        raise Refused(f"approval does not match the current review {review}")
+    return {**release, "review": review, "status": status}
+
+
+def publish_project(args):
+    """Review a locked Project, or publish it when --approve repeats the review."""
+    store = Store(args.store)
+    package, version = check_name(args.package), check_version(args.version)
+    name = f"{package}@{version}.json"
+    if args.approve is not None and not DIGEST.fullmatch(args.approve):
+        raise Refused("expected --approve sha256:DIGEST")
+    namespace = store.authorize(package, args.token_file)
+    project = Path(os.path.abspath(args.project))
+    resolved = project.resolve(strict=True)
+    if store.root.is_relative_to(resolved) or resolved.is_relative_to(store.root):
+        raise Refused("keep the store and the project in separate directories")
+    with tempfile.TemporaryDirectory(prefix="semaprax-publish-") as temporary:
+        work = Path(temporary).resolve(strict=True)
+        source = snapshot_tree(project, work / "project")
+        with store.locked():
+            existing = store.settled(name, source)
+        if existing:
+            return project_receipt(existing, "already-published", args.approve)
+        compiler_digest = compiler_hash(args.compiler)
+        subject, payload = checked_project(store, args.compiler, work, package, version)
+        if snapshot_tree(work / "project") != source:
+            raise Refused("checked project changed")
+    if compiler_hash(args.compiler) != compiler_digest:
+        raise Refused("compiler changed during verification")
+    release = {
+        "schema": RELEASE,
+        "package": package,
+        "version": version,
+        "namespace": namespace,
+        "source": source,
+        "subject": digest(subject),
+        "compiler": compiler_digest,
+    }
+    receipt = project_receipt(release, "published", args.approve)
+    with store.locked():
+        # The project, its inputs or the coordinate can have changed meanwhile.
+        existing = store.settled(name, source)
+        if existing:
+            return project_receipt(existing, "already-published", args.approve)
+        if snapshot_tree(project) != source:
+            raise Refused("project changed during verification")
+        store.pinned(subject)
+        if args.approve is None:
+            return {
+                **receipt,
+                "status": "review",
+                "capabilities": payload["capabilities"],
+                "targets": payload["targets"],
+                "minimum_compiler": payload["minimum_compiler"],
+                "dependencies": payload["dependencies"],
+                "inputs": payload["inputs"],
+            }
+        write_once(store.objects / (digest(subject)[7:] + ".json"), subject)
+        write_once(store.releases / name, encoded(release))
+    return receipt
 
 
 def revoke(args):
@@ -470,7 +629,12 @@ def snapshot(args):
             release = store.release(name)
             if f"{release['package']}@{release['version']}.json" != name:
                 raise Refused(f"release record does not match its name: {name}")
-            (work / f"{index}.json").write_bytes(store.subject(release))
+            subject = store.subject(release)
+            try:
+                store.pinned(subject)
+            except Refused as error:
+                raise Refused(f"cannot include {name.removesuffix('.json')}: {error}") from None
+            (work / f"{index}.json").write_bytes(subject)
             files.append(f"{index}.json")
         # The compiler replays every subject and renames the catalog into place.
         receipt = json.loads(
@@ -504,6 +668,14 @@ def main():
         choices=QUALITY_TARGETS,
         help="refuse unless static package quality passes for this target",
     )
+    command(
+        "publish-project", publish_project,
+        "compiler", "token-file", "package", "version", "project",
+    ).add_argument(
+        "--approve",
+        metavar="sha256:DIGEST",
+        help="publish only if this matches the review printed without it",
+    )  # fmt: skip
     inspection = commands.add_parser(
         "quality", help="report package quality without a store or running its code"
     )

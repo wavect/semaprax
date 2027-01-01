@@ -1254,7 +1254,7 @@
 "SPX-PL601":{"areas":["src/package_lock_v3"],"more_areas":0,"test_only":false,"messages":["semantic lock v3 max_bytes is outside the frozen range"],"more":0},
 "SPX-PL602":{"areas":["src/package_lock_v3"],"more_areas":0,"test_only":false,"messages":[],"more":0},
 "SPX-PL603":{"areas":["src/package_lock_v3","src/package_resolver_v2"],"more_areas":0,"test_only":false,"messages":[],"more":0},
-"SPX-PL604":{"areas":["src/package_lock_v3"],"more_areas":0,"test_only":false,"messages":["duplicate semantic package coordinate","multiple semantic package versions share one identity","missing semantic dependency"],"more":12},
+"SPX-PL604":{"areas":["src/package_lock_v3"],"more_areas":0,"test_only":false,"messages":["duplicate semantic package coordinate","multiple semantic package versions share one identity","missing semantic dependency"],"more":13},
 "SPX-PL605":{"areas":["src/package_lock_v3"],"more_areas":0,"test_only":false,"messages":["semantic dependency graph contains a cycle"],"more":0},
 "SPX-PL606":{"areas":["src/package_lock_v3","src/package_resolver_v2"],"more_areas":0,"test_only":false,"messages":[],"more":0},
 "SPX-PL607":{"areas":["src/package_lock_v3","src/package_resolver_v2"],"more_areas":0,"test_only":false,"messages":["semantic lock does not exactly replay subjects"],"more":0},

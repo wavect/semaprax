@@ -1074,8 +1074,9 @@ symbolic elements. Later requirements restrict the domain. The optional
 entry point follows the same constant rule as the integer list checker.
 Direct `forall` and `exists` clauses can use element syntax or a literal
 `usize` start through the list length, exclusive. Terms include list length,
-checked index reads, equality, literal prefixes, short-circuit booleans and
-portable index arithmetic. The same guards protect reads in the body.
+checked index reads, equality, literal prefixes, literal containment,
+negation, short-circuit booleans and portable index arithmetic. The same
+guards protect reads in the body.
 For example, the right side of
 `names.len() > 0usize && str_starts_with(vec_str_at(names, 0usize), str"pkg-")`
 only runs on nonempty lists. Remove the guard and an empty input
@@ -1088,10 +1089,35 @@ distinct fresh continuations outside longer matching prefixes suffice to
 preserve every equality and inequality in one input. These representatives
 are valid UTF-8 and can be replayed directly. Input words have no additional
 proof length cap. The profile admits 32 distinct nonempty literals of at
-most 255 bytes each, leaving one byte for a fresh continuation. It does
-not infer byte lengths or model general substring search. Unsupported
-operations, excluded domains with no admissible input, budget exhaustion
-and solver uncertainty yield `incomplete`. See the [focused regressions](test_text_list_contracts.py).
+most 255 bytes each, leaving one byte for a fresh continuation. Containment
+needles count toward the same limits. The checker does not infer byte lengths.
+
+`str_contains(word, str"..")` takes a literal needle. For example,
+`forall word in names: !str_contains(word, str"..")` rejects any two
+consecutive dots. That is a substring policy. It also rejects `a..b`, and it
+does not normalize paths, decode escapes or resolve links.
+
+Nonempty needles split each class by the exact set of needles a word
+contains. A finite automaton tracks the longest literal prefix, the longest
+partial needle at the end of the word and the needles already found.
+Overlapping matches are therefore retained. Characters absent from every
+literal and needle move it identically, so one fresh character stands for all
+of them, including those outside the Basic Multilingual Plane. Breadth-first
+search visits every reachable state, hence every class of a word of any
+length. Appending a fresh character keeps a word in its class and makes it
+differ from every literal. Eight such characters supply eight distinct words
+per class, enough for every equality pattern in a list of at most eight.
+Matching Unicode scalar values agrees with UTF-8 byte search because a valid
+needle can only match at a character boundary. Every word contains the empty
+needle. The report names this model `utf8_literal_substring_prefix_equality`.
+
+The search stops at 128 classes or 131,072 transitions. It also stops if a
+representative exceeds 255 bytes, for example when two long needles must
+both occur. These limits give `incomplete`, never a proof over the classes
+found so far. A needle that is not a literal is unsupported even when the list
+is empty. Other unsupported operations, excluded domains with no admissible
+input and solver uncertainty also yield `incomplete`. See the
+[focused regressions](test_text_list_contracts.py).
 
 ### Record inputs and text fields
 

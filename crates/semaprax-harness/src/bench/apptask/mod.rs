@@ -19,6 +19,7 @@ pub mod profile_cli;
 pub mod profile_qualify;
 pub mod render;
 pub mod report;
+pub mod resolve;
 pub mod task;
 pub mod tokens;
 pub mod trial;
@@ -520,11 +521,8 @@ fn exec(a: Args, env: &Environment) -> Result<Outcome, HarnessDiagnostic> {
 }
 
 pub fn write_report(out: &Path, label: &str) -> Result<String, HarnessDiagnostic> {
-    let rows: Vec<Value> = std::fs::read_to_string(out.join("trials.jsonl"))
-        .map_err(|e| q("SPX-HPQ001", format!("trials.jsonl: {e}")))?
-        .lines()
-        .filter_map(|l| serde_json::from_str(l).ok())
-        .collect();
+    let rows = resolve::load(&out.join("trials.jsonl"), trial::TRIAL_SCHEMA)
+        .map_err(|e| q("SPX-HPQ001", e))?;
     let read = |n: &str| {
         std::fs::read_to_string(out.join(n))
             .ok()
@@ -546,8 +544,9 @@ pub fn write_report(out: &Path, label: &str) -> Result<String, HarnessDiagnostic
         render::render(&summary, &recs, &meta, &ledger, label),
     )?;
     Ok(format!(
-        "wrote report for {} trials to {}\n",
-        rows.len(),
+        "wrote report for {} trials ({} unresolved provider failures) to {}\n",
+        summary["trials_total"],
+        summary["provider_failures"]["unresolved_trials"],
         out.display()
     ))
 }

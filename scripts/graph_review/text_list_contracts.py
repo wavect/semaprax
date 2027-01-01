@@ -1,4 +1,7 @@
-"""Exact equality and literal-prefix partitions for bounded text vectors."""
+"""Exact equality, prefix and substring partitions for bounded text vectors."""
+
+from collections import deque
+from itertools import chain, islice
 
 import z3
 
@@ -6,6 +9,10 @@ from list_contracts import BOUND, COMPARE, entry_row, place, solve
 from list_replay import TEXT_VECTOR, replay
 import range_shape
 from regression import require
+
+CONTAINS = "core.str.contains"
+MAX_SIGNATURES = 128
+MAX_TRANSITIONS = 1 << 17
 
 
 def need(ok):
@@ -18,21 +25,36 @@ def representatives(nodes):
     Keep literals themselves. For any other word, take its longest literal
     prefix (possibly empty) and append a fresh character outside every child
     edge. At most BOUND distinct nonliteral words per prefix can coexist.
-    Conversely every representative is a real UTF-8 word.
+    Conversely every representative is a real UTF-8 word. Nonempty containment
+    needles refine these classes in substring_words.
     """
-    literals = {""}
+    literals, needles = {""}, set()
     pending = list(nodes.values())
     while pending:
         value = pending.pop()
         if type(value) is list:
             pending.extend(value)
         elif type(value) is dict:
+            found = literals
+            # The call-site index also names the callee, without argument nodes.
+            if value.get("kind") == "call" and value.get("callee") == CONTAINS:
+                args = value["args"]
+                need(type(args) is list and len(args) == 2)
+                need(args[1]["kind"] == "borrowed_utf8_literal")
+                pending.append(args[0])
+                value, found = args[1], needles
             if value.get("kind") == "borrowed_utf8_literal":
                 text = value["value"]
                 need(type(text) is str and len(text.encode("utf-8")) <= 255)
-                literals.add(text)
-                need(len(literals) <= 33)
+                found.add(text)
+                need(len(literals | needles) <= 33)
             pending.extend(value.values())
+    # Every word contains the empty needle, so it cannot split a class.
+    needles.discard("")
+    if needles:
+        return "utf8_literal_substring_prefix_equality", substring_words(
+            literals, needles
+        )
     words = sorted(literals)
     for prefix in sorted(literals):
         fresh = [
@@ -42,6 +64,62 @@ def representatives(nodes):
         ]
         need(len(fresh) >= BOUND)
         words.extend(fresh[:BOUND])
+    return "utf8_literal_prefix_equality", words
+
+
+def substring_words(literals, needles):
+    """Cover every reachable (longest prefix, contained needles) signature.
+
+    A finite automaton observes each word. Characters absent from all literals
+    have identical transitions, so one fresh character stands for all of them
+    and breadth-first search reaches every signature without a length bound.
+    Appending a fresh character to a word changes neither its longest literal
+    prefix nor its contained needles, and the result is never a literal. Eight
+    fresh characters therefore give each signature BOUND distinct words, which
+    preserves every equality pattern among at most BOUND elements.
+    """
+    known = set("".join(literals | needles))
+    # The second range alone exceeds the characters in 32 literals of 255 bytes.
+    candidates = (chr(c) for c in chain(range(48, 123), range(0x4E00, 0x9FA6)))
+    fresh = list(islice((c for c in candidates if c not in known), BOUND))
+    need(len(fresh) == BOUND)
+    alphabet = [*sorted(known), fresh[0]]
+    trie = {text[:i] for text in literals for i in range(len(text) + 1)}
+    partial = {text[:i] for text in needles for i in range(len(text) + 1)}
+
+    # State: exact word while still on the literal trie (otherwise None), its
+    # longest literal prefix, longest partial needle suffix, needles contained.
+    start = ("", "", "", frozenset())
+    seen, queue, groups, work = {start}, deque([(start, "")]), {}, 0
+    while queue:
+        (node, prefix, suffix, hits), word = queue.popleft()
+        groups.setdefault((prefix, hits), word)
+        need(len(groups) <= MAX_SIGNATURES)
+        for char in alphabet:
+            work += 1
+            need(work <= MAX_TRANSITIONS)
+            after = None if node is None or node + char not in trie else node + char
+            tail = suffix + char
+            # A completed needle minus its last character is a partial needle,
+            # so the retained suffix is long enough to expose every match,
+            # including overlapping ones.
+            added = {text for text in needles if tail.endswith(text)}
+            while tail not in partial:
+                tail = tail[1:]
+            state = (
+                after,
+                after if after in literals else prefix,
+                tail,
+                hits | added,
+            )
+            if state not in seen:
+                seen.add(state)
+                queue.append((state, word + char))
+    words = sorted(literals)
+    for word in groups.values():
+        words.extend(word + char for char in fresh)
+    # Replay uses literals. A longer shortest witness is exhaustion, not absence.
+    need(all(len(word.encode("utf-8")) <= 255 for word in words))
     return words
 
 
@@ -114,17 +192,23 @@ class Case:
                     return z3.IntVal(0)
                 return items[index]
             need(
-                callee == "core.str.starts_with"
+                callee in ("core.str.starts_with", CONTAINS)
                 and args[1]["kind"] == "borrowed_utf8_literal"
             )
-            word = read(args[0])
-            return z3.Or(
-                *[
-                    word == i
-                    for i, w in enumerate(self.words)
-                    if w.startswith(args[1]["value"])
-                ]
-            )
+            word, text = read(args[0]), args[1]["value"]
+            # Representatives are grouped by class, so index runs stay few.
+            runs = []
+            for i, w in enumerate(self.words):
+                matches = text in w if callee == CONTAINS else w.startswith(text)
+                if matches:
+                    if runs and runs[-1][1] == i - 1:
+                        runs[-1][1] = i
+                    else:
+                        runs.append([i, i])
+            return z3.Or(*[z3.And(word >= a, word <= b) for a, b in runs])
+        if kind == "unary":
+            need(expr["op"] == "!" and expr["type_id"] == "bool")
+            return z3.Not(read(expr["value"]))
         need(kind == "binary")
         op, a, b = expr["op"], expr["left"], expr["right"]
         ty = a["type_id"]
@@ -308,7 +392,7 @@ def analyze(compiler, data, binary, graph, declarations):
         need(len(targets) == 1)
         target = targets[0]
         limit = profile(target)
-        words = representatives(nodes)
+        model, words = representatives(nodes)
         used = {target["id"]}
         rows = []
         if graph["entrypoint"] is not None:
@@ -346,7 +430,7 @@ def analyze(compiler, data, binary, graph, declarations):
         scope=dict(
             input="Vec<string>",
             max_length=limit,
-            model="utf8_literal_prefix_equality",
+            model=model,
             representatives=len(words),
         ),
     )

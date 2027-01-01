@@ -10,6 +10,7 @@ use super::cache_state::{self, CacheState, CacheTracker, RepoCache};
 use super::model::{Metered, SpendLedger};
 use super::production::{Attempt, TrialClient};
 use super::profile_arms::{CampaignSpec, Policy, ProfileArm};
+use super::resolve::{self, PROVIDER_FAILED};
 use super::trial::{run_trial, ModelSpec, TrialEnv, TrialKey};
 use crate::receipt::Usage;
 use serde_json::{json, Value};
@@ -17,7 +18,7 @@ use std::collections::BTreeSet;
 use std::io::Write;
 use std::path::Path;
 
-pub const PROFILE_TRIAL_SCHEMA: &str = "semaprax.harness-profile-trial.v1";
+pub const PROFILE_TRIAL_SCHEMA: &str = "semaprax.harness-profile-trial.v2";
 
 /// Supplies the model client of one trial. `Err(reason)` is a missing model
 /// or an unavailable tool: the trial is retained as `unavailable`.
@@ -37,6 +38,9 @@ pub trait ArmBackend: Sync {
 /// Spend of one trial: unknown stays unknown; no dispatch is not zero spend.
 pub struct Spend {
     pub micros: Option<u64>,
+    /// Sum of the known attempt costs, kept when `micros` is unknown.
+    pub known_micros: Option<u64>,
+    pub unknown_attempts: usize,
     pub complete: bool,
     pub dispatched: usize,
     pub basis: Vec<&'static str>,
@@ -44,12 +48,15 @@ pub struct Spend {
 
 pub fn spend_of(attempts: &[Attempt]) -> Spend {
     let d: Vec<&Attempt> = attempts.iter().filter(|a| a.dispatched).collect();
-    let complete = !d.is_empty() && d.iter().all(|a| a.cost_micros.is_some());
+    let known: Vec<u64> = d.iter().filter_map(|a| a.cost_micros).collect();
+    let complete = !d.is_empty() && known.len() == d.len();
     let mut basis: Vec<&'static str> = d.iter().map(|a| a.cost_basis).collect();
     basis.sort();
     basis.dedup();
     Spend {
-        micros: complete.then(|| d.iter().filter_map(|a| a.cost_micros).sum()),
+        micros: complete.then(|| known.iter().sum()),
+        known_micros: (!known.is_empty()).then(|| known.iter().sum()),
+        unknown_attempts: d.len() - known.len(),
         complete,
         dispatched: d.len(),
         basis,
@@ -113,6 +120,7 @@ fn wrap(input: CompletedTrial<'_>) -> Value {
         "ok" => "failed",
         "budget" => "budget_aborted",
         "untested" => "untested",
+        PROVIDER_FAILED => PROVIDER_FAILED,
         _ => "error",
     };
     let sp = spend_of(attempts);
@@ -130,7 +138,8 @@ fn wrap(input: CompletedTrial<'_>) -> Value {
     v["attempts"] = json!(attempts.iter().map(Attempt::to_json).collect::<Vec<_>>());
     v["attempt_count"] = json!(attempts.iter().filter(|a| a.dispatched).count());
     v["spend"] = json!({"micros": sp.micros, "complete": sp.complete, "dispatched": sp.dispatched,
-                        "basis": sp.basis});
+                        "known_micros": sp.known_micros, "unknown_attempts": sp.unknown_attempts, "basis": sp.basis});
+    v["provider_errors"] = trial["totals"]["provider_errors"].clone();
     v["cache"] = json!({"provider": cache_state::trial_label(&states),
                         "repo": (if key.rep == 0 { RepoCache::Cold } else { RepoCache::Warm }).as_str()});
     v["latency_ms"] = trial["totals"]["completion_ms"].clone();
@@ -177,6 +186,8 @@ pub struct RunSummary {
 }
 
 /// Run the campaign sequentially (bounded, rep-major) and append to `trials.jsonl`.
+/// A resumed run skips settled trials and appends a new record for each
+/// unresolved one (provider failure, budget stop, never started).
 pub fn run(
     env: &TrialEnv,
     spec: &CampaignSpec,
@@ -186,11 +197,11 @@ pub fn run(
     out: &Path,
 ) -> Result<RunSummary, String> {
     let file = out.join("trials.jsonl");
-    let done: BTreeSet<String> = std::fs::read_to_string(&file)
-        .unwrap_or_default()
-        .lines()
-        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-        .filter_map(|v| v["trial"].as_str().map(String::from))
+    let previous = resolve::load_for_resume(&file, PROFILE_TRIAL_SCHEMA)?;
+    let done = resolve::settled_ids(&previous);
+    let recorded_ids: BTreeSet<&str> = previous
+        .iter()
+        .filter_map(|v| v["trial"].as_str())
         .collect();
     let mut sink = std::fs::OpenOptions::new()
         .create(true)
@@ -205,8 +216,9 @@ pub fn run(
     );
     let (mut recorded, mut aborted) = (0usize, false);
     let mut emit = |v: &Value| {
-        let _ = writeln!(sink, "{}", crate::json::canonical(v));
-        let _ = sink.flush();
+        writeln!(sink, "{}", crate::json::canonical(v))
+            .and_then(|_| sink.flush())
+            .map_err(|e| format!("trials.jsonl: {e}"))
     };
     for rep in 0..spec.reps {
         for tid in &spec.tasks {
@@ -245,7 +257,10 @@ pub fn run(
                         model: m.id.clone(),
                         rep,
                     };
-                    if done.contains(&key.id()) {
+                    // A halted resume adds nothing to a trial that already has a record.
+                    if done.contains(&key.id())
+                        || (aborted && recorded_ids.contains(key.id().as_str()))
+                    {
                         continue;
                     }
                     let b = base(&key, &task.class, arm, m, backend.origin(m));
@@ -300,7 +315,7 @@ pub fn run(
                             }
                         }
                     };
-                    emit(&rec);
+                    emit(&rec)?;
                     recorded += 1;
                 }
             }

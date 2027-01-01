@@ -1,3 +1,14 @@
+## Verify text policies and retain benchmark costs across retries
+
+- Check literal substring predicates on borrowed text lists and replay the
+  failing element. The proof profile admits at most eight elements (#4018).
+- Decode split OSC, DCS and APC replies and validate them in the checked
+  [terminal example](examples/terminal_events.spx) before rendering (#4019).
+- Separate provider failures from graded answers, retain failed attempts
+  when resuming an application benchmark, and reserve call slots before
+  parallel dispatch (#4020, #4030). Start a new output directory for
+  [version 2 trial records](docs/HARNESS-BENCHMARK-V1.md#provider-failures-and-resume).
+
 ## Check application workflows and proof coverage
 
 - Protect hidden references in generated web apps, restore keyboard focus

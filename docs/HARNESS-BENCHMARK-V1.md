@@ -262,9 +262,13 @@ provider-reported usage (Claude Code CLI JSON `usage`, Ollama
 index-construction time and bytes; retrieval recall of the reference files;
 attempts and retries; model, harness and completion time; structural validity;
 tamper attempts; accepted (grader). Records are metadata only (counts, digests,
-verdicts). A hard spend ledger (`SpendLedger`) reserves a per-call ceiling
-before every billed call and refuses when `spent + reserved + ceiling` would
-pass the cap; a failed billed call is charged its reservation.
+verdicts). Before dispatch, `SpendLedger` reserves a slot and an estimated cost for
+each billed call under one lock. It refuses when settled and in-flight calls
+already fill the call limit or when the new reservation would exceed the
+spend budget. A failure consumes one slot. Its charge is the reported cost
+or the reservation if no cost is available. The slot limit covers workers
+in one process. It cannot guarantee recovery after a crash (#4031) or
+prevent an upstream provider from charging more than the estimate.
 
 ### Gates for HN-17 recommendations (declared before the campaign)
 
@@ -282,7 +286,8 @@ repetition and model) against `native`; nothing is pooled across classes.
 for a report to be anything but a `pilot`. Verdicts: `qualified-scoped` (N, Q,
 C, T all pass), `available-no-lift` (no loss but no gate-level lift: the tool
 stays available, no automatic-performance claim), `not-recommended` (quality
-loss), `pilot-only`, `untested-cells`. A negative control is `control-detected`
+loss), `pilot-only`, `untested-cells`, `inconclusive` (unresolved provider
+failures or unknown billed cost). A negative control is `control-detected`
 only when its accepted rate falls at least 0.20 below native; otherwise the
 benchmark itself is flagged (`control-NOT-detected`). `qualified-scoped`
 entries are exported as advisory `recommendations.json` and `outcomes.json`
@@ -302,9 +307,54 @@ semaprax-harness bench app run <tasks> --out <dir> --work <scratch> --reps 10 \
 semaprax-harness bench app report <dir>
 ```
 
-The campaign is resumable (`trials.jsonl` is append-only; recorded trials are
-skipped) and rep-major, so a stopped or capped run leaves every cell with the
-same number of repetitions.
+The campaign appends results to `trials.jsonl` in repetition-major order.
+Resume skips settled trials. A stopped run can leave a partial repetition.
+Malformed records and incomplete final lines block resume and reporting.
+An append or flush failure stops the campaign. Reconcile outstanding charges
+before restarting. The ledger and trial log do not commit atomically (#4031).
+
+### Provider failures and resume
+
+HN-17 and TC-12 use the following results for model attempts.
+
+| `result` | Meaning | Counts as |
+| --- | --- | --- |
+| `graded` | the grader judged the answer | an answer, right or wrong |
+| `unusable_answer` | the production path cut the reply at the output limit | an unsuccessful answer |
+| `provider_failed` | disconnect, adapter error, malformed reply or provider refusal | no answer |
+| `budget_refused` | the ledger or request admission refused the call | no answer |
+
+- A trial whose last step got only provider failures has status
+  `provider_failed`. A provider failure followed by an answer leaves an ordinary
+  graded trial, and "first attempt" means the model's first answer.
+- Acceptance, first-attempt and validity rates exclude unresolved provider
+  failures. The export `outcomes.json` omits them. Reports list them under
+  `provider_failures`. A rate over zero graded trials is `null`, with no
+  interval.
+- One unresolved provider failure in an arm or its baseline makes that
+  comparison `inconclusive`, for unbilled local models too. A matched cell with
+  an unknown billed cost cannot qualify either.
+- Resuming reruns provider failures, budget stops and `not_run` trials. Each
+  rerun appends a record. The first settled record supplies the result, and the
+  spend and attempts of every run are still charged (`all_runs`,
+  `superseded_runs`).
+- Usage and cost a provider reports with a failure are kept. Totals with an
+  unknown part are `null`, and the known part is in `known_provider_in`,
+  `known_provider_out`, `known_cost_usd` or `known_micros`.
+- Trial, summary and qualification records are schema `v2`. `report`, `qualify`
+  and resume refuse a directory with `v1` trials, which counted provider
+  failures as failed solutions. Use a new `--out` directory.
+
+Limits:
+- A step with a graded wrong answer and a later provider failure counts as a
+  failed solution, although the model got fewer answers than the step allows.
+- Provider failures use up the step's attempts. There is no backoff, and only a
+  resume retries the trial.
+- A billed failure without a reported cost leaves that trial's cost unknown for
+  good, so a later recovery does not make its cohort qualify.
+- A provider that returns its refusal as ordinary answer text is graded as an
+  answer.
+- Results recorded before `v2` were not reclassified.
 
 ## TC-12: cost-profile qualification (offline path shipped; paid qualification unrun)
 
@@ -318,8 +368,8 @@ app-task set, graded by the existing immutable graders:
 There is no combinatorial sweep. Arms whose implementation has not landed (the TC-03 spend ledger, TC-10 routing)
 report `unavailable` and are left out of the combined arm, with the reason recorded.
 
-`--max-usd` is required. `SpendLedger::reserve` refuses any call that could cross the cap (spent + in-flight + the
-per-call ceiling) and persists `<dir>/ledger.json`. The first refusal marks that trial `budget_aborted` and every
+`--max-usd` is required. `SpendLedger::reserve` checks the call limit and estimated spend before dispatch.
+Settlement writes `<dir>/ledger.json`. The first refusal marks that trial `budget_aborted` and every
 remaining planned trial `not_run`. The cap, `paid_qualification: "unrun"` and the predeclared criterion (with its
 digest) are written to `campaign.json` before the first trial, and a changed criterion is refused. The criterion:
 - acceptance margin `QUALITY_TOLERANCE` (0);
@@ -330,11 +380,12 @@ digest) are written to `campaign.json` before the first trial, and a changed cri
 
 Schemas:
 - `semaprax.harness-profile-campaign.v1` (`campaign.json`)
-- `semaprax.harness-profile-trial.v1` (`trials.jsonl`)
-- `semaprax.harness-profile-qualification.v1` (`qualification.json`)
+- `semaprax.harness-profile-trial.v2` (`trials.jsonl`)
+- `semaprax.harness-profile-qualification.v2` (`qualification.json`)
 
-Every trial is retained. Outcomes are `accepted | failed | untested | unavailable | budget_aborted`. Each record also
-carries:
+Every trial is retained. Outcomes are `accepted | failed | provider_failed | untested | unavailable | not_applicable |
+budget_aborted`; only `accepted` and `failed` are in the acceptance and first-pass denominators (see
+[provider failures and resume](#provider-failures-and-resume)). Each record also carries:
 - `path`: `production-harness` or `raw-model-loop`;
 - `origin`: `real` or `fixture`;
 - every dispatched router, generator or recovery attempt, with usage and cost, unknown included;

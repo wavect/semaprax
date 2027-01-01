@@ -11,6 +11,7 @@
 //! drift makes the evidence `NotEvaluated` and the defaults return.
 
 use super::profile_arms::{Criterion, Pins, BASELINE};
+use super::resolve::{charge_all_runs, resolve, PROVIDER_FAILED};
 use crate::bench::measure::{mean, percentile, r4};
 use crate::decision::evidence::{
     EvidenceKey, EvidenceRecord, EvidenceRegistry, MatchedBudget, Origin, Outcome, RetryOwner,
@@ -21,7 +22,7 @@ use crate::json::digest;
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub const QUALIFICATION_SCHEMA: &str = "semaprax.harness-profile-qualification.v1";
+pub const QUALIFICATION_SCHEMA: &str = "semaprax.harness-profile-qualification.v2";
 const TASK_ID: &str = "cost-profile/v1";
 
 fn item(r: &Value) -> String {
@@ -32,9 +33,21 @@ fn rate(k: usize, n: usize) -> Option<f64> {
     (n > 0).then(|| r4(k as f64 / n as f64))
 }
 
-/// Metrics of one arm over its cohort rows.
+/// Graded by the immutable grader: the only trials that measure capability.
+fn graded(r: &Value) -> bool {
+    matches!(r["outcome"].as_str(), Some("accepted" | "failed"))
+}
+
+/// Metrics of one arm over its cohort rows, one row per trial. Rates are over
+/// graded trials and `null` without any; spend and attempts cover every row.
 pub fn metrics(rows: &[&Value]) -> Value {
     let n = rows.len();
+    let measured = rows.iter().filter(|r| graded(r)).count();
+    let errors = |r: &Value| r["provider_errors"].as_u64().unwrap_or(0);
+    let known: Vec<u64> = rows
+        .iter()
+        .filter_map(|r| r["spend"]["known_micros"].as_u64())
+        .collect();
     let accepted = rows.iter().filter(|r| r["accepted"] == true).count();
     let first = rows.iter().filter(|r| r["first_pass"] == true).count();
     let mut outcomes: BTreeMap<String, usize> = BTreeMap::new();
@@ -80,8 +93,14 @@ pub fn metrics(rows: &[&Value]) -> Value {
                 .is_some_and(|b| b.iter().any(|x| x == "estimate"))
         })
         .count();
-    json!({"trials": n, "accepted": accepted, "acceptance_rate": rate(accepted, n),
-           "first_pass_success": rate(first, n), "outcomes": outcomes, "provider_cache_states": caches,
+    json!({"trials": n, "graded": measured, "accepted": accepted, "acceptance_rate": rate(accepted, measured),
+           "provider_failures": {"unresolved_trials": rows.iter().filter(|r| r["outcome"] == PROVIDER_FAILED).count(),
+                                 "failed_attempts": rows.iter().map(|r| errors(r)).sum::<u64>(),
+                                 "recovered_trials": rows.iter().filter(|r| graded(r) && errors(r) > 0).count(),
+                                 "superseded_runs": rows.iter().map(|r| r["superseded_runs"].as_u64().unwrap_or(0)).sum::<u64>()},
+           "known_spend_micros": (!known.is_empty()).then(|| known.iter().sum::<u64>()),
+           "unknown_cost_attempts": rows.iter().map(|r| r["spend"]["unknown_attempts"].as_u64().unwrap_or(0)).sum::<u64>(),
+           "first_pass_success": rate(first, measured), "outcomes": outcomes, "provider_cache_states": caches,
            "total_spend_micros": total, "spend_unknown_trials": unknown,
            "not_dispatched_trials": n - dispatched.len(), "estimated_cost_trials": estimated,
            "spend_per_accepted_micros": cpa,
@@ -157,20 +176,22 @@ fn outcome(r: &Value, arm: &str, ceiling: u64) -> Outcome {
 }
 
 fn is_clean(r: &Value) -> bool {
-    matches!(r["outcome"].as_str(), Some("accepted") | Some("failed"))
+    graded(r)
         && (r["spend"]["dispatched"].as_u64().unwrap_or(0) == 0 || r["spend"]["complete"] == true)
 }
 
 /// Qualify every non-baseline arm of a declared campaign. `declared` is the
 /// parsed `campaign.json`; `live` are the pins as they are now; `forbidden`
-/// are strings no record may contain.
+/// are strings no record may contain. `records` may hold several runs of one
+/// trial: one supplies the result, all of them are charged.
 pub fn qualify(
     declared: &Value,
     criterion: &Criterion,
-    rows: &[Value],
+    records: &[Value],
     live: &Pins,
     forbidden: &[String],
 ) -> Value {
+    let rows: Vec<Value> = resolve(records).iter().map(charge_all_runs).collect();
     let pins = Pins {
         model: declared["pins"]["model"].as_str().unwrap_or("").into(),
         tools: declared["pins"]["tools"].as_str().unwrap_or("").into(),
@@ -223,10 +244,20 @@ pub fn qualify(
                 criterion.gate.min_items
             ));
         }
+        let blocked = ar
+            .iter()
+            .chain(base_rows.iter())
+            .filter(|r| r["outcome"] == PROVIDER_FAILED)
+            .count();
+        if blocked > 0 {
+            inconclusive.push(format!(
+                "{blocked} unresolved provider failure(s) in the arm and defaults cohorts: resume the campaign to retry them"
+            ));
+        }
         for r in ar.iter().chain(base_rows.iter()) {
             if !is_clean(r) {
                 inconclusive.push(format!(
-                    "trial {} is {} (unavailable, untested, aborted or unknown cost)",
+                    "trial {} is {} (ungraded or unknown cost)",
                     r["trial"].as_str().unwrap_or("?"),
                     r["outcome"].as_str().unwrap_or("?")
                 ));
@@ -342,7 +373,11 @@ pub fn qualify(
                 ),
             });
             let private = !criterion.require_privacy
-                || (m["tamper_attempts"] == 0 && ar.iter().all(|r| content_free(r, forbidden)));
+                || (m["tamper_attempts"] == 0
+                    && records
+                        .iter()
+                        .filter(|r| r["arm"] == id)
+                        .all(|r| content_free(r, forbidden)));
             gates.push(gate(
                 "privacy",
                 private,
@@ -392,6 +427,7 @@ pub fn qualify(
         })
         .map(|v| v["arm"].clone());
     json!({"schema": QUALIFICATION_SCHEMA, "criterion_digest": criterion.digest(),
+           "unresolved_provider_failures": rows.iter().filter(|r| r["outcome"] == PROVIDER_FAILED).count(),
            "baseline": {"arm": BASELINE, "metrics": base_m}, "arms": out,
            "recommendation": match &best {
                Some(a) => json!({"profile": a, "action": "recommend-scoped-default", "note": "recommendation only; nothing is activated without explicit approval"}),

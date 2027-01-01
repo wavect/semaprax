@@ -64,10 +64,10 @@ fn decimal(text: borrow str) -> i64
             Some(byte) => i64_from_u8(byte) - 48,
             None => -1,
         };
-        let canonical = digit != 0 || index > 0usize || length == 1usize;
+        let canonical = digit != 0 || index > 0 || length == 1;
         valid = digit >= 0 && digit <= 9 && canonical;
         value = value * 10 + digit;
-        index += 1usize;
+        index += 1;
     }
     if valid { value } else { -1 }
 }
@@ -136,17 +136,43 @@ fn decode_plain(tag: i64) -> TerminalEvent
     }
 }
 
+@id("terminal.valid_reply")
+fn valid_reply(body: borrow str) -> bool
+{
+    let bytes = str_as_bytes(body);
+    let length = byte_len(bytes);
+    let kind = byte_at(body, 1);
+    let osc = kind == 93;
+    let csi = kind == 91;
+    let bell = osc && length >= 3 && byte_at(body, length - 1) == 7;
+    let st = length >= 4 && byte_at(body, length - 2) == 27 && byte_at(body, length - 1) == 92;
+    let complete = if csi {
+        let last = if length >= 3 { byte_at(body, length - 1) } else { -1 };
+        last >= 64 && last <= 126
+    } else {
+        (osc || kind == 80 || kind == 95) && (bell || st)
+    };
+    let mut valid = complete && byte_at(body, 0) == 27;
+    let mut index = 2usize;
+    let suffix = if csi || bell { 1usize } else { 2usize };
+    while valid && index + suffix < length {
+        let code = byte_at(body, index);
+        valid = code >= 32 && code != 127 && (!csi || code <= 63);
+        index += 1usize;
+    }
+    valid
+}
+
 @id("terminal.decode")
 fn decode(tag: i64, body: borrow str) -> TerminalEvent
 {
     let length = string_len(body);
     let first = byte_at(body, 0);
-    let second = byte_at(body, 1);
     if tag == 122 {
         decode_resize(body)
     } else if tag == 112 {
         TerminalEvent::Paste { text: body }
-    } else if tag == 113 && length >= 3 && first == 27 && second == 91 {
+    } else if tag == 113 && valid_reply(body) {
         TerminalEvent::Reply { sequence: body }
     } else if tag == 116 && length == 1 && first >= 97 && first <= 122 {
         TerminalEvent::Control { letter: body }

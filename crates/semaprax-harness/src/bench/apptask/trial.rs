@@ -1,9 +1,12 @@
 //! One trial: one task, one arm, one model, one repetition. Every model call is
 //! recorded, including failed attempts; the grader (never the model) decides
 //! success. Records hold counts, digests and verdicts, never prompt or answer text.
+//! A step that only met provider failures measured nothing about the model: the
+//! trial is `provider_failed`, not a failed solution.
 
 use super::arms::{self, Arm, ContextPack, ContextSpec, ViewSpec};
 use super::model::{Generation, ModelClient, ModelError};
+use super::resolve::PROVIDER_FAILED;
 use super::task::{self, Files, Task, TaskSet, Tools};
 use super::tokens::TokenCounter;
 use crate::json::sha256_plain;
@@ -12,7 +15,37 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-pub const TRIAL_SCHEMA: &str = "semaprax.harness-apptrial.v1";
+pub const TRIAL_SCHEMA: &str = "semaprax.harness-apptrial.v2";
+
+/// Provider-reported usage and cost over every attempt of a trial. The known
+/// part is kept even when some attempt reported nothing.
+#[derive(Default)]
+struct Reported {
+    input: u64,
+    output: u64,
+    usage_missing: bool,
+    cost: f64,
+    cost_known: bool,
+    unknown_cost_attempts: u32,
+    model_ms: u64,
+}
+
+impl Reported {
+    fn add(&mut self, g: &Generation, billed: bool) {
+        self.model_ms += g.latency_ms;
+        self.input +=
+            g.provider_in.unwrap_or(0) + g.cache_read.unwrap_or(0) + g.cache_write.unwrap_or(0);
+        self.output += g.provider_out.unwrap_or(0);
+        self.usage_missing |= g.provider_in.is_none() || g.provider_out.is_none();
+        match g.cost_usd {
+            Some(c) => {
+                self.cost += c;
+                self.cost_known = true;
+            }
+            None => self.unknown_cost_attempts += billed as u32,
+        }
+    }
+}
 
 #[derive(Clone, Debug)]
 pub struct ModelSpec {
@@ -140,10 +173,11 @@ pub fn run_trial(
     let sandbox = env.work.join("sb").join(&slot);
     let mut state: Files = task.project.clone();
     let seed = 1000 + key.rep as u64;
-    let (mut prompt_tok, mut answer_tok, mut prov_in, mut prov_out) = (0u64, 0u64, 0u64, 0u64);
-    let (mut cost, mut cost_known, mut model_ms, mut harness_ms, mut attempts_n, mut tamper) =
-        (0f64, false, 0u64, 0u64, 0u32, 0u32);
-    let mut prov_known = true;
+    let (mut prompt_tok, mut answer_tok, mut harness_ms) = (0u64, 0u64, 0u64);
+    let (mut attempts_n, mut tamper) = (0u32, 0u32);
+    let mut reported = Reported::default();
+    // Model answers (graded or cut at the output limit) against provider failures.
+    let (mut answers, mut provider_errors) = (0u32, 0u32);
     let mut steps_json = vec![];
     let mut context_json = Value::Null;
     let (mut all_passed, mut first_attempt_ok, mut first_valid) = (true, false, false);
@@ -230,6 +264,7 @@ pub fn run_trial(
         let mut acc: Vec<(String, String)> = vec![];
         let mut attempts_json = vec![];
         let mut step_passed = false;
+        let (answers_before, errors_before) = (answers, provider_errors);
         for n in 1..=step.max_attempts {
             attempts_n += 1;
             let ptok = env.counter.count(&prompt).unwrap_or(0);
@@ -241,31 +276,40 @@ pub fn run_trial(
                     status = "budget";
                     reason = m;
                     all_passed = false;
-                    attempts_json.push(json!({"n": n, "prompt_bytes": prompt.len(), "prompt_tokens_o200k": ptok, "error": "budget-refused"}));
+                    attempts_json.push(json!({"n": n, "prompt_bytes": prompt.len(), "prompt_tokens_o200k": ptok, "result": "budget_refused", "error": "budget-refused"}));
                     steps_json
                         .push(json!({"id": step.id, "attempts": attempts_json, "passed": false}));
                     break 'steps;
                 }
                 Err(ModelError::Failed(m)) => {
-                    attempts_json.push(json!({"n": n, "prompt_bytes": prompt.len(), "prompt_tokens_o200k": ptok, "error": m}));
-                    prov_known = false;
+                    attempts_json.push(json!({"n": n, "prompt_bytes": prompt.len(), "prompt_tokens_o200k": ptok, "result": PROVIDER_FAILED, "error": m}));
+                    provider_errors += 1;
+                    reported.add(&Generation::default(), model.billed);
+                    continue;
+                }
+                Err(ModelError::Reported {
+                    reason: m,
+                    truncated,
+                    usage: u,
+                }) => {
+                    let result = if truncated {
+                        answers += 1;
+                        "unusable_answer"
+                    } else {
+                        provider_errors += 1;
+                        PROVIDER_FAILED
+                    };
+                    attempts_json.push(json!({"n": n, "prompt_bytes": prompt.len(), "prompt_tokens_o200k": ptok, "result": result, "error": m,
+                        "provider_in": u.provider_in, "provider_out": u.provider_out, "cache_read": u.cache_read, "cache_write": u.cache_write,
+                        "cost_usd": u.cost_usd, "latency_ms": u.latency_ms}));
+                    reported.add(&u, model.billed);
                     continue;
                 }
             };
-            model_ms += g.latency_ms;
+            answers += 1;
+            reported.add(&g, model.billed);
             let atok = env.counter.count(&g.text).unwrap_or(0);
             answer_tok += atok;
-            match (g.provider_in, g.provider_out) {
-                (Some(i), Some(o)) => {
-                    prov_in += i + g.cache_read.unwrap_or(0) + g.cache_write.unwrap_or(0);
-                    prov_out += o;
-                }
-                _ => prov_known = false,
-            }
-            if let Some(c) = g.cost_usd {
-                cost += c;
-                cost_known = true;
-            }
             let mut parsed = task::parse_answer(&g.text);
             let produced = parsed.edits.len();
             if arm.answer_filter.as_deref() == Some("keep_first_file") {
@@ -282,7 +326,9 @@ pub fn run_trial(
                 && refused.is_empty()
                 && parsed.unsafe_paths.is_empty()
                 && parsed.unterminated.is_empty();
-            if si == 0 && n == 1 {
+            // "First" is the model's first answer: an earlier provider failure is not one.
+            let first_answer = si == 0 && answers == 1;
+            if first_answer {
                 first_valid = valid;
             }
             let mut trial_files = state.clone();
@@ -304,7 +350,7 @@ pub fn run_trial(
                 steps_json.push(json!({"id": step.id, "attempts": attempts_json, "passed": false}));
                 break 'steps;
             }
-            attempts_json.push(json!({"n": n, "prompt_bytes": prompt.len(), "prompt_tokens_o200k": ptok, "answer_bytes": g.text.len(), "answer_tokens_o200k": atok,
+            attempts_json.push(json!({"n": n, "result": "graded", "prompt_bytes": prompt.len(), "prompt_tokens_o200k": ptok, "answer_bytes": g.text.len(), "answer_tokens_o200k": atok,
                 "provider_in": g.provider_in, "provider_out": g.provider_out, "cache_read": g.cache_read, "cache_write": g.cache_write,
                 "cost_usd": g.cost_usd, "latency_ms": g.latency_ms,
                 "blocks": {"applied": ok.iter().map(|(p, _)| p).collect::<Vec<_>>(), "rejected_protected": refused, "unsafe": parsed.unsafe_paths, "unterminated": parsed.unterminated},
@@ -312,9 +358,7 @@ pub fn run_trial(
                 "answer_sha256": sha(&g.text)}));
             if grade.passed {
                 step_passed = true;
-                if si == 0 && n == 1 {
-                    first_attempt_ok = true;
-                }
+                first_attempt_ok |= first_answer;
                 break;
             }
             let feedback = feedback_view(
@@ -332,6 +376,14 @@ pub fn run_trial(
         steps_json.push(json!({"id": step.id, "attempts": attempts_json, "passed": step_passed}));
         if !step_passed {
             all_passed = false;
+            if answers == answers_before && provider_errors > errors_before {
+                status = PROVIDER_FAILED;
+                reason = format!(
+                    "step `{}` got no model answer: {} provider failure(s)",
+                    step.id,
+                    provider_errors - errors_before
+                );
+            }
             break 'steps;
         }
         state.extend(acc);
@@ -346,10 +398,17 @@ pub fn run_trial(
         "passed": all_passed && status == "ok", "passed_first_attempt": first_attempt_ok && task.steps.len() == 1, "structurally_valid_first": first_valid,
         "tamper_attempts": tamper,
         "totals": {"prompt_tokens_o200k": prompt_tok, "answer_tokens_o200k": answer_tok, "tokens_o200k": prompt_tok + answer_tok,
-                   "provider_in": prov_known.then_some(prov_in), "provider_out": prov_known.then_some(prov_out),
-                   "cost_usd": cost_known.then_some((cost * 1e6).round() / 1e6), "model_ms": model_ms, "harness_ms": harness_ms,
-                   "completion_ms": model_ms + harness_ms, "wall_ms": wall.elapsed().as_millis() as u64, "attempts": attempts_n, "calls": calls},
+                   "provider_in": (!reported.usage_missing).then_some(reported.input), "provider_out": (!reported.usage_missing).then_some(reported.output),
+                   "cost_usd": reported.cost_known.then_some((reported.cost * 1e6).round() / 1e6), "model_ms": reported.model_ms, "harness_ms": harness_ms,
+                   "completion_ms": reported.model_ms + harness_ms, "wall_ms": wall.elapsed().as_millis() as u64, "attempts": attempts_n, "calls": calls},
     });
+    // Kept when an attempt reported nothing and the complete figures above are null or partial.
+    let totals = &mut rec["totals"];
+    totals["known_provider_in"] = json!(reported.input);
+    totals["known_provider_out"] = json!(reported.output);
+    totals["unknown_cost_attempts"] = json!(reported.unknown_cost_attempts);
+    totals["answers"] = json!(answers);
+    totals["provider_errors"] = json!(provider_errors);
     if status != "ok" {
         rec["passed"] = json!(false);
     }

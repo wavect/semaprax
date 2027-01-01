@@ -29,6 +29,14 @@ pub enum ModelError {
     Budget(String),
     /// Transport or provider failure (a failed attempt, still recorded).
     Failed(String),
+    /// No gradable reply, but the provider reported usage or cost for the call
+    /// (`usage.text` is empty). `truncated`: the model ran into its output
+    /// limit, which is an unsuccessful answer and not a provider failure.
+    Reported {
+        reason: String,
+        truncated: bool,
+        usage: Box<Generation>,
+    },
 }
 
 pub trait ModelClient: Send + Sync {
@@ -71,15 +79,12 @@ impl ModelClient for HttpModel {
                     .to_string(),
             ));
         }
-        if let Some(e) = v["error"].as_str() {
-            return Err(ModelError::Failed(e.to_string()));
-        }
         let u = &v["usage"];
         let provider_in = u["input_tokens"]
             .as_u64()
             .or_else(|| v["prompt_eval_count"].as_u64());
-        Ok(Generation {
-            text: v["response"].as_str().unwrap_or_default().to_string(),
+        let mut g = Generation {
+            text: String::new(),
             provider_in,
             provider_out: u["output_tokens"]
                 .as_u64()
@@ -88,6 +93,28 @@ impl ModelClient for HttpModel {
             cache_write: u["cache_creation_input_tokens"].as_u64(),
             cost_usd: v["cost_usd"].as_f64(),
             latency_ms: t0.elapsed().as_millis() as u64,
+        };
+        let reason = match (&v["error"], v["response"].as_str()) {
+            (Value::Null, Some(text)) => {
+                g.text = text.to_string();
+                return Ok(g);
+            }
+            (Value::Null, None) => "provider reply carries no `response`".to_string(),
+            (Value::String(e), _) => e.clone(),
+            (e, _) => e.to_string(),
+        };
+        let reported = [g.provider_in, g.provider_out, g.cache_read, g.cache_write]
+            .iter()
+            .any(Option::is_some)
+            || g.cost_usd.is_some();
+        Err(if reported {
+            ModelError::Reported {
+                reason,
+                truncated: false,
+                usage: Box::new(g),
+            }
+        } else {
+            ModelError::Failed(reason)
         })
     }
 }
@@ -107,15 +134,15 @@ impl<F: Fn(&str, u64) -> Result<Generation, ModelError> + Send + Sync> ModelClie
 struct LedgerState {
     spent: f64,
     reserved: f64,
+    in_flight: u64,
     calls: u64,
     refused: u64,
     max_call: f64,
 }
 
-/// Hard call+cost ledger. `reserve` takes a ceiling for one call before it is
-/// sent and refuses when `spent + reserved + ceiling` would pass the cap, so
-/// parallel in-flight calls cannot jointly overshoot. `settle` replaces the
-/// reservation with the provider-reported cost.
+/// Reserve one call slot and its estimated cost together before dispatch.
+/// Settlement converts the slot to a completed call and charges the provider
+/// report when available. Actual costs can exceed the estimate.
 pub struct SpendLedger {
     pub cap_usd: f64,
     pub max_calls: u64,
@@ -163,7 +190,7 @@ impl SpendLedger {
             .lock()
             .map_err(|_| "ledger poisoned".to_string())?;
         let c = self.ceiling(&s);
-        if s.calls >= self.max_calls {
+        if s.in_flight >= self.max_calls.saturating_sub(s.calls) {
             s.refused += 1;
             return Err(format!("call cap {} reached", self.max_calls));
         }
@@ -174,6 +201,7 @@ impl SpendLedger {
                 self.cap_usd, s.spent, c
             ));
         }
+        s.in_flight += 1;
         s.reserved += c;
         Ok(Reservation(c))
     }
@@ -185,6 +213,7 @@ impl SpendLedger {
         s.reserved = (s.reserved - r.0).max(0.0);
         let c = cost.unwrap_or(r.0);
         s.spent += c;
+        s.in_flight -= 1;
         s.calls += 1;
         s.max_call = s.max_call.max(c);
         if let Some(p) = &self.path {
@@ -234,8 +263,13 @@ impl ModelClient for Metered<'_> {
                 Ok(g)
             }
             Err(e) => {
-                // A failed call may still have been billed upstream: charge the reservation.
-                self.ledger.settle(r, None);
+                // A failed call may still have been billed upstream: charge the
+                // reported cost, or the whole reservation when none was reported.
+                let cost = match &e {
+                    ModelError::Reported { usage, .. } => usage.cost_usd,
+                    _ => None,
+                };
+                self.ledger.settle(r, cost);
                 Err(e)
             }
         }

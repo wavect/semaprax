@@ -240,12 +240,10 @@ pub fn run_profiles(
 /// `bench app qualify <out>`: read `campaign.json` and `trials.jsonl`, write `qualification.json`.
 pub fn qualify_dir(out: &Path, live: &Pins) -> Result<String, String> {
     let (declared, criterion) = profile_arms::load(out)?;
-    let rows: Vec<Value> = std::fs::read_to_string(out.join("trials.jsonl"))
-        .map_err(|e| format!("trials.jsonl: {e}"))?
-        .lines()
-        .filter_map(|l| serde_json::from_str(l).ok())
-        .filter(|v: &Value| v["schema"] == profile_campaign::PROFILE_TRIAL_SCHEMA)
-        .collect();
+    let rows = super::resolve::load(
+        &out.join("trials.jsonl"),
+        profile_campaign::PROFILE_TRIAL_SCHEMA,
+    )?;
     let q = super::profile_qualify::qualify(&declared, &criterion, &rows, live, &[]);
     std::fs::write(
         out.join("qualification.json"),
@@ -253,7 +251,8 @@ pub fn qualify_dir(out: &Path, live: &Pins) -> Result<String, String> {
     )
     .map_err(|e| e.to_string())?;
     Ok(format!(
-        "recommendation: {}\n",
-        json!(q["recommendation"]["action"])
+        "recommendation: {}; unresolved provider failures: {}\n",
+        json!(q["recommendation"]["action"]),
+        q["unresolved_provider_failures"]
     ))
 }

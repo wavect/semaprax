@@ -15,7 +15,7 @@ use crate::observe::{
     Availability, CacheState as ObsCache, Observation, Observer, ObserverLimits,
     Outcome as ObsOutcome, Role, Stage, TokenCount,
 };
-use crate::receipt::{GenerationControls, PriceBook, Support, Usage};
+use crate::receipt::{Finish, GenerationControls, PriceBook, Support, Usage};
 use crate::workflow::budget::{request_text, RequestCount};
 use crate::workflow::context_target::CostMeter;
 use crate::workflow::feedback::{project, FeedbackPolicy};
@@ -139,7 +139,12 @@ impl ModelClient for RawClient<'_> {
             request_tokens: None,
             prefix_identity: None,
         };
-        if let Ok(g) = &r {
+        let reported = match &r {
+            Ok(g) => Some(g),
+            Err(ModelError::Reported { usage, .. }) => Some(&**usage),
+            Err(_) => None,
+        };
+        if let Some(g) = reported {
             let known = [g.provider_in, g.cache_read, g.cache_write];
             let u = Usage {
                 uncached_input: g.provider_in,
@@ -469,22 +474,37 @@ impl ProductionClient<'_> {
         };
         self.observe(&id, a.ok, &a, count.bytes, &rev);
         let u = a.usage.unwrap_or_default();
-        let gen = out.map(|bytes| Generation {
-            text: String::from_utf8_lossy(&bytes).into_owned(),
+        let receipted = a.usage.is_some();
+        let truncated = matches!(receipt.finish, Finish::LengthLimited);
+        let mut g = Generation {
+            text: String::new(),
             provider_in: u.uncached_input,
             provider_out: u.output,
             cache_read: u.cache_read,
             cache_write: u.cache_write,
             cost_usd: a.cost_micros.map(|m| m as f64 / 1e6),
             latency_ms: a.latency_ms,
-        });
+        };
         self.log.lock().expect("attempt log").push(a);
-        gen.map_err(|f| {
-            ModelError::Failed(match f {
+        let reason = match out {
+            Ok(bytes) => {
+                g.text = String::from_utf8_lossy(&bytes).into_owned();
+                return Ok(g);
+            }
+            Err(
                 StageFailure::Unavailable(d)
                 | StageFailure::Refused(d)
-                | StageFailure::Uncertain(d) => format!("{}: {}", d.code, d.message),
-            })
+                | StageFailure::Uncertain(d),
+            ) => format!("{}: {}", d.code, d.message),
+        };
+        Err(if receipted {
+            ModelError::Reported {
+                reason,
+                truncated,
+                usage: Box::new(g),
+            }
+        } else {
+            ModelError::Failed(reason)
         })
     }
 }

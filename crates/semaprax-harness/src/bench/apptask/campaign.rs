@@ -5,10 +5,10 @@
 
 use super::arms::{self, Arm, ArmSet, ContextPack};
 use super::model::{Metered, ModelClient, SpendLedger};
+use super::resolve;
 use super::task::{TaskSet, Tools};
 use super::tokens::TokenCounter;
-use super::trial::{run_trial, ModelSpec, TrialEnv, TrialKey};
-use serde_json::Value;
+use super::trial::{run_trial, ModelSpec, TrialEnv, TrialKey, TRIAL_SCHEMA};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::Write;
 use std::path::Path;
@@ -102,14 +102,10 @@ pub fn build_packs(
     out
 }
 
-pub fn done_ids(path: &Path) -> BTreeSet<String> {
-    std::fs::read_to_string(path)
-        .unwrap_or_default()
-        .lines()
-        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-        .filter(|v| matches!(v["status"].as_str(), Some("ok") | Some("untested")))
-        .filter_map(|v| v["trial"].as_str().map(String::from))
-        .collect()
+/// Trials a resumed campaign skips: every settled one. Provider failures and
+/// budget stops run again, and their earlier records stay in the file.
+pub fn done_ids(path: &Path) -> Result<BTreeSet<String>, String> {
+    resolve::load_for_resume(path, TRIAL_SCHEMA).map(|rows| resolve::settled_ids(&rows))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -126,7 +122,7 @@ pub fn execute(
     keys: Vec<TrialKey>,
     out: &Path,
 ) -> Result<(usize, usize), String> {
-    let done = done_ids(out);
+    let done = done_ids(out)?;
     let todo: Vec<TrialKey> = keys
         .into_iter()
         .filter(|k| !done.contains(&k.id()))
@@ -139,6 +135,7 @@ pub fn execute(
         .map_err(|e| format!("open {}: {e}", out.display()))?;
     let sink = Mutex::new(file);
     let halt = AtomicBool::new(false);
+    let write_failed = AtomicBool::new(false);
     let finished = AtomicUsize::new(0);
     let env = TrialEnv {
         tasks,
@@ -161,6 +158,7 @@ pub fn execute(
             for _ in 0..m.workers.max(1) {
                 let q = q.clone();
                 let (env, sink, halt, finished) = (&env, &sink, &halt, &finished);
+                let write_failed = &write_failed;
                 s.spawn(move || {
                     let metered = Metered {
                         inner: &*m.client,
@@ -181,9 +179,16 @@ pub fn execute(
                         if rec["status"] == "budget" {
                             halt.store(true, Ordering::SeqCst);
                         }
-                        if let Ok(mut f) = sink.lock() {
-                            let _ = writeln!(f, "{}", crate::json::canonical(&rec));
-                            let _ = f.flush();
+                        let saved = sink.lock().is_ok_and(|mut f| {
+                            !write_failed.load(Ordering::SeqCst)
+                                && writeln!(f, "{}", crate::json::canonical(&rec))
+                                    .and_then(|_| f.flush())
+                                    .is_ok()
+                        });
+                        if !saved {
+                            write_failed.store(true, Ordering::SeqCst);
+                            halt.store(true, Ordering::SeqCst);
+                            break;
                         }
                         let n = finished.fetch_add(1, Ordering::SeqCst) + 1;
                         if n % 10 == 0 {
@@ -197,5 +202,8 @@ pub fn execute(
             }
         }
     });
+    if write_failed.load(Ordering::SeqCst) {
+        return Err("trials.jsonl: failed to record trial, reconcile before resuming".into());
+    }
     Ok((finished.load(Ordering::SeqCst), total))
 }

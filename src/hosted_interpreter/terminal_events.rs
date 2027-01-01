@@ -46,6 +46,9 @@ pub enum Error {
 #[derive(Default)]
 pub struct Decoder {
     pending: Vec<u8>,
+    // Next unexamined byte of an OSC/DCS/APC payload. A trailing ESC is
+    // retained for the next chunk so split ST terminators are recognized.
+    control_scan: usize,
     ready: VecDeque<Event>,
     bytes: usize,
     events: usize,
@@ -60,6 +63,7 @@ impl Decoder {
 
     fn fail<T>(&mut self, error: Error) -> Result<T, Error> {
         self.pending.clear();
+        self.control_scan = 0;
         self.ready.clear();
         self.error = Some(error);
         Err(error)
@@ -176,6 +180,44 @@ impl Decoder {
                         PASTE_START.len() + end + PASTE_END.len(),
                         Event::Paste(text.to_owned()),
                     )
+                } else if data.len() >= 2 && matches!(data[1], b']' | b'P' | b'_') {
+                    let mut at = self.control_scan.max(2);
+                    let mut end = None;
+                    while at < data.len() {
+                        let byte = data[at];
+                        if byte == 0x1b {
+                            if at + 1 == data.len() {
+                                break;
+                            }
+                            if data[at + 1] != b'\\' {
+                                return self.fail(Error::Invalid);
+                            }
+                            end = Some(at + 2);
+                            break;
+                        }
+                        if byte == 0x07 && data[1] == b']' {
+                            end = Some(at + 1);
+                            break;
+                        }
+                        if byte < 0x20 || byte == 0x7f {
+                            return self.fail(Error::Invalid);
+                        }
+                        at += 1;
+                    }
+                    self.control_scan = at;
+                    let Some(length) = end else {
+                        if data.len() >= MAX_EVENT {
+                            return self.fail(Error::Capacity);
+                        }
+                        break;
+                    };
+                    if length > MAX_EVENT {
+                        return self.fail(Error::Capacity);
+                    }
+                    let Ok(text) = std::str::from_utf8(&data[..length]) else {
+                        return self.fail(Error::Invalid);
+                    };
+                    (length, Event::Reply(text.to_owned()))
                 } else {
                     if data.len() < 2 {
                         break;
@@ -239,6 +281,7 @@ impl Decoder {
                 )
             };
             self.pending.drain(..length);
+            self.control_scan = 0;
             self.enqueue(event)?;
         }
         if eof {

@@ -182,8 +182,15 @@ class TextListContracts(unittest.TestCase):
             )
             self.assertEqual(hit["status"]["domain_id"], "semaprax.vec.v1")
             self.assertTrue(hit["trace"])
-            _, incomplete = verify(
+            # A permitted empty list satisfies forall with a supported needle.
+            verify(
                 'forall word in names: str_contains(word, str"x")',
+                0,
+                "requires names.len() == 0usize",
+                "--full",
+            )
+            _, incomplete = verify(
+                "forall word in names: str_contains(word, word)",
                 4,
                 "requires names.len() == 0usize",
                 "--full",
@@ -197,6 +204,160 @@ class TextListContracts(unittest.TestCase):
                 template=SOURCE.replace("<= 3usize", "<= 9usize"),
             )
             self.assertEqual(wide["status"], "incomplete")
+
+    def test_literal_containment(self):
+        with tempfile.TemporaryDirectory(prefix="text-contains-", dir=TMPDIR) as work:
+            root = Path(work).resolve()
+            source, receipt = root / "words.spx", root / "receipt.json"
+
+            def verify(predicate, code, requires="", *extra, body="true"):
+                source.write_text(
+                    SOURCE.replace("REQUIRES", requires)
+                    .replace("PREDICATE", predicate)
+                    .replace("{ true }", "{ " + body + " }"),
+                    encoding="utf-8",
+                )
+                out = subprocess.run(
+                    [SPX, "verify", "--contracts", str(source), "--solver", PY]
+                    + ["--scratch", str(root), "--full", *map(str, extra)],
+                    cwd=root,
+                    capture_output=True,
+                    timeout=120,
+                )
+                self.assertEqual(out.returncode, code, (out.stdout[-1000:], out.stderr))
+                return out.stdout, json.loads(out.stdout) if code != 2 else None
+
+            def target(report):
+                return next(
+                    r
+                    for r in report["analysis"]["functions"]
+                    if r["id"] == "example.check"
+                )
+
+            def witness(report):
+                return next(
+                    o["replay"]
+                    for o in target(report)["obligations"]
+                    if o["status"] == "refuted"
+                )
+
+            safe = 'forall word in names: !str_contains(word, str"..")'
+            # Nonempty lists are admitted, so this is not an empty-list proof.
+            _, good = verify(
+                safe,
+                0,
+                "requires names.len() > 0usize\n"
+                '    requires forall word in names: str_starts_with(word, str"pkg-")'
+                ' && !str_contains(word, str".")',
+            )
+            self.assertEqual(
+                [o["status"] for o in target(good)["obligations"]],
+                ["excluded", "proved", "proved", "proved"],
+            )
+            read = '!str_contains(vec_str_at(names, 0usize), str"..")'
+            guarded = "names.len() > 0usize && " + read
+            verify(f"result == ({guarded})", 0, body=guarded)
+            for given, then in (
+                ('str_starts_with(word, str"é🚀")', 'str_contains(word, str"🚀")'),
+                ('word == "a🚀🚀b"', 'str_contains(word, str"🚀🚀")'),
+                (
+                    'str_contains(word, str"ababa")',
+                    'str_contains(word, str"aba") && str_contains(word, str"bab")',
+                ),
+                ('word != "x"', 'str_contains(word, str"")'),
+            ):
+                verify(
+                    "forall word in names: " + then,
+                    0,
+                    "requires names.len() == 1usize\n"
+                    "    requires forall word in names: " + given,
+                )
+
+            unsafe = (
+                "requires names.len() == 2usize\n"
+                '    requires vec_str_at(names, 0usize) == "pkg-safe"\n'
+                '    requires forall word in names: str_starts_with(word, str"pkg-")'
+            )
+            raw, bad = verify(safe, 3, unsafe)
+            hit = witness(bad)
+            first, second = hit["args"][0]
+            self.assertEqual(first, "pkg-safe")
+            self.assertTrue(second.startswith("pkg-"))
+            self.assertIn("..", second)
+            self.assertEqual(hit["failure"]["index"], 1)
+            self.assertEqual(hit["status"]["domain_id"], "semaprax.contract.v1")
+            receipt.write_bytes(raw)
+            self.assertEqual(verify(safe, 3, unsafe, "--replay", receipt)[0], raw)
+            verify(safe.replace('".."', '"."'), 2, unsafe, "--replay", receipt)
+            for old, new in (
+                (second, second + "x"),
+                (hit["trace"], hit["trace"][:-1] + "!"),
+            ):
+                changed = raw.replace(old.encode(), new.encode())
+                self.assertNotEqual(changed, raw)
+                receipt.write_bytes(changed)
+                verify(safe, 2, unsafe, "--replay", receipt)
+
+            # Both needles can overlap in a word too short for the third.
+            _, overlap = verify(
+                'forall word in names: !(str_contains(word, str"aba")'
+                ' && str_contains(word, str"bab")) || str_contains(word, str"ababa")',
+                3,
+            )
+            word = witness(overlap)["args"][0][-1]
+            self.assertTrue("aba" in word and "bab" in word and "ababa" not in word)
+            _, emoji = verify('forall word in names: !str_contains(word, str"🚀")', 3)
+            self.assertIn("🚀", witness(emoji)["args"][0][-1])
+
+            _, empty = verify(
+                safe,
+                4,
+                "requires names.len() == 1usize\n"
+                '    requires forall word in names: str_contains(word, str"..")'
+                ' && !str_contains(word, str".")',
+            )
+            self.assertEqual(empty["analysis"]["reason"], "empty_domain")
+            a, b = "a" * 200, "b" * 200
+            for predicate in (
+                "str_contains(word, vec_str_at(names, 0usize))",
+                f'!str_contains(word, str"{a}") || !str_contains(word, str"{b}")',
+            ):
+                _, open_ = verify("forall word in names: " + predicate, 4)
+                self.assertEqual(
+                    open_["analysis"]["reason"], "unsupported text list profile"
+                )
+
+    def test_substring_representatives(self):
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        self.addCleanup(sys.path.pop, 0)
+        from itertools import product
+        import text_list_contracts as subject
+
+        literals, needles = {"", "a", "ab.", "🚀"}, {"..", "a.a", ".a", "🚀."}
+
+        def signature(word):
+            return (
+                max((p for p in literals if word.startswith(p)), key=len),
+                frozenset(n for n in needles if n in word),
+            )
+
+        words = subject.substring_words(literals, needles)
+        self.assertEqual(len(words), len(set(words)))
+        counts = {}
+        for word in words:
+            if word not in literals:
+                key = signature(word)
+                counts[key] = counts.get(key, 0) + 1
+        self.assertEqual(set(counts.values()), {subject.BOUND})
+        # "é" is absent from every literal and stands for any other character.
+        for size in range(7):
+            for letters in product("ab.🚀é", repeat=size):
+                self.assertIn(signature("".join(letters)), counts)
+        with self.assertRaisesRegex(ValueError, "unsupported"):
+            subject.substring_words({""}, set("abcdefgh"))
+        with patch.object(subject, "MAX_TRANSITIONS", 8):
+            with self.assertRaisesRegex(ValueError, "unsupported"):
+                subject.substring_words(literals, needles)
 
     def test_solver_and_graph_drift(self):
         sys.path.insert(0, str(Path(__file__).resolve().parent))

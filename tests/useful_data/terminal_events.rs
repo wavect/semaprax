@@ -54,6 +54,85 @@ fn invalid_truncated_and_oversized_input_fails_closed() {
     assert_eq!(input.next_event().unwrap(), Some(Event::Key(Key::Escape)));
 }
 
+#[test]
+fn control_string_replies_survive_every_split_and_preserve_next_key() {
+    for reply in [
+        "\x1b]0;é🙂\x07",
+        "\x1b]8;;url\x1b\\",
+        "\x1bP1;é\x1b\\",
+        "\x1b_payload🙂\x1b\\",
+    ] {
+        let bytes = reply.as_bytes();
+        for split in 0..=bytes.len() {
+            let mut input = Decoder::new();
+            input.feed(&bytes[..split]).unwrap();
+            input.feed(&bytes[split..]).unwrap();
+            input.feed(b"x").unwrap();
+            input.finish().unwrap();
+            assert_eq!(
+                input.next_event().unwrap(),
+                Some(Event::Reply(reply.into()))
+            );
+            assert_eq!(
+                input.next_event().unwrap(),
+                Some(Event::Key(Key::Character('x')))
+            );
+            assert_eq!(input.next_event().unwrap(), Some(Event::End));
+        }
+    }
+    let mut input = Decoder::new();
+    input.feed(b"\x1b]a\x07\x1bPb\x1b\\\x1b_c\x1b\\z").unwrap();
+    for expected in [
+        Event::Reply("\x1b]a\x07".into()),
+        Event::Reply("\x1bPb\x1b\\".into()),
+        Event::Reply("\x1b_c\x1b\\".into()),
+        Event::Key(Key::Character('z')),
+    ] {
+        assert_eq!(input.next_event().unwrap(), Some(expected));
+    }
+    let mut input = Decoder::new();
+    input
+        .feed(b"\x1b[200~\x1b]x\x07\x1bPy\x1b\\\x1b[201~")
+        .unwrap();
+    assert_eq!(
+        input.next_event().unwrap(),
+        Some(Event::Paste("\x1b]x\x07\x1bPy\x1b\\".into()))
+    );
+}
+
+#[test]
+fn control_string_limits_and_malformed_input_fail_closed() {
+    for (prefix, terminator) in [("\x1b]", "\x07"), ("\x1bP", "\x1b\\"), ("\x1b_", "\x1b\\")] {
+        let body = "a".repeat(4096 - prefix.len() - terminator.len());
+        let exact = format!("{prefix}{body}{terminator}");
+        let mut input = Decoder::new();
+        for byte in exact.as_bytes() {
+            input.feed(&[*byte]).unwrap();
+        }
+        assert_eq!(input.next_event().unwrap(), Some(Event::Reply(exact)));
+        let mut input = Decoder::new();
+        let over = format!("{prefix}{body}a{terminator}");
+        assert_eq!(input.feed(over.as_bytes()), Err(Error::Capacity));
+        assert_eq!(input.next_event(), Err(Error::Capacity));
+    }
+    for bytes in [
+        &b"\x1b]x\x1bX"[..],
+        &b"\x1bPx\x07"[..],
+        &b"\x1b_x\n"[..],
+        &b"\x1b]\xff\x07"[..],
+    ] {
+        let mut input = Decoder::new();
+        input.feed(b"x").unwrap();
+        assert_eq!(input.feed(bytes), Err(Error::Invalid));
+        assert_eq!(input.next_event(), Err(Error::Invalid));
+    }
+    for bytes in [&b"\x1b]x"[..], &b"\x1bP\xc3"[..], &b"\x1b_x\x1b"[..]] {
+        let mut input = Decoder::new();
+        input.feed(bytes).unwrap();
+        assert_eq!(input.finish(), Err(Error::Invalid));
+    }
+}
+
 const PROGRAM: &str = include_str!("../../examples/terminal_events.spx");
 
 fn resolved(source: &str) -> semaprax::hir::ResolvedProgram {
@@ -90,7 +169,7 @@ fn checked_program_consumes_every_event_kind() {
         &b"\xc3"[..],
         &b"\xa9:\x03\x1b[A\x1b[B\x1b[C\x1b"[..],
         &b"[D\r\x7f\x1b[200~e0:\nu0:\xf0\x9f"[..],
-        &b"\x99\x82\x1b[201~\x1b[200~\x1b[201~\x1b[12;34R\x1b"[..],
+        &b"\x99\x82\x1b[201~\x1b[200~\x1b[201~\x1b[12;34R\x1bPabc\x1b\\\x1b_\xc3\xa9\x1b\\\x1b"[..],
     ] {
         input.feed(chunk).unwrap();
     }
@@ -106,10 +185,34 @@ fn checked_program_consumes_every_event_kind() {
         described("paste", "e0:\nu0:🙂"),
         described("paste", ""),
         described("reply", "\x1b[12;34R"),
+        described("reply", "\x1bPabc\x1b\\"),
+        described("reply", "\x1b_é\x1b\\"),
         "escape\nresize rows=24 columns=80\nresize rows=65535 columns=1\nend\n".to_owned(),
     ]
     .concat();
     assert_eq!(run(&program, input), (0, expected));
+}
+
+#[test]
+fn control_string_transcript_preserves_framing_through_checked_program() {
+    let reply = "\x1b]title🙂\x07";
+    let mut input = Decoder::new();
+    input.feed(reply.as_bytes()).unwrap();
+    input.finish().unwrap();
+    let mut transcript = Decoder::new();
+    transcript.feed(reply.as_bytes()).unwrap();
+    transcript.finish().unwrap();
+    assert_eq!(
+        transcript.into_transcript().unwrap(),
+        format!(
+            "semaprax.terminal-events.v1\nq{}:{reply}\ne0:\n",
+            reply.len()
+        )
+        .into_bytes()
+    );
+    let (status, output) = run(&resolved(PROGRAM), input);
+    assert_eq!(status, 0);
+    assert_eq!(output, described("reply", reply) + "end\n");
 }
 
 #[test]
@@ -207,6 +310,11 @@ fn checked_program_refuses_forged_transcripts_without_output() {
         "c99999:a\ne0:\n",
         "t1:A\ne0:\n",
         "q3:abc\ne0:\n",
+        "q3:\x1b]x\ne0:\n",
+        "q3:\x1bP\x07\ne0:\n",
+        "q5:\x1b_\x07\x1b\\\ne0:\n",
+        "q3:\x1b[1\ne0:\n",
+        "q4:\x1b[AR\ne0:\n",
         "z3:0x1\ne0:\n",
         "z7:65536x1\ne0:\n",
         "z5:1x2x3\ne0:\n",

@@ -607,3 +607,8 @@ mod hn17;
 
 #[path = "bench/tc12.rs"]
 mod tc12;
+
+// ---- Provider failures against graded failures, offline ----
+
+#[path = "bench/provider_failures.rs"]
+mod provider_failures;

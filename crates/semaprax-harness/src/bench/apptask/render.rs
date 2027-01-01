@@ -19,6 +19,9 @@ fn chg(v: &Value) -> String {
 
 fn acc(v: &Value) -> String {
     let (k, n) = (v["k"].as_u64().unwrap_or(0), v["n"].as_u64().unwrap_or(0));
+    if n == 0 {
+        return "not measured".into();
+    }
     format!(
         "{k}/{n} ({}-{})",
         f(&v["wilson95"][0], 2),
@@ -30,6 +33,44 @@ fn mean_sd(v: &Value) -> String {
     format!("{} +/- {}", f(&v["mean"], 0), f(&v["sd"], 0))
 }
 
+/// Provider failures per cohort: outside every rate, inside the spend.
+fn provider_failures(o: &mut String, summary: &Value) {
+    o.push_str("## Provider failures\n\nA trial is unresolved when its last step got no model answer. It is in no accepted rate, and its matched comparison is inconclusive until a resumed run resolves it. Known cost covers every recorded run and is a lower bound while attempts have unknown cost.\n\n");
+    let mut rows = String::new();
+    for (model, classes) in summary["by_model_class_arm"]
+        .as_object()
+        .into_iter()
+        .flatten()
+    {
+        for (class, arms) in classes.as_object().into_iter().flatten() {
+            for (arm, s) in arms.as_object().into_iter().flatten() {
+                let (p, a) = (&s["provider_failures"], &s["all_runs"]);
+                if p["failed_attempts"].as_u64().unwrap_or(0) == 0
+                    && p["superseded_runs"].as_u64().unwrap_or(0) == 0
+                {
+                    continue;
+                }
+                let _ = writeln!(
+                    rows,
+                    "| {model} | {class} | `{arm}` | {} | {} | {} | {} | {} | {} |",
+                    p["unresolved_trials"],
+                    p["failed_attempts"],
+                    p["recovered_trials"],
+                    p["superseded_runs"],
+                    f(&a["known_cost_usd"], 4),
+                    a["unknown_cost_attempts"]
+                );
+            }
+        }
+    }
+    if rows.is_empty() {
+        o.push_str("None recorded.\n\n");
+        return;
+    }
+    o.push_str("| model | class | arm | unresolved trials | failed attempts | recovered trials | superseded runs | known USD | attempts of unknown cost |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- |\n");
+    let _ = writeln!(o, "{rows}");
+}
+
 pub fn render(summary: &Value, recs: &Value, meta: &Value, ledger: &Value, label: &str) -> String {
     let mut o = String::new();
     let _ = writeln!(
@@ -37,8 +78,8 @@ pub fn render(summary: &Value, recs: &Value, meta: &Value, ledger: &Value, label
         "# Harness application-task benchmark report (HN-17): {label}\n"
     );
     let cs = &summary["cell_size_check"];
-    let _ = writeln!(o, "Contract `semaprax.harness-apptask-summary.v1`. Task-set digest `{}`. Trials recorded: {}. Repetitions per (task, arm, model) cell: {} to {} over {} cells: **{}** (non-pilot needs at least {}).\n",
-        meta["taskset_digest"].as_str().unwrap_or("?"), summary["trials_total"], cs["min_trials_per_cell"], cs["max_trials_per_cell"], cs["cells"], cs["label"].as_str().unwrap_or("?").to_uppercase(), cs["required_for_non_pilot"]);
+    let _ = writeln!(o, "Contract `{}`. Task-set digest `{}`. Trials recorded: {} in {} runs. Repetitions per (task, arm, model) cell: {} to {} over {} cells: **{}** (non-pilot needs at least {}).\n",
+        super::report::SUMMARY_SCHEMA, meta["taskset_digest"].as_str().unwrap_or("?"), summary["trials_total"], summary["runs_total"], cs["min_trials_per_cell"], cs["max_trials_per_cell"], cs["cells"], cs["label"].as_str().unwrap_or("?").to_uppercase(), cs["required_for_non_pilot"]);
     for (m, v) in cs["by_model"].as_object().into_iter().flatten() {
         let _ = writeln!(
             o,
@@ -119,7 +160,7 @@ pub fn render(summary: &Value, recs: &Value, meta: &Value, ledger: &Value, label
                     s["ok"], s["not_ok"], acc(&s["accepted"]), s["accepted_first_attempt_single_step"]["k"], s["accepted_first_attempt_single_step"]["n"],
                     s["structurally_valid_first_attempt"]["k"], s["structurally_valid_first_attempt"]["n"], mean_sd(&s["tokens_o200k"]["total"]), f(&s["tokens_o200k"]["output"]["mean"], 0),
                     f(&s["provider_usage"]["input"]["mean"], 0), f(&s["provider_usage"]["output"]["mean"], 0),
-                    if cost["per_trial"].is_null() { "n/a (local)".to_string() } else { f(&cost["per_trial"]["mean"], 5) },
+                    if cost["per_trial"].is_null() { "n/a (not reported)".to_string() } else { f(&cost["per_trial"]["mean"], 5) },
                     if cost["per_accepted"].is_null() { "n/a".to_string() } else { f(&cost["per_accepted"], 5) },
                     f(&s["completion_ms"]["mean"], 0), f(&s["attempts"]["mean"], 2),
                     s["cold"]["accepted"]["k"], s["cold"]["accepted"]["n"], s["warm"]["accepted"]["k"], s["warm"]["accepted"]["n"],
@@ -128,6 +169,7 @@ pub fn render(summary: &Value, recs: &Value, meta: &Value, ledger: &Value, label
             o.push('\n');
         }
     }
+    provider_failures(&mut o, summary);
     o.push_str("## Matched comparison against native, with predeclared gates\n\nMatched = same task, repetition and model. Gates (declared in `docs/HARNESS-BENCHMARK-V1.md` before measurement): N at least 10 matched cells; Q accepted delta >= 0 (no loss); C total o200k tokens (skill, retrieval and failed attempts included) down at least 20% and billed cost down at least 20% where billed; T added completion time <= 2000 ms per cell. Negative controls are judged by whether the oracle caught them.\n\n");
     o.push_str("| model | class | arm | matched | accepted delta/cell | total tokens | output tokens | billed cost | added ms/cell | N | Q | C | T | verdict |\n| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n");
     let yn = |b: &Value| {

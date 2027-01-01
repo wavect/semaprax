@@ -1458,6 +1458,16 @@ separate admission boundary.
 
 ## Representations
 
+`src/parser/effect_rows.rs` validates [callback forwarding](FUNCTION-VALUES-V1.md#forwarding-a-callback)
+and emits checked direct-call instances in bounded acyclic chains.
+The graph records the authored helper, target and forwarding links.
+
+For [live terminal sessions](TERMINAL-EVENTS-V1.md#run-an-application-between-events),
+`src/hosted_interpreter/terminal_events/session.rs` owns the event provider,
+output sink, polling and restoration of the host-supplied terminal. The
+session uses a separate operation budget for its one virtual read path.
+Ordinary filesystem providers retain their existing bound.
+
 The registry compiler and unpublished toolchain share one compiler library and
 `src/cli_driver.rs`. The root dispatches; `context_dispatch.rs` owns the
 bounded source, Project, and prepared Rust API context routes;

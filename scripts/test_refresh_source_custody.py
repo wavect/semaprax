@@ -710,11 +710,11 @@ class OverlayV24Tests(unittest.TestCase):
                 subject = self.page
                 if schema == self.codec['V25_SCHEMA']:
                     subject = subject | {'alias': self.digests[0].hex()}
-                if schema in (self.codec['V26_SCHEMA'], self.codec['V27_SCHEMA'], self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA'], self.codec['V31_SCHEMA']):
+                if schema in (self.codec['V26_SCHEMA'], self.codec['V27_SCHEMA'], self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA'], self.codec['V31_SCHEMA'], self.codec['V32_SCHEMA']):
                     subject = subject | {'filename': base64.urlsafe_b64encode(self.digests[0]).decode()[:-1] + '.txt'}
-                if schema in (self.codec['V27_SCHEMA'], self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA'], self.codec['V31_SCHEMA']):
+                if schema in (self.codec['V27_SCHEMA'], self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA'], self.codec['V31_SCHEMA'], self.codec['V32_SCHEMA']):
                     subject['sources'] = ['src/owner.rs'] * 2
-                if schema in (self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA'], self.codec['V31_SCHEMA']):
+                if schema in (self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA'], self.codec['V31_SCHEMA'], self.codec['V32_SCHEMA']):
                     subject['numbers'] = [123]
                 wire = self.codec['encode_compressed_page'](subject, schema)
                 self.assertEqual(wire['schema'], schema)
@@ -891,6 +891,21 @@ class OverlayV24Tests(unittest.TestCase):
         ):
             with self.subTest(data=invalid), self.assertRaises(AssertionError):
                 unpack(invalid + (trailer if b"\0" in invalid else b""), 1024)
+
+    def test_v32_canonical_blocks(self):
+        encode, decode = self.codec["encode_base93"], self.codec["decode_base93"]
+        for length in range(1, 172):
+            raw = bytes(range(length))
+            self.assertEqual(decode(encode(raw)), raw)
+        zero = encode(b"\0")
+        for bad in (b"", zero[:1], zero[:-1], b"~"+zero[1:], b" "+zero[1:],
+                    zero[:-1]+b"!", zero[:-1]+b'"', zero[:-1]+b"\\",
+                    zero[:1]+b"~"*13, b" "*262146):
+            with self.subTest(length=len(bad)), self.assertRaises(AssertionError):
+                decode(bad)
+
+    def test_dense_v32_retries_only_after_page_overflow(self):
+        self.check_dense_retries("V32_SCHEMA")
 
     def test_dense_v31_retries_only_after_page_overflow(self):
         self.check_dense_retries("V31_SCHEMA")

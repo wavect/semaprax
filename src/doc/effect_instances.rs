@@ -15,6 +15,10 @@ pub(super) fn by_template(program: &crate::ast::Program) -> BTreeMap<String, Vec
             .join(", ");
         let entries = facts.entry(template.to_owned()).or_default();
         entries.push(format!("{instance} uses {{ {effects} }}"));
+        for link in row["forwards"].as_array().into_iter().flatten() {
+            let callee = link["instance_id"].as_str().expect("forwarded instance");
+            entries.push(format!("{instance} forwards its callback to {callee}"));
+        }
         if let Some(choices) = row.get("choices") {
             for choice in choices.as_array().expect("effect choices") {
                 let field = |name: &str| choice[name].as_str().expect("choice identity");

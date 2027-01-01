@@ -1500,7 +1500,8 @@ V28_SCHEMA = 'semaprax.finite-source-overlay-page.v28'
 V29_SCHEMA = 'semaprax.finite-source-overlay-page.v29'
 V30_SCHEMA = 'semaprax.finite-source-overlay-page.v30'
 V31_SCHEMA = 'semaprax.finite-source-overlay-page.v31'
-COMPRESSED_SCHEMAS = (V21_SCHEMA,V22_SCHEMA,V23_SCHEMA,V24_SCHEMA,V25_SCHEMA,V26_SCHEMA,V27_SCHEMA,V28_SCHEMA,V29_SCHEMA,V30_SCHEMA,V31_SCHEMA)
+V32_SCHEMA = 'semaprax.finite-source-overlay-page.v32'
+COMPRESSED_SCHEMAS = (V21_SCHEMA,V22_SCHEMA,V23_SCHEMA,V24_SCHEMA,V25_SCHEMA,V26_SCHEMA,V27_SCHEMA,V28_SCHEMA,V29_SCHEMA,V30_SCHEMA,V31_SCHEMA,V32_SCHEMA)
 V21_OUTPUT_CAP = 524288
 
 # Encode thirteen bytes in sixteen JSON-safe ASCII digits. Each shorter group
@@ -1799,7 +1800,60 @@ def _expand_v31_strings(packed, length):
  assert len(result) == len(packed), 'v31 string column size'
  return bytes(result)
 
+# V32 keeps the V31 frame and changes only the JSON-safe alphabet.
+# 93**13 > 2**85. The leading digit counts zero bits after the last byte.
+_BASE93 = b' ' + _BASE92_ALPHABET
+
+def encode_base93(data):
+ assert data, 'v32 empty stream'
+ result = bytearray([_BASE93[-len(data)*8 % 85]])
+ def block(value):
+  digits = bytearray(13)
+  for i in range(12, -1, -1):
+   value, digit = divmod(value, 93)
+   digits[i] = _BASE93[digit]
+  result.extend(digits)
+ value = bits = 0
+ for byte in data:
+  value = (value << 8) | byte
+  bits += 8
+  if bits >= 85:
+   bits -= 85
+   block(value >> bits)
+   value &= (1 << bits) - 1
+ if bits:
+  block(value << (85-bits))
+ return bytes(result)
+
+def decode_base93(data):
+ assert 1 < len(data) <= PAGE_CAP and (len(data)-1)%13 == 0, 'v32 block length'
+ pad = _BASE93.find(data[0])
+ assert 0 <= pad < 85 and ((len(data)-1)//13*85-pad)%8 == 0, 'v32 padding'
+ result = bytearray()
+ value = bits = 0
+ for start in range(1, len(data), 13):
+  block = 0
+  for byte in data[start:start+13]:
+   digit = _BASE93.find(byte)
+   assert digit >= 0, 'v32 alphabet'
+   block = block * 93 + digit
+  skip = pad if start+13 == len(data) else 0
+  assert block < 1<<85 and block & ((1<<skip)-1) == 0, 'v32 noncanonical block'
+  value = (value << (85-skip)) | (block >> skip)
+  bits += 85-skip
+  while bits >= 8:
+   bits -= 8
+   result.append((value >> bits) & 255)
+  value &= (1 << bits) - 1
+ return bytes(result)
+
+def try_encode_v32(page, compress=None):
+ return _encode_references(page, compress, V32_SCHEMA)
+
 def _encode_references(page, compress, schema):
+ wire_schema = schema
+ if schema == V32_SCHEMA:
+  schema = V31_SCHEMA
  import zlib
  assert page.get('schema') == V20_SCHEMA, 'v25 complete v20 page'
  raw = canonical(page)
@@ -1850,8 +1904,9 @@ def _encode_references(page, compress, schema):
                 + writer.compress(trailer) + writer.flush())
  else:
   compressed = compress(skeleton + b'\0' + trailer)
- wire = dict(schema=schema, length=len(raw), sha256=H(raw),
-             payload=encode_base92(compressed).decode('ascii'))
+ encode = encode_base93 if wire_schema == V32_SCHEMA else encode_base92
+ wire = dict(schema=wire_schema, length=len(raw), sha256=H(raw),
+             payload=encode(compressed).decode('ascii'))
  if len(canonical(wire)) > PAGE_CAP:
   return None
  assert expand_compressed_page(wire) == page, 'ENTIRE compressed v25 inverse'
@@ -1871,6 +1926,9 @@ def expand_compressed_page(page):
  elif page['schema']==V22_SCHEMA:
   compressed=base64.b85decode(encoded)
   assert base64.b85encode(compressed).decode()==encoded, 'v22 canonical base85'
+ elif page['schema']==V32_SCHEMA:
+  compressed=decode_base93(encoded.encode('utf-8'))
+  page=dict(page,schema=V31_SCHEMA)
  else:
   compressed=decode_base92(encoded.encode('utf-8'))
  stream=zlib.decompressobj()
@@ -1919,6 +1977,10 @@ def try_encode_v24(page):
 
 def encode_compressed_page(page,schema=V22_SCHEMA):
  import zlib
+ if schema==V32_SCHEMA:
+  result=try_encode_v32(page)
+  assert result is not None, 'v32 missing fields or exceeds the page bounds'
+  return result
  if schema==V31_SCHEMA:
   result=try_encode_v31(page)
   assert result is not None, 'v31 missing fields or exceeds the page bounds'

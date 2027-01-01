@@ -216,18 +216,20 @@ Use one callback parameter on an ordinary monomorphic helper, with at most
 eight parameters total. The helper may also take scalar values and
 borrow vectors of those scalars. The callback receives only scalar values.
 Both functions return scalars, and both require
-explicit identities. Invoke the parameter directly in the body. An immutable,
+explicit identities. Invoke the parameter directly in the body, or
+[forward it](#forwarding-a-callback). An immutable,
 unannotated alias in the outer caller block may name one target before use.
 An ordinary caller with an explicit identity may also bind an immutable choice
 between two direct named candidates, for example
 `let chosen = if flag { next } else { show }; apply(chosen, x)`.
 The condition is evaluated once at the binding. Each use selects the matching
-instance using that saved boolean. The callback cannot escape or be forwarded.
-The caller needs the union of both candidates' effects, and the ordinary
+instance using that saved boolean. The callback cannot escape.
+The caller needs the union of both candidates' effects and the helper's own
+effects, and the ordinary
 module, entry and host permission checks still apply. A function parameter
 shadows a top-level function of the same name inside the helper. Other computed
-targets, forwarding, escaping aliases, callback calls in contracts and extra
-helper effects are outside this profile.
+targets, escaping aliases and callback calls in contracts are outside this
+profile.
 Invalid rows and unresolved callback arguments produce `SPX-E160`.
 
 In a single file, a caller that omits its `uses` list inherits the effects of
@@ -249,6 +251,93 @@ expressions or 1 MiB in cumulative span lengths with `SPX-E160`.
 The source graph lists `effect_instances` by template, callback, instance
 identity and concrete effects. For a choice, its then-candidate row also carries
 an optional `choices` array recording the caller identity, binding, both callback
-identities and their sorted effect union. Markdown and JSON documentation show
-the instances and the explicit choice under the template. The symbolic declaration does not define a
-public callback ABI.
+identities and the sorted union of their effects and the helper's own. Markdown
+and JSON documentation show the instances and the explicit choice under the
+template. The symbolic declaration does not define a public callback ABI.
+
+### Forwarding a callback
+
+A helper may have effects of its own beside the symbolic one, and may pass its
+callback to another helper that declares a callback effect. Here `run_tools`
+writes its own progress and gives the tool to `call_tool`:
+
+```semaprax
+module demo.dispatcher;
+permit { process.stdout.write }
+
+@id("demo.call_tool")
+fn call_tool(tool: fn(i64) -> i64, value: i64) -> i64
+    uses { callback.tool }
+{
+    tool(value)
+}
+
+@id("demo.run_tools")
+fn run_tools(tool: fn(i64) -> i64, value: i64) -> i64
+    uses { callback.tool, process.stdout.write }
+{
+    let mut total = value;
+    for round in 0..2 {
+        println("round");
+        total = call_tool(tool, total);
+    }
+    println("done");
+    total
+}
+
+@id("demo.next")
+fn next(value: i64) -> i64 { value + 1 }
+
+@id("demo.report")
+fn report(value: i64) -> i64 uses { process.stdout.write } {
+    println("tool");
+    value + 10
+}
+
+@id("demo.loud")
+fn loud(flag: bool) -> bool uses { process.stdout.write } {
+    println("choose");
+    flag
+}
+
+@id("demo.main")
+fn main() -> i64 uses { process.stdout.write } {
+    let quiet = run_tools(next, 1);
+    let noisy = run_tools(report, 1);
+    let chosen = if loud(true) { report } else { next };
+    let picked = run_tools(chosen, quiet);
+    if quiet == 3 && noisy == 21 && picked == 23 { 0 } else { 1 }
+}
+```
+
+`choose` is printed once, before the last call. `run_tools` needs
+`process.stdout.write` for its own lines even when the tool is pure.
+
+- The wrapper must declare `callback.` with the name of its own parameter.
+  Leaving it out is `SPX-E160`. The signatures of both parameters must be equal.
+- The wrapper's `uses` must cover the own effects of each helper it calls. A
+  missing one is `SPX-E102` and names the wrapper. In a single file the two
+  output effects are added, as for any function. The effects of the callback
+  itself belong to the caller that names it.
+- Each helper in the chain gets an instance for each callback. Its effects are
+  the union of its own, those of the callback and those of the instances it
+  forwards to. Calls in an instance are ordinary direct calls, so evaluation
+  order, ownership and cleanup after a failure follow the ordinary rules.
+- A graph row also has `helper_effects`, `callback_effects` and, for a wrapper,
+  `forwards`: the template and instance identity of each helper it forwards to.
+  Documentation lists the same links.
+
+Limits that remain:
+
+- A callback passes through at most 16 helpers. The instances of a chain count
+  toward the 64 instances and 1 MiB of the program.
+- Forwarding cannot be recursive, neither to the same helper nor through
+  others (`SPX-E160`).
+- A wrapper forwards only its own parameter, by name. It cannot alias it, choose
+  between it and another function, or give a helper a different named callback.
+  Choices belong in the ordinary caller.
+- A loop admits only calls whose effects may repeat. `random.read` and
+  `fs.write`, for example, cannot, also through a callback.
+- A package cannot export a helper with a callback effect. In a retained
+  workspace, a helper with effects of its own cannot take a function value from
+  another module.

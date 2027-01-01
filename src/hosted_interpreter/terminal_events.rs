@@ -2,6 +2,7 @@
 
 use std::collections::VecDeque;
 
+pub mod session;
 mod transcript;
 pub use transcript::{run_program, RunError, TRANSCRIPT_HEADER};
 

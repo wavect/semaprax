@@ -189,7 +189,7 @@ console.log(JSON.stringify([result, text(stdout), text(stderr)]));
             self.assertEqual(wasm("failure"), [["semaprax.arithmetic.v1", 4], "", ""])
 
             for invalid in [
-                SOURCE.replace("callback.f", "callback.f, process.stderr.write"),
+                SOURCE.replace("callback.f", "callback.f, callback.x"),
                 SOURCE.replace("permit {", "permit { callback.f,"),
                 SOURCE.replace("fn warn(x:i64)", "fn warn(x:bool)").replace(
                     'eprintln("err"); x', 'eprintln("err"); 0'

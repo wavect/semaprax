@@ -45,7 +45,7 @@ impl Decoder {
 }
 
 /// One record: a tag byte, the decimal payload length, `:`, payload, newline.
-fn encode(event: &Event, output: &mut Vec<u8>) {
+pub(super) fn encode(event: &Event, output: &mut Vec<u8>) {
     let (tag, payload) = match event {
         Event::Key(Key::Character(character)) => (b'c', character.to_string()),
         Event::Key(Key::Control(letter)) => (b't', letter.to_string()),

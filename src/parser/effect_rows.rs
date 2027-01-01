@@ -1,5 +1,7 @@
 //! Static callback effects. No effectful function pointer enters the IR.
 //! The ordinary verifier checks a pure witness and each direct call instance.
+//! A helper may forward its callback to another helper. Each link of such a
+//! chain gets its own instance, so the chain also ends in direct calls.
 use super::{fresh_names, shadows, walk, walk_function};
 use crate::ast::{Expr, ExprKind, Function, LetSyntax, ParamMode, Program, Span, Statement, Type};
 use crate::diagnostic::Diagnostic;
@@ -9,8 +11,21 @@ use std::collections::{BTreeMap, BTreeSet};
 #[path = "effect_choices.rs"]
 mod choices;
 
+/// The most helpers that one callback passes through, with the one that calls it.
+const MAX_CHAIN: usize = 16;
+
+/// Each helper with a symbolic effect, by name, with its callback slot.
+type Templates<'p> = BTreeMap<&'p str, (&'p Function, usize)>;
+/// The helpers to which each helper forwards its callback.
+type Forwards<'p> = BTreeMap<&'p str, BTreeSet<&'p str>>;
+
 fn marker(f: &Function) -> Option<&str> {
     f.effects.iter().find_map(|e| e.strip_prefix("callback."))
+}
+
+/// The effects that a helper has whatever its callback does.
+fn own_effects(f: &Function) -> impl Iterator<Item = &String> {
+    f.effects.iter().filter(|e| !e.starts_with("callback."))
 }
 
 pub(super) fn present(program: &Program) -> bool {
@@ -34,7 +49,7 @@ fn ordinary(f: &Function) -> bool {
 fn template_slot(program: &Program, f: &Function, name: &str) -> Result<usize, Diagnostic> {
     let bad = || {
         error(program, f.name_span, format!(
-        "uses {{ callback.{name} }} requires one named scalar function parameter on an ordinary @id helper and no other effects"))
+        "uses {{ callback.{name} }} requires one named scalar function parameter on an ordinary @id helper and no second callback effect"))
     };
     let slot = f
         .params
@@ -42,7 +57,7 @@ fn template_slot(program: &Program, f: &Function, name: &str) -> Result<usize, D
         .position(|p| p.name == name)
         .ok_or_else(bad)?;
     if !ordinary(f)
-        || f.effects.len() != 1
+        || own_effects(f).count() + 1 != f.effects.len()
         || f.params.len() > 8
         || f.params[slot].mode != ParamMode::Value
         || !matches!(&f.params[slot].ty, Type::Function { parameters, result } if parameters.len() <= 8 && parameters.iter().all(scalar) && scalar(result))
@@ -61,9 +76,21 @@ fn template_slot(program: &Program, f: &Function, name: &str) -> Result<usize, D
     Ok(slot)
 }
 
-fn validate_body(program: &Program, f: &mut Function, slot: usize) -> Result<(), Diagnostic> {
+/// Check every use of the callback, and give the helpers that receive it.
+fn validate_body<'p>(
+    program: &Program,
+    f: &mut Function,
+    slot: usize,
+    templates: &Templates<'p>,
+) -> Result<BTreeSet<&'p str>, Diagnostic> {
     let name = f.params[slot].name.clone();
+    let signature = f.params[slot].ty.clone();
+    let helper = f.name.clone();
+    let locals = Locals::collect(f)?;
     let mut invoked = false;
+    let mut forwards = BTreeSet::new();
+    // The walk reaches an argument before its call. What no call claims escapes.
+    let mut escapes = Vec::<Span>::new();
     for contract in f.requires.iter_mut().chain(&mut f.ensures) {
         walk(contract, &mut |e| {
             if matches!(&e.kind,ExprKind::Var(v)|ExprKind::Call{name:v,..} if v==&name) {
@@ -77,26 +104,184 @@ fn validate_body(program: &Program, f: &mut Function, slot: usize) -> Result<(),
         })?;
     }
     walk(&mut f.body, &mut |e| {
-        if shadows(e, &mut |v| v == name) || matches!(&e.kind,ExprKind::Var(v) if v==&name) {
+        if shadows(e, &mut |v| v == name) {
             return Err(error(
                 program,
                 e.span,
-                "a callback effect parameter may only be invoked directly",
+                format!("a binding hides the callback effect parameter `{name}`"),
             ));
         }
-        if matches!(&e.kind,ExprKind::Call{name:v,..} if v==&name) {
-            invoked = true;
+        match &e.kind {
+            ExprKind::Var(v) if *v == name => escapes.push(e.span),
+            // The parameter hides a function of the file with its name.
+            ExprKind::Call { name: v, .. } if *v == name => invoked = true,
+            ExprKind::Call {
+                name: v,
+                type_arguments,
+                args,
+            } => {
+                let Some(&(callee, at)) = templates.get(v.as_str()) else {
+                    return Ok(());
+                };
+                let forwarded = args.get(at).filter(|arg| {
+                    matches!(&arg.kind, ExprKind::Var(a) if *a == name)
+                        && type_arguments.is_empty()
+                        && args.len() == callee.params.len()
+                        && callee.params[at].ty == signature
+                        && !locals.names.contains_key(v)
+                });
+                let Some(arg) = forwarded else {
+                    return Err(error(
+                        program,
+                        e.span,
+                        format!(
+                            "`{helper}` may call `{v}` only with its own callback `{name}` and the exact signature of `{}`",
+                            callee.params[at].name
+                        ),
+                    ));
+                };
+                if let Some(place) = escapes.iter().rposition(|span| *span == arg.span) {
+                    escapes.remove(place);
+                }
+                forwards.insert(callee.name.as_str());
+            }
+            _ => {}
         }
         Ok(())
     })?;
-    if !invoked {
+    if let Some(span) = escapes.first() {
+        return Err(error(
+            program,
+            *span,
+            "a callback effect parameter may only be invoked directly or forwarded to a helper that declares its callback effect",
+        ));
+    }
+    if !invoked && forwards.is_empty() {
         return Err(error(
             program,
             f.name_span,
-            "the declared callback effect must be invoked",
+            "the declared callback effect must be invoked or forwarded",
         ));
     }
-    Ok(())
+    Ok(forwards)
+}
+
+/// Refuse a chain that returns to one of its helpers or is too long. Returns
+/// the number of helpers from `name` to the last one.
+fn chain<'p>(
+    program: &Program,
+    templates: &Templates<'p>,
+    forwards: &Forwards<'p>,
+    name: &'p str,
+    path: &mut Vec<&'p str>,
+    known: &mut BTreeMap<&'p str, usize>,
+) -> Result<usize, Diagnostic> {
+    if let Some(length) = known.get(name) {
+        return Ok(*length);
+    }
+    let span = templates[name].0.name_span;
+    let long = || {
+        let reason = format!("a callback may pass through at most {MAX_CHAIN} helpers");
+        error(program, span, reason)
+    };
+    if let Some(start) = path.iter().position(|seen| *seen == name) {
+        let cycle = path[start..].join("` -> `");
+        return Err(error(
+            program,
+            span,
+            format!("callback forwarding cannot be recursive: `{cycle}` -> `{name}`"),
+        ));
+    }
+    if path.len() >= MAX_CHAIN {
+        return Err(long());
+    }
+    path.push(name);
+    let mut length = 1;
+    for next in &forwards[name] {
+        length = length.max(1 + chain(program, templates, forwards, *next, path, known)?);
+    }
+    path.pop();
+    if length > MAX_CHAIN {
+        return Err(long());
+    }
+    known.insert(name, length);
+    Ok(length)
+}
+
+/// The concrete helpers, each made once for one callback.
+struct Instances<'p, 'r> {
+    program: &'p Program,
+    templates: &'r Templates<'p>,
+    forwards: &'r Forwards<'p>,
+    made: BTreeMap<(&'p str, &'p str), Function>,
+    bytes: usize,
+}
+
+impl<'p> Instances<'p, '_> {
+    /// Make the instance of `name` for `target`, after those it forwards to.
+    fn require(
+        &mut self,
+        name: &'p str,
+        target: &'p Function,
+        span: Span,
+        private: &mut dyn Iterator<Item = String>,
+        rows: &mut Vec<serde_json::Value>,
+    ) -> Result<(), Diagnostic> {
+        let callback = target.name.as_str();
+        if self.made.contains_key(&(name, callback)) {
+            return Ok(());
+        }
+        let (templates, forwards) = (self.templates, self.forwards);
+        for next in &forwards[name] {
+            self.require(*next, target, span, private, rows)?;
+        }
+        let (template, slot) = templates[name];
+        self.bytes = self
+            .bytes
+            .saturating_add(template.span.end.saturating_sub(template.span.start).max(1));
+        if self.made.len() >= 64 || self.bytes > 1024 * 1024 {
+            return Err(error(
+                self.program,
+                span,
+                "callback specializations exceed 64 functions or 1 MiB of function source",
+            ));
+        }
+        let mut effects: BTreeSet<String> = own_effects(template)
+            .chain(&target.effects)
+            .cloned()
+            .collect();
+        let mut callees = BTreeMap::new();
+        let mut links = Vec::new();
+        for next in &forwards[name] {
+            let instance = &self.made[&(*next, callback)];
+            effects.extend(instance.effects.iter().cloned());
+            callees.insert(*next, (instance.name.as_str(), templates[*next].1));
+            links.push(serde_json::json!({
+                "template_id": templates[*next].0.stable_id, "instance_id": instance.stable_id,
+            }));
+        }
+        let mut instance = specialize(
+            self.program,
+            template,
+            slot,
+            target,
+            &callees,
+            private.next().expect("bounded callback instances"),
+        )?;
+        instance.effects = effects.into_iter().collect();
+        let mut row = serde_json::json!({
+            "template_id": template.stable_id, "callback_id": target.stable_id,
+            "instance_id": instance.stable_id, "effects": instance.effects,
+            "helper_effects": own_effects(template).collect::<BTreeSet<_>>(),
+            "callback_effects": target.effects.iter().collect::<BTreeSet<_>>(),
+        });
+        if !links.is_empty() {
+            row["forwards"] = links.into();
+        }
+        rows.push(row);
+        self.made.insert((name, callback), instance);
+        Ok(())
+    }
 }
 
 fn specialize(
@@ -104,13 +289,14 @@ fn specialize(
     template: &Function,
     slot: usize,
     target: &Function,
+    // Helper name -> its instance for the same target, and its callback slot.
+    callees: &BTreeMap<&str, (&str, usize)>,
     name: String,
 ) -> Result<Function, Diagnostic> {
     let mut instance = template.clone();
     let parameter = instance.params.remove(slot);
     instance.name = name;
     instance.stable_id = format!("{}#callback[{}]", template.stable_id, target.stable_id);
-    instance.effects.clone_from(&target.effects);
     let collision = |span| {
         error(
             program,
@@ -125,9 +311,12 @@ fn specialize(
         if shadows(e, &mut |v| v == target.name) {
             return Err(collision(e.span));
         }
-        if let ExprKind::Call { name, .. } = &mut e.kind {
+        if let ExprKind::Call { name, args, .. } = &mut e.kind {
             if *name == parameter.name {
                 name.clone_from(&target.name);
+            } else if let Some(&(callee, at)) = callees.get(name.as_str()) {
+                args.remove(at);
+                callee.clone_into(name);
             }
         }
         Ok(())
@@ -293,15 +482,37 @@ fn lower_with_calls(
     }
     let mut private = fresh_names(program);
     let mut lowered = program.clone();
-    let mut instances = BTreeMap::<(&str, &str), Function>::new();
-    let mut bytes = 0usize;
+    let mut forwards = Forwards::new();
+    for f in &mut lowered.functions {
+        if let Some(&(template, slot)) = templates.get(f.name.as_str()) {
+            let callees = validate_body(program, f, slot, &templates)?;
+            forwards.insert(template.name.as_str(), callees);
+            // This witness must type-check even if the helper is never called.
+            // It keeps its own effects, so a call of the next helper in a
+            // chain is checked against the authored `uses`.
+            f.effects.retain(|e| !e.starts_with("callback."));
+        }
+    }
+    let mut known = BTreeMap::new();
+    for name in templates.keys() {
+        chain(
+            program,
+            &templates,
+            &forwards,
+            *name,
+            &mut Vec::new(),
+            &mut known,
+        )?;
+    }
+    let mut instances = Instances {
+        program,
+        templates: &templates,
+        forwards: &forwards,
+        made: BTreeMap::new(),
+        bytes: 0,
+    };
     let mut choices = choices::Choices::default();
     for f in &mut lowered.functions {
-        if let Some((_, slot)) = templates.get(f.name.as_str()) {
-            validate_body(program, f, *slot)?;
-            // This witness must type-check even if the helper is never called.
-            f.effects.clear();
-        }
         for contract in f.requires.iter_mut().chain(&mut f.ensures) {
             walk(contract, &mut |e| {
                 if matches!(&e.kind, ExprKind::Call { name, .. } if templates.contains_key(name.as_str()))
@@ -315,9 +526,12 @@ fn lower_with_calls(
                 Ok(())
             })?;
         }
+        // `validate_body` has checked each call that a witness forwards.
+        if templates.contains_key(f.name.as_str()) {
+            continue;
+        }
         let mut locals = Locals::collect(f)?;
-        let caller_is_template = templates.contains_key(f.name.as_str());
-        if !caller_is_template && f.explicit_id && f.type_parameters.is_empty() {
+        if f.explicit_id && f.type_parameters.is_empty() {
             choices.expand(
                 program,
                 f,
@@ -349,8 +563,7 @@ fn lower_with_calls(
                 ),
                 )
             };
-            if caller_is_template
-                || locals.names.contains_key(name)
+            if locals.names.contains_key(name)
                 || !type_arguments.is_empty()
                 || args.len() != template.params.len()
             {
@@ -360,6 +573,17 @@ fn lower_with_calls(
             let ExprKind::Var(v) = &arg.kind else {
                 return Err(reject());
             };
+            let parameter = f.params.iter().find(|p| p.name == *v);
+            if parameter.is_some_and(|p| matches!(p.ty, Type::Function { .. })) {
+                return Err(error(
+                    program,
+                    arg.span,
+                    format!(
+                        "`{}` must declare `callback.{v}` in its `uses` to forward `{v}` to `{}`",
+                        f.name, template.name
+                    ),
+                ));
+            }
             let selected = locals.select(v, arg.span, &functions).ok_or_else(reject)?;
             let target = *functions.get(selected).ok_or_else(reject)?;
             if !ordinary(target)
@@ -371,42 +595,20 @@ fn lower_with_calls(
             }
             notify(&f.name, &target.name);
             let key = (template.name.as_str(), target.name.as_str());
-            if !instances.contains_key(&key) {
-                bytes = bytes
-                    .saturating_add(template.span.end.saturating_sub(template.span.start).max(1));
-                if instances.len() >= 64 || bytes > 1024 * 1024 {
-                    return Err(error(
-                        program,
-                        e.span,
-                        "callback specializations exceed 64 functions or 1 MiB of function source",
-                    ));
-                }
-                let instance = specialize(
-                    program,
-                    template,
-                    slot,
-                    target,
-                    private.next().expect("bounded callback instances"),
-                )?;
-                rows.push(serde_json::json!({
-                    "template_id": template.stable_id, "callback_id": target.stable_id,
-                    "instance_id": instance.stable_id, "effects": instance.effects,
-                }));
-                instances.insert(key, instance);
-            }
-            name.clone_from(&instances[&key].name);
+            instances.require(key.0, target, e.span, &mut private, rows)?;
+            name.clone_from(&instances.made[&key].name);
             args.remove(slot);
             Ok(())
         })?;
         locals.finish(program, f)?;
     }
     choices.annotate(rows);
-    let prints = instances.values().any(|f| {
+    let prints = instances.made.values().any(|f| {
         f.effects
             .iter()
             .any(|e| matches!(e.as_str(), "process.stdout.write" | "process.stderr.write"))
     });
-    lowered.functions.extend(instances.into_values());
+    lowered.functions.extend(instances.made.into_values());
     // The parser's ordinary census cannot see edges through the parameter.
     // Once those edges are direct, count paths again before verification.
     // A runtime-bounded append retains its checked failure and output budget.

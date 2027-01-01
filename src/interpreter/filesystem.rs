@@ -41,7 +41,9 @@ impl<'a> FileState<'a> {
             .reserved
             .checked_add(count)
             .ok_or_else(|| failure(FileFailure::CapacityExceeded))?;
-        if self.operations > ops::MAX_OPERATIONS || self.reserved > ops::MAX_TOTAL_BYTES {
+        if self.operations > self.provider.operation_limit().0
+            || self.reserved > ops::MAX_TOTAL_BYTES
+        {
             return Err(failure(FileFailure::CapacityExceeded));
         }
         Ok(())
@@ -62,7 +64,7 @@ impl<'a> FileState<'a> {
     /// stands before is still within the operations of the run.
     fn counts_status(&mut self) -> bool {
         self.operations = self.operations.saturating_add(1);
-        self.operations < ops::MAX_OPERATIONS
+        self.operations < self.provider.operation_limit().0
     }
 }
 fn failure(error: FileFailure) -> Flow {

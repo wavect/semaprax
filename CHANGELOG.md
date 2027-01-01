@@ -1,3 +1,14 @@
+## Forward callbacks and redraw interactive terminal programs
+
+- [Forward a callback](docs/FUNCTION-VALUES-V1.md#forwarding-a-callback)
+  between helpers that have their own effects. The compiler checks the
+  concrete effect union and records forwarding links in the graph (#4040).
+- Run a [checked terminal application](examples/terminal_app.spx) in the
+  hosted interpreter with a nonblocking Unix terminal or a scripted input.
+  The host retains the handle and restores its modes (#4029).
+- Pack the existing evidence frame in 85-bit blocks with canonical padding.
+  Both readers retain the page and expansion limits (#4052).
+
 ## Isolate proofs and pin package dependencies during parallel editing
 
 - Compare [complete receipts across 34 programs](benchmarks/cross-language-v1/ailang/proof-obligations-v1/README.md#isolated-solver-contexts-on-macos-arm64).

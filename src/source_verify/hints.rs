@@ -19,6 +19,7 @@ use crate::ast::{
 };
 use crate::diagnostic::Diagnostic;
 
+mod effect_caller;
 mod foreign_functions;
 pub(super) mod members;
 pub(crate) use foreign_functions::path_help;
@@ -1238,11 +1239,11 @@ pub(super) fn missing_effect_ref(
     caller: &crate::ast::program_source::FunctionRef<'_>,
     span: Span,
 ) -> Diagnostic {
-    let declared = &caller.payload().effects;
+    let (caller_name, declared) = effect_caller::authored(program, caller);
     let uses = if declared.is_empty() {
         format!("add `uses {{ {effect} }}` on its own line between the signature and `{{`")
     } else {
-        extended_set("uses", declared, effect)
+        extended_set("uses", &declared, effect)
     };
     let help = if program.permits().iter().any(|permit| permit == effect) {
         uses
@@ -1267,10 +1268,7 @@ pub(super) fn missing_effect_ref(
     error(
         program,
         "SPX-E102",
-        format!(
-            "call to `{callee}` requires effect `{effect}`; add it to `{}`",
-            caller.name()
-        ),
+        format!("call to `{callee}` requires effect `{effect}`; add it to `{caller_name}`"),
         span,
     )
     .with_help(help)

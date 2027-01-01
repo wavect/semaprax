@@ -321,6 +321,7 @@ const SCHEMA_V28: &str = "semaprax.finite-source-overlay-page.v28";
 const SCHEMA_V29: &str = "semaprax.finite-source-overlay-page.v29";
 const SCHEMA_V30: &str = "semaprax.finite-source-overlay-page.v30";
 const SCHEMA_V31: &str = "semaprax.finite-source-overlay-page.v31";
+const SCHEMA_V32: &str = "semaprax.finite-source-overlay-page.v32";
 const V21_OUTPUT_CAP: usize = 524_288;
 
 fn is_compressed(page: &Value) -> bool {
@@ -338,6 +339,7 @@ fn is_compressed(page: &Value) -> bool {
                 | SCHEMA_V29
                 | SCHEMA_V30
                 | SCHEMA_V31
+                | SCHEMA_V32
         )
     )
 }
@@ -448,6 +450,7 @@ pub(super) fn is_successor20(page: &Value) -> bool {
                 | SCHEMA_V29
                 | SCHEMA_V30
                 | SCHEMA_V31
+                | SCHEMA_V32
         )
     )
 }
@@ -831,20 +834,10 @@ pub(super) fn decoded20(page: &Value) -> Result<(Cow<'_, Value>, usize), &'stati
     let encoded = page["payload"].as_str().ok_or("v21 payload type")?;
     let compressed = if page["schema"] == SCHEMA_V22 {
         decode_base85(encoded)?
-    } else if matches!(
-        page["schema"].as_str(),
-        Some(
-            SCHEMA_V23
-                | SCHEMA_V24
-                | SCHEMA_V25
-                | SCHEMA_V26
-                | SCHEMA_V27
-                | SCHEMA_V28
-                | SCHEMA_V29
-                | SCHEMA_V30
-                | SCHEMA_V31
-        )
-    ) {
+    } else if page["schema"] == SCHEMA_V32 {
+        quoted::decode_base93(encoded)?
+    } else if page["schema"] != SCHEMA_V21 {
+        // is_compressed above admits only the enumerated wire formats.
         decode_base92(encoded)?
     } else {
         let engine = base64::engine::general_purpose::STANDARD;
@@ -864,30 +857,27 @@ pub(super) fn decoded20(page: &Value) -> Result<(Cow<'_, Value>, usize), &'stati
         status == Status::StreamEnd && decoder.total_in() == compressed.len() as u64,
         "v21 complete single stream"
     );
-    if page["schema"] == SCHEMA_V27
-        || page["schema"] == SCHEMA_V28
-        || page["schema"] == SCHEMA_V29
-        || page["schema"] == SCHEMA_V30
-        || page["schema"] == SCHEMA_V31
-    {
+    // V32 changes only the wire alphabet. Its inflated frame is V31.
+    let schema = match page["schema"].as_str() {
+        Some(SCHEMA_V32) => SCHEMA_V31,
+        Some(schema) => schema,
+        None => return Err("v21 schema"),
+    };
+    if matches!(
+        schema,
+        SCHEMA_V27 | SCHEMA_V28 | SCHEMA_V29 | SCHEMA_V30 | SCHEMA_V31
+    ) {
         raw.truncate(decoder.total_out() as usize);
-        if page["schema"] == SCHEMA_V31 {
+        if schema == SCHEMA_V31 {
             raw = expand_quoted_columns(&raw, length)?;
         }
-        if page["schema"] == SCHEMA_V30 || page["schema"] == SCHEMA_V31 {
+        if matches!(schema, SCHEMA_V30 | SCHEMA_V31) {
             raw = expand_ordinals(&raw, length)?;
         }
-        if page["schema"] == SCHEMA_V29
-            || page["schema"] == SCHEMA_V30
-            || page["schema"] == SCHEMA_V31
-        {
+        if matches!(schema, SCHEMA_V29 | SCHEMA_V30 | SCHEMA_V31) {
             raw = expand_deltas(&raw, length)?;
         }
-        if page["schema"] == SCHEMA_V28
-            || page["schema"] == SCHEMA_V29
-            || page["schema"] == SCHEMA_V30
-            || page["schema"] == SCHEMA_V31
-        {
+        if schema != SCHEMA_V27 {
             raw = expand_decimals(&raw, length)?;
         }
         let frame = expand_paths(&raw, length)?;

@@ -4,14 +4,16 @@ Status: host-side facility with locally run focused tests.
 
 Audience: host integrators and compiler contributors.
 
-The host supplies an event transcript under the `process.stdin.read`
-grant. Eleven focused tests passed locally, including raw-mode restoration
-on a macOS pseudo-terminal. There is no SEMAPRAX terminal
-operation, native ABI, Wasm import, process launcher, or implicit terminal
-grant.
+A host can give a checked program a [finished transcript](#give-the-events-to-a-checked-program)
+on standard input or start a [running session](#run-an-application-between-events)
+that waits for each event, keeps its state and redraws.
+The focused `useful_data` tests passed locally on macOS, including a real
+pseudo-terminal, scripted replay, short waits, cancellation, input refusal
+and restoration after a blocked output timeout.
 
-The host owns the terminal. It decodes bytes into events, ends the sequence and
-then runs the program on all of it. The program never receives a handle.
+There is no SEMAPRAX terminal operation, native ABI, Wasm import, CLI option
+or implicit terminal grant. The host owns the terminal and its modes. The
+program never receives a handle.
 
 ## Decode events in the host
 
@@ -67,6 +69,71 @@ consumer. Its `decode` returns a `variant TerminalEvent`; replace `render` to
 act on the events. It prints byte counts and checksums rather than pasted text
 or replies, which could hold control sequences.
 
+## Run an application between events
+
+```rust
+let grant = SessionGrant::new(Duration::from_millis(250));
+let result = session::run_terminal(&program, grant, &mut terminal, &cancellation)?;
+```
+
+`terminal_events::session::run_terminal` runs one `fn main() -> i64` on a
+terminal that the host has opened with `O_NONBLOCK`. The host must prevent
+other readers and flag changes through duplicate descriptors. A blocking
+descriptor is refused before raw mode. The module must permit `fs.read`
+and may add only `process.stdout.write`.
+
+- `file_read_text("terminal/event")` waits for the next event and returns one
+  record. The path names no file: the session's provider opens nothing and
+  answers every other path with `AUTHORITY_DENIED`. `file_status` of the path
+  is 6 and takes no event.
+- Each completed write reaches the terminal at once.
+- Local variables keep their values between reads, because it is one run.
+
+A record has the [transcript format](#transcript-format) without the header.
+A session adds three tags:
+
+| Tag | Meaning | Payload |
+| --- | --- | --- |
+| `i` | No event within the granted wait | empty |
+| `f` | Input failed; the last record | `capacity`, `invalid` or `io` |
+| `k` | The host cancelled; the last record | empty |
+
+`e`, `f` and `k` are final. Another read after one fails with
+`semaprax.filesystem.v1` code 5. The first record of a terminal with a known
+size is `z`; the size is checked again at least every 20 ms while a read waits.
+
+[`examples/terminal_app.spx`](../examples/terminal_app.spx) keeps a typed line
+and a key count. It prints pastes and replies by name only. Event bytes are
+data to the host in every case: no record selects a host action. A program
+that prints them itself can still send control sequences to the terminal.
+
+The result holds the program's outcome, `end` and `restored`:
+
+- `end` says how the input ended, also when the program returns 0 after a
+  failure.
+- `restored` reports the mode restoration separately, so a restoration failure
+  does not hide `end`. Modes are restored on return, error, cancellation and
+  unwinding.
+
+Without a grant, with other permits, or when already cancelled, `run_terminal`
+returns before it uses the handle.
+
+An oversized or malformed reply delivers none of its bytes. The host then
+discards input until 50 ms pass in silence, for at most 500 ms. A later
+reader may receive bytes sent after that interval. Close a dedicated
+pseudo-terminal after refusal if the sender is untrusted.
+
+`session::run_script` runs the same program on a list of byte chunks, resizes,
+timeouts, cancellation and failures. It uses no terminal, clock or thread, and
+equal scripts give equal results.
+
+| Resource | Limit |
+| --- | --- |
+| Wait for one read | 1 ms to 60 s, chosen by the host |
+| Records of one session, timeouts included | 4,096 |
+| Input | the decoder limits above, for the whole session |
+| Terminal that takes no output | 1 s without progress, then `Io(TimedOut)` |
+
 ## Transcript format
 
 The transcript is UTF-8: the line `semaprax.terminal-events.v1`, then one
@@ -97,15 +164,23 @@ A transcript is plain input and proves nothing about its origin. Any caller of
 
 ## Limits
 
-- The program sees a finished batch. It cannot wait for the next key, answer
-  the terminal or change its mode while it runs. A host can run a program once
-  per batch, but no program state survives between runs.
-- `run_program` uses the reference interpreter. The focused regression does not
-  cover the example on native C11 or Web.
+- With `run_program` the program sees a finished batch and no state survives
+  between runs. Use a session to wait for the next key.
+- Both routes use the reference interpreter. Native C11, Web and `semaprax run`
+  have no session: there `terminal/event` is an ordinary relative file path.
+- `run_terminal` exists on Unix. Its regression targets a macOS
+  pseudo-terminal; Linux is not verified. `run_script` has no platform limit.
+- Cancellation is noticed within about 20 ms while a read or write waits, and
+  ends output as well. It does not interrupt a computing program; the step
+  budget bounds that.
+- An incomplete sequence other than a lone Escape stays pending across
+  timeouts, and later keys count as part of it.
+- Input that has been read but not delivered when the program stops is lost.
+- The program cannot choose the wait of a single read or change the modes.
 - Windows raw mode, terminal signal handlers, automatic resize notifications
   and a language-level terminal operation are unsupported.
 
 ## Verification
 
 Focused regression: `cargo test --locked -p semaprax --test useful_data terminal_events:: -- --test-threads=1`
-with Unix PTY availability. Follow the repository's memory and scratch policy.
+with Unix PTY availability. Sessions: the same command with `terminal_app::`. Follow the repository's memory and scratch policy.

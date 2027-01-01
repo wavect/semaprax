@@ -96,6 +96,10 @@ fn parent_path(path: &[u8]) -> Option<&[u8]> {
         .map(|index| &path[..index])
 }
 
+/// Only the built-in terminal provider can select a larger event budget.
+/// A caller-provided filesystem still has the ordinary operation bound.
+pub struct OperationLimit(pub(crate) u64);
+
 /// The caller explicitly supplies authority. Read results transfer their owned
 /// bytes; write input is borrowed only for that synchronous operation. Physical
 /// writes cannot be rolled back by a later language failure. `settle` releases
@@ -104,6 +108,10 @@ pub trait FileProvider {
     /// Names the operation before its operands are checked, so that a provider
     /// with separate grants can attribute a refusal. It grants nothing.
     fn attempt(&mut self, _operation: FileOperation) {}
+    /// Maximum operations accepted by one invocation.
+    fn operation_limit(&self) -> OperationLimit {
+        OperationLimit(MAX_OPERATIONS as u64)
+    }
     fn read(&mut self, path: &[u8], max: usize) -> Result<Vec<u8>, FileFailure>;
     fn write_new(&mut self, path: &[u8], data: &[u8]) -> Result<usize, FileFailure>;
     fn stat(&mut self, _path: &[u8]) -> Result<FileMetadata, FileFailure> {

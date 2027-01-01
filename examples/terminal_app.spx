@@ -1,0 +1,114 @@
+module example.terminal_app;
+
+permit { fs.read, process.stdout.write }
+
+@id("terminal_app.next_event")
+fn next_event() -> string
+{
+    let path = "terminal/event";
+    let view = string_as_str(path);
+    file_read_text(view)
+}
+
+@id("terminal_app.tag_of")
+fn tag_of(record: borrow str) -> i64
+{
+    let bytes = str_as_bytes(record);
+    match byte_get(bytes, 0) { Some(byte) => i64_from_u8(byte), None => -1, }
+}
+
+@id("terminal_app.payload")
+fn payload(record: borrow str) -> string
+{
+    let text = string_from_str(record);
+    let colon = string_find(text, ":", 0);
+    let end = string_len(text) - 1;
+    string_slice(text, colon + 1, end)
+}
+
+@id("terminal_app.typed")
+fn typed(record: borrow str, tag: i64) -> string
+{
+    if tag == 99 { payload(record) } else { "" }
+}
+
+@id("terminal_app.dimension")
+fn dimension(record: borrow str, second: bool) -> i64
+{
+    let size = payload(record);
+    let cross = string_find(size, "x", 0);
+    let start = if second { cross + 1 } else { 0 };
+    let end = if second { string_len(size) } else { cross };
+    let digits = string_slice(size, start, end);
+    match string_to_i64(digits) { Option::Some { value } => value, None => 0, }
+}
+
+@id("terminal_app.label")
+fn label(tag: i64) -> string
+{
+    if tag == 99 {
+        "key"
+    } else if tag == 122 {
+        "resize"
+    } else if tag == 105 {
+        "idle"
+    } else if tag == 112 {
+        "paste"
+    } else if tag == 113 {
+        "reply"
+    } else if tag == 110 || tag == 101 {
+        "done"
+    } else if tag == 102 {
+        "input refused"
+    } else if tag == 107 {
+        "cancelled"
+    } else {
+        "other"
+    }
+}
+
+@id("terminal_app.status_of")
+fn status_of(tag: i64) -> i64
+{
+    if tag == 110 || tag == 101 { 0 } else if tag == 102 { 3 } else if tag == 107 { 4 } else { -1 }
+}
+
+@id("terminal_app.frame")
+fn frame(line: borrow str, tag: i64, keys: i64, rows: i64, columns: i64) -> string
+{
+    let name = label(tag);
+    let text = string_from_str(line);
+    string_format("{} keys={} line={} size={}x{}\r\n", name, keys, text, rows, columns)
+}
+
+@id("terminal_app.draw")
+fn draw(text: string) -> i64
+{
+    print(text);
+    0
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    let mut line = "";
+    let mut keys = 0;
+    let mut rows = 0;
+    let mut columns = 0;
+    let mut status = -1;
+    println("ready\r");
+    while status < 0 {
+        let record = next_event();
+        let view = string_as_str(record);
+        let tag = tag_of(view);
+        let piece = typed(view, tag);
+        line += piece;
+        if tag == 99 { keys += 1; }
+        if tag == 122 { rows = dimension(view, false); columns = dimension(view, true); }
+        status = status_of(tag);
+        let line_view = string_as_str(line);
+        let next = frame(line_view, tag, keys, rows, columns);
+        draw(next);
+    }
+    status
+}

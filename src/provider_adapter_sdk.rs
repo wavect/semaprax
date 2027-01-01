@@ -61,6 +61,7 @@ pub mod capability;
 pub mod conformance;
 pub mod fixture_adapters;
 pub mod hostile;
+pub mod media;
 pub mod observation;
 pub mod progress;
 pub mod report;

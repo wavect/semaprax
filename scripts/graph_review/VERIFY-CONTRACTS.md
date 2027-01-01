@@ -558,10 +558,13 @@ Every tool inventory rereads the whole archive and compares its bytes with
 the authenticated copy. Receipts still list each module's own digest. An
 archive over 8 MiB is refused.
 
-For independent-file batches the first inventory also retains up to 48 MiB
-of the loaded solver library while hashing it. Each later inventory validates
-the loaded path and compares a newly opened stream through EOF with those
-bytes. Larger libraries use streaming SHA-256 every time. Neither the file
+For independent-file batches the first inventory copies up to 48 MiB of
+the loaded solver library into a temporary file in private scratch space
+while hashing it. Budget this disk space in addition to the compiler copy.
+Each later inventory validates the loaded path and compares a newly opened
+stream against the saved bytes in blocks of at most 512 KiB. Short reads,
+unequal bytes or extra bytes on either side stop the check. Larger
+libraries use streaming SHA-256 every time. Neither the file
 metadata nor a previous proof can satisfy a later check.
 
 For executables up to 320 MiB, a background reader snapshots the compiler

@@ -869,6 +869,9 @@ mod model_request_limits;
 mod shared_store;
 #[path = "agent_runtime_v1/shared_counter.rs"]
 mod shared_counter;
+#[path = "agent_runtime_v1/media.rs"]
+mod media;
+
 #[path = "agent_runtime_v1/speech.rs"]
 mod speech;
 

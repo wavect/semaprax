@@ -85,6 +85,7 @@ class Inventory(unittest.TestCase):
                 "data",
                 "floats",
                 "folds",
+                "induction",
                 "joins",
                 "lists",
                 "map_scalars",
@@ -96,6 +97,7 @@ class Inventory(unittest.TestCase):
 
     def test_missing_cases_propagate_to_combined_inventory(self):
         import operation_data as data
+        import operation_induction as induction
         import operation_joins as joins
         import operation_lists as lists
         import operation_map_scalars as map_scalars
@@ -109,6 +111,7 @@ class Inventory(unittest.TestCase):
 
         with (
             without(data, "core.string.slice"),
+            without(induction, "scalar:reset"),
             without(joins, "tuple-fault"),
             without(lists, lists.SORT),
             without(map_scalars, "binary:+:i64"),
@@ -124,6 +127,7 @@ class Inventory(unittest.TestCase):
         self.assertLessEqual(
             {
                 ("data", "missing_row"),
+                ("induction", "inventory"),
                 ("joins", "inventory"),
                 ("lists", "inventory"),
                 ("map_scalars", "inventory"),

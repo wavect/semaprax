@@ -116,6 +116,7 @@ EXCLUDED = {
     "operation_coverage": "this differential checker",
     "encoder_inventory": "probe supported IEEE combinations",
     "operation_floats": "differential checks for IEEE terms",
+    "operation_induction": "concrete checks for scalar and variant induction",
     "operation_tuples": "differential checks for tuple fields and operators",
     "operation_joins": "differential checks for aggregate choices and patterns",
     "variant_terms": "local Copy variants tested separately by operation_variants",

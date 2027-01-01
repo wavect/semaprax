@@ -1,0 +1,66 @@
+module support.media;
+
+@id("media.request")
+record MediaRequest {
+    @id("media.request.prompt")
+    prompt: Bytes,
+    @id("media.request.screenshot")
+    screenshot: i64,
+    @id("media.request.document")
+    document: i64,
+    @id("media.request.first-page")
+    first_page: i64,
+    @id("media.request.page-count")
+    page_count: i64,
+    @id("media.request.order")
+    order: i64,
+    @id("media.request.max-cost")
+    max_cost: i64,
+    @id("media.request.max-attempts")
+    max_attempts: i64,
+}
+
+@id("media.receipt")
+record MediaReceipt {
+    @id("media.receipt.status")
+    status: i64,
+    @id("media.receipt.category")
+    category: i64,
+    @id("media.receipt.priority")
+    priority: i64,
+    @id("media.receipt.attempts")
+    attempts: i64,
+    @id("media.receipt.cost")
+    cost: i64,
+}
+
+@id("support.prompt")
+fn prompt_text() -> Bytes
+{
+    let prompt = str"Classify this support request.";
+    bytes_copy(str_as_bytes(prompt))
+}
+
+// A support desk asks for a triage of one screenshot and a few manual pages.
+// The numbers select attachments the host already granted. Order 0 sends the
+// screenshot first and order 1 sends the pages first. Only a zero result
+// releases the classification.
+@id("support.triage")
+fn triage(screenshot: i64, document: i64, first_page: i64, page_count: i64, order: i64, budget: i64, attempts: i64) -> i64
+    yields MediaRequest -> MediaReceipt
+{
+    let reply = yield MediaRequest { prompt: prompt_text(), screenshot: screenshot, document: document, first_page: first_page, page_count: page_count, order: order, max_cost: budget, max_attempts: attempts };
+    if reply.status != 0 {
+        reply.status
+    } else if reply.category >= 1 && reply.category <= 4 && reply.priority >= 1 && reply.priority <= 3 && reply.attempts >= 1 && reply.attempts <= attempts && reply.cost <= budget {
+        0
+    } else {
+        -1
+    }
+}
+
+@id("support.main")
+fn main() -> i64
+{
+    0
+}

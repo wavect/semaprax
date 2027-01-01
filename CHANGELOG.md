@@ -1,3 +1,12 @@
+## Media requests and batch verification
+
+- [Classify a support request](examples/media-support/README.md) with a
+  granted screenshot and selected pages through a Rust adapter (#4043).
+- Reduce memory held by the isolated batch verifier by staging the bounded
+  solver library snapshot in private scratch space (#4050).
+- [Check recursive proofs against execution](scripts/graph_review/OPERATION_COVERAGE.md#recursive-contracts)
+  across the interpreter, native code and Wasm (#4143).
+
 ## Concurrent streams and application traces
 
 - [Wait for a key while a child and socket are active](examples/event-dashboard/README.md)

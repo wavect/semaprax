@@ -13,7 +13,7 @@ Use a Python with `z3-solver`. The inventory needs no compiler:
 "$PYTHON" -B scripts/graph_review/operation_coverage.py --inventory
 ```
 
-The `semaprax.operation-inventory.v1` report checks nine row sets without
+The `semaprax.operation-inventory.v1` report checks ten row sets without
 executing a program. Each entry under `families` gives the number of cases
 and the underlying inventory. The top-level `problems` list names the family
 of each finding. A missing row, a stale backend representative or an
@@ -31,8 +31,9 @@ does not import unregistered runners.
 | joins | 34 | One side of a branch or a record observation |
 | variants | 73 | A local Copy variant operation |
 | folds | 83 | A counted loop or a comparison of its result |
+| induction | 16 | A recursive scalar or Copy variant entry with fixed arguments |
 
-These 1,677 rows count available inputs. The families overlap in the
+These 1,693 rows count available inputs. The families overlap in the
 operations they use. A complete inventory says nothing about whether those
 inputs have run on a particular toolchain. Each section below gives the
 separate execution command and exclusions.
@@ -378,13 +379,55 @@ disagreement with the verifier. The fold checker tries up to 24 smaller
 seed and count pairs for the interpreter and six for a backend. Reductions
 are greedy and preserve the fixture shape.
 
+## Recursive contracts
+
+[`operation_induction.py`](operation_induction.py) runs the production
+contract verifier and the interpreter on each generated module. The scalar
+cases include mutual calls, a two-component rank and a lazy operand that
+would violate a precondition if it ran. The Copy variant cases use the
+grid traversal. For each profile the report lists modeled edges, visits,
+skipped calls, solver limits and verifier files. The checker compares the
+model with concrete frames and checks refutations against the failing entry.
+It also requires the verifier to refuse a receipt with a changed source hash.
+
+Use absolute paths to trusted tools and an existing private scratch
+directory. To check a pair of rows add `--only down-step --only grid-step`
+to the first run. Replay regenerates the selected programs from local
+fixtures, checks their receipts and requires the complete report to match.
+
+```sh
+runner=scripts/graph_review/operation_induction.py
+"$PYTHON" -IB "$runner" --compiler "$SPX" --scratch "$SSD_TMP" \
+  --native "$CLANG" --wasm "$NODE" > "$SSD_TMP/induction.json"
+"$PYTHON" -IB "$runner" --compiler "$SPX" --scratch "$SSD_TMP" \
+  --native "$CLANG" --wasm "$NODE" --replay "$SSD_TMP/induction.json"
+```
+
+A rejected descent leaves a proof incomplete even if a particular input
+returns. The deliberately nonterminating countdown runs only in the
+bounded evaluator and interpreter. Exhausting fuel or call depth gives
+no counterexample. Concrete samples cannot prove termination or the
+soundness of an induction rule. The evaluator reports the function,
+phase, clause and call path. The interpreter reports clause events and
+only a status for body faults. The compiled targets expose failure status
+only. See `inventory.unsupported` for assumptions and untested shapes.
+
+The [macOS arm64 report](../../benchmarks/cross-language-v1/vera/operation-induction-macos-arm64.json)
+pins the optimized compiler, Clang, Node, verifier tools and fixture
+sources. Its 12 scalar and four variant modules gave eight proofs, five
+replayed refutations and three incomplete proofs. Eleven scalar and four
+variant entries agreed across all three targets. The remaining scalar
+entry reached its interpreter limit. The entire report replayed byte for
+byte with the pinned binaries. Regenerate it locally before replaying
+with a different compiler.
+
 ## Limits
 
 - The scalar, floating-point, tuple and data inventories cover different parts of the
   encoders. Data rows cover builtin IDs for the listed types and handpicked
   boundary values. They do not enumerate every expression. Ground list cases
   do not test general quantified laws. Other record operations, calls with
-  variant arguments, owned variants and induction need separate coverage.
+  variant arguments outside the tested profiles and owned variants need separate coverage.
 - Encoders are found by naming and import convention. One that follows neither
   is not detected.
 - Operators are read from comparisons and dispatch tables on the encoder's
@@ -409,6 +452,7 @@ are greedy and preserve the fixture shape.
 "$PYTHON" -B scripts/graph_review/test_operation_joins.py
 "$PYTHON" -B scripts/graph_review/test_operation_variants.py
 "$PYTHON" -B scripts/graph_review/test_operation_folds.py
+"$PYTHON" -B scripts/graph_review/test_operation_induction.py
 ```
 
 Without `SPX` this runs the offline controls: a missing row, a stale row, a new

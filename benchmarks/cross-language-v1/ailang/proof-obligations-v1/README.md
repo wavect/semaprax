@@ -207,3 +207,80 @@ accounted for 979 ms, solver library reads 205 ms, loose review modules
 250 ms, solver bindings 42 ms and Python 4 ms. The CLI loads review modules
 from an archive. The probe uses individual files. CPU and overlapping wall
 times cannot be added to predict the effect of another optimization.
+
+## Private solver snapshots on macOS arm64
+
+The [worker screen](snapshot-worker-macos-arm64.json) held the compiler
+fixed at `391b31e6b8`. Only `compiler_reads.py` differed between the two
+loose verifier trees. Two alternating pairs compared the in-memory library
+with a temporary file. The reference worker reproduced the CLI receipt.
+The second worker produced the same receipt except for the changed
+module digest.
+
+| Worker median | In memory | Private file |
+| --- | ---: | ---: |
+| Sampled peak tree RSS | 193,016 KiB | 164,960 KiB |
+| Apparent peak private files | 76,057,280 B | 109,921,960 B |
+| Compiler reread CPU | 967 ms | 926 ms |
+| Library reread CPU | 197 ms | 307 ms |
+| Worker elapsed | 2.798 s | 2.655 s |
+
+The private file trades about 32 MiB of scratch for lower process memory.
+The disk column samples file lengths after each module. It cannot measure
+APFS block sharing or the page cache. The CPU measurements come from
+separate instrumented runs. The phases overlap. One pair saved only 2 ms
+of elapsed time and library reads cost more CPU in both pairs.
+
+### Alternating optimized executables
+
+The [binary comparison](snapshot-binaries-macos-arm64.json) alternated
+four pairs on the same 34 programs and 52 targets. Each executable ran a
+discarded single-file startup first. Each sample then checked `records.true`,
+ran the batch and replayed the receipt. Both builds used release opt-level
+2, 64 codegen units and LTO off. The candidate included unrelated changes
+after `391b31e6b8`, including the media SDK. Its executable was 709,904
+bytes smaller. Only `compiler_reads.py` changed in the verifier inventory.
+The report pins both binaries, drivers, solver and inputs.
+
+| Median (range), seconds | Control | Private file |
+| --- | ---: | ---: |
+| Single file | 0.266 (0.266–0.273) | 0.266 (0.264–0.282) |
+| Batch | 2.601 (2.579–2.610) | 2.594 (2.565–2.634) |
+| Replay | 2.584 (2.574–2.605) | 2.609 (2.570–2.676) |
+
+| Median sampled peak tree RSS, KiB | Control | Private file |
+| --- | ---: | ---: |
+| Single file | 170,208 | 179,608 |
+| Batch | 209,600 | 177,344 |
+| Replay | 207,560 | 168,856 |
+
+Batch peak RSS fell in all four pairs, by 15.4% at the median. Replay
+cost about 25 ms more. The batch elapsed ranges overlap and the earlier
+158,688 KiB sample remains lower. The memory saving warrants the change
+for batches with the extra scratch available. These samples give no basis
+for claiming a general speedup or a lead over AILANG. Summed process-tree
+samples can double count shared pages and miss short peaks.
+
+Each build reproduced its own startup and batch receipts byte for byte
+and every replay matched. Both produced 34 static proofs, two bounded
+proofs and 16 replayed refutations. Target decisions, graphs and failure
+sites matched across builds. The 31 entries in `evidence_differences`
+differed only at `analysis.compiler` or `analysis.input.compiler`.
+
+### Reproduce the comparison
+
+Use two optimized executables on the same volume, an absolute Python path
+with the same solver, and separate empty scratch directories. Point
+`CONTROL_REVIEW` and `CANDIDATE_REVIEW` at the two `scripts/graph_review`
+directories. The worker screen requires the verifier files in the control
+directory to match the control compiler.
+
+```sh
+p=benchmarks/cross-language-v1/ailang/proof-obligations-v1
+"$PYTHON" -IB "$p/snapshot_cost.py" --compiler "$CONTROL_SPX" \
+  --control "$CONTROL_REVIEW" --candidate "$CANDIDATE_REVIEW" \
+  --python "$PYTHON" --scratch "$WORKER_TMP" --repetitions 2
+"$PYTHON" -IB "$p/snapshot_binaries.py" --control "$CONTROL_SPX" \
+  --candidate "$CANDIDATE_SPX" --python "$PYTHON" \
+  --scratch "$BINARY_TMP" --repetitions 4
+```

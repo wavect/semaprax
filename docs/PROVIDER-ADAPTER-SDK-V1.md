@@ -12,6 +12,13 @@ adapter/conformance boundary this document adds around
 [Model Budget Policy v1](MODEL-BUDGET-POLICY-V1.md), and
 [Model Call Receipt v1](MODEL-CALL-RECEIPT-V1.md).
 
+For a checked request with a screenshot and document, see the
+[media channel example](../examples/media-support/README.md). The host
+grants decoded RGB8 pixels and a range of UTF-8 pages. The checked entry
+chooses the pages and order. The adapter can return only a category and
+priority. Each dispatch reserves its agreed price, including retries.
+A recording requires a fresh grant for replay.
+
 For one spoken utterance, see the [speech channel example](../examples/spoken-instruction/README.md).
 Its independent session accepts up to 1,024 UTF-8 bytes and 65,536 PCM bytes.
 The provider must respect cooperative cancellation. A synchronous host

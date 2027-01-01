@@ -200,7 +200,8 @@ digests and aggregate status. The bundled `compiler_batch.py` pins the inputs,
 calls the ordinary full verifier in a fresh Z3 context per module, and
 rechecks the inventory and tool identities before returning a single
 replayable receipt. In this serial worker, `compiler_reads.py` compares
-the loaded library byte for byte against a bounded private snapshot.
+the loaded library byte for byte against a bounded temporary file in
+the worker’s private scratch directory.
 The pinned Z3Py default context is scoped to the current proof.
 
 For [repeated checks](../scripts/graph_review/VERIFY-CONTRACTS.md#recheck-edits-to-one-file),

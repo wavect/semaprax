@@ -1,3 +1,8 @@
+## Cooperative CPU cancellation
+
+- [Cancel a bounded binary search](docs/TASK-CHECKPOINTS-V1.md) and replay
+  the selected checkpoint as portable task source (#4154).
+
 ## HTTP task batches
 
 - [Authorize independent GET tasks](docs/TASK-HTTP-V1.md) from Rust with a

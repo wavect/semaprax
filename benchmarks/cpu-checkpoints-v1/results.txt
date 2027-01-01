@@ -1,0 +1,25 @@
+decision {"child":null,"depth":3,"detail":464,"max_steps":1000000,"ordinal":null,"phase":null,"points":30,"reason":"complete","schema":"semaprax.task-checkpoint.v1","seed":null,"source":"53e1f93841d7b47dedb726e63c5273c6934aff941d37d214a566dc67d20ef00c","workers":4}
+decision {"child":null,"depth":3,"detail":null,"max_steps":1000000,"ordinal":29,"phase":"join","points":29,"reason":"parent","schema":"semaprax.task-checkpoint.v1","seed":1,"source":"53e1f93841d7b47dedb726e63c5273c6934aff941d37d214a566dc67d20ef00c","workers":4}
+decision {"child":[2,3],"depth":3,"detail":2,"max_steps":1000000,"ordinal":4,"phase":"join","points":30,"reason":"child","schema":"semaprax.task-checkpoint.v1","seed":8,"source":"53e1f93841d7b47dedb726e63c5273c6934aff941d37d214a566dc67d20ef00c","workers":4}
+cost 67162 71565
+cost 67069 65882
+cost 63030 65235
+cost 61222 61949
+cost 59416 60985
+cost 58014 59501
+cost 56640 58395
+cost 56640 58035
+cost 56642 58195
+cost 56640 58197
+cost 56643 58093
+drain 413334 100000 2
+drain 432167 100000 2
+drain 410917 100000 2
+drain 410667 100000 2
+drain 410292 100000 2
+drain 410583 100000 2
+drain 412417 100000 2
+drain 408958 100000 2
+drain 408083 100000 2
+drain 409375 100000 2
+drain 410541 100000 2

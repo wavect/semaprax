@@ -134,6 +134,9 @@ def capture(root, metadata, reverse=False):
 
 
 def execute(options):
+    if options.mode == "checkpoint-replay":
+        import checkpoint
+        return checkpoint.execute(options)
     if options.mode in ("flow-check", "flow-replay"):
         import flow
         return flow.execute(options)
@@ -163,6 +166,9 @@ def execute(options):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     modes = parser.add_subparsers(dest="mode", required=True)
+    checkpoint = modes.add_parser("checkpoint-replay")
+    for name in ("source", "trace", "driver"):
+        checkpoint.add_argument("--" + name, type=Path, required=True)
     for mode in ("flow-check", "flow-replay"):
         sub = modes.add_parser(mode)
         for name in ("source", "compiler", "scratch", "trace"):

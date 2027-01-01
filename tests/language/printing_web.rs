@@ -1175,6 +1175,8 @@ mod row_vectors;
 mod collection;
 #[path = "printing_web/http_tasks.rs"]
 mod http_tasks;
+#[path = "printing_web/search.rs"]
+mod search;
 #[path = "printing_web/pipeline.rs"]
 mod pipeline;
 #[path = "printing_web/native_task_graph.rs"]

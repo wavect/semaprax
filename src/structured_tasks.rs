@@ -12,6 +12,7 @@ pub mod collection;
 pub mod io;
 pub mod mailbox;
 pub mod pipeline;
+pub mod search;
 
 use std::collections::BTreeSet;
 use std::fmt;

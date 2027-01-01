@@ -255,6 +255,12 @@ outside locks. Active evaluations drain and all threads join before return.
 Run the `printing_web::pipeline::` language tests and the
 `structured_tasks::pipeline::queue::` library tests for this profile.
 
+## Cooperative search
+
+A [Rust-hosted binary search](TASK-CHECKPOINTS-V1.md) can tighten a child
+work budget and stop on an external cancellation request. The generated
+replay uses explicit entry and join checks with ordinary task expressions.
+
 ## Inspection
 
 The AST marks the bindings with `LetSyntax::Task`. A resolved task

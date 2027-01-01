@@ -93,7 +93,7 @@ fn admit(
                 "collection {role} callback `{id}` must be a pure `{}`",
                 shape.signature
             );
-            return Err(refused(function, message, shape));
+            return Err(collection_refusal(function, message, shape));
         }
     }
     // HIR validity, a missing or automatic identity, and body admission,
@@ -127,6 +127,10 @@ fn is_pure(function: &ResolvedFunction) -> bool {
     function.effects.is_empty() && function.yields.is_none()
 }
 
-fn refused(function: &ResolvedFunction, message: String, shape: &Shape) -> Vec<Diagnostic> {
+fn collection_refusal(
+    function: &ResolvedFunction,
+    message: String,
+    shape: &Shape,
+) -> Vec<Diagnostic> {
     vec![Diagnostic::error("SPX-H010", message, function.span).with_help(shape.help)]
 }

@@ -1,0 +1,19 @@
+module search.callbacks;
+
+@id("search.leaf")
+fn leaf(seed: i64) -> i64
+{
+    let mut remaining = if seed == 8 { 1000 } else { 120 };
+    let mut value = seed % 1009;
+    while remaining > 0 {
+        value = (value * 31 + remaining * (seed % 1009)) % 1009;
+        remaining -= 1;
+    }
+    value
+}
+
+@id("search.combine")
+fn combine(left: i64, right: i64) -> i64
+{
+    ((left % 1009) * 31 + (right % 1009)) % 1009
+}

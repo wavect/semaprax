@@ -3382,6 +3382,11 @@ per-child GET slots and reply bytes before dispatch. The admission module
 checks the wrapper and the provider module narrows grants at each hosted
 interpreter call. A live transport is an explicit host trust boundary.
 
+[CPU checkpoints](TASK-CHECKPOINTS-V1.md) in `src/structured_tasks/search.rs`
+bind pure callbacks to a binary search. The budget module numbers points,
+the engine joins bounded workers and the projection module emits a portable
+replay with an explicit cutoff. Only the Rust host can signal cancellation.
+
 For HTTPS, a provider moves into one lexical task,
 settles exactly once on every exit path, and publishes a typed result only
 after settlement. Pre-start cancellation prevents transport; started blocking

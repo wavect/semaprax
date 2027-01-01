@@ -106,3 +106,24 @@ All three abstract competing-failure schedules and 13 injected deadlines
 were checked. Both faulty selectors have two-task witnesses in the receipt.
 The suite also rejects stale source, malformed and duplicate data, invalid
 masks, impossible wakes, reordered cleanup and over-budget input.
+
+## CPU checkpoint replay
+
+Use the [local checkpoint driver](../../benchmarks/cpu-checkpoints-v1/README.md)
+built against this checkout. Supply a trusted driver and callback module.
+This command runs local code and does not provide an OS sandbox.
+
+```sh
+python3 -IB scripts/task_schedule/schedule.py checkpoint-replay \
+  --source benchmarks/cpu-checkpoints-v1/callbacks.spx \
+  --trace benchmarks/cpu-checkpoints-v1/child.json --driver "$scratch/bench"
+```
+
+A `semaprax.task-checkpoint.v1` decision records the source digest, selected
+ordinal, phase, seed, reason and bounds of a recursive CPU search. This
+profile shares the schedule decoder and byte limit. It does not interpret
+the task queue's native event stream. It recomputes the decision with
+checked callbacks, forces a one-worker replay and reports a digest of the
+portable projection. An external event is supplied as a logical cutoff
+strictly inside the original budget. The driver cannot demonstrate that a
+reported external event really occurred. Replay never grants I/O authority.

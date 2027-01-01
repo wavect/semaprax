@@ -420,15 +420,15 @@ fn argument_inference_v3_symbolic_missing_conflict_and_cycles_fail_closed() {
     }
 }
 
-#[path = "generic_argument_inference/expected.rs"]
-mod expected;
-#[path = "generic_argument_inference/patterns.rs"]
-mod patterns;
-#[path = "generic_argument_inference/optional.rs"]
-mod optional;
-#[path = "generic_argument_inference/option_match.rs"]
-mod option_match;
-#[path = "generic_argument_inference/copy_match.rs"]
-mod copy_match;
 #[path = "generic_argument_inference/callbacks.rs"]
 mod callbacks;
+#[path = "generic_argument_inference/copy_match.rs"]
+mod copy_match;
+#[path = "generic_argument_inference/expected.rs"]
+mod expected;
+#[path = "generic_argument_inference/option_match.rs"]
+mod option_match;
+#[path = "generic_argument_inference/optional.rs"]
+mod optional;
+#[path = "generic_argument_inference/patterns.rs"]
+mod patterns;

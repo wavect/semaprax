@@ -3,10 +3,12 @@
 //! with the same operands, so the receipts, diagnostics, and statuses are the
 //! owning route's own.
 
+mod inspect;
 #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
 mod source_catalog;
-mod inspect;
 pub(crate) use inspect::inspect;
+#[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+mod impact;
 #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
 mod source_install;
 #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
@@ -15,8 +17,6 @@ mod source_stage;
 mod source_transport;
 #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
 mod update;
-#[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
-mod impact;
 #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
 mod update_policy;
 #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]

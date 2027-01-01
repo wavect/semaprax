@@ -362,7 +362,8 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
                     return declared_tests::examples::graph(Path::new(project));
                 }
                 if flag == "--joined" && !project.is_empty() && !project.starts_with('-') {
-                    let output = cli::graph::joined(project).map_err(|errors| report(&errors, false))?;
+                    let output =
+                        cli::graph::joined(project).map_err(|errors| report(&errors, false))?;
                     println!("{output}");
                     return Ok(());
                 }
@@ -379,9 +380,7 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
             println!("{output}");
             Ok(())
         }
-        CommandId::Doc if args.get(1).is_some_and(|s| s == "--diff") => {
-            cli::doc::diff(&args[2..])
-        }
+        CommandId::Doc if args.get(1).is_some_and(|s| s == "--diff") => cli::doc::diff(&args[2..]),
         CommandId::Doc | CommandId::JsonCodec => {
             cli::json_codec::dispatch(command_id, &args[1..], |errors| report(errors, false))
         }

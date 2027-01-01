@@ -14,7 +14,9 @@ use crate::source_verify::declared_type::{
     generic_function_owned_record_slot, generic_function_refused_expression,
     generic_function_signature_slot, generic_plain,
 };
-use crate::source_verify::declared_type::{declared_collection::reject_function, generic_copy_match, generic_result};
+use crate::source_verify::declared_type::{
+    declared_collection::reject_function, generic_copy_match, generic_result,
+};
 use crate::source_verify::diagnostics::{
     error, invalid_stable_id, reject_native_unit_value, reject_reserved_host_id,
     require_bool_with_signature_ref, source_identifier,
@@ -570,12 +572,12 @@ pub(super) fn check_generic_function_cycles_with_types<'p>(
         }
     }
 }
+mod match_scope;
 #[allow(
     clippy::duplicate_mod,
     reason = "Run the same controls against independent receivers."
 )]
 mod traversal_scope;
-mod match_scope;
 use traversal_scope::static_binding;
 const MAX_STATIC_MAPPING_DEPTH: usize = 128;
 /// Carries the lexical scope, declaration table, and bounded traversal state
@@ -872,7 +874,9 @@ fn check_omitted_generic_mappings(
             }
         }
         ExprKind::Match {
-            mode, scrutinee, arms,
+            mode,
+            scrutinee,
+            arms,
         } => {
             check_omitted_generic_mappings(
                 program,
@@ -888,7 +892,15 @@ fn check_omitted_generic_mappings(
                 let mut arm_scope = bindings.clone();
                 clear_pattern_bindings(&arm.pattern, &mut arm_scope);
                 match_scope::bind(
-                    program, current, *mode, scrutinee, &arm.pattern, bindings, &mut arm_scope, functions, types,
+                    program,
+                    current,
+                    *mode,
+                    scrutinee,
+                    &arm.pattern,
+                    bindings,
+                    &mut arm_scope,
+                    functions,
+                    types,
                 );
                 if let Some(guard) = &arm.guard {
                     check_omitted_generic_mappings(
@@ -1032,7 +1044,9 @@ pub(super) fn check_function_bodies<'p>(
         if let Some(payload) = template.classifier_payload() {
             reject_function(program, payload, types, diagnostics);
         }
-        let type_parameters = template.payload().type_parameters
+        let type_parameters = template
+            .payload()
+            .type_parameters
             .iter()
             .map(|parameter| parameter.name.as_str())
             .collect::<HashSet<_>>();
@@ -1051,8 +1065,14 @@ pub(super) fn check_function_bodies<'p>(
             .any(|diagnostic| diagnostic.code == "SPX-T001");
         for param in &template.payload().params {
             crate::source_verify::declared_type::check_declared_type_in_profile(
-                program, &param.ty, param.span, types, &type_parameters, diagnostics,
-                generic_result::option_match(template.payload()) || generic_copy_match::profile(template.payload(), types),
+                program,
+                &param.ty,
+                param.span,
+                types,
+                &type_parameters,
+                diagnostics,
+                generic_result::option_match(template.payload())
+                    || generic_copy_match::profile(template.payload(), types),
             );
         }
         if !template.payload().type_parameters.is_empty()

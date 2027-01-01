@@ -1,0 +1,11 @@
+module cash.tests;
+use type @id("cash.estimate") from cash.core as Estimate;
+use function @id("cash.factor") from cash.core as factor;
+
+@id("cash.tests.main")
+fn main() -> i64
+{
+    let bad = factor(0.0, 0);
+    let one = factor(0.0, 1);
+    if one.value == 1.0 && bad.status == 1 { 0 } else { 1 }
+}

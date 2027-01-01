@@ -910,6 +910,9 @@ exhaust capacity. Unrecognized loops, computed callback bindings and solver
 uncertainty yield incomplete results. Other functions, unrelated contracts,
 available memory and execution fuel are outside the claim.
 
+For the position of every element after `values.reverse()`, use the separate
+[vector reversal checker](VECTOR-REVERSE-LAW.md).
+
 ### Verify map lookups and updates
 
 The [grouped lookup example](map-counts.spx) counts two observations. If

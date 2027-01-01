@@ -1,3 +1,13 @@
+## Check numerical results and vector reversal
+
+- Solve [small dense systems](examples/dense-solve/README.md) with a
+  caller-selected residual tolerance and explicit refusals (#4071).
+- Estimate [discounted cash flows](examples/cash-flows/README.md)
+  and distinguish ambiguous rates from exhausted budgets (#4072).
+- Prove [vector reversal](scripts/graph_review/VECTOR-REVERSE-LAW.md)
+  at every index of a checked `Vec<i64>` instance with an opt-in local
+  checker. Replay a counterexample for an incorrect ordering (#4074).
+
 ## Combine callbacks and replay checked application updates
 
 - A [helper with two callbacks](docs/FUNCTION-VALUES-V1.md#two-callbacks)

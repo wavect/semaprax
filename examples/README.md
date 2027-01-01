@@ -174,6 +174,8 @@ the manifest's `web_exports` already selects the surface.
 | `examples/json-integer` | Read an exact signed integer from decimal or exponent notation | `semaprax run examples/json-integer` → `42` | [Exact JSON integers](json-integer/README.md) |
 | `examples/json-pointer` | Locate a nested JSON value and measure its original token | `semaprax run examples/json-pointer` → `2` | [JSON Pointer](json-pointer/README.md) |
 | `examples/integer-columns` | Read a signed field from each interleaved record | `semaprax run examples/integer-columns` → `42` | [Integer columns](integer-columns/README.md) |
+| `examples/dense-solve` | Solve a small linear system with a residual check | `semaprax run examples/dense-solve` → `1005167` | [Dense solve](dense-solve/README.md) |
+| `examples/cash-flows` | Discount a series and bracket a rate with an iteration limit | `semaprax run examples/cash-flows` → `0` | [Cash flows](cash-flows/README.md) |
 | `examples/bounded-deque` | Use a ring buffer as a queue or stack with checked capacity | `semaprax run examples/bounded-deque` → `42` | [Bounded deque](bounded-deque/README.md) |
 | `examples/base64url-project` | Encode and validate unpadded Base64url | `semaprax check examples/base64url-project` | [Base64url](base64url-project/README.md) |
 | `examples/byte-search-project` | Find byte sequences and split binary fields | `semaprax check examples/byte-search-project` | [Byte search](byte-search-project/README.md) |

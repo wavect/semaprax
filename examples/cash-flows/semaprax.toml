@@ -1,0 +1,6 @@
+schema = "semaprax.project.v1"
+name = "cash-flows"
+entry = "cash.app"
+sources = ["src/app.spx", "src/cash.spx", "src/tests.spx"]
+web_exports = ["cash.app.main"]
+tests = ["cash.tests"]

@@ -1,0 +1,27 @@
+module dense.app;
+use type @id("dense.solve.solution") from dense.solve as Solution;
+use function @id("dense.cases.exchange") from dense.cases as exchange;
+use function @id("dense.cases.rescaled") from dense.cases as rescaled;
+use function @id("dense.cases.near-singular") from dense.cases as near_singular;
+use function @id("dense.cases.mismatch") from dense.cases as mismatch;
+use function @id("dense.cases.overflow") from dense.cases as overflow;
+use function @id("dense.cases.unmet") from dense.cases as unmet;
+
+@id("dense.app.status")
+fn status(answer: borrow Solution) -> i64
+{
+    answer.status
+}
+
+// A leading 1, then one status digit for each case in import order.
+@id("dense.app.main")
+fn main() -> i64
+{
+    let first = exchange();
+    let second = rescaled();
+    let third = near_singular();
+    let fourth = mismatch();
+    let fifth = overflow();
+    let sixth = unmet();
+    1000000 + status(first) * 100000 + status(second) * 10000 + status(third) * 1000 + status(fourth) * 100 + status(fifth) * 10 + status(sixth)
+}

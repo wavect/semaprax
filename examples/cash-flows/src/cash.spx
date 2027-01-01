@@ -1,0 +1,98 @@
+module cash.core;
+
+@id("cash.estimate")
+record Estimate {
+    @id("cash.estimate.status")
+    status: i64,
+    @id("cash.estimate.value")
+    value: f64,
+    @id("cash.estimate.residual")
+    residual: f64,
+}
+
+@id("cash.invalid")
+fn invalid() -> Estimate
+{
+    Estimate { status: 1, value: 0.0, residual: 0.0 }
+}
+
+@id("cash.valid")
+fn valid(flows: borrow Vec<f64>) -> bool
+{
+    let n = vec_len<f64>(flows);
+    if n == 0usize || n > 33usize { return false; }
+    let mut i = 0usize;
+    while i < n {
+        let amount = vec_get<f64>(flows, i);
+        if !(amount >= -1000000.0 && amount <= 1000000.0) { return false; }
+        i = i + 1usize;
+        0
+    }
+    true
+}
+
+@id("cash.rate_ok")
+fn rate_ok(rate: f64) -> bool
+{
+    rate >= -0.99 && rate <= 10.0
+}
+
+// Discount backwards so the first entry is never discounted.
+@id("cash.discount")
+fn discount(flows: borrow Vec<f64>, rate: f64) -> f64
+    requires rate_ok(rate) && valid(flows)
+{
+    let mut i = vec_len<f64>(flows);
+    let mut value = 0.0;
+    while i > 0usize {
+        i = i - 1usize;
+        value = vec_get<f64>(flows, i) + value / (1.0 + rate);
+        0
+    }
+    value
+}
+
+@id("cash.npv")
+fn npv(flows: borrow Vec<f64>, rate: f64) -> Estimate
+{
+    if !valid(flows) || !rate_ok(rate) { invalid() } else { Estimate { status: 0, value: discount(flows, rate), residual: 0.0 } }
+}
+
+// End-of-period payment per unit of present value.
+@id("cash.factor")
+fn factor(rate: f64, periods: i64) -> Estimate
+{
+    if !rate_ok(rate) || periods < 1 || periods > 32 { invalid() } else { let mut i = 0; let mut weight = 1.0; let mut sum = 0.0; while i < periods { weight = weight / (1.0 + rate); sum = sum + weight; i = i + 1; 0 } Estimate { status: 0, value: 1.0 / sum, residual: 0.0 } }
+}
+
+@id("cash.solve")
+fn solve(flows: borrow Vec<f64>, low: f64, high: f64, budget: i64) -> Estimate
+{
+    if !valid(flows) || !rate_ok(low) || !rate_ok(high) || low >= high || budget < 0 || budget > 64 { return invalid(); }
+    let mut i = 0usize;
+    while i < vec_len<f64>(flows) && vec_get<f64>(flows, i) == 0.0 {
+        i = i + 1usize;
+        0
+    }
+    if i == vec_len<f64>(flows) { return Estimate { status: 2, value: 0.0, residual: 0.0 }; }
+    let mut lo = low;
+    let mut hi = high;
+    let mut left = discount(flows, low);
+    let right = discount(flows, high);
+    if left == 0.0 && right == 0.0 { return Estimate { status: 2, value: 0.0, residual: 0.0 }; }
+    if left == 0.0 { return Estimate { status: 0, value: low, residual: left }; }
+    if right == 0.0 { return Estimate { status: 0, value: high, residual: right }; }
+    if left > 0.0 == right > 0.0 { return Estimate { status: 3, value: 0.0, residual: 0.0 }; }
+    let mut steps = 0;
+    let mut mid = lo;
+    let mut residual = left;
+    while steps < budget {
+        mid = (lo + hi) / 2.0;
+        residual = discount(flows, mid);
+        if residual == 0.0 || hi - lo <= 0.0000000001 && f64_abs(residual) <= 0.00000001 { return Estimate { status: 0, value: mid, residual: residual }; }
+        if left > 0.0 == residual > 0.0 { lo = mid; left = residual; } else { hi = mid; }
+        steps = steps + 1;
+        0
+    }
+    Estimate { status: 4, value: mid, residual: residual }
+}

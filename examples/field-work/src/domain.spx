@@ -57,6 +57,19 @@ fn outbox_acknowledge(state: i64, sequence: i64) -> i64
     if sequence == outbox_acknowledged(state) { state + 1 } else { state }
 }
 
+@id("fieldwork.outbox.requeue")
+fn outbox_requeue(state: i64, sequence: i64, lookup: i64) -> i64
+    requires outbox_valid(state)
+    requires sequence >= 0 && sequence < outbox_next(state)
+    requires lookup == 5
+    requires outbox_next(state) < 1073741824
+    ensures outbox_valid(result)
+    ensures outbox_pending(result) == outbox_pending(state)
+    ensures outbox_acknowledged(result) == if sequence == outbox_acknowledged(state) { sequence + 1 } else { outbox_acknowledged(state) }
+{
+    if sequence == outbox_acknowledged(state) { state + 2147483649 } else { state }
+}
+
 @id("fieldwork.outbox.slot")
 fn outbox_slot(sequence: i64) -> i64
     requires valid_sequence(sequence)
@@ -146,10 +159,11 @@ fn sync_reply(status: i64) -> i64
 
 @id("fieldwork.sync.lookup")
 fn sync_lookup(found: bool, same: bool) -> i64
-    ensures result == 0 || result == 3
+    ensures result == 0 || result == 3 || result == 5
     ensures result != 0 || found && same
+    ensures result != 5 || found && !same
 {
-    if found && same { 0 } else { 3 }
+    if found { if same { 0 } else { 5 } } else { 3 }
 }
 
 @id("fieldwork.valid_reading")

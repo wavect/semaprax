@@ -4,6 +4,7 @@ use function @id("fieldwork.outbox.pending") from fieldwork.domain as outbox_pen
 use function @id("fieldwork.outbox.can_capture") from fieldwork.domain as outbox_can_capture;
 use function @id("fieldwork.outbox.capture") from fieldwork.domain as outbox_capture;
 use function @id("fieldwork.outbox.acknowledge") from fieldwork.domain as outbox_acknowledge;
+use function @id("fieldwork.outbox.requeue") from fieldwork.domain as outbox_requeue;
 use function @id("fieldwork.entry.valid") from fieldwork.domain as entry_valid;
 use function @id("fieldwork.entry.pack") from fieldwork.domain as entry_pack;
 use function @id("fieldwork.entry.upgrade") from fieldwork.domain as entry_upgrade;
@@ -29,6 +30,23 @@ fn test_queue() -> i64
     if full && outbox_can_capture(drained) && outbox_acknowledge(drained, 0) == drained && outbox_acknowledge(drained, 5) == drained && !outbox_valid(1) { 0 } else { 1 }
 }
 
+@id("fieldwork.tests.conflict")
+fn test_conflict() -> i64
+{
+    let mut state = 0;
+    let mut captured = 0;
+    while captured < 8 {
+        state = outbox_capture(state);
+        captured = captured + 1;
+        0
+    }
+    let conflict = sync_lookup(true, false);
+    let moved = outbox_requeue(state, 0, conflict);
+    let full = outbox_valid(moved) && outbox_pending(moved) == 8 && !outbox_can_capture(moved);
+    let stale = outbox_requeue(moved, 0, conflict) == moved && outbox_acknowledge(moved, 0) == moved;
+    if conflict == 5 && full && stale && outbox_pending(outbox_acknowledge(moved, 1)) == 7 { 0 } else { 1 }
+}
+
 @id("fieldwork.tests.entries")
 fn test_entries() -> i64
 {
@@ -42,7 +60,7 @@ fn test_entries() -> i64
 fn test_sync() -> i64
 {
     let replies = sync_reply(201) == 0 && sync_reply(400) == 1 && sync_reply(401) == 2 && sync_reply(403) == 3 && sync_reply(0) == 4 && sync_reply(503) == 4;
-    let lookups = sync_lookup(true, true) == 0 && sync_lookup(true, false) == 3 && sync_lookup(false, false) == 3;
+    let lookups = sync_lookup(true, true) == 0 && sync_lookup(true, false) == 5 && sync_lookup(false, false) == 3;
     if replies && lookups && seal_step(1, 5) != seal_step(1, 6) { 0 } else { 1 }
 }
 
@@ -57,5 +75,5 @@ fn test_authorization() -> i64
 @id("fieldwork.tests.main")
 fn main() -> i64
 {
-    test_queue() + test_entries() + test_sync() + test_authorization()
+    test_queue() + test_conflict() + test_entries() + test_sync() + test_authorization()
 }

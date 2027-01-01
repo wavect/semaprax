@@ -2,7 +2,7 @@
 // This harness stores test words and forwards scripted replies. The checked
 // domain predicates and state transitions come from src/domain.spx.
 const FORMAT = 2n, SLOTS = 8;
-const ACTIONS = ["acknowledged", "lookup", "sign-in", "review", "retry"];
+const ACTIONS = ["acknowledged", "lookup", "sign-in", "review", "retry", "conflict"];
 
 export class DomainRefusal extends Error {
   constructor(id, status) {
@@ -80,9 +80,40 @@ export function openDevice(functions, storage, identity) {
     commit(next, cleared);
   }
 
+  // Returns the domain's reply code for the server row under this sequence.
+  async function lookup(item, transport) {
+    let reply;
+    try { reply = await transport.lookup(item.sequence); } catch { return 4n; }
+    const { status, row } = reply;
+    if (status !== 200) return call("sync.reply", BigInt(status));
+    const same = row !== null && call("entry.matches", item.word, row.assignment, row.reading, row.condition);
+    return call("sync.lookup", row !== null, same);
+  }
+
   return {
     pending: () => pendingSequences(state).map(entry),
     acknowledge,
+    // Keeps both versions of a conflicting entry: the server row stays as it is
+    // and the local entry moves to a new sequence in one write. The server is
+    // read again first, so an outdated choice changes nothing.
+    // Returns "kept", "stale", "exhausted", or the sync action that applies instead.
+    async keepBoth(sequence, transport) {
+      if (!pendingSequences(state).includes(sequence) || sequence !== call("outbox.acknowledged", state)) return "stale";
+      const item = entry(sequence), code = await lookup(item, transport), action = ACTIONS[Number(code)];
+      // A concurrent sync may have acknowledged the item during the lookup.
+      if (!pendingSequences(state).includes(sequence) || sequence !== call("outbox.acknowledged", state)) return "stale";
+      if (action === "acknowledged") { acknowledge(sequence); return action; }
+      if (action !== "conflict") return action === "lookup" ? "review" : action;
+      const target = call("outbox.next", state);
+      if (target >= 1073741824n) return "exhausted";
+      const next = call("outbox.requeue", state, sequence, code);
+      if (next === state) return "stale";
+      const moved = slots.slice();
+      moved[Number(call("outbox.slot", sequence))] = 0n;
+      moved[Number(call("outbox.slot", target))] = item.word;
+      commit(next, moved);
+      return "kept";
+    },
     // Returns "stored", "full" or "not-allowed". Nothing is ever evicted.
     capture({ assignment, team, reading, condition }) {
       if (!call("team_allows", team, identity.team)) return "not-allowed";
@@ -98,14 +129,10 @@ export function openDevice(functions, storage, identity) {
     async sync(transport) {
       while (call("outbox.pending", state) > 0n) {
         const item = entry(call("outbox.acknowledged", state));
-        let action = ACTIONS[Number(call("sync.reply", BigInt(await transport.submit(item))))];
-        if (action === "lookup") {
-          const { status, row } = await transport.lookup(item.sequence);
-          if (status === 200) {
-            const same = row !== null && call("entry.matches", item.word, row.assignment, row.reading, row.condition);
-            action = ACTIONS[Number(call("sync.lookup", row !== null, same))];
-          } else action = ACTIONS[Number(call("sync.reply", BigInt(status)))];
-        }
+        let status;
+        try { status = await transport.submit(item); } catch { status = 0; }
+        let action = ACTIONS[Number(call("sync.reply", BigInt(status)))];
+        if (action === "lookup") action = ACTIONS[Number(await lookup(item, transport))];
         // A refused lookup stays queued. It never counts as an acknowledgement.
         if (action !== "acknowledged") return action === "lookup" ? "review" : action;
         acknowledge(item.sequence);

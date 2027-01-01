@@ -1,12 +1,16 @@
 # Offline field work
 
-Five declared-input tests and a synthetic WebAssembly and server run passed
-on macOS arm64 with Node 24.15.0 and optimized compiler `09c740b724`.
-The driver recorded 11 observations and synced eight entries over loopback
-in 549 ms. The [browser regression](#run-the-browser-regression) passed
+Six declared-input tests and a synthetic WebAssembly and server run passed
+on macOS arm64 with Node 24.15.0 and optimized compiler digest `e0f1883049eb`.
+The driver recorded 14 observations and synced eight entries over loopback
+in 117 ms. The [browser regression](#run-the-browser-regression) passed
 in headless Chromium 151.0.7922.34 on the same generated site and Wasm
 package. The offline queue used a scripted receiver. There is no
 installable mobile app, no device result and no field pilot.
+
+The [keep-both conflict rule](#rules) passed the domain and synthetic workload
+checks, including interrupted writes, stale decisions and a full queue. The
+browser walkthrough exercises the dashboard and offline queue separately.
 
 A worker records readings without a connection. A bounded outbox keeps
 them on the device until the server confirms each one. A supervisor then
@@ -48,6 +52,8 @@ a second source of application authority. It covers
 
 - airplane mode, a full queue and reopening the device record from disk
 - a lost reply, an early entry, a duplicate and a reused sequence number
+- a row corrected on the server before the device retries, with the choice
+  to keep both made offline, signed out, interrupted, too early and twice
 - two writers on one assignment and the supervisor's choice
 - reads and writes from another team, a revoked account and a synthetic 401
   representing an expired session
@@ -96,7 +102,8 @@ cargo build --offline --locked --example mobile-bindings
   examples/field-work/src/domain.spx "$WORK/mobile" \
   fieldwork.outbox.valid fieldwork.outbox.can_capture fieldwork.outbox.capture \
   fieldwork.outbox.next fieldwork.outbox.acknowledged fieldwork.outbox.acknowledge \
-  fieldwork.outbox.pending fieldwork.outbox.slot fieldwork.entry.valid \
+  fieldwork.outbox.pending fieldwork.outbox.requeue fieldwork.outbox.slot \
+  fieldwork.entry.valid \
   fieldwork.entry.pack fieldwork.entry.assignment fieldwork.entry.reading \
   fieldwork.entry.condition fieldwork.entry.upgrade fieldwork.entry.matches \
   fieldwork.seal.step fieldwork.sync.reply fieldwork.sync.lookup fieldwork.team_allows \
@@ -116,7 +123,17 @@ storage and HTTP transport.
   slots detects accidental damage. It is not a signature.
 - **Replay.** The server keeps one row per device and sequence number. After
   a refusal the device reads that row back. Matching content counts as
-  acknowledged. Different content stays queued for review.
+  acknowledged. Different content is a conflict (`fieldwork.sync.lookup`
+  returns 5, previously 3) and stays queued. A missing row stays queued for
+  review.
+- **Keep both.** `fieldwork.outbox.requeue` moves the oldest entry to a new
+  sequence number behind the others, even when the queue is full. It accepts
+  only a conflict on the oldest entry, and an outdated local choice changes
+  nothing. The host reads the server row again first and stores the moved entry
+  and the new state in one write. A subsequent server change can race that read.
+  The server row is not changed. After the next sync the supervisor sees both.
+  At the sequence limit the choice returns `exhausted` and retains the entry;
+  register a new device rather than reusing a sequence.
 - **Authorization.** The server checks the signed-in account on every
   request. Workers submit their own pending observations. Supervisors
   decide within their team. The check on the device is only a convenience.
@@ -151,13 +168,18 @@ supervisors and workers. Supervisors create assignments and devices.
 - There is no packaged client or capture UI that signs in and syncs. The
   JavaScript device code is synthetic test scaffolding, not an application.
   A browser client would have to share the server's origin.
-- An entry held for review blocks the entries behind it. This slice has no
-  control to correct or discard it on the device.
+- An entry in conflict blocks the entries behind it until someone chooses to
+  keep both. There is no screen for that choice yet. An entry held for review
+  for another reason, such as a deleted assignment, still blocks the queue and
+  cannot be corrected or discarded on the device.
+- Only one open client may use a device record. Two tabs or processes sharing
+  one can overwrite each other's unsent entries.
 - The device record is not encrypted. Browser storage can be cleared and
   does not promise survival after power loss. The file store in the workload
   syncs the file but not its directory.
-- Restoring an old device record can reuse sequence numbers. Register a new
-  device instead.
+- Restoring an old device record can reuse sequence numbers. Keeping both moves
+  one number at a time, so it may conflict again. Register a new device
+  instead.
 - A worker can edit or delete their own pending row, and a supervisor any
   team row. The server's history records each change.
 - Validation runs before the final permission check. A signed-in client can

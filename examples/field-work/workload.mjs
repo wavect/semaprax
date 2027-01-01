@@ -190,10 +190,10 @@ try {
   let rows = await stored();
   assert.deepEqual(rows.map(row => row.sequence).sort(), [0, 1, 2, 3, 4, 5, 6, 7]);
 
-  // A reused sequence with different content stays queued for review.
+  // A reused sequence with different content stays queued as a conflict.
   const forked = open(ana, tablet, { read: () => null, write: () => {} });
   assert.equal(forked.capture(note(pump, 555n)), "stored");
-  assert.equal(await forked.sync(transport(ana, tablet)), "review");
+  assert.equal(await forked.sync(transport(ana, tablet)), "conflict");
   assert.equal(forked.pending().length, 1);
 
   // Two writers. Both observations survive until a supervisor chooses one.
@@ -264,6 +264,73 @@ try {
   writeFileSync(path, good);
   assert.throws(() => open(ben, phone, fileStorage(path)), /another device/);
 
+  // The reply to entry 1 is lost and its row is corrected on the server before
+  // the device reconnects. Neither version may replace the other, and the
+  // entry queued behind the conflict must still get through.
+  const link = transport(ana, spare);
+  let stale = open(ana, spare);
+  for (const reading of [80n, 81n]) assert.equal(stale.capture(note(meter, reading)), "stored");
+  assert.equal(await stale.sync(transport(ana, spare, { loseReplies: 1 })), "retry");
+  const spareRows = async () => (await stored()).filter(row => row.device_id === spare);
+  const sent = (await spareRows()).find(row => row.sequence === 1);
+  assert.equal(sent.reading, 80);
+  await expect(200, "PUT", "observation/" + sent.id, { ...ana,
+    body: observation(ana, spare, { assignment: meter, sequence: 1, reading: 85, condition: 1 }) });
+  stale = open(ana, spare);
+  assert.equal(await stale.sync(link), "conflict");
+  const waiting = device => device.pending().map(item => [item.sequence, item.reading]);
+  const blocked = [[1n, 80n], [2n, 81n]];
+  // Offline, signed out or interrupted, the choice leaves the record alone.
+  const before = readFileSync(path, "utf8");
+  assert.equal(await stale.keepBoth(1n, airplane), "retry");
+  assert.equal(await stale.keepBoth(1n, expired), "sign-in");
+  await assert.rejects(open(ana, spare, fileStorage(path, () => { throw new Error("power lost"); })).keepBoth(1n, link), /power lost/);
+  assert.equal(readFileSync(path, "utf8"), before);
+  assert.deepEqual(waiting(stale), blocked);
+  // An entry behind the conflict cannot be moved, and a repeated choice is stale.
+  assert.equal(await stale.keepBoth(2n, link), "stale");
+  assert.equal(await stale.keepBoth(1n, link), "kept");
+  assert.equal(await stale.keepBoth(1n, link), "stale");
+  stale = open(ana, spare);
+  assert.deepEqual(waiting(stale), [[2n, 81n], [3n, 80n]]);
+  assert.equal(await stale.sync(link), "synced");
+  assert.deepEqual((await spareRows()).map(row => [row.sequence, row.reading]).sort((a, b) => a[0] - b[0]),
+    [[0, 77], [1, 85], [2, 81], [3, 80]]);
+
+  // A transport exception is a retry, preserving the queue bytes.
+  const disconnected = { submit: async () => { throw new Error("offline"); },
+    lookup: async () => { throw new Error("offline"); } };
+  const memory = { text: null, read() { return this.text; }, write(text) { this.text = text; } };
+  const concurrent = open(ana, spare, memory);
+  assert.equal(concurrent.capture(note(meter, 90n)), "stored");
+  const saved = memory.text;
+  assert.equal(await concurrent.sync(disconnected), "retry");
+  assert.equal(await concurrent.keepBoth(0n, disconnected), "retry");
+  assert.equal(memory.text, saved);
+  let release;
+  const delayed = { lookup: () => new Promise(resolve => { release = resolve; }) };
+  const choice = concurrent.keepBoth(0n, delayed);
+  assert.equal(await concurrent.sync({ submit: async () => 201 }), "synced");
+  release({ status: 200, row: { assignment: BigInt(meter), reading: 91n, condition: 1n } });
+  assert.equal(await choice, "stale");
+  assert.deepEqual(concurrent.pending(), []);
+
+  // At the last sequence, a conflict remains intact when no new number exists.
+  const last = 1073741823n, endState = (1073741824n << 31n) + last;
+  const words = Array(8).fill(0n);
+  words[Number(last % 8n)] = functions["fieldwork.entry.pack"](BigInt(meter), 92n, 1n).value;
+  const parts = [2n, endState, BigInt(spare), ...words];
+  const endSeal = parts.reduce((sum, item) => functions["fieldwork.seal.step"](sum, item).value, 1n);
+  const finalRecord = JSON.stringify({ format: "2", state: String(endState), device: String(spare),
+    slots: words.map(String), seal: String(endSeal) });
+  const finalStore = { text: finalRecord, read() { return this.text; }, write(text) { this.text = text; } };
+  const finalDevice = open(ana, spare, finalStore);
+  const conflicting = { lookup: async () => ({ status: 200, row: { assignment: BigInt(meter), reading: 93n, condition: 1n } }) };
+  assert.equal(await finalDevice.keepBoth(last, conflicting), "exhausted");
+  assert.equal(finalStore.text, finalRecord);
+  assert.deepEqual(finalDevice.pending().map(item => item.reading), [92n]);
+
+  refused("fieldwork.outbox.requeue", 1n << 31n, 0n, 3n);
   refused("fieldwork.outbox.capture", 8n << 31n);
   refused("fieldwork.outbox.acknowledge", 1n << 31n, 1n);
   refused("fieldwork.entry.pack", 1n, 16777216n, 0n);
@@ -271,7 +338,7 @@ try {
 
   // Acknowledged observations survive a server restart.
   rows = await stored();
-  assert.equal(rows.length, 11);
+  assert.equal(rows.length, 14);
   await stop();
   await start();
   assert.deepEqual(await stored(), rows);

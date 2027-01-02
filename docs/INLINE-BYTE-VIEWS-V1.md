@@ -30,7 +30,33 @@ semaprax run headers-core.spx
 
 The example reads two prefixes and returns 42. The compiler replaces the
 initializer with a local alias or `byte_range` and removes the templates.
-Neither operation copies the payload. Ordinary `check`, `run` and `build`
+Neither operation copies the payload.
+
+## Select one of two inputs
+
+```text
+@id("headers.view_payload")
+fn view_payload(header: borrow Slice<u8>, payload: borrow Slice<u8>) -> Slice<u8>
+{
+    byte_range(payload, 0usize, 2usize)
+}
+```
+
+With `let part = view_payload(first_bytes, second_bytes);`, both slices
+must be valid at the call. The result borrows only `second_bytes`.
+If the buffers are independent and there are no other live loans, the
+caller may move the first buffer immediately. Moving the second before the
+last read of `part` is an error. Repeating one input is valid and keeps
+that root borrowed. A range of an earlier result retains its original root.
+
+The compiler infers the input from the parameter used by the helper body.
+For two inputs it emits two fresh immutable aliases in argument order,
+checks their slice types and provenance, and forms the result from the
+selected alias. An unknown or expired argument is an error even if the
+helper returns the other one. No runtime selector or conditional lifetime
+is inferred.
+
+Ordinary `check`, `run` and `build`
 still [refuse borrowed results](RETURNED-VIEW-DIAGNOSTICS-V1.md) on the input
 file. Use the generated core for execution, formatting and semantic edits.
 
@@ -40,9 +66,9 @@ file. Use the generated core for execution, formatting and semantic edits.
   imports, exports, type declarations, protocols, agents or permits.
   Give each function a distinct name and identity.
 - A template has an explicit `@id`, a name beginning with `view_` and a
-  nonempty suffix, one borrowed byte slice and a byte slice result. The
-  expression is exactly the parameter or its range with two literal
-  `usize` bounds. The ordinary range operation checks bounds at execution.
+  nonempty suffix, one or two distinctly named borrowed byte slices and
+  a byte slice result. The expression is exactly one parameter or its range
+  with two literal `usize` bounds. The ordinary range operation checks bounds at execution.
   Contracts, effects, generics, local owners and computed bounds on a
   template are outside this profile. Invalid declarations use `SPX-Y107`.
 - Supply 1 to 256 applications. Each initializes one immutable `let` in
@@ -59,12 +85,15 @@ file. Use the generated core for execution, formatting and semantic edits.
 
 `--json` emits `semaprax.inline-views.v1`. The two SHA-256 digests identify
 the exact input and output bytes. `views` lists the helper identities and
-their input relationship, with a null range for an alias. In source order,
-`calls` records each caller, helper, argument, binding, original call byte
+their arity and zero-based result input, with a null range for an alias. In source order,
+`calls` records each caller, helper, argument list in source order, selected
+input index and argument name, binding, original call byte
 span, result ID, root ID and number of range steps. `graph` describes the
 canonical core. Regenerate after edits. The report grants no authority.
 
 [Focused checks](../tests/language/printing_web/inline_views.rs) cover
 distinct owners, reborrowing, last use, diagnostics and the core graph.
-There is no borrowed-result ABI, exported lifetime inference, exclusive
+[Two-input cases](../tests/language/printing_web/inline_views/two_inputs.rs)
+check the inferred input across engines. [Refusals](../tests/language/printing_web/inline_views/two_input_errors.rs)
+cover conflicts on either input. There is no borrowed-result ABI, exported lifetime inference, exclusive
 borrow or cross-package transfer in this projection.

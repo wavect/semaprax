@@ -6,7 +6,7 @@ Audience: language users, tool authors and compiler contributors.
 
 Six focused [source tests](../tests/cleanup_backends/shared_loan_source.rs)
 passed on macOS, including ambiguous shadowing and returning an owned copy.
-For a byte slice that comes from one named input, the opt-in
+For a byte slice that comes from one of up to two named inputs, the opt-in
 [inline projection](INLINE-BYTE-VIEWS-V1.md) can generate the view in the
 caller before checking the executable source (#3987).
 

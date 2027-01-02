@@ -18,6 +18,8 @@ pub struct Expansion {
 }
 
 struct Template {
+    arity: usize,
+    input: usize,
     id: String,
     range: Option<(u64, u64)>,
 }
@@ -26,20 +28,21 @@ struct Site {
     caller: String,
     helper: String,
     argument: String,
+    arguments: Vec<String>,
+    aliases: Vec<String>,
+    input: usize,
     binding: String,
     span: Span,
 }
 
 fn refusal(span: Span, message: &str) -> Diagnostic {
     Diagnostic::error("SPX-Y107",message,span).with_help(
-        "use one explicitly identified view_ helper taking a single borrow Slice<u8> and returning that view or a constant byte_range")
+        "use one explicitly identified view_ helper taking one or two borrowed byte slices and returning one input or its constant byte_range")
 }
 
 fn template(f: &Function) -> Option<Template> {
-    let [p] = f.params.as_slice() else {
-        return None;
-    };
-    if !f.explicit_id
+    if !(1..=2).contains(&f.params.len())
+        || !f.explicit_id
         || !f.name.starts_with("view_")
         || f.name == "view_"
         || !f.type_parameters.is_empty()
@@ -48,10 +51,13 @@ fn template(f: &Function) -> Option<Template> {
         || !f.effects.is_empty()
         || !f.requires.is_empty()
         || !f.ensures.is_empty()
-        || p.ty != Type::SliceU8
-        || p.mode != ParamMode::Borrow
-        || !crate::source_verify::valid_local_name(&p.name)
-        || p.name == "byte_range"
+        || f.params.iter().any(|p| {
+            p.ty != Type::SliceU8
+                || p.mode != ParamMode::Borrow
+                || !crate::source_verify::valid_local_name(&p.name)
+                || p.name == "byte_range"
+        })
+        || f.params.windows(2).any(|pair| pair[0].name == pair[1].name)
     {
         return None;
     }
@@ -61,8 +67,8 @@ fn template(f: &Function) -> Option<Template> {
     if !statements.is_empty() {
         return None;
     }
-    let range = match &tail.kind {
-        ExprKind::Var(v) if *v == p.name => None,
+    let (source, range) = match &tail.kind {
+        ExprKind::Var(v) => (v, None),
         ExprKind::Call {
             name,
             type_arguments,
@@ -76,14 +82,13 @@ fn template(f: &Function) -> Option<Template> {
             else {
                 return None;
             };
-            if v != &p.name {
-                return None;
-            }
-            Some((*lo, *hi))
+            (v, Some((*lo, *hi)))
         }
         _ => return None,
     };
     Some(Template {
+        arity: f.params.len(),
+        input: f.params.iter().position(|p| &p.name == source)?,
         id: f.stable_id.clone(),
         range,
     })
@@ -153,9 +158,18 @@ pub fn expand(source: &str, path: &Path) -> Result<Expansion, Vec<Diagnostic>> {
     }
     let mut program = crate::parse(source, path).map_err(|d| vec![d])?;
     let templates = extract(&mut program).map_err(|d| vec![d])?;
+    // Select a deterministic namespace absent even from unresolved
+    // references. An injected binding must never make a typo resolve.
+    let prefix = format!("spx_view_{}_", &sha256_hex(source.as_bytes())[..16]);
+    if source.contains(&prefix) {
+        return Err(vec![Diagnostic::io(
+            "SPX-Y108",
+            "inline view binding name collision",
+        )]);
+    }
     let mut sites = Vec::new();
     for function in &mut program.functions {
-        lower::lower(function, &templates, &mut sites).map_err(|d| vec![d])?;
+        lower::lower(function, &templates, &mut sites, &prefix).map_err(|d| vec![d])?;
     }
     if sites.is_empty() || sites.len() > 256 {
         return Err(vec![Diagnostic::io(
@@ -166,43 +180,67 @@ pub fn expand(source: &str, path: &Path) -> Result<Expansion, Vec<Diagnostic>> {
     let checked = hir::resolve(&program)?;
     let mut calls = Vec::with_capacity(sites.len());
     for site in &sites {
-        let binding = checked
+        let function = checked
             .functions
             .iter()
-            .find(|f| f.id.as_str() == site.caller)
-            .and_then(|f| {
-                let ResolvedExprKind::Block { statements, .. } = &f.body.kind else {
-                    return None;
-                };
-                let mut matches = statements.iter().filter_map(|s| match s {
-                    ResolvedStatement::Let {
-                        binding,
-                        mutable: false,
-                        ..
-                    } if binding.name == site.binding && binding.ty == ResolvedType::SliceU8 => {
-                        Some(binding)
-                    }
-                    _ => None,
-                });
-                let binding = matches.next()?;
-                matches.next().is_none().then_some(binding)
-            })
-            .ok_or_else(|| {
-                vec![refusal(
-                    site.span,
-                    "inline view requires a named byte slice input and result",
-                )]
-            })?;
-        let origin = checked
-            .declarations
-            .byte_slice_provenance(&binding.id)
-            .ok_or_else(|| {
-                vec![refusal(
-                    site.span,
-                    "missing checked provenance for inline view result",
-                )]
-            })?;
-        calls.push(json!({"caller":site.caller,"helper":site.helper,"argument":site.argument,
+            .find(|f| f.id.as_str() == site.caller);
+        let slice = |name: &str| {
+            let ResolvedExprKind::Block { statements, .. } = &function?.body.kind else {
+                return None;
+            };
+            let mut matching = statements.iter().filter_map(|s| match s {
+                ResolvedStatement::Let {
+                    binding,
+                    value,
+                    mutable: false,
+                    ..
+                } if binding.name == name && binding.ty == ResolvedType::SliceU8 => {
+                    Some((binding, value))
+                }
+                _ => None,
+            });
+            let (binding, value) = matching.next()?;
+            if matching.next().is_some() {
+                return None;
+            }
+            let origin = checked.declarations.byte_slice_provenance(&binding.id)?;
+            Some((binding, value, origin))
+        };
+        let invalid = || {
+            vec![refusal(
+                site.span,
+                "inline view requires live byte slice inputs and a result with known provenance",
+            )]
+        };
+        let (binding, value, origin) = slice(&site.binding).ok_or_else(invalid)?;
+        // Both actuals must be valid at the call. Only one supplies the
+        // result, so the other root may be released immediately afterwards.
+        for (index, alias) in site.aliases.iter().enumerate() {
+            let (argument, _, actual) = slice(alias).ok_or_else(invalid)?;
+            if index != site.input {
+                continue;
+            }
+            // Two different ranges may share a root. Check the immediate
+            // source as well, so switching between those aliases is visible.
+            let supplied = match &value.kind {
+                ResolvedExprKind::Place(place) => {
+                    place.root == argument.id && place.projections.is_empty()
+                }
+                ResolvedExprKind::ByteRange { operation, .. }
+                    if operation.as_str() == crate::byte_ops::RANGE_ID =>
+                {
+                    origin
+                        .ranges
+                        .last()
+                        .is_some_and(|step| step.source == argument.id)
+                }
+                _ => false,
+            };
+            if !supplied || actual.root != origin.root {
+                return Err(invalid());
+            }
+        }
+        calls.push(json!({"caller":site.caller,"helper":site.helper,"argument":site.argument,"arguments":site.arguments,"input":site.input,
             "binding":site.binding,"span":[site.span.start,site.span.end],"result":binding.id.as_str(),
             "root":origin.root.as_str(),"range_steps":origin.ranges.len()}));
     }
@@ -211,7 +249,7 @@ pub fn expand(source: &str, path: &Path) -> Result<Expansion, Vec<Diagnostic>> {
     let graph = crate::graph::to_json(&parsed)?;
     let views: Vec<_> = templates
         .into_iter()
-        .map(|(name, v)| json!({"id":v.id,"name":name,"input":0,"range":v.range}))
+        .map(|(name, v)| json!({"id":v.id,"name":name,"arity":v.arity,"input":v.input,"range":v.range}))
         .collect();
     let mut report = json!({"schema":"semaprax.inline-views.v1","views":views,"calls":calls,
         "source_sha256":sha256_hex(source.as_bytes()),

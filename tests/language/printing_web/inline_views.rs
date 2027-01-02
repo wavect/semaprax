@@ -1,4 +1,8 @@
 //! Returned-view helpers projected to checked core source (#3987).
+#[path = "inline_views/two_input_errors.rs"]
+mod two_input_errors;
+#[path = "inline_views/two_inputs.rs"]
+mod two_inputs;
 use semaprax::inline_views::expand;
 use semaprax::{format, graph, parse};
 use serde_json::Value;

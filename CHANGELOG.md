@@ -1,3 +1,9 @@
+## Borrowed results
+
+- [Return a view of one of two byte inputs](docs/INLINE-BYTE-VIEWS-V1.md#select-one-of-two-inputs)
+  with `hygienic-gen --inline-views`. The caller can release the other
+  buffer after the call if no other borrow keeps it live (#4166).
+
 ## Offline assignments
 
 - [Call the field-work snapshot rules from Swift and Kotlin](examples/field-work/README.md#generate-mobile-bindings).

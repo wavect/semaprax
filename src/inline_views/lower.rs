@@ -7,6 +7,11 @@
 //! a helper's name in the body or the contracts is refused, and so is every
 //! local that takes a helper's name. Nothing is rewritten and no site is
 //! recorded unless the whole function is accepted.
+//!
+//! A helper of two views gets one fresh immutable alias per argument, in
+//! source order, directly before the `let`. The initializer then reads only
+//! the alias of the input that the result borrows. The other alias keeps its
+//! argument in the checked tree, and its borrow ends before the next use.
 
 use std::collections::BTreeMap;
 
@@ -21,7 +26,8 @@ use crate::diagnostic::Diagnostic;
 const CODE: &str = "SPX-Y108";
 
 const SHAPE_HELP: &str = "write the call as the whole initializer of an immutable `let` directly \
-     in the function body, with one named argument: `let part = view_prefix(input);`";
+     in the function body, with one named argument per helper parameter: \
+     `let part = view_prefix(input);`";
 const SHADOW_HELP: &str = "rename the local; inside a function that is projected, a view helper's \
      name may only be called";
 
@@ -32,10 +38,65 @@ struct Planned {
     site: Site,
 }
 
+impl Planned {
+    /// Rewrites the accepted initializer. The aliases of a helper of two views
+    /// go to `lowered`, ahead of the statement that owns `value`.
+    fn apply(self, value: &mut Expr, alias_prefix: &str, lowered: &mut Vec<Statement>) -> Site {
+        let Self {
+            range, mut site, ..
+        } = self;
+        let span = value.span;
+        let ExprKind::Call { name, args, .. } = &mut value.kind else {
+            return site;
+        };
+        if args.len() > 1 {
+            for (input, argument) in args.iter_mut().enumerate() {
+                let alias = format!("{alias_prefix}_{input}");
+                let place = argument.span;
+                let read = Expr {
+                    kind: ExprKind::Var(alias.clone()),
+                    span: place,
+                };
+                lowered.push(Statement::Let {
+                    syntax: LetSyntax::Authored,
+                    name: alias.clone(),
+                    name_span: place,
+                    mutable: false,
+                    declared: None,
+                    value: std::mem::replace(argument, read),
+                    span: place,
+                });
+                site.aliases.push(alias);
+            }
+            args.swap(0, site.input);
+            args.truncate(1);
+        }
+        match range {
+            None => {
+                let selected = site.aliases.get(site.input).unwrap_or(&site.argument);
+                value.kind = ExprKind::Var(selected.clone());
+            }
+            Some((start, end)) => {
+                RANGE_NAME.clone_into(name);
+                for bound in [start, end] {
+                    args.push(Expr {
+                        kind: ExprKind::Usize(bound),
+                        span,
+                    });
+                }
+            }
+        }
+        site
+    }
+}
+
+/// `fresh_prefix` is a valid start of a local name that occurs nowhere in the
+/// authored source. An alias appends the site index and the input index.
 pub(super) fn lower(
     function: &mut Function,
     templates: &BTreeMap<String, Template>,
     sites: &mut Vec<Site>,
+    fresh_prefix: &str,
 ) -> Result<(), Diagnostic> {
     if templates.is_empty() {
         return Ok(());
@@ -93,27 +154,21 @@ pub(super) fn lower(
     let ExprKind::Block { statements, .. } = &mut function.body.kind else {
         return Ok(());
     };
-    for plan in planned {
-        let Some(Statement::Let { value, .. }) = statements.get_mut(plan.statement) else {
-            continue;
-        };
-        let span = value.span;
-        match plan.range {
-            None => value.kind = ExprKind::Var(plan.site.argument.clone()),
-            Some((start, end)) => {
-                let ExprKind::Call { name, args, .. } = &mut value.kind else {
-                    continue;
-                };
-                RANGE_NAME.clone_into(name);
-                for bound in [start, end] {
-                    args.push(Expr {
-                        kind: ExprKind::Usize(bound),
-                        span,
-                    });
-                }
+    if planned.is_empty() {
+        return Ok(());
+    }
+    // Plans are in statement order, so one pass places every alias.
+    let mut planned = planned.into_iter().peekable();
+    let authored = std::mem::take(statements);
+    statements.reserve(authored.len());
+    for (index, mut statement) in authored.into_iter().enumerate() {
+        if let Some(plan) = planned.next_if(|plan| plan.statement == index) {
+            if let Statement::Let { value, .. } = &mut statement {
+                let alias_prefix = format!("{fresh_prefix}{}", sites.len());
+                sites.push(plan.apply(value, &alias_prefix, statements));
             }
         }
-        sites.push(plan.site);
+        statements.push(statement);
     }
     Ok(())
 }
@@ -175,35 +230,57 @@ fn accepted(
             "remove the type arguments; a view helper is not generic",
         ));
     }
-    let argument = match args.as_slice() {
-        [Expr {
-            kind: ExprKind::Var(argument),
-            ..
-        }] if !templates.contains_key(argument) => argument,
-        [argument] => {
-            return Err(refuse(
-                format!("argument of view helper `{helper}` is not a named local"),
-                argument.span,
-                "bind the argument with `let` first and pass that name",
-            ));
-        }
+    let expected = match template.arity {
+        1 => "one",
+        2 => "two",
         _ => {
             return Err(refuse(
-                format!(
-                    "call of view helper `{helper}` has {} arguments, not one",
-                    args.len()
-                ),
+                format!("view helper `{helper}` does not take one or two views"),
                 value.span,
                 SHAPE_HELP,
             ));
         }
+    };
+    if args.len() != template.arity {
+        return Err(refuse(
+            format!(
+                "call of view helper `{helper}` has {} arguments, not {expected}",
+                args.len()
+            ),
+            value.span,
+            SHAPE_HELP,
+        ));
+    }
+    // Every argument is checked, also one that the result does not borrow.
+    let mut arguments = Vec::with_capacity(args.len());
+    for argument in args {
+        match &argument.kind {
+            ExprKind::Var(name) if !templates.contains_key(name) => arguments.push(name.clone()),
+            _ => {
+                return Err(refuse(
+                    format!("argument of view helper `{helper}` is not a named local"),
+                    argument.span,
+                    "bind the argument with `let` first and pass that name",
+                ));
+            }
+        }
+    }
+    let Some(argument) = arguments.get(template.input).cloned() else {
+        return Err(refuse(
+            format!("result of view helper `{helper}` borrows no argument of this call"),
+            value.span,
+            SHAPE_HELP,
+        ));
     };
     Ok(Some((
         template.range,
         Site {
             caller: caller.to_owned(),
             helper: template.id.clone(),
-            argument: argument.clone(),
+            argument,
+            arguments,
+            input: template.input,
+            aliases: Vec::new(),
             binding: binding.clone(),
             span: value.span,
         },

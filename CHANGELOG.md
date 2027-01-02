@@ -1,3 +1,10 @@
+## Solver replies
+
+- [Check the complete solver response](docs/SMT-DISCHARGE-V1.md#provisioning-and-process-bounds)
+  before accepting a proof. Reject invalid model values and require a
+  replayed witness before reporting a satisfiable precondition
+  (#4169, #4170, #4171, #4173).
+
 ## Release inspection
 
 - Report changes to a locked dependency's source and checksum even when

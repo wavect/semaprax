@@ -52,23 +52,28 @@ pub enum ReplayOutcome {
     Inconsistent { detail: String },
 }
 
-fn model_value_to_runtime(name: &str, sort: Sort, model: &Model) -> Value {
-    // "Counterexample models may omit unconstrained values": a name absent
-    // from the model means the query's own formula does not depend on it,
-    // so any representable value is an equally valid witness. Zero/false
-    // are always representable in every admitted sort's range.
-    match (model.get(name), sort) {
-        (Some(ModelValue::Int(v)), Sort::Numeric(mode)) => Value::Numeric(*v, mode),
-        (Some(ModelValue::Bool(v)), Sort::Bool) => Value::Bool(*v),
-        (None, Sort::Numeric(mode)) => Value::Numeric(0, mode),
-        (None, Sort::Bool) => Value::Bool(false),
-        // A sort mismatch between what the model reports and what this
-        // declaration's type requires is itself a translation
-        // inconsistency, surfaced by the caller finding no matching
-        // variant here; fall back to the sort's zero value so evaluation
-        // can continue and still (most likely) land on `Inconsistent`.
-        (Some(ModelValue::Bool(_)), Sort::Numeric(mode)) => Value::Numeric(0, mode),
-        (Some(ModelValue::Int(_)), Sort::Bool) => Value::Bool(false),
+fn checked_input(name: &str, sort: Sort, supplied: &ModelValue) -> Result<Value, String> {
+    match (sort, supplied) {
+        (Sort::Numeric(mode), ModelValue::Int(raw)) if checked_range(mode, *raw).is_some() => {
+            Ok(Value::Numeric(*raw, mode))
+        }
+        (Sort::Bool, ModelValue::Bool(value)) => Ok(Value::Bool(*value)),
+        _ => Err(format!(
+            "witness value for `{name}` is outside its sort/range"
+        )),
+    }
+}
+
+fn model_value_to_runtime(name: &str, sort: Sort, model: &Model) -> Result<Value, String> {
+    // Only an omitted, unconstrained counterexample binding may default.
+    // A supplied value must agree with the source type even if the solver
+    // declared a different, internally consistent sort.
+    match model.get(name) {
+        Some(supplied) => checked_input(name, sort, supplied),
+        None => Ok(match sort {
+            Sort::Numeric(mode) => Value::Numeric(0, mode),
+            Sort::Bool => Value::Bool(false),
+        }),
     }
 }
 
@@ -223,18 +228,7 @@ pub fn validate_domain_witness(function: &Function, model: &Model) -> Result<(),
         let supplied = model
             .get(&param.name)
             .ok_or_else(|| format!("witness omits parameter `{}`", param.name))?;
-        let value = match (sort, supplied) {
-            (Sort::Numeric(mode), ModelValue::Int(raw)) if checked_range(mode, *raw).is_some() => {
-                Value::Numeric(*raw, mode)
-            }
-            (Sort::Bool, ModelValue::Bool(value)) => Value::Bool(*value),
-            _ => {
-                return Err(format!(
-                    "witness value for `{}` is outside its sort/range",
-                    param.name
-                ))
-            }
-        };
+        let value = checked_input(&param.name, sort, supplied)?;
         scope.push((param.name.clone(), value));
     }
     let mut env = Env { scope };
@@ -309,7 +303,7 @@ pub fn replay_function(function: &Function, model: &Model) -> Result<ReplayOutco
     for param in &function.params {
         let sort = sort_of_type(&param.ty)
             .ok_or_else(|| format!("replay: parameter `{}` has an unsupported type", param.name))?;
-        let value = model_value_to_runtime(&param.name, sort, model);
+        let value = model_value_to_runtime(&param.name, sort, model)?;
         bindings.insert(param.name.clone(), value);
         scope.push((param.name.clone(), value));
     }

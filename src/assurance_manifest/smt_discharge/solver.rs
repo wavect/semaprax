@@ -94,25 +94,25 @@ pub enum Verdict {
     /// process was killed. Distinct from [`Self::Unknown`] because the
     /// solver's own `:timeout` option did not necessarily fire first.
     Timeout,
-    /// The solver's combined stdout exceeded [`RunLimits::max_output_bytes`]
-    /// before terminating; the process was killed.
+    /// A solver output stream exceeded [`RunLimits::max_output_bytes`]
+    /// before the reply could be accepted.
     CapacityExceeded,
-    /// The process exited (or was signaled) without producing a
-    /// recognized `sat`/`unsat`/`unknown`/`timeout` token as the first
-    /// non-empty output line.
+    /// The status or complete pipe transfer could not be established.
     Crash { exit_code: Option<i32> },
-    /// The process produced a first token this module does not recognize,
-    /// or a `sat` verdict with no distinguishable output.
+    /// The complete solver reply was inconsistent or unreadable.
     Malformed { excerpt: String },
     /// [`provision_from_env`] returned `None`: no explicit solver path.
     NotProvisioned,
 }
 
-fn read_capped(mut source: impl Read, max_bytes: usize, tx: mpsc::Sender<Vec<u8>>) {
+fn read_capped(
+    mut source: impl Read,
+    max_bytes: usize,
+    tx: mpsc::Sender<std::io::Result<Vec<u8>>>,
+) {
     let mut buffer = Vec::new();
-    let mut limited = source.by_ref().take(max_bytes as u64 + 1);
-    let _ = limited.read_to_end(&mut buffer);
-    let _ = tx.send(buffer);
+    let mut limited = source.by_ref().take((max_bytes as u64).saturating_add(1));
+    let _ = tx.send(limited.read_to_end(&mut buffer).map(|_| buffer));
 }
 
 /// Run `script` through `provisioning.binary` in SMT-LIB2 `-in` mode,
@@ -133,15 +133,19 @@ pub fn run(provisioning: &Provisioning, script: &str, limits: &RunLimits) -> Ver
         Err(_) => return Verdict::Crash { exit_code: None },
     };
 
+    let (sent, delivery) = mpsc::channel();
     if let Some(mut stdin) = child.stdin.take() {
         let script = script.to_owned();
         // Writing on a separate thread avoids the classic pipe deadlock:
         // the solver may start emitting output before this process has
         // finished writing the whole script.
         let _ = thread::spawn(move || {
-            let _ = stdin.write_all(script.as_bytes());
+            let result = stdin.write_all(script.as_bytes());
             drop(stdin);
+            let _ = sent.send(result);
         });
+    } else {
+        drop(sent);
     }
 
     let (stdout_tx, stdout_rx) = mpsc::channel();
@@ -150,13 +154,13 @@ pub fn run(provisioning: &Provisioning, script: &str, limits: &RunLimits) -> Ver
         let max = limits.max_output_bytes;
         thread::spawn(move || read_capped(stdout, max, stdout_tx));
     } else {
-        let _ = stdout_tx.send(Vec::new());
+        drop(stdout_tx);
     }
     if let Some(stderr) = child.stderr.take() {
         let max = limits.max_output_bytes;
         thread::spawn(move || read_capped(stderr, max, stderr_tx));
     } else {
-        let _ = stderr_tx.send(Vec::new());
+        drop(stderr_tx);
     }
 
     let deadline = Instant::now() + limits.timeout;
@@ -177,30 +181,43 @@ pub fn run(provisioning: &Provisioning, script: &str, limits: &RunLimits) -> Ver
                 }
                 thread::sleep(Duration::from_millis(10));
             }
-            Err(_) => return Verdict::Crash { exit_code: None },
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Verdict::Crash { exit_code: None };
+            }
         }
     }
 
-    let stdout_bytes = stdout_rx
-        .recv_timeout(Duration::from_secs(5))
-        .unwrap_or_default();
-    let _stderr_bytes = stderr_rx
-        .recv_timeout(Duration::from_secs(5))
-        .unwrap_or_default();
-
-    // Capacity is checked before timeout: a solver that floods its output
-    // pipe past the cap stalls on a full pipe once the capped reader stops
-    // consuming, which then also trips the wall-clock deadline. The
-    // capacity bound is the true cause and must be reported as such, not
-    // masked by the timeout that merely followed from it.
-    if stdout_bytes.len() > limits.max_output_bytes {
-        return Verdict::CapacityExceeded;
+    // A disconnected reader or a failed write cannot authenticate a
+    // complete transcript. Share a single drain allowance across pipes.
+    let drain = Instant::now() + Duration::from_secs(5);
+    let remaining = || drain.saturating_duration_since(Instant::now());
+    let stdout = stdout_rx.recv_timeout(remaining());
+    let stderr = stderr_rx.recv_timeout(remaining());
+    // An overflowing stream can itself cause a timeout or broken pipe.
+    for stream in [&stdout, &stderr] {
+        if matches!(stream, Ok(Ok(bytes)) if bytes.len() > limits.max_output_bytes) {
+            return Verdict::CapacityExceeded;
+        }
     }
     if timed_out {
         return Verdict::Timeout;
     }
-    let stdout_text = String::from_utf8_lossy(&stdout_bytes);
-    classify(&stdout_text, exit_status.as_ref())
+    let (Ok(Ok(stdout)), Ok(Ok(stderr)), Ok(Ok(()))) =
+        (stdout, stderr, delivery.recv_timeout(remaining()))
+    else {
+        return Verdict::Crash {
+            exit_code: exit_status.and_then(|status| status.code()),
+        };
+    };
+    if !stderr.iter().all(u8::is_ascii_whitespace) {
+        return malformed("solver wrote to stderr");
+    }
+    let Ok(text) = std::str::from_utf8(&stdout) else {
+        return malformed("invalid solver output encoding");
+    };
+    classify_reply(text, exit_status.as_ref(), script)
 }
 
 /// Wall-clock bound for the `--version` probe. Generous so a cold or loaded
@@ -299,48 +316,73 @@ fn solver_version_with_limits(
     None
 }
 
-/// Classify already-bounded, already-collected solver stdout text (plus,
-/// when available, the process's own exit status) into a [`Verdict`].
-/// Split out from [`run`] so the classification rules themselves are
-/// unit-testable without spawning a process.
-///
-/// A recognized token on the first non-empty line always wins regardless
-/// of exit status (some solvers exit non-zero even on a legitimate
-/// `unknown`). Otherwise: empty output plus an unsuccessful exit is a
-/// [`Verdict::Crash`]; anything else unrecognized is [`Verdict::Malformed`].
-#[must_use]
-fn classify(stdout_text: &str, exit_status: Option<&std::process::ExitStatus>) -> Verdict {
-    let trimmed = stdout_text.trim_start();
-    let mut lines = trimmed.lines();
+fn malformed(message: &str) -> Verdict {
+    Verdict::Malformed {
+        excerpt: message.chars().take(200).collect(),
+    }
+}
+
+// The generated script requests a model unconditionally. When the query
+// is unsatisfiable, Z3 reports this last command as an error and exits 1.
+// Bind the exception to the exact command and response, including position.
+fn no_model(script: &str, text: &str, status: Option<&std::process::ExitStatus>) -> bool {
+    if !status.is_some_and(|s| s.code() == Some(1)) {
+        return false;
+    }
+    let Some(prefix) = script.strip_suffix("(check-sat)\n(get-model)\n") else {
+        return false;
+    };
+    if !prefix.is_empty() && !prefix.ends_with('\n') {
+        return false;
+    }
+    let line = prefix.lines().count() + 2;
+    text == format!("unsat\n(error \"line {line} column 10: model is not available\")\n")
+}
+
+#[cfg(test)]
+fn classify(text: &str, status: Option<&std::process::ExitStatus>) -> Verdict {
+    classify_reply(text, status, "")
+}
+
+fn classify_reply(text: &str, status: Option<&std::process::ExitStatus>, script: &str) -> Verdict {
+    let mut lines = text.trim_ascii_start().lines();
     let Some(first) = lines.next() else {
-        return match exit_status {
-            Some(status) if !status.success() => Verdict::Crash {
-                exit_code: status.code(),
+        return match status {
+            Some(s) if !s.success() => Verdict::Crash {
+                exit_code: s.code(),
             },
-            _ => Verdict::Malformed {
-                excerpt: String::new(),
-            },
+            _ => malformed(""),
         };
     };
-    match first.trim() {
-        "unsat" => Verdict::Unsat,
-        "sat" => {
-            let rest = lines.collect::<Vec<_>>().join("\n");
-            if rest.trim().is_empty() {
-                Verdict::Malformed {
-                    excerpt: "sat with no model output".to_owned(),
-                }
+    let success = status.is_none_or(std::process::ExitStatus::success);
+    match first.trim_ascii() {
+        "unsat" => {
+            if (success && lines.all(|line| line.trim_ascii().is_empty()))
+                || no_model(script, text, status)
+            {
+                Verdict::Unsat
             } else {
-                Verdict::Sat(rest)
+                malformed("inconsistent unsat response")
+            }
+        }
+        "sat" if success => {
+            let model = lines.collect::<Vec<_>>().join("\n");
+            if model.trim_ascii().is_empty() {
+                malformed("sat with no model output")
+            } else if super::model::parse_model(&model).is_err() {
+                malformed("invalid or trailing solver model output")
+            } else {
+                Verdict::Sat(model)
             }
         }
         "unknown" => Verdict::Unknown,
         "timeout" => Verdict::Timeout,
-        other => Verdict::Malformed {
-            excerpt: other.chars().take(200).collect(),
-        },
+        other => malformed(other),
     }
 }
+
+#[cfg(all(test, unix))]
+mod reply_tests;
 
 #[cfg(test)]
 mod tests {

@@ -21,10 +21,9 @@ pub enum ModelValue {
 }
 
 /// A fully parsed counterexample model: every `define-fun` the solver
-/// reported, keyed by name. Free variables the solver left unconstrained
-/// (no `define-fun` at all) are simply absent — callers must treat a
-/// missing key as "the solver did not report this value", never as zero or
-/// `false` by default; see [`super::replay`].
+/// reported, keyed by name. Omitted entries stay absent here. Domain
+/// checks require explicit values. Only checked counterexample replay
+/// can attempt a default for an omitted entry. See [`super::replay`].
 pub type Model = BTreeMap<String, ModelValue>;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -62,7 +61,13 @@ fn tokenize(text: &str) -> Vec<String> {
 /// returning it and the remaining tokens. Rejects trailing-garbage-free
 /// well-formedness only at the call site in [`parse_model`], which checks
 /// every token was consumed.
-fn parse_one(tokens: &[String]) -> Result<(SExpr, &[String]), String> {
+fn parse_one(tokens: &[String], depth: usize) -> Result<(SExpr, &[String]), String> {
+    // A supported model only nests a list of definitions, a definition,
+    // and its parameter list or negative literal. Bound recursion before
+    // parsing so an invalid but byte-capped model cannot exhaust the stack.
+    if depth > 4 {
+        return Err("model nesting exceeds the supported grammar".to_owned());
+    }
     let (first, rest) = tokens
         .split_first()
         .ok_or_else(|| "unexpected end of model text".to_owned())?;
@@ -77,7 +82,7 @@ fn parse_one(tokens: &[String]) -> Result<(SExpr, &[String]), String> {
                     break;
                 }
                 _ => {
-                    let (item, next) = parse_one(remaining)?;
+                    let (item, next) = parse_one(remaining, depth + 1)?;
                     items.push(item);
                     remaining = next;
                 }
@@ -98,33 +103,48 @@ fn atom(expr: &SExpr) -> Option<&str> {
     }
 }
 
-/// Evaluate a value sub-expression that must be exactly one closed
-/// numeral or boolean literal, optionally wrapped in one `(- <numeral>)`
-/// for a negative integer. Anything else (nested arithmetic, `ite`, an
-/// uninterpreted function application) is rejected.
-fn value_of(expr: &SExpr) -> Result<ModelValue, String> {
-    match expr {
-        SExpr::Atom(text) => {
-            if text == "true" {
-                Ok(ModelValue::Bool(true))
-            } else if text == "false" {
-                Ok(ModelValue::Bool(false))
-            } else {
-                text.parse::<i128>()
-                    .map(ModelValue::Int)
-                    .map_err(|_| format!("`{text}` is not a recognized literal"))
+/// Read one closed literal of the declared `sort`: `true` or `false` for
+/// `Bool`, and an unsigned SMT-LIB2 numeral or one `(- <numeral>)` for
+/// `Int`. A numeral is `0` or ASCII digits without a leading zero. Any
+/// other sort, a literal of the wrong sort, a signed or nested numeral,
+/// compound arithmetic, and a value outside `i128` are rejected.
+fn value_of(sort: &SExpr, expr: &SExpr) -> Result<ModelValue, String> {
+    match atom(sort) {
+        Some("Bool") => match atom(expr) {
+            Some("true") => Ok(ModelValue::Bool(true)),
+            Some("false") => Ok(ModelValue::Bool(false)),
+            _ => Err("`Bool` model value is not `true` or `false`".to_owned()),
+        },
+        Some("Int") => {
+            let (negative, numeral) = match expr {
+                SExpr::Atom(text) => (false, text.as_str()),
+                SExpr::List(items) => match items.as_slice() {
+                    [SExpr::Atom(op), SExpr::Atom(text)] if op == "-" => (true, text.as_str()),
+                    _ => return Err("`Int` model value is not a closed numeral".to_owned()),
+                },
+            };
+            // `u128::from_str` accepts a leading `+`, so check digits first.
+            if numeral.is_empty()
+                || !numeral.bytes().all(|byte| byte.is_ascii_digit())
+                || (numeral.len() > 1 && numeral.starts_with('0'))
+            {
+                return Err(format!("`{numeral}` is not an unsigned SMT-LIB2 numeral"));
             }
-        }
-        SExpr::List(items) => {
-            if let [SExpr::Atom(op), operand] = items.as_slice() {
-                if op == "-" {
-                    if let ModelValue::Int(v) = value_of(operand)? {
-                        return Ok(ModelValue::Int(-v));
+            // The magnitude of `i128::MIN` fits in `u128` but not `i128`.
+            numeral
+                .parse::<u128>()
+                .ok()
+                .and_then(|magnitude| {
+                    if negative {
+                        0_i128.checked_sub_unsigned(magnitude)
+                    } else {
+                        i128::try_from(magnitude).ok()
                     }
-                }
-            }
-            Err("model value is not a closed numeral or boolean literal".to_owned())
+                })
+                .map(ModelValue::Int)
+                .ok_or_else(|| "`Int` model value is outside the supported range".to_owned())
         }
+        _ => Err("model sort is not `Int` or `Bool`".to_owned()),
     }
 }
 
@@ -132,7 +152,7 @@ fn value_of(expr: &SExpr) -> Result<ModelValue, String> {
 /// with the leading `sat` line already stripped by [`super::solver`]).
 pub fn parse_model(text: &str) -> Result<Model, String> {
     let tokens = tokenize(text);
-    let (top, remaining) = parse_one(&tokens)?;
+    let (top, remaining) = parse_one(&tokens, 0)?;
     if !remaining.is_empty() {
         return Err("trailing tokens after the model's outer list".to_owned());
     }
@@ -146,25 +166,36 @@ pub fn parse_model(text: &str) -> Result<Model, String> {
         };
         // `(define-fun <name> (<params>) <sort> <value>)`; this module
         // only ever declares nullary constants, so `<params>` must be `()`.
-        let [head, name_expr, params_expr, _sort_expr, value_expr] = fields.as_slice() else {
+        let [head, name_expr, params_expr, sort_expr, value_expr] = fields.as_slice() else {
             return Err("model entry is not a 5-element define-fun".to_owned());
         };
         if atom(head) != Some("define-fun") {
             return Err("model entry is not `define-fun`".to_owned());
         }
+        // The encoder only emits simple ASCII identifiers. A quoted
+        // spelling such as |x| aliases x in SMT-LIB and would otherwise
+        // survive duplicate detection or disappear during source remapping.
         let name = atom(name_expr)
-            .ok_or_else(|| "define-fun name is not an atom".to_owned())?
+            .filter(|s| {
+                s.starts_with(|c: char| c.is_ascii_alphabetic())
+                    && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            })
+            .ok_or_else(|| "unsupported define-fun name".to_owned())?
             .to_owned();
         if !matches!(params_expr, SExpr::List(items) if items.is_empty()) {
             return Err(format!("`{name}` is not a nullary constant in the model"));
         }
-        let value = value_of(value_expr)?;
+        let value = value_of(sort_expr, value_expr)
+            .map_err(|reason| format!("invalid value for `{name}`: {reason}"))?;
         if model.insert(name.clone(), value).is_some() {
             return Err(format!("duplicate `{name}` in model"));
         }
     }
     Ok(model)
 }
+
+#[cfg(test)]
+mod sort_tests;
 
 #[cfg(test)]
 mod tests {
@@ -195,6 +226,11 @@ mod tests {
     fn rejects_a_non_nullary_function_entry() {
         let text = "(\n  (define-fun f ((x Int)) Int\n    x)\n)";
         assert!(parse_model(text).is_err());
+    }
+
+    #[test]
+    fn rejects_deep_reply_before_recursive_descent() {
+        assert!(parse_model(&"(".repeat(32_768)).is_err());
     }
 
     #[test]

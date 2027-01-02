@@ -161,22 +161,21 @@ arithmetic trap prevents `ensures` from ever being evaluated at runtime, so
 "the postcondition holds" and "the postcondition holds and nothing traps
 first" are the same real-world property for this subset.
 
-`render_precondition_consistency_script` asks whether `requires` and its
-staged well-definedness conditions have a witness.
-`discharge_postcondition` runs that query before reporting a proof when
-`requires` is nonempty; unknown or missing witness evidence is inconclusive.
-`check_domain` asks Z3 for a concrete model and independently evaluates
-every parameter and `requires` expression under checked semantics. A bare
-`sat` token is insufficient. Installed Project Z3 proofs use the same
-bounded witness query and retain its script and validated model in their
-local receipt.
-`unsat` here is not a proof
-that any obligation holds — it means the precondition can never be
-satisfied, so the function's body can never run under any input. This is
-reported as `DischargeOutcome::Inconclusive` with an explicit "contradictory
-precondition" reason, never folded into `Proved`, since "vacuously
-unreachable" and "this obligation was proved" are different findings a
-reader must not be able to confuse.
+The standalone `render_precondition_consistency_script` ends at
+`check-sat`. To establish a nonempty domain, `check_domain` also asks for
+a model. It requires a binding for every parameter and replays all
+`requires` expressions with checked arithmetic. A bare `sat`, a missing
+parameter or a failed replay leaves the domain unknown. Installed Project
+Z3 proofs retain the witness query and validated model in their local
+receipt.
+
+When `requires` is present, `discharge_postcondition` needs this witness
+before it can report a proof. The separate diagnostic
+`discharge_precondition_consistency` always returns
+`DischargeOutcome::Inconclusive`. Its reason distinguishes a replayed
+satisfying input, a contradictory precondition (`unsat`), and unavailable
+or invalid evidence. With no clauses it reports vacuous satisfiability
+without starting a solver.
 
 ## Provisioning and process bounds
 
@@ -189,55 +188,70 @@ missing path is the ordinary "not provisioned" case
 error: this module must add zero ambient process authority to a build that
 never opted in.
 
-[`solver::run`] spawns the provisioned binary with a single `-in` argument
-(SMT-LIB2 script over stdin), writes the script from a dedicated thread (to
-avoid the classic pipe deadlock), and reads stdout/stderr through two
-capped reader threads that stop consuming at `RunLimits::max_output_bytes +
-1` bytes. A wall-clock poll loop enforces `RunLimits::timeout` independently
-of the script's own embedded `(set-option :timeout ...)`, killing the
-process if it fires. Capacity is checked before timeout in the result
-mapping, since a solver that floods its output pipe past the cap stalls on
-a full pipe once the capped reader stops draining it — the wall clock then
-also fires, but the capacity bound is the real cause and must be reported
-as such.
+[`solver::run`] starts the provisioned binary with `-in` and writes the
+SMT-LIB2 script to stdin while draining stdout and stderr concurrently.
+Each stream has its own `RunLimits::max_output_bytes` cap (64 KiB by
+default). Readers check one extra byte to detect overflow. The runner
+kills the direct child if `RunLimits::timeout` (five seconds by default)
+expires, independently of the script's `(set-option :timeout ...)`.
+Detected overflow takes precedence over timeout because a full pipe can
+stall the solver.
 
-**Known limitation:** memory and process-tree limits (e.g. `ulimit`/cgroup
-enforcement, killing a solver's own forked children) are not implemented —
-adding a new Cargo dependency was out of scope for this tranche (shelling
-out to a provisioned binary over SMT-LIB2 text was the explicit
-alternative), and there is no dependency-free, portable way to set a memory
-rlimit or reap an entire process group from `std` alone. Wall-clock time and
-output-byte bounds are enforced; a solver process that allocates unbounded
-memory without producing unbounded output, or that forks helper processes
-of its own, is not bounded by this tranche. [`solver::solver_version`]'s
-`--version` probe is a separate one-second, 4-KiB bounded phase. It is
-skipped after non-proof discharge outcomes; a proof or certificate requiring
-a tool version remains inconclusive if the probe fails. A postcondition
-discharge makes one bounded query, or a domain query followed by that query
-when `requires` is present; version discovery adds at most one second after
-a proof query. Process scheduling and the existing bounded pipe-drain phase
-can add overhead outside those per-process limits.
+A definitive answer requires both streams to reach EOF within their
+bounds and decode as UTF-8. Stderr must be empty or contain only
+whitespace. On exit 0, stdout must contain exactly one of the following
+responses, apart from surrounding whitespace.
 
-`Verdict` distinguishes `Unsat`, `Sat`, `Unknown`, `Timeout`,
-`CapacityExceeded`, `Crash`, `Malformed`, and `NotProvisioned` as seven
-disjoint outcomes; nothing here ever collapses `Unknown`/`Timeout`/
-`Crash`/`Malformed`/`NotProvisioned` into either `Unsat` or a validated
-`Sat`.
+- `unsat` alone
+- `sat` followed by one complete model accepted by the parser below
+
+The sole exception permits exit 1 when the script ends exactly in
+`(check-sat)\n(get-model)\n`. Z3 cannot return a model for an unsatisfiable
+query. For a script with `(get-model)` on line 4, the entire expected
+stdout is
+
+```text
+unsat
+(error "line 4 column 10: model is not available")
+```
+
+The line number must match the final `(get-model)` command's one-based
+line in the submitted script. The column, message and both LF line endings
+must match exactly.
+Extra answers, encoding diagnostics, other errors, incomplete reads and
+all other unsuccessful exits yield no proof or counterexample.
+
+`Verdict` has eight outcomes. Only `Unsat` and `Sat` can supply evidence.
+`Unknown`, `Timeout`, `CapacityExceeded`, `Crash`, `Malformed` and
+`NotProvisioned` all leave discharge inconclusive. The runner treats
+output as untrusted. These checks cannot establish that the solver
+truthfully reported `unsat` for the submitted script. A `sat` model must
+also pass independent replay before it can establish a counterexample.
+
+Postcondition discharge checks the domain first when `requires` is
+present. After an `Unsat` postcondition answer, [`solver::solver_version`]
+runs a separate `--version` probe with a ten-second timeout and a 4 KiB
+output cap. A proof requiring a tool version remains inconclusive if the
+probe fails. Scheduling and bounded pipe draining can add time beyond the
+per-process deadlines. The runner imposes no memory or process-tree
+limits and does not kill helper processes forked by the solver.
 
 ## Model parsing and validation
 
-A `sat` verdict's model is untrusted external tool output. `model::
-parse_model` only recognizes `(define-fun <name> () <Int|Bool> <literal>)`
-entries with a nullary parameter list and a literal (or `(- <literal>)`)
-body; anything else — an uninterpreted function, a non-nullary entry, a
-compound value expression, trailing tokens, an unterminated list, a
-duplicate name — is a parse failure, reported as `Inconclusive`, never a
-best-effort partial read.
+The model parser accepts a single list of nullary
+`(define-fun <name> () <sort> <value>)` entries.
+Names start with an ASCII letter and continue with ASCII
+letters, digits or underscores. Quoted aliases are rejected before
+mapping names back to source parameters. A `Bool` value must be
+`true` or `false`. An `Int` value must be a decimal numeral or one
+`(- <numeral>)` expression within the signed 128-bit range. Excessive
+nesting, repeated names, trailing tokens and unsupported entries
+invalidate the whole model.
 
-A name the model omits (the issue's *"models may omit unconstrained
-values"*) defaults to `0`/`false` in `replay::model_value_to_runtime`: since
-the solver only omits a name when the falsified formula does not depend on
-it, any representable value is an equally valid witness.
+During counterexample replay, an omitted binding defaults to `0` or
+`false`. Replay must still reproduce the failure. A supplied binding
+with the wrong sort or outside the parameter's range invalidates the
+witness. Domain checks require every binding explicitly.
 
 `replay::replay_function` then re-evaluates `requires`, the body, and
 `ensures` directly against `crate::ast`, using its own independent
@@ -368,8 +382,12 @@ one refutes with a validated counterexample; the exact `i64::MAX` extremum
 refutes via a validated trap; a contradictory precondition is reported as
 such; every admitted numeric type (including `bool`) proves a trivial
 identity postcondition; and a branch-sensitive `if` postcondition proves.
-This is local, developer-machine evidence, not a hosted or CI-provisioned
-run — see the top-level report for exact counts.
+The [consistency tests](../src/assurance_manifest/smt_discharge/tests/consistency.rs)
+also exercised a satisfiable precondition locally with Z3 4.12.5.
+[Controlled replies](../src/assurance_manifest/smt_discharge/solver/reply_tests.rs)
+and [caller checks](../src/assurance_manifest/smt_discharge/tests/settlement.rs)
+exercise process failures, mixed output and invalid witnesses. These
+checks provide local evidence only.
 
 ## Explicit installed Project checking
 

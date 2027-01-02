@@ -92,9 +92,20 @@ impl<'a> Handler<'a> {
 
     /// Compute one candidate state. The caller commits it or discards it.
     pub(super) fn apply(&self, state: i64, message: i64, max_steps: usize) -> Result<i64, Failure> {
+        self.apply_on(None, state, message, max_steps)
+    }
+
+    pub(super) fn apply_on(
+        &self,
+        evaluator: Option<&crate::interpreter::retained_call::MailboxEvaluator>,
+        state: i64,
+        message: i64,
+        max_steps: usize,
+    ) -> Result<i64, Failure> {
         let arguments = [RetainedValue::I64(state), RetainedValue::I64(message)];
-        let evaluation = catch_unwind(AssertUnwindSafe(|| {
-            evaluate_retained_call(self.program, &self.prepared, &arguments, max_steps)
+        let evaluation = catch_unwind(AssertUnwindSafe(|| match evaluator {
+            Some(thread) => thread.evaluate(self.program, &self.prepared, &arguments, max_steps),
+            None => evaluate_retained_call(self.program, &self.prepared, &arguments, max_steps),
         }))
         .map_err(|_| Failure::Panicked)?
         .map_err(|errors| refusal(&errors))?;

@@ -13,6 +13,9 @@
 //! ```
 
 mod handler;
+mod timed;
+
+pub use timed::{Client, Pending};
 
 use crate::conformance::NormalizedStatus;
 use crate::diagnostic::Diagnostic;
@@ -47,6 +50,7 @@ pub struct Config {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Error {
     InvalidConfig,
+    WorkerStart,
     ReplayMismatch,
 }
 
@@ -127,24 +131,29 @@ impl Sender<'_> {
     /// Serializes competing sends, but never waits for a slot to open.
     pub fn try_send(&self, message: i64) -> Result<u32, Reject> {
         let mut inbox = self.inbox.lock().expect("mailbox sender panicked");
-        if inbox.closed {
+        inbox.submit(self.id, message, self.capacity)
+    }
+}
+
+impl Inbox {
+    fn submit(&mut self, sender: u8, message: i64, capacity: usize) -> Result<u32, Reject> {
+        if self.closed {
             return Err(Reject::Closed);
         }
-        if inbox.next == SEND_LIMIT {
+        if self.next == SEND_LIMIT {
             return Err(Reject::Limit);
         }
-        if inbox.pending.len() == self.capacity {
+        if self.pending.len() == capacity {
             return Err(Reject::Full);
         }
-        let ticket = inbox.next;
-        inbox.next += 1;
-        let sender = self.id;
-        inbox.pending.push_back(Envelope {
+        let ticket = self.next;
+        self.next += 1;
+        self.pending.push_back(Envelope {
             ticket,
             sender,
             message,
         });
-        inbox.actions.push(Action::Send { sender, message });
+        self.actions.push(Action::Send { sender, message });
         Ok(ticket)
     }
 }
@@ -215,10 +224,14 @@ impl Worker<'_> {
 
     fn dispatch(&mut self) {
         let item = self.inbox().pending.pop_front().expect("nonempty mailbox");
-        match self
+        let candidate = self
             .handler
-            .apply(self.state, item.message, self.config.max_steps)
-        {
+            .apply(self.state, item.message, self.config.max_steps);
+        self.settle(item, candidate);
+    }
+
+    fn settle(&mut self, item: Envelope, candidate: Result<i64, Failure>) {
+        match candidate {
             Ok(candidate) => {
                 self.state = candidate;
                 self.reply(item, Outcome::Committed(candidate));

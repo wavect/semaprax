@@ -71,6 +71,62 @@ The configuration and report types derive `Debug`, `Eq`, `PartialEq`, and
 `run` rejects a `Config` outside these ranges with an `Error` before `body`
 is called.
 
+## Timed replies on a reusable worker
+
+Use `serve` when the caller needs replies before it submits the next
+request. The existing `run` API gives the caller manual control over steps.
+Both routes use the same prepared pure handler and produce a replayable
+`Report`.
+
+```rust
+use semaprax::structured_tasks::mailbox::{Config, Error, Report, Service};
+use std::time::Duration;
+
+fn conversation(service: &Service<'_>, config: Config) -> Result<Report, Error> {
+    service.serve(config, |client| {
+        let request = client.try_send(7, 3).expect("first slot");
+        let reply = request.wait_timeout(Duration::from_millis(100));
+        if reply.is_none() {
+            // Poll the same ticket again. Sending another message would
+            // request a second state transition.
+            let _ = request.wait_timeout(Duration::from_secs(1));
+        }
+        client.close();
+    })
+}
+```
+
+- `serve` validates the configuration and starts one scoped evaluation
+  thread with the interpreter's normal stack reservation. If startup
+  fails, it returns `Error::WorkerStart` without invoking the client.
+  The calling thread runs the callback. Scoped client threads can share
+  its borrowed endpoint. There is no thread per message on this route.
+- `try_send(sender, message)` returns a borrowed `Pending` with a
+  `ticket()`. `try_send_batch(sender, messages)` accepts consecutive
+  tickets for the entire slice or rejects it untouched. The active message
+  still occupies a slot. The existing capacity and 1,024-send limits apply.
+- `wait_timeout(duration)` returns a copy of the ticket's reply when
+  available. Zero polls immediately. Each wake checks the remaining
+  monotonic budget. A timeout returns `None` and leaves the message
+  and its eventual reply intact. Waiting neither cancels nor retries work.
+  The budget limits waiting for notification. Scheduling and mutex
+  acquisition can delay the caller beyond that interval.
+- The worker releases the queue lock during evaluation. Each invocation
+  rechecks the prepared identity, signature, argument types and step
+  limit. Sends accepted while a handler runs precede its `Step` in the
+  receipt. That step commits or rolls back the candidate and settles
+  exactly the ticket at the head. All waiters share one condition variable.
+- `close` drains the queue. `cancel` refuses further sends immediately.
+  A running call settles first. Stop on failure settles the suffix as
+  `Stopped`, otherwise cancellation settles it as `Cancelled`. The
+  callback's normal return closes the endpoint. Unwinding cancels queued
+  work and joins the evaluator before the panic propagates.
+- Replay checks the accepted ticket order and settlements through the
+  existing manual route. It does not reproduce wakeups, timing or polling.
+
+The [host tests](../tests/project/mailbox.rs) exercise the interpreter.
+This API adds no source-language primitive, native worker ABI or Web worker.
+
 ## Ownership and scope
 
 - The worker exists only inside `body`. `Worker` borrows the prepared handler
@@ -152,7 +208,7 @@ compares the revision, handler, config, actions, replies, final state, and
 generation with the report. Any difference, including a report altered so
 that it no longer matches execution or a report from another revision, is an
 `Error`. Replay uses the recorded ticket order without recreating the sender
-threads. The interpreter still runs each call on its usual evaluation thread.
+threads. Manual replay uses the ordinary retained-call evaluation thread for each call.
 
 Replay shows that a report is consistent with this handler on this revision.
 It does not authenticate the report: a fabricated but self-consistent report

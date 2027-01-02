@@ -432,3 +432,217 @@ fn replay_refuses_an_altered_report_or_another_revision() {
     assert!(service(&successor).replay(&report).is_err());
     original.replay(&report).unwrap();
 }
+
+// Issue #4192 exercises the live Rust host loop with the same checked handler.
+mod timed {
+    use super::*;
+    use std::time::Duration;
+
+    const WAIT: Duration = Duration::from_secs(10);
+
+    #[test]
+    fn poll_then_wait_and_submit_again_in_each_fresh_scope() {
+        let revision = load(MANIFEST, APP).unwrap();
+        let service = service(&revision);
+        let config = Config {
+            capacity: 1,
+            ..CONFIG
+        };
+        for digit in [3, 5, 9] {
+            let first = reply(0, 0, Outcome::Committed(digit));
+            let second = reply(1, 0, Outcome::Committed(digit * 10 + 2));
+            let report = service
+                .serve(config, |client| {
+                    let request = client.try_send(7, digit).unwrap();
+                    assert_eq!(request.ticket(), 0);
+                    // The loop can finish before either poll, even for zero timeout.
+                    for timeout in [Duration::ZERO, Duration::from_nanos(1)] {
+                        if let Some(ready) = request.wait_timeout(timeout) {
+                            assert_eq!(ready, first);
+                        }
+                    }
+                    assert_eq!(request.wait_timeout(WAIT).as_ref(), Some(&first));
+                    let next = client.try_send(7, 2).unwrap();
+                    assert_eq!(next.ticket(), 1);
+                    client.close();
+                    assert_eq!(client.try_send(7, 4).err(), Some(Reject::Closed));
+                    assert_eq!(next.wait_timeout(WAIT).as_ref(), Some(&second));
+                    assert_eq!(request.wait_timeout(Duration::ZERO).as_ref(), Some(&first));
+                })
+                .unwrap();
+            assert_eq!(report.replies, [first, second]);
+            service.replay(&report).unwrap();
+        }
+    }
+
+    #[test]
+    fn concurrent_clients_receive_their_own_fifo_results() {
+        let revision = load(MANIFEST, APP).unwrap();
+        let service = service(&revision);
+        let mut received = Vec::new();
+        let report = service
+            .serve(CONFIG, |client| {
+                std::thread::scope(|scope| {
+                    let handles: Vec<_> = (1..=8u8)
+                        .map(|sender| {
+                            scope.spawn(move || {
+                                let pending = client.try_send(sender, i64::from(sender)).unwrap();
+                                let ready = pending.wait_timeout(WAIT).unwrap();
+                                assert_eq!(
+                                    (ready.ticket, ready.sender),
+                                    (pending.ticket(), sender)
+                                );
+                                ready
+                            })
+                        })
+                        .collect();
+                    for handle in handles {
+                        received.push(handle.join().unwrap());
+                    }
+                });
+            })
+            .unwrap();
+        assert_eq!(report.replies.len(), 8);
+        for ready in received {
+            assert_eq!(report.replies[ready.ticket as usize], ready);
+        }
+        let mut state = 0;
+        for (ticket, ready) in report.replies.iter().enumerate() {
+            assert_eq!(ready.ticket as usize, ticket);
+            state = state * 10 + i64::from(ready.sender);
+            assert_eq!(ready.outcome, Outcome::Committed(state));
+        }
+        assert_eq!(report.state, state);
+        service.replay(&report).unwrap();
+    }
+
+    #[test]
+    fn oversized_batch_is_refused_atomically_and_scope_exit_drains() {
+        let revision = load(MANIFEST, APP).unwrap();
+        let service = service(&revision);
+        let config = Config {
+            capacity: 2,
+            ..CONFIG
+        };
+        let report = service
+            .serve(config, |client| {
+                assert!(client.try_send_batch(7, &[]).unwrap().is_empty());
+                assert_eq!(
+                    client.try_send_batch(7, &[9, 8, 7]).err(),
+                    Some(Reject::Full)
+                );
+                let batch = client.try_send_batch(7, &[4, 2]).unwrap();
+                assert_eq!(batch.len(), 2);
+                assert_eq!((batch[0].ticket(), batch[1].ticket()), (0, 1));
+            })
+            .unwrap();
+        assert_eq!(
+            report.replies,
+            [
+                reply(0, 0, Outcome::Committed(4)),
+                reply(1, 0, Outcome::Committed(42)),
+            ]
+        );
+        service.replay(&report).unwrap();
+    }
+
+    #[test]
+    fn cancellation_settles_a_fifo_suffix_and_closes_admission() {
+        let revision = load(MANIFEST, APP).unwrap();
+        let service = service(&revision);
+        let mut received = Vec::new();
+        let report = service
+            .serve(CONFIG, |client| {
+                let batch = client.try_send_batch(7, &[1; 8]).unwrap();
+                client.cancel();
+                assert_eq!(client.try_send(7, 2).err(), Some(Reject::Closed));
+                assert_eq!(client.try_send_batch(7, &[]).err(), Some(Reject::Closed));
+                for pending in batch {
+                    received.push(pending.wait_timeout(WAIT).unwrap());
+                }
+            })
+            .unwrap();
+        assert_eq!(received.len(), 8);
+        assert_eq!(report.replies, received);
+        // Any prefix may already have run by the time cancellation wins the lock.
+        let mut state = 0;
+        let mut cancelled = false;
+        for (ticket, ready) in received.iter().enumerate() {
+            cancelled |= ready.outcome == Outcome::Cancelled;
+            let expected = if cancelled {
+                Outcome::Cancelled
+            } else {
+                state = state * 10 + 1;
+                Outcome::Committed(state)
+            };
+            assert_eq!(*ready, reply(u32::try_from(ticket).unwrap(), 0, expected));
+        }
+        assert_eq!(report.state, state);
+        service.replay(&report).unwrap();
+    }
+
+    #[test]
+    fn restart_rolls_back_then_stop_settles_the_tail_and_replay_detects_tampering() {
+        let revision = load(MANIFEST, APP).unwrap();
+        let service = service(&revision);
+        let config = Config {
+            policy: Policy::Restart { limit: 1 },
+            ..CONFIG
+        };
+        let expected = [
+            reply(0, 0, Outcome::Committed(1)),
+            reply(1, 0, arithmetic(StatusCase::DivisionByZero)),
+            reply(2, 1, Outcome::Committed(12)),
+            reply(3, 1, contract(ContractPhase::Requires)),
+            reply(4, 1, Outcome::Stopped),
+        ];
+        let mut report = service
+            .serve(config, |client| {
+                let batch = client
+                    .try_send_batch(7, &[1, DIVIDES_BY_ZERO, 2, BREAKS_REQUIRES, 3])
+                    .unwrap();
+                assert_eq!(batch.len(), expected.len());
+                for (pending, ready) in batch.iter().zip(&expected).rev() {
+                    assert_eq!(pending.wait_timeout(WAIT).as_ref(), Some(ready));
+                }
+                assert_eq!(client.try_send(7, 4).err(), Some(Reject::Closed));
+            })
+            .unwrap();
+        assert_eq!(report.replies, expected);
+        assert_eq!((report.state, report.generation), (12, 1));
+        service.replay(&report).unwrap();
+        report.replies[2].generation = 0;
+        assert!(service.replay(&report).is_err());
+    }
+
+    #[test]
+    fn client_unwind_propagates_and_service_can_run_again() {
+        let revision = load(MANIFEST, APP).unwrap();
+        let service = service(&revision);
+        let invalid = Config {
+            capacity: 0,
+            ..CONFIG
+        };
+        assert!(service
+            .serve(invalid, |_| panic!("invalid scope entered"))
+            .is_err());
+        let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            service.serve(CONFIG, |client| {
+                client.try_send_batch(7, &[3, 4]).unwrap();
+                panic!("client unwind");
+            })
+        }))
+        .unwrap_err();
+        assert_eq!(panic.downcast_ref::<&str>(), Some(&"client unwind"));
+        let report = service
+            .serve(CONFIG, |client| {
+                let pending = client.try_send(7, 5).unwrap();
+                assert_eq!(
+                    pending.wait_timeout(WAIT),
+                    Some(reply(0, 0, Outcome::Committed(5)))
+                );
+            })
+            .unwrap();
+        service.replay(&report).unwrap();
+    }
+}

@@ -1308,6 +1308,16 @@ impl WorkspaceGraphBuild {
         profile: crate::project::ProjectProfile,
         dependency_anchors: bool,
     ) -> Result<hir::ResolvedProgram, Vec<Diagnostic>> {
+        self.linked_project_root(entry_module, profile, dependency_anchors, None)
+    }
+
+    fn linked_project_root(
+        &self,
+        entry_module: &str,
+        profile: crate::project::ProjectProfile,
+        dependency_anchors: bool,
+        checked_main: Option<&hir::DeclarationId>,
+    ) -> Result<hir::ResolvedProgram, Vec<Diagnostic>> {
         #[cfg(test)]
         let _allocation_phase = crate::test_allocation_observer::function_phase_guard(
             "workspace_graph::linked_project_program",
@@ -1460,6 +1470,18 @@ impl WorkspaceGraphBuild {
                     && function.name == "main"
                     && !dependency_anchor
                 {
+                    // A test can import a helper from the application. Omit
+                    // only the exact main already checked as the project root.
+                    // An explicit import of that main remains a refusal.
+                    if checked_main == Some(&function.id)
+                        && !self.edges.iter().any(|edge| {
+                            edge.kind == "function_import"
+                                && edge.target == function.id.as_str()
+                                && reachable_paths.contains(&edge.caller_path)
+                        })
+                    {
+                        continue;
+                    }
                     return Err(vec![project_function_error(
                         module,
                         format!(
@@ -2053,12 +2075,21 @@ impl WorkspaceGraphBuild {
             Some(&entry_program),
         )?;
         self.attach_agents_to_checked(&mut web_program)?;
-        let test_program = retained_validation::stream_test_program(
-            &self,
-            web_roots.profile,
-            test_module,
-            web_roots.dependency_anchors,
-        )?;
+        let test_program = if web_roots.profile == crate::project::ProjectProfile::ScalarV1 {
+            self.linked_project_root(
+                test_module,
+                web_roots.profile,
+                web_roots.dependency_anchors,
+                Some(&entry_program.entrypoint),
+            )?
+        } else {
+            retained_validation::stream_test_program(
+                &self,
+                web_roots.profile,
+                test_module,
+                web_roots.dependency_anchors,
+            )?
+        };
         let projection = self.into_project_projection(
             workspace_revision,
             source_facts,

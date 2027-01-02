@@ -768,11 +768,11 @@ class OverlayV24Tests(unittest.TestCase):
                 subject = self.page
                 if schema == self.codec['V25_SCHEMA']:
                     subject = subject | {'alias': self.digests[0].hex()}
-                if schema in (self.codec['V26_SCHEMA'], self.codec['V27_SCHEMA'], self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA'], self.codec['V31_SCHEMA'], self.codec['V32_SCHEMA'], self.codec['V33_SCHEMA'], self.codec['V34_SCHEMA'], self.codec['V35_SCHEMA'], self.codec['V36_SCHEMA']):
+                if schema in (self.codec['V26_SCHEMA'], self.codec['V27_SCHEMA'], self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA'], self.codec['V31_SCHEMA'], self.codec['V32_SCHEMA'], self.codec['V33_SCHEMA'], self.codec['V34_SCHEMA'], self.codec['V35_SCHEMA'], self.codec['V36_SCHEMA'], self.codec['V37_SCHEMA']):
                     subject = subject | {'filename': base64.urlsafe_b64encode(self.digests[0]).decode()[:-1] + '.txt'}
-                if schema in (self.codec['V27_SCHEMA'], self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA'], self.codec['V31_SCHEMA'], self.codec['V32_SCHEMA'], self.codec['V33_SCHEMA'], self.codec['V34_SCHEMA'], self.codec['V35_SCHEMA'], self.codec['V36_SCHEMA']):
+                if schema in (self.codec['V27_SCHEMA'], self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA'], self.codec['V31_SCHEMA'], self.codec['V32_SCHEMA'], self.codec['V33_SCHEMA'], self.codec['V34_SCHEMA'], self.codec['V35_SCHEMA'], self.codec['V36_SCHEMA'], self.codec['V37_SCHEMA']):
                     subject['sources'] = ['src/owner.rs'] * 2
-                if schema in (self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA'], self.codec['V31_SCHEMA'], self.codec['V32_SCHEMA'], self.codec['V33_SCHEMA'], self.codec['V34_SCHEMA'], self.codec['V35_SCHEMA'], self.codec['V36_SCHEMA']):
+                if schema in (self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA'], self.codec['V31_SCHEMA'], self.codec['V32_SCHEMA'], self.codec['V33_SCHEMA'], self.codec['V34_SCHEMA'], self.codec['V35_SCHEMA'], self.codec['V36_SCHEMA'], self.codec['V37_SCHEMA']):
                     subject['numbers'] = [123]
                 wire = self.codec['encode_compressed_page'](subject, schema)
                 self.assertEqual(wire['schema'], schema)
@@ -949,6 +949,29 @@ class OverlayV24Tests(unittest.TestCase):
         ):
             with self.subTest(data=invalid), self.assertRaises(AssertionError):
                 unpack(invalid + (trailer if b"\0" in invalid else b""), 1024)
+
+    def test_dense_v37_retries_only_after_page_overflow(self):
+        self.check_dense_retries("V37_SCHEMA")
+
+    def test_v37_historical_labels_and_rust_table(self):
+        transform = self.codec["_v35_words"]
+        labels = self.codec["_V37_LABELS"]
+        self.assertEqual(len(set(labels)), len(labels))
+        root = Path(__file__).resolve().parents[1]
+        rust = (root / "src/source_reflows_merge/main_e177_overlay_compiled_successor_v19/quoted.rs").read_bytes()
+        table = rust.split(b'const LABELS: &str = "', 1)[1].split(b'";', 1)[0]
+        self.assertEqual(table.replace(b'\\\n', b'').split(), labels)
+        opts = dict(extended=True, labels=True)
+        frame, tail = b'"' * len(labels) + b'\v', b'"\0\x10\xff'
+        source = frame + b'"'.join(labels) + tail
+        packed = transform(source, len(source), **opts)
+        self.assertEqual(len(packed), len(frame) + 3 * len(labels) + len(tail) - 1)
+        self.assertEqual(transform(packed, len(source), restore=True, **opts), source)
+        with self.assertRaises(AssertionError):
+            transform(packed, len(source)-1, restore=True, **opts)
+        for bad in (b'\x10', b'\x10"', b'\x11\xff', b'\x11?'):
+            with self.assertRaises(AssertionError):
+                transform(b'"\v'+bad+tail, 1024, restore=True, **opts)
 
     def test_dense_v36_retries_only_after_page_overflow(self):
         self.check_dense_retries("V36_SCHEMA")

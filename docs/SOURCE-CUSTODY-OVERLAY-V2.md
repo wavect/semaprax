@@ -592,3 +592,22 @@ any reconstruction beyond the declared logical length. Restore the V34
 order after expanding the words. The 262,144-byte wire limit, 524,288-byte
 logical limit and authentication of the complete V20 bytes still apply.
 Earlier schemas retain their own decoding rules.
+
+## V36 and V37 compressed transport
+
+The V36 reader also recognizes prefix bytes 12 through 15 in the grouped
+string column. For a prefix and a following digit in 64 through 255, the
+index in the fixed V36 word table is `(prefix - 12) * 192 + digit - 64`.
+
+V37 keeps these codes and reserves prefixes 16 and 17 for historical labels.
+The writer substitutes a complete matching string before V36 word packing.
+The index is `(prefix - 16) * 192 + digit - 64` in the fixed 360-entry
+[ordered label table](evidence/finite-source-overlay-v2-20261018/overlay_page_codecs.py).
+The [Rust reader](../src/source_reflows_merge/main_e177_overlay_compiled_successor_v19/quoted.rs)
+uses the same order. No dictionary is derived from the checkout at runtime.
+
+Reject missing digits, digits below 64, indices outside the chosen table
+and output beyond the declared logical length. Expand just the counted
+strings. The binary columns and digest trailer stay opaque. Both versions
+retain the V35 size limits and authenticate the complete reconstructed
+V20 bytes. Dictionary entries confer no source identity or authority.

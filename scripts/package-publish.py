@@ -24,6 +24,7 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parent / "package_proposals"))
 from asset_source import render_assets  # noqa: E402
 from assets import read_assets  # noqa: E402
+from entry_proof import entry_receipt, validate_entry_proof  # noqa: E402
 from publication_checks import run_checks, validate_checks  # noqa: E402
 from publication_proof import proof_receipt, validate_proof  # noqa: E402
 from snapshot import snapshot as snapshot_tree  # noqa: E402
@@ -214,8 +215,12 @@ class Store:
             return None
         value = self.record(path, RELEASE)
         # A proof supplements the generated checks in the same record.
-        if set(value) - {"checks", "proof"} != {"schema", "package", "version", "namespace", "source", "subject", "compiler"}:
+        if set(value) - {"checks", "proof", "entry_proof"} != {"schema", "package", "version", "namespace", "source", "subject", "compiler"}:
             raise Refused("invalid release record")
+        if "entry_proof" in value:
+            if "checks" in value or "proof" in value:
+                raise Refused("incompatible release evidence")
+            validate_entry_proof(value["entry_proof"], Refused)
         if "checks" in value:
             validate_checks(value["checks"], Refused)
         if "proof" in value:
@@ -598,7 +603,8 @@ def check_project_tests(report):
 def checked_project(store, compiler, work, package, version):
     """Verify the lock, run the tests and build a subject from work/project."""
     run_compiler(compiler, work, "lock", "project", "--verify")
-    check_project_tests(json.loads(run_compiler(compiler, work, "test", "project", "--json")))
+    tests = run_compiler(compiler, work, "test", "project", "--json")
+    check_project_tests(json.loads(tests))
     subject = run_compiler(compiler, work, "package", "subject", "--project", "project")
     if len(subject) > MAX_SUBJECT:
         raise Refused("package subject is too large")
@@ -627,7 +633,7 @@ def checked_project(store, compiler, work, package, version):
         (entry["package"], entry["version"], entry["digest"]) for entry in entries
     }:
         raise Refused("compiler catalog holds different package bytes")
-    return subject, payload
+    return subject, payload, tests
 
 
 def project_receipt(release, status, approve):
@@ -655,10 +661,27 @@ def publish_project(args):
         source = snapshot_tree(project, work / "project")
         with store.locked():
             existing = store.settled(name, source)
+        solver = args.require_entry_proof
         if existing:
-            return project_receipt(existing, "already-published", args.approve)
+            if not solver:
+                return project_receipt(existing, "already-published", args.approve)
+            if "entry_proof" not in existing:
+                raise Refused("published without required entry proof. Publish a new version")
         compiler_digest = compiler_hash(args.compiler)
-        subject, payload = checked_project(store, args.compiler, work, package, version)
+        subject, payload, tests = checked_project(store, args.compiler, work, package, version)
+        if solver:
+            if payload["schema"] != PROJECT_SUBJECT:
+                raise Refused("entry proof requires a direct locked library")
+            if snapshot_tree(work / "project") != source:
+                raise Refused("checked project changed")
+            python_digest = compiler_hash(solver)
+            raw = run_compiler(
+                args.compiler, work, "verify", "--contracts", "project/semaprax.toml",
+                "--solver", solver, "--scratch", work, "--exercise", "--strict-coverage", "--full",
+            )
+            proof = entry_receipt(
+                raw, tests, work / "project", payload, compiler_digest, python_digest, Refused
+            )
         if snapshot_tree(work / "project") != source:
             raise Refused("checked project changed")
     if compiler_hash(args.compiler) != compiler_digest:
@@ -672,15 +695,24 @@ def publish_project(args):
         "subject": digest(subject),
         "compiler": compiler_digest,
     }
+    if solver:
+        release["entry_proof"] = proof
     receipt = project_receipt(release, "published", args.approve)
     with store.locked():
         # The project, its inputs or the coordinate can have changed meanwhile.
         existing = store.settled(name, source)
-        if existing:
-            return project_receipt(existing, "already-published", args.approve)
         if snapshot_tree(project) != source:
             raise Refused("project changed during verification")
         store.pinned(subject)
+        if solver:
+            if compiler_hash(args.compiler) != compiler_digest or compiler_hash(solver) != python_digest:
+                raise Refused("compiler or solver changed during entry verification")
+            if existing and "entry_proof" not in existing:
+                raise Refused("published without required entry proof. Publish a new version")
+            if existing and existing != release:
+                raise Refused("existing release differs from fresh entry proof")
+        if existing:
+            return project_receipt(existing, "already-published", args.approve)
         if args.approve is None:
             return {
                 **receipt,
@@ -792,10 +824,15 @@ def main():
     command(
         "publish-assets", publish, "compiler", "token-file", "package", "version", "project"
     ).set_defaults(quality_target=None, require_properties=False, require_proof=None)
-    command(
+    project = command(
         "publish-project", publish_project,
         "compiler", "token-file", "package", "version", "project",
-    ).add_argument(
+    )
+    project.add_argument(
+        "--require-entry-proof", type=compiler_path, metavar="PYTHON",
+        help="prove and exercise the linked scalar entry with a trusted solver Python",
+    )
+    project.add_argument(
         "--approve",
         metavar="sha256:DIGEST",
         help="publish only if this matches the review printed without it",

@@ -1505,7 +1505,8 @@ V33_SCHEMA = 'semaprax.finite-source-overlay-page.v33'
 V34_SCHEMA = 'semaprax.finite-source-overlay-page.v34'
 V35_SCHEMA = 'semaprax.finite-source-overlay-page.v35'
 V36_SCHEMA = 'semaprax.finite-source-overlay-page.v36'
-COMPRESSED_SCHEMAS = (V21_SCHEMA,V22_SCHEMA,V23_SCHEMA,V24_SCHEMA,V25_SCHEMA,V26_SCHEMA,V27_SCHEMA,V28_SCHEMA,V29_SCHEMA,V30_SCHEMA,V31_SCHEMA,V32_SCHEMA,V33_SCHEMA,V34_SCHEMA,V35_SCHEMA,V36_SCHEMA)
+V37_SCHEMA = 'semaprax.finite-source-overlay-page.v37'
+COMPRESSED_SCHEMAS = (V21_SCHEMA,V22_SCHEMA,V23_SCHEMA,V24_SCHEMA,V25_SCHEMA,V26_SCHEMA,V27_SCHEMA,V28_SCHEMA,V29_SCHEMA,V30_SCHEMA,V31_SCHEMA,V32_SCHEMA,V33_SCHEMA,V34_SCHEMA,V35_SCHEMA,V36_SCHEMA,V37_SCHEMA)
 V21_OUTPUT_CAP = 524288
 
 # Encode thirteen bytes in sixteen JSON-safe ASCII digits. Each shorter group
@@ -1996,7 +1997,147 @@ writer
 def try_encode_v36(page, compress=None):
  return _encode_references(page, compress, V36_SCHEMA)
 
-def _v35_words(packed, length, *, restore=False, extended=False):
+# A fixed V37 dictionary. Only use it for an entire grouped string;
+# all other strings retain their V36 representation.
+_V37_LABELS = b"""
+whole-compile35f-current-source native2858 whole-original-after-be3f28e10fc8
+whole-pre-residual-layout-874a15bdd5 shared-call-inventory witness-original
+declaration-abi-audit hirpath2858 shared-agent-identity-callback index-borrowed-identity
+option-3819-3837 match-3837-3838 whole-original-after-85ae66ee35b3
+whole-original-after-a357e24edfcb shared-retained-comparison request-schema-ownership
+checked-codec-candidate-sources codec-plan-verified-ast
+codec-generation-wasm-operation-ids shared-workspace-json-wasm-imports-and-cli-stdin
+isolated-project-unit-fixtures nativeentry2858 program-lock-3872 locked-proof-3857
+list-laws-3897 whole-12ad-current whole-dd121-current whole-ca5-repair-stage1
+whole-d6f-current whole-pre-current344-f622a15bdd5 restore-warm-identity-owner
+restore-complete-identity-and-frontier-owners bind-history-through-shared-harness-module
+codec-test-source-history standalone-agent-identity-backing
+whole-unpublished-reader-before-fast-raw-path whole-pre-projection344-reader-18fa6b5cc8
+whole-pre-projection-entry-5f618547eb before-48ad8cb1a3 before-ac7916d607
+workspace-inverses projection-complete-epochs-1105 projected-call-owner-facade
+opt935-arm-context-custody main44-plan-frontier main44-plan-frontier-format
+whole-pre-eb2-f5b1a15bdd5 whole-pre-main8a-strict-e877a6b5cc8 incoming3038
+opt935-diagnostic-chain whole-before-opt785-f6-final whole-52b26-current
+before-17dc620754 whole-before-ordinary-ingress-refresh whole-910-merge
+completed-fork-and-live-ingress completed-fork-and-live-ingress-final
+workspace-custody-da982d811 whole-pre-raw-74aba15bdd5 6184-before-raw-checkpoints
+whole-before-drift-admission-1029 whole-before-custody-successors-1029
+collected-ci-failures-1105 collected-ci-failures-1105-final loan-boundary-and-calls-1105
+opt931-original-custody-gates opt931-closed-raw-and-label-routes premerge-f3578ff6d
+projection2858 whole-original-after-1ee6c27c7e20 whole-original-after-f6687bf16ba0
+whole-original-after-c93ac4c883fe whole-original-after-61c807e1dc05 recovery2858
+borrowed-package-link shared-bounded-json-writer borrowed-edge-owner
+exact-frontier-stages whole-merged-projection-predecessor-20261026
+whole-before-alias-valid-subjects-2d2-cd403c owned-4110 pre-typefix
+exact-private-constructor-stage opt903-later-validation-forecast
+dependency-bumps-20261216 verify-3856 property-instances-3863 exercise-3902
+locked-replay-3910 contract-faults-3906 instance-faults-3912 quality-4107 fixtures-4021
+stream-record-admission application-json-wasm-host
+integration-diagnostic-and-digest-reuse ci-repair-fronts-20261216 library-4007
+flat-visit-qualification quality-route-signing shared-name-walk-and-render-scan
+native-metered-output source-contracts-and-project-fixtures browser-calculator-fixture
+whole-pre-route-census-6847a15bdd5 factored-release-oracles
+declaration-tag-complete-inputs prefix-legacy-import receiving-import-cap
+whole-before-focused133-test-repair-current final-account-controls
+whole-5075-before-compile-repair whole-before-focused205-latch-fix
+selected-path-ordinary-controls exact-borrowed-prefix-profile linear-ast-children
+whole-b5a7f2ba01b2-source whole-original-after-36323cd8461c
+whole-original-after-076c0150da23 loan-scopes opt892-compact-lookup-equation
+runtime-fixture-receivers literal-format-counted-scan format-walk borrowed-format-text
+opt892-executable-qualification opt892-neutral-sequence whole-reader-census-stage
+constructor-census-785 candidate-source-type-785 checkpoint-record-identity-backing
+shared-checkpoint-wire-identities typed-carrier-identities selected-root-identity
+vec-source-selector invariant-identity-reuse
+workspace-fixtures-candidate-field-requests-and-frame-growth
+whole-pre-shared-reader-format-current whole-main28-actual-git-current
+opt951-fallback-ownership opt935-source-audit-lints opt935-audit-recomposition
+opt935-historical-json-loader strings3038 opt898-scratch-audit opt898-dense-abi
+opt898-directory-invoice projection344-stage
+whole-before-explicit-directory-imports-current opt898-census-by-mode
+opt903-empty-generic-template-table opt903-format-template-census
+mode-six-identity-backing projected-call-owners whole-prelude-receiving-inputs
+prelude-input-before-normalization opt916-certificate-controls
+mode6-historical-equations history-paired event-macros whole-required-incoming-stage
+history-stages schema-source schema-tail whole-pre-v6-fixture-current pre-typed-slot
+cold-formatter-matched-report-control complete-countdown-invoices
+paired-tail-independent-segment-census whole-pre-expression-facts-54e85de6c0
+whole-pre-main671-reader-ffa6b5cc8 694-before-compiled-remaining
+0ec-before-metadata-views whole-before-cursor-registration-8524
+whole-before-e177-scope-windows whole-before-physical-clone-d70e
+whole-before-matching-a281 whole-before-ci-inputs-20261021
+whole-before-ci-registration-inverses-20261103 whole-before-sv1 ci1105receiver
+whole-910-late-lookup-and-unwind whole-910-bounded-base85-and-lookup
+opt935-cross-harness-audits windows-fixed-codec-source cursor-main-final
+cursor-main-cap-final cursor-shared-namespace borrowed-context-source-audit
+before-selector-generation-rebind opt935-live-ancestor-census
+declaration-warm-invoice-inverse declaration-copy-record-get
+declaration-copy-record-fixture wasm-collection-keys-ef0e81d11 operations-replay-dec18
+fields2858 sort-wire-37f5433f7 selector-presence selector-live-input
+whole-next54-current whole-controller-current-before-shared-allocator
+workspace-fixtures-95f1df77b semantic-fixtures-cd20ba571 shared-report-diagnostics
+law-test-harness integration14 whole-pre-observer-1e-controller-current
+whole-browser-owner-before-acquisition whole-accepted-current-source-before-main671
+whole-boxed-receiving-classifier-current opt955-lexical-cursor-renewal
+same-ledger-vector-funding opt935-overlay-predecessors cleanup2858
+whole-boxed-source-4fba-current 3d81-before-boxed-source-custody validation3038
+whole-v11-f149-current valid2858b replay-memo-and-receiver-source
+path-join-unwind-observer whole-before-explicit-import-acquisition
+opt759-complete-compact-checkpoints opt742-opt743-contract-owners-qualified
+opt935-boxed-and-cursor-inputs history-fixture-producers flat-fanout-oracle
+whole-before-lint-followup-current opt903-main-deferred-joint-census
+share-call-classifiers flat-admission-import-order whole-910-codec-parity
+reuse-function-name-walk-frames integration9 opt913-sort-match-guard
+opt935-frontier-readset opt903-release-audit opt935-last-use-receiver-audit
+canonical-retained-dispatch whole-main-a73-physical-source memo-storage-reacquisition
+projection-and-plan-history before-next1060-current opt745-query-custody
+opt937-prefix-stream-final-qualification map-reopen-borrowed byte-read-identities-63c8
+opt935-frontier-custody opt931-exact-v13-python-predecessor opt935-baseline-rustfmt
+whole-910-retained-joint-ingress whole-main-573-physical-source
+whole-main-f96-physical-source exact-earlier-directory-pins
+opt935-direct-enumeration-storage-fixture whole-immediate-before-fitting-current
+whole-main-e8-physical-source whole-next-big-batch-parent-current
+whole-boxed-path-catalog-current whole-before-prelude-inverse-d70e
+whole-before-bundle-regen ci1106-agent-bundle before-reviewed-pr-skill-20261108
+whole-910-agent-bundle opt935-agent-skill-bundle opt935-diagnostic-catalog-bundle
+opt722-agent-skill-current-diagnostic-pin release014fixtures release15-digests
+browser-web-ordinary-347f-format integration7 whole-main090-declared-cursor-epoch
+whole-before-cfgpath-current shared-agent-carrier
+whole-before-default-refusal-edb-physical-edb74d opt931-source-front-authentication
+opt935-oracle-rc-tests certified-plan-countdown opt935-legacy-ci-receivers
+compact-frontier-physical-input whole-cold-v2-harness-lint-scope ci-replay-checkpoints
+shared-ci-replay physical-faf7de3050 workspace-ci-receipts
+whole-before-first-logical-audit before-first-logical-audit stale-projection-pins
+neutral-branch-selection opt745-opt778-qualification opt796-split-cache-controls
+single-package-wire-owners opt935-invocation-audits opt738-byte-helper-index
+status-replay-reservation-850 metadata-and-platform-guards opt932-borrowed-row-receiving
+borrowed-canonical-loan-receiver-20261116 opt932-streaming-caller-qualification
+opt932-independent-terminal-walk ci-reader-repair merge-main-history-4203
+whole-910-unwind-control ordinary-var-root-forecast compact-digest-single-pass
+physical-2f5a463050 digest-trailer-transport filenames26 opt903-closed-roots-gate
+mode-six-preflight-scratch physical-064f545f23 before-main-borrowed1033-current
+opt940-merged-projection-final opt940-complete-cost-cursor opt935-audit-receipts
+opt935-diagnostic-owners mode6-constructor-entry provider-cost-history
+opt935-constructor-inverse report-ingress-root-rebind-20261115
+opt935-projection-shard-source-bindings report947-ci
+shared-wasm-import-counts-and-source-readers diagnostic-offset-dec18
+complete-value-owner-824-stage shared-vector-operands complete-retained847-owner
+complete-retained847-entry complete-owned-growth-cursor complete-independent-receiver
+physical-35e0b3d7eb physical-48ad8cb1a3 merged-current-qualification
+merged-current-named-qualification
+refresh-current-merged-projection-and-retain-whole-prior merged-projection-current
+shared-sort-census shared-descriptor-replay borrow-descriptor-rows borrow-string-slots
+vera-test-predecessor status-replay-inverse-850 filename_tests opt935-f247-live-replay
+constructor-903-history opt937-borrowed-prefix-stream project-exact-core-budget
+before-branch-frame-inverse-rebind whole-introduced-allocation-c22
+cfg-snapshot-and-cursor-fixtures whole-before-clippy-recovery prelude-contract
+ordered-workspace-prelude fmt-successor-fronts constructor-903-controls workspace2858
+prelude2858 registry3038 map-reopen-shape
+""".split()
+
+def try_encode_v37(page, compress=None):
+ return _encode_references(page, compress, V37_SCHEMA)
+
+def _v35_words(packed, length, *, restore=False, extended=False, labels=False):
  assert len(packed) <= length, 'v35 packed bound'
  frame, vt, tail = packed.partition(b'\v')
  count = frame.count(b'"')
@@ -2011,7 +2152,12 @@ def _v35_words(packed, length, *, restore=False, extended=False):
   values = bytearray()
   stream = iter(column)
   for token in stream:
-   if extended and 12 <= token <= 15:
+   if labels and token in (16,17):
+    digit = next(stream, -1)
+    index = (token-16)*192 + digit-64
+    assert digit >= 64 and index < len(_V37_LABELS), 'v37 invalid label'
+    word = _V37_LABELS[index]
+   elif extended and 12 <= token <= 15:
     digit = next(stream, -1)
     index = (token-12)*192 + digit-64
     assert digit >= 64 and index < len(_V36_WORDS), 'v36 invalid word'
@@ -2032,13 +2178,20 @@ def _v35_words(packed, length, *, restore=False, extended=False):
   def encode(match):
    word = match[0]
    return b'\xff'+word if word[0] >= 128 else table.get(word, word)
-  values = re.sub(rb'[a-z]+|[\x80-\xff]', encode, column)
+  def pack(data):
+   return re.sub(rb'[a-z]+|[\x80-\xff]', encode, data)
+  if labels:
+   assert not re.search(rb'[\x10\x11]',column), 'v37 reserved byte'
+   tokens = {word:bytes([16+i//192,64+i%192]) for i,word in enumerate(_V37_LABELS)}
+   values = b''.join((tokens.get(run) or pack(run))+b'"' for run in runs)
+  else:
+   values = pack(column)
   assert len(values) <= limit, 'v35 encoded bound'
  return frame+vt+values+rest
 
 def _encode_references(page, compress, schema):
  wire_schema = schema
- if schema in (V32_SCHEMA,V33_SCHEMA,V34_SCHEMA,V35_SCHEMA,V36_SCHEMA):
+ if schema in (V32_SCHEMA,V33_SCHEMA,V34_SCHEMA,V35_SCHEMA,V36_SCHEMA,V37_SCHEMA):
   schema = V31_SCHEMA
  import zlib
  assert page.get('schema') == V20_SCHEMA, 'v25 complete v20 page'
@@ -2078,16 +2231,16 @@ def _encode_references(page, compress, schema):
      return None
     if schema in (V29_SCHEMA,V30_SCHEMA,V31_SCHEMA):
      skeleton = _pack_v29_deltas(skeleton)
-     if wire_schema in (V33_SCHEMA,V34_SCHEMA,V35_SCHEMA,V36_SCHEMA):
+     if wire_schema in (V33_SCHEMA,V34_SCHEMA,V35_SCHEMA,V36_SCHEMA,V37_SCHEMA):
       skeleton = _pack_v33_columns(skeleton)
     if schema in (V30_SCHEMA,V31_SCHEMA):
      skeleton = _pack_v30_ordinals(skeleton)
      if schema == V31_SCHEMA:
       skeleton = _pack_v31_strings(skeleton)
-      if wire_schema in (V34_SCHEMA,V35_SCHEMA,V36_SCHEMA):
+      if wire_schema in (V34_SCHEMA,V35_SCHEMA,V36_SCHEMA,V37_SCHEMA):
        skeleton = _v34_strings(skeleton, len(raw))
-       if wire_schema in (V35_SCHEMA,V36_SCHEMA):
-        skeleton = _v35_words(skeleton, len(raw)-1-len(trailer), extended=wire_schema==V36_SCHEMA)
+       if wire_schema in (V35_SCHEMA,V36_SCHEMA,V37_SCHEMA):
+        skeleton = _v35_words(skeleton, len(raw)-1-len(trailer), extended=wire_schema in (V36_SCHEMA,V37_SCHEMA), labels=wire_schema==V37_SCHEMA)
  elif b'\2' not in skeleton:
   return None
  if compress is None:
@@ -2096,7 +2249,7 @@ def _encode_references(page, compress, schema):
                 + writer.compress(trailer) + writer.flush())
  else:
   compressed = compress(skeleton + b'\0' + trailer)
- encode = encode_base93 if wire_schema in (V32_SCHEMA,V33_SCHEMA,V34_SCHEMA,V35_SCHEMA,V36_SCHEMA) else encode_base92
+ encode = encode_base93 if wire_schema in (V32_SCHEMA,V33_SCHEMA,V34_SCHEMA,V35_SCHEMA,V36_SCHEMA,V37_SCHEMA) else encode_base92
  wire = dict(schema=wire_schema, length=len(raw), sha256=H(raw),
              payload=encode(compressed).decode('ascii'))
  if len(canonical(wire)) > PAGE_CAP:
@@ -2111,10 +2264,11 @@ def expand_compressed_page(page):
  length=page['length']
  assert type(length) is int and 0<length<=V21_OUTPUT_CAP, 'v21 output bound'
  encoded=page['payload']
- columns=page['schema'] in (V33_SCHEMA,V34_SCHEMA,V35_SCHEMA,V36_SCHEMA)
- extended=page['schema']==V36_SCHEMA
+ columns=page['schema'] in (V33_SCHEMA,V34_SCHEMA,V35_SCHEMA,V36_SCHEMA,V37_SCHEMA)
+ labels=page['schema']==V37_SCHEMA
+ extended=labels or page['schema']==V36_SCHEMA
  dictionary=extended or page['schema']==V35_SCHEMA
- grouped=page['schema'] in (V34_SCHEMA,V35_SCHEMA,V36_SCHEMA)
+ grouped=page['schema'] in (V34_SCHEMA,V35_SCHEMA,V36_SCHEMA,V37_SCHEMA)
  assert type(encoded) is str, 'v21 payload type'
  if page['schema']==V21_SCHEMA:
   compressed=base64.b64decode(encoded,validate=True)
@@ -2122,7 +2276,7 @@ def expand_compressed_page(page):
  elif page['schema']==V22_SCHEMA:
   compressed=base64.b85decode(encoded)
   assert base64.b85encode(compressed).decode()==encoded, 'v22 canonical base85'
- elif page['schema'] in (V32_SCHEMA,V33_SCHEMA,V34_SCHEMA,V35_SCHEMA,V36_SCHEMA):
+ elif page['schema'] in (V32_SCHEMA,V33_SCHEMA,V34_SCHEMA,V35_SCHEMA,V36_SCHEMA,V37_SCHEMA):
   compressed=decode_base93(encoded.encode('utf-8'))
   page=dict(page,schema=V31_SCHEMA)
  else:
@@ -2132,7 +2286,7 @@ def expand_compressed_page(page):
  assert stream.eof and not stream.unused_data and not stream.unconsumed_tail, 'v21 complete single stream'
  if page['schema']==V31_SCHEMA:
   if dictionary:
-   raw=_v35_words(raw,length,restore=True,extended=extended)
+   raw=_v35_words(raw,length,restore=True,extended=extended,labels=labels)
   if grouped:
    raw=_v34_strings(raw,length,restore=True)
   raw=_expand_v31_strings(raw,length)
@@ -2179,6 +2333,10 @@ def try_encode_v24(page):
 
 def encode_compressed_page(page,schema=V22_SCHEMA):
  import zlib
+ if schema==V37_SCHEMA:
+  result=try_encode_v37(page)
+  assert result is not None, 'v37 missing fields or exceeds the page bounds'
+  return result
  if schema==V36_SCHEMA:
   result=try_encode_v36(page)
   assert result is not None, 'v36 missing fields or exceeds the page bounds'

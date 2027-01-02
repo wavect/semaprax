@@ -1,3 +1,13 @@
+## Locked library proofs
+
+- Bind review and approval to a [fresh entry proof](docs/PACKAGE-PUBLISH-V1.md#require-a-linked-entry-proof)
+  and interpreter checks of the functions linked from direct dependencies (#4227).
+
+## Scalar project tests
+
+- Import an ordinary function from the application in a locked scalar
+  project's tests. Contract verification keeps the two entry points separate (#4228).
+
 ## Task captures
 
 - Pass a whole [flat generic byte record](docs/TASK-SCOPES-V1.md#moving-records-into-tasks)

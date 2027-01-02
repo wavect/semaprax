@@ -236,8 +236,8 @@ source and revoked versions are refused with or without the option.
 - `checks` is an unsigned statement in the local store. Anyone who can write
   the store can forge it. The catalog does not carry it, so a consumer who
   installs from a catalog does not see which policy was used.
-- Locked multi-package inputs and hosted signing remain open in
-  [#3825](https://github.com/wavect/semaprax/issues/3825).
+- The option does not accept locked multi-package inputs. Hosted signing
+  remains open in [#3825](https://github.com/wavect/semaprax/issues/3825).
 
 ### Require contract proofs
 
@@ -381,8 +381,9 @@ A refused retry leaves the existing release unchanged.
 - A proof covers the clauses as written. A weak postcondition can be proved
   while the code is wrong, and a narrow `requires` leaves other inputs
   unchecked.
-- `proof` is unsigned and absent from the catalog, like `checks`. Multi-package
-  proofs and hosted signing are separate work.
+- `proof` is unsigned and absent from the catalog, like `checks`. For a library
+  with locked providers, use a [linked entry proof](#require-a-linked-entry-proof).
+  Hosted signing is separate work.
 
 ## Publish a locked library
 
@@ -418,6 +419,162 @@ Publish a new library version to change a tested dependency.
 **Both source modules, including tests, and all input subjects are distributed.**
 Test dependencies, dependency policy, Rust bindings, effects and host
 authority are outside this workflow.
+
+### Require a linked entry proof
+
+Passing author tests do not show that the library and the pinned provider
+bodies meet their contracts together. Add `--require-entry-proof` with the
+absolute path of a trusted Python that has `z3-solver==5.5.0.0` to
+[verify the linked entry](../scripts/graph_review/VERIFY-CONTRACTS.md#verify-a-locked-dependency)
+as well. [Set up the solver](SOLVER-SETUP.md) first. The option applies only
+to `publish-project`.
+
+The library must import its providers directly and produce a
+[v5 subject](OFFLINE-SEMANTIC-PACKAGE-LOCK-V3.md#subject-v5-locked-producers).
+A library over other locked libraries is refused under this option, and so is
+a generic function in the linked entry. The report must use the `calls`
+engine, which handles pure scalar functions whose calls form no cycle. Its
+[size and solver limits](../scripts/graph_review/CALL_PROOF.md#limits) apply.
+
+Suppose `acme.base` exports this function.
+
+```semaprax
+@id("acme.base.value")
+fn value(x: i64) -> i64
+    requires 0 <= x && x <= 1000
+    ensures result == x * 2
+{
+    x * 2
+}
+```
+
+The entry of `acme.stats` can use the same local name with its own stable ID.
+
+```semaprax
+module acme.stats;
+use function @id("acme.base.value") from acme.base as base_value;
+
+export v1 {
+    function "acme.stats.value";
+    effects {}
+}
+
+@id("acme.stats.value")
+fn value(x: i64) -> i64
+    requires 0 <= x && x <= 1000
+    ensures result == x * 2 + 1
+{
+    base_value(x) + 1
+}
+
+@id("acme.stats.main")
+fn main() -> i64
+    ensures result == 1
+{
+    value(0)
+}
+```
+
+Review the library, then approve it with the same option and Python.
+
+```sh
+set -- --store store --compiler "$SPX" --token-file acme.token \
+  --package acme.stats --version 1.0.0 --project stats \
+  --require-entry-proof /absolute/path/to/python
+python3 -IB scripts/package-publish.py publish-project "$@" > review.json
+python3 -IB scripts/package-publish.py publish-project "$@" \
+  --approve "$(jq -r .review review.json)"
+```
+
+Read `entry_proof.functions` in the review before approving. Each step runs
+the named tests and then this command on a private copy of the project,
+with a private directory as `WORK`.
+
+```sh
+semaprax verify --contracts project/semaprax.toml --solver /absolute/path/to/python \
+  --scratch WORK --exercise --strict-coverage --full
+```
+
+The verifier proves the contracts of the linked functions, including the
+provider bodies they call. It then runs selected inputs through the
+interpreter and compares each result with the predicted value. Every linked
+function needs an explicit `@id`, an `ensures` clause and at least one
+completed case. The default budget of 32 cases also limits the entry to 32
+functions.
+
+| Condition | Result |
+| --- | --- |
+| A contract is refuted or cannot be decided | Refused |
+| A linked function has no `ensures` clause or no completed case | Refused |
+| The lock is stale or a pinned dependency's bytes changed | Refused |
+| The project, compiler, solver or evidence differs from the approved review | Refused. Review again. |
+
+#### Read the covered scope
+
+The release record and the receipt gain an `entry_proof` member. It never
+appears beside `checks` or `proof`, which describe single-file releases.
+The values below are illustrative.
+
+```json
+{
+  "schema": "semaprax.publish-entry-proof.v1",
+  "functions": ["acme.base.value", "acme.stats.main", "acme.stats.value"],
+  "cases": 12,
+  "tests": 1,
+  "report": "sha256:…",
+  "test_report": "sha256:…",
+  "python": "sha256:…",
+  "solver": "sha256:…"
+}
+```
+
+| Field | Value |
+| --- | --- |
+| `functions` | Sorted stable IDs of the covered functions. This is the exact scope of the proof. |
+| `cases` | Number of interpreter cases run |
+| `tests` | Number of named tests that passed |
+| `report` | Digest of the full verification report |
+| `test_report` | Digest of the named test report |
+| `python`, `solver` | Digests identifying the selected Python executable and its solver files |
+
+Both functions above are spelled `value`. The IDs show that each was checked.
+An ID missing from `functions` has no proof in this release. That applies to
+exports outside the linked entry, test modules and a provider's own `main`.
+The linker can retain a function that `main` never calls. Check the listed IDs
+for the exact scope of the proof.
+
+The `review` digest covers this record together with the project tree,
+compiler, pinned inputs and release contents. An approval from a review
+without the option cannot be used with it.
+
+#### Retry an entry-proved release
+
+These rows cover an existing release with the same project tree.
+
+| Existing release | Request | Result |
+| --- | --- | --- |
+| Has `entry_proof` | With `--require-entry-proof` | The tests, proof and exercises run again. The original receipt returns only if the new record is identical. |
+| Has no `entry_proof` | With `--require-entry-proof` | Refused with an error containing `without required entry proof`. Publish a new version. |
+| Has `entry_proof` | Without the option | The original receipt returns, including `entry_proof`. |
+
+The second row also applies when another publisher commits the weaker release
+while the checks are running. Keep the compiler, Python and solver
+installation for later proof retries. Replacing one changes the evidence and
+the retry is refused. The existing release stays unchanged.
+
+#### What the entry proof does not show
+
+- The proof covers the contracts as written. A weak `ensures` can hold for
+  wrong code, and a narrow `requires` leaves other inputs unchecked.
+- The exercises sample inputs in the interpreter. They do not test native or
+  Wasm output and add nothing to the proof.
+- The result trusts the compiler's graph and linker, the translation to solver
+  terms and Z3. It sets no bound on time, stack or memory.
+- The selected Python and solver run with your operating system privileges.
+  Recorded digests identify them but do not make them safe.
+- `entry_proof` is an unsigned statement in the local store. Anyone who can
+  write the store can forge it, and the catalog does not carry it. It covers
+  this library with its pinned inputs, not a consumer's use of it.
 
 ### Publish a library over other libraries
 
@@ -678,7 +835,9 @@ Existing installations keep working and receive no notice.
 - Tests show only the cases they run. Publication does not measure coverage.
   [Required property checks](#require-generated-property-checks) add a fixed
   set of samples. Contracts are proved only with
-  [`--require-proof`](#require-contract-proofs).
+  [`--require-proof`](#require-contract-proofs) for one file or
+  [`--require-entry-proof`](#require-a-linked-entry-proof) for the functions
+  listed in a locked library's record.
 - Single-file `publish` includes the source tests and has no dependencies.
   For `publish-project`, the combined sources and input objects and the final
   encoded subject must each fit 4 MiB. Replay limits may reduce this further.

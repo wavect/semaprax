@@ -326,30 +326,18 @@ const SCHEMA_V33: &str = "semaprax.finite-source-overlay-page.v33";
 const SCHEMA_V34: &str = "semaprax.finite-source-overlay-page.v34";
 const SCHEMA_V35: &str = "semaprax.finite-source-overlay-page.v35";
 const SCHEMA_V36: &str = "semaprax.finite-source-overlay-page.v36";
+const SCHEMA_V37: &str = "semaprax.finite-source-overlay-page.v37";
 const V21_OUTPUT_CAP: usize = 524_288;
 
 fn is_compressed(page: &Value) -> bool {
-    matches!(
-        page["schema"].as_str(),
-        Some(
-            SCHEMA_V21
-                | SCHEMA_V22
-                | SCHEMA_V23
-                | SCHEMA_V24
-                | SCHEMA_V25
-                | SCHEMA_V26
-                | SCHEMA_V27
-                | SCHEMA_V28
-                | SCHEMA_V29
-                | SCHEMA_V30
-                | SCHEMA_V31
-                | SCHEMA_V32
-                | SCHEMA_V33
-                | SCHEMA_V34
-                | SCHEMA_V35
-                | SCHEMA_V36
-        )
-    )
+    const SCHEMAS: &[&str] = &[
+        SCHEMA_V21, SCHEMA_V22, SCHEMA_V23, SCHEMA_V24, SCHEMA_V25, SCHEMA_V26, SCHEMA_V27,
+        SCHEMA_V28, SCHEMA_V29, SCHEMA_V30, SCHEMA_V31, SCHEMA_V32, SCHEMA_V33, SCHEMA_V34,
+        SCHEMA_V35, SCHEMA_V36, SCHEMA_V37,
+    ];
+    page["schema"]
+        .as_str()
+        .is_some_and(|s| SCHEMAS.contains(&s))
 }
 
 const BASE85_ALPHABET: &[u8; 85] =
@@ -827,7 +815,7 @@ pub(super) fn decoded20(page: &Value) -> Result<(Cow<'_, Value>, usize), &'stati
         decode_base85(encoded)?
     } else if matches!(
         page["schema"].as_str(),
-        Some(SCHEMA_V32 | SCHEMA_V33 | SCHEMA_V34 | SCHEMA_V35 | SCHEMA_V36)
+        Some(SCHEMA_V32 | SCHEMA_V33 | SCHEMA_V34 | SCHEMA_V35 | SCHEMA_V36 | SCHEMA_V37)
     ) {
         quoted::decode_base93(encoded)?
     } else if page["schema"] != SCHEMA_V21 {
@@ -852,7 +840,9 @@ pub(super) fn decoded20(page: &Value) -> Result<(Cow<'_, Value>, usize), &'stati
         "v21 complete single stream"
     );
     let schema = match page["schema"].as_str() {
-        Some(SCHEMA_V32 | SCHEMA_V33 | SCHEMA_V34 | SCHEMA_V35 | SCHEMA_V36) => SCHEMA_V31,
+        Some(SCHEMA_V32 | SCHEMA_V33 | SCHEMA_V34 | SCHEMA_V35 | SCHEMA_V36 | SCHEMA_V37) => {
+            SCHEMA_V31
+        }
         Some(schema) => schema,
         None => return Err("v21 schema"),
     };
@@ -862,14 +852,16 @@ pub(super) fn decoded20(page: &Value) -> Result<(Cow<'_, Value>, usize), &'stati
     ) {
         raw.truncate(decoder.total_out() as usize);
         if schema == SCHEMA_V31 {
-            if page["schema"] == SCHEMA_V36 {
+            if page["schema"] == SCHEMA_V37 {
+                raw = quoted::expand_labels(&raw, length)?;
+            } else if page["schema"] == SCHEMA_V36 {
                 raw = quoted::expand_extended(&raw, length)?;
             } else if page["schema"] == SCHEMA_V35 {
                 raw = quoted::expand_words(&raw, length)?;
             }
             if matches!(
                 page["schema"].as_str(),
-                Some(SCHEMA_V34 | SCHEMA_V35 | SCHEMA_V36)
+                Some(SCHEMA_V34 | SCHEMA_V35 | SCHEMA_V36 | SCHEMA_V37)
             ) {
                 raw = quoted::restore_string_order(&raw, length)?;
             }
@@ -879,7 +871,7 @@ pub(super) fn decoded20(page: &Value) -> Result<(Cow<'_, Value>, usize), &'stati
             raw = expand_ordinals(&raw, length)?;
             if matches!(
                 page["schema"].as_str(),
-                Some(SCHEMA_V33 | SCHEMA_V34 | SCHEMA_V35 | SCHEMA_V36)
+                Some(SCHEMA_V33 | SCHEMA_V34 | SCHEMA_V35 | SCHEMA_V36 | SCHEMA_V37)
             ) {
                 raw = quoted::expand_delta_columns(&raw, length)?;
             }

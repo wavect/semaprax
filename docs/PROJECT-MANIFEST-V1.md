@@ -77,7 +77,10 @@ Project v1 additionally admits only the complete pure-scalar authenticated set:
 - each executable function has only by-value `i64`/`bool` parameters and an
   `i64`/`bool` result;
 - the entry and sole test modules each define exactly one explicitly identified
-  `main`; a provider module cannot define `main`.
+  `main`. A provider module cannot define `main`. A scalar test module can
+  import an ordinary function from the declared entry module. When linking
+  the test program, the linker omits the already checked application
+  `main` by its exact identity. Importing that `main` still fails.
 
 The additive ScalarV1 internal-body profile does not change these Project-source
 or public rules and is not keyed by dependency provenance. An exact reachable

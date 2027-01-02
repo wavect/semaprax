@@ -326,8 +326,14 @@ supervisors and workers. Supervisors create assignments and devices.
 - Cooperating browser tabs use Web Locks to compare the exact stored bytes
   with the bytes last read before replacing the outbox. A stale write fails.
   Reload before retrying. The lock covers queue mutations, including
-  network waits during sync. The separate assignment snapshot still needs
-  one writer. Keep the Node file store to one writer.
+  network waits during sync. An assignment refresh takes the same lock
+  briefly to record its request ID and again to publish the reply. A newer
+  request supersedes a delayed reply, even for two identical holds.
+  A tab whose stored snapshot changed hides stale labels and refuses
+  capture. Reload to read the replacement. Offline, the last admitted
+  assignment remains usable until the browser learns of a hold. A device
+  cannot detect remote revocation without contacting the server. Keep
+  the Node file store to one writer.
 - The record is unencrypted and malicious scripts can rewrite the checksum.
   Browser storage can be cleared and
   does not promise survival after power loss. The file store in the workload

@@ -104,6 +104,47 @@ export async function assignmentWorkload(context) {
   assert.equal(await cache.refresh(online), "updated");
   const restored = bytes();
 
+  // Scripted: independent handles share one record, as two tabs do. A hold or
+  // replacement stored by one handle outranks a success the other waits for.
+  // A repeated hold leaves identical bytes, so only the browser run covers it.
+  const renamed = { ...earlier, rows: earlier.rows.filter(row => row.assignment === BigInt(meter)).map(row => ({ ...row, title: "Read new meter" })) };
+  const sharedMemory = () => {
+    const store = { text: null, read() { return this.text; }, write(text) { this.text = text; } };
+    return () => store;
+  };
+  const sharedFile = name => () => fileStorage(join(root, name + ".json"));
+  await Promise.all([
+    ["held", { status: 401 }, "held", []],
+    ["replaced", renamed, "ready", [[meter, "Read new meter"]]],
+  ].flatMap(([name, newer, access, expected]) => [
+    [sharedMemory(), sharedMemory()],
+    [sharedFile("shared-assignments-" + name), sharedFile("shared-outbox-" + name)],
+  ].map(async ([record, queue]) => {
+    assert.equal(await load(ana, tablet, record()).refresh(async () => earlier), "updated");
+    const slow = load(ana, tablet, record()), rival = load(ana, tablet, record());
+    const slowOutbox = open(ana, tablet, queue());
+    assert.equal(slow.capture(slowOutbox, note(meter, 501n)), "stored");
+    const began = Promise.withResolvers(), reply = Promise.withResolvers();
+    const delayed = slow.refresh(() => { began.resolve(); return reply.promise; });
+    await began.promise;
+    assert.equal(await rival.refresh(async () => newer), access === "held" ? "held" : "updated");
+    const snapshot = record().read(), pending = queue().read();
+    const unchanged = () => {
+      assert.deepEqual(labels(slow), []);
+      assert.equal(slow.capture(slowOutbox, note(meter, 502n)), "not-assigned");
+      assert.equal(record().read(), snapshot);
+      assert.equal(queue().read(), pending);
+    };
+    unchanged();
+    reply.resolve(earlier);
+    assert.equal(await delayed, "stale");
+    unchanged();
+    const reloaded = load(ana, tablet, record());
+    assert.equal(reloaded.access(), access);
+    assert.deepEqual(labels(reloaded), expected);
+    assert.deepEqual(open(ana, tablet, queue()).pending().map(item => item.reading), [501n]);
+  })));
+
   // Another team's session cannot refresh, open or capture through this record.
   assert.equal(await cache.refresh(fetchAs(cy, tablet)), "refused");
   assert.throws(() => load(cy, southTablet, fileStorage(path)), /another worker/);

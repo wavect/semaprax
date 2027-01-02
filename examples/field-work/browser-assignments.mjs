@@ -18,7 +18,23 @@ function bounded(text) {
 // identity is { member, team, device }, all bigint.
 export function openBrowserAssignments(functions, queue, identity) {
   let interrupted = false;
+  // Use the outbox lock for publication and capture. A refresh holds it
+  // only while claiming an order or committing. Even two consecutive holds
+  // can have identical stored bytes, so each request has its own ticket.
+  const key = "assignment-refresh";
+  const locked = run => navigator.locks.request("fieldwork.outbox", { mode: "exclusive" }, run);
   const storage = {
+    beginRefresh(current) {
+      return locked(() => {
+        if (!current()) return null;
+        const ticket = crypto.randomUUID();
+        localStorage.setItem(key, ticket);
+        return ticket;
+      });
+    },
+    finishRefresh(ticket, apply) {
+      return locked(() => localStorage.getItem(key) === ticket ? apply() : "stale");
+    },
     read() {
       const text = localStorage.getItem(KEY);
       return text === null ? null : bounded(text);

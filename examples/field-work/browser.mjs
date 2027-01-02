@@ -340,9 +340,19 @@ async function dashboard(browser) {
         { email: email("ana"), active, admin: false, supervisor: false, team: 1 });
       assert.equal(reply.status, 200, reply.text);
     };
-    await assignmentScenario({ page, context, reload, call, record, stored, meter,
-      activate, signIn: () => signIn("ana", context) });
     const identity = { assignment: meter, device: spare, member };
+    const openPeer = async () => {
+      const peer = watch(await context.newPage(), "assignment peer");
+      await peer.route("**/*", route => {
+        const file = asset(new URL(route.request().url()).pathname);
+        return file ? route.fulfill({ contentType: file.type, body: file.body }) : route.continue();
+      });
+      await peer.goto(desk.url + "/queue-test");
+      await peer.evaluate(openQueue, identity);
+      return peer;
+    };
+    await assignmentScenario({ page, context, reload, call, record, stored, meter,
+      activate, openPeer, signIn: () => signIn("ana", context) });
     await twoTabs({ first: page, context, url: desk.url, identity, record, stored });
 
     // Even a supervisor with write permission cannot sync another user's

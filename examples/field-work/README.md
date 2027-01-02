@@ -221,8 +221,11 @@ its separate simulator and emulator evidence.
   evicted. Only the oldest waiting entry can be acknowledged. Repeated and
   early acknowledgements change nothing.
 - **Durability.** The host must replace the whole record atomically before
-  it reports an entry as stored. A seal over the format, state, device and
-  slots detects accidental damage. It is not a signature.
+  it reports an entry as stored. The v3 checksum covers the format, state,
+  slots, member, team, device and revision. It detects accidental damage.
+- **Ownership and revision.** `fieldwork.outbox.admit` checks the record
+  against the current identity. `fieldwork.outbox.advance` increments the
+  revision once per commit. Revisions run from 1 to 2147483647 without wrapping.
 - **Replay.** The server keeps one row per device and sequence number. After
   a refusal the device reads that row back. Matching content counts as
   acknowledged. Different content is a conflict (`fieldwork.sync.lookup`
@@ -284,8 +287,15 @@ supervisors and workers. Supervisors create assignments and devices.
   with the device.
 - **Refused test record.** Keep the file. The test scaffolding does not
   overwrite a record it cannot verify.
-- **Device upgrade.** Opening a format 1 record converts it in one write. An
-  interruption leaves the old record, and the next start tries again.
+- **Device upgrade.** The test driver in `test-device.mjs` defines
+  `openDevice(functions, storage, identity, legacyOwner = null)`. Pass
+  `identity` as `{ device, member, team }` using positive BigInts.
+  For v1 or v2, supply a separate `legacyOwner` of the same shape from a
+  trusted operator record. Never infer ownership from the current session.
+  Migration requires a match with both the current identity and the stored
+  device. Missing or mismatched evidence leaves the original bytes intact.
+  A pair of zero member and team IDs tells the domain that no trusted
+  owner is available. If a write fails, reopen with the same evidence.
 - **Server upgrade.** Back up, then use the
   [fresh-directory migration](../../docs/WEBAPP-PROJECTION-V3.md#migrate-to-a-fresh-directory).
 
@@ -313,9 +323,13 @@ supervisors and workers. Supervisors create assignments and devices.
   keep both. There is no screen for that choice yet. An entry held for review
   for another reason, such as a deleted assignment, still blocks the queue and
   cannot be corrected or discarded on the device.
-- Only one open client may use a device record. Two tabs or processes sharing
-  one can overwrite each other's unsent entries.
-- The device record is not encrypted. Browser storage can be cleared and
+- Cooperating browser tabs use Web Locks to compare the exact stored bytes
+  with the bytes last read before replacing the outbox. A stale write fails.
+  Reload before retrying. The lock covers queue mutations, including
+  network waits during sync. The separate assignment snapshot still needs
+  one writer. Keep the Node file store to one writer.
+- The record is unencrypted and malicious scripts can rewrite the checksum.
+  Browser storage can be cleared and
   does not promise survival after power loss. The file store in the workload
   syncs the file but not its directory.
 - Restoring an old device record can reuse sequence numbers. Keeping both moves

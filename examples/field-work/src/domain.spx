@@ -1,5 +1,24 @@
 module fieldwork.domain;
 
+@id("fieldwork.outbox.admit")
+fn outbox_admit(format: i64, revision: i64, saved_device: i64, saved_member: i64, saved_team: i64, device: i64, member: i64, team: i64) -> i64
+    ensures result >= 0 && result <= 5
+    ensures result != 0 || format == 3 && revision > 0 && revision <= 2147483647
+    ensures result != 1 || saved_member > 0 && saved_team > 0 && (format == 1 || format == 2) && revision == 0
+    ensures result > 1 || saved_device == device && saved_member == member && saved_team == team
+{
+    let legacy = format == 1 || format == 2;
+    let valid = if legacy { revision == 0 } else { format == 3 && revision > 0 && revision <= 2147483647 };
+    if !valid || device < 1 || member < 1 || team < 1 || saved_device < 1 { 2 } else { if saved_device != device { 3 } else { if legacy && saved_member == 0 && saved_team == 0 { 5 } else { if saved_member < 1 || saved_team < 1 { 2 } else { if saved_member != member || saved_team != team { 4 } else { if legacy { 1 } else { 0 } } } } } }
+}
+
+@id("fieldwork.outbox.advance")
+fn outbox_advance(revision: i64, unchanged: bool) -> i64
+    ensures result == -1 || unchanged && result > 0 && result <= 2147483647
+{
+    if unchanged && revision >= 0 && revision < 2147483647 { revision + 1 } else { -1 }
+}
+
 @id("fieldwork.outbox.next")
 fn outbox_next(state: i64) -> i64
     requires state >= 0

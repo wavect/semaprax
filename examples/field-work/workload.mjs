@@ -127,6 +127,18 @@ function fileStorage(path, beforeRename = () => {}) {
   };
 }
 
+const memoryStorage = (text = null) => ({ text, read() { return this.text; }, write(next) { this.text = next; } });
+const identityOf = (worker, device) => ({ member: BigInt(worker.id), team: BigInt(worker.team), device: BigInt(device) });
+
+// Builds a correctly sealed record. Formats 1 and 2 name no member or team.
+function outboxRecord(format, state, { device, member, team }, revision, slots) {
+  const owner = format === 3n ? { member, team, revision } : {};
+  const seal = [format, state, device, ...Object.values(owner), ...slots]
+    .reduce((sum, item) => functions["fieldwork.seal.step"](sum, item).value, 1n);
+  const head = Object.fromEntries(Object.entries({ format, state, device, ...owner }).map(([key, value]) => [key, String(value)]));
+  return JSON.stringify({ ...head, slots: slots.map(String), seal: String(seal) });
+}
+
 const observation = (worker, device, item) => ({
   assignment_id: Number(item.assignment), device_id: device, member_id: worker.id, team: worker.team,
   sequence: Number(item.sequence), reading: Number(item.reading), condition: conditions[Number(item.condition)], verdict: "Pending",
@@ -178,8 +190,8 @@ try {
   await expect(400, "POST", "device", { ...north, body: { label: "Wrong team", member_id: cy.id, team: 1 } });
 
   // Airplane mode, a full queue and an application restart.
-  const open = (worker, device, storage = fileStorage(join(root, "device-" + device + ".json"))) =>
-    openDevice(functions, storage, { device: BigInt(device), member: BigInt(worker.id), team: BigInt(worker.team) });
+  const open = (worker, device, storage = fileStorage(join(root, "device-" + device + ".json")), legacyOwner = null) =>
+    openDevice(functions, storage, identityOf(worker, device), legacyOwner);
   const note = (assignment, reading, condition = 1n, team = 1n) => ({ assignment: BigInt(assignment), reading, condition, team });
   let anaDevice = open(ana, tablet);
   assert.equal(anaDevice.capture(note(pump, 1n, 1n, 2n)), "not-allowed");
@@ -208,7 +220,7 @@ try {
   assert.deepEqual(rows.map(row => row.sequence).sort(), [0, 1, 2, 3, 4, 5, 6, 7]);
 
   // A reused sequence with different content stays queued as a conflict.
-  const forked = open(ana, tablet, { read: () => null, write: () => {} });
+  const forked = open(ana, tablet, memoryStorage());
   assert.equal(forked.capture(note(pump, 555n)), "stored");
   assert.equal(await forked.sync(transport(ana, tablet)), "conflict");
   assert.equal(forked.pending().length, 1);
@@ -262,18 +274,39 @@ try {
   ana.cookie = await signIn("ana@example.test");
   assert.equal(await anaDevice.sync(transport(ana, tablet)), "synced");
 
-  // A replacement device resumes a format 1 queue. The upgrade stops once
-  // before publication and must leave the original bytes in place.
-  const path = join(root, "device-" + spare + ".json");
-  const old = [1n, 1n << 31n, BigInt(spare), (BigInt(meter) << 24n) + 77n, 0n, 0n, 0n, 0n, 0n, 0n, 0n];
-  const seal = old.reduce((sum, item) => functions["fieldwork.seal.step"](sum, item).value, 1n);
-  const legacy = JSON.stringify({ format: "1", state: String(old[1]), device: String(spare), slots: old.slice(3).map(String), seal: String(seal) });
-  writeFileSync(path, legacy);
-  assert.throws(() => open(ana, spare, fileStorage(path, () => { throw new Error("power lost"); })), /power lost/);
-  assert.equal(readFileSync(path, "utf8"), legacy);
-  const upgraded = open(ana, spare);
-  assert.deepEqual(upgraded.pending().map(item => [item.assignment, item.reading, item.condition]), [[BigInt(meter), 77n, 0n]]);
-  assert.equal(JSON.parse(readFileSync(path, "utf8")).format, "2");
+  // Formats 1 and 2 do not name their owner. An operator must supply the known
+  // prior owner. Every refusal and an interrupted upgrade keep the old bytes.
+  const path = join(root, "device-" + spare + ".json"), owner = identityOf(ana, spare);
+  function recoverLegacy(file, format, item, reading) {
+    const legacy = outboxRecord(format, 1n << 31n, owner, 0n, [item, 0n, 0n, 0n, 0n, 0n, 0n, 0n]);
+    writeFileSync(file, legacy);
+    const attempt = (worker, known, beforeRename) => () => open(worker, spare, fileStorage(file, beforeRename), known);
+    for (const [worker, known, error] of [
+      [ana, null, /legacy owner/],
+      [ben, null, /legacy owner/],
+      [ben, owner, /another worker|legacy owner/],
+      [ana, identityOf(ben, spare), /another worker|legacy owner/],
+      [ana, { ...owner, team: 2n }, /another worker|legacy owner/],
+      [ana, identityOf(ana, phone), /another device|legacy owner/],
+    ]) {
+      assert.throws(attempt(worker, known), error);
+      assert.equal(readFileSync(file, "utf8"), legacy);
+    }
+    assert.throws(attempt(ana, owner, () => { throw new Error("power lost"); }), /power lost/);
+    assert.equal(readFileSync(file, "utf8"), legacy);
+    const recovered = attempt(ana, owner)();
+    const queue = device => device.pending().map(row => [row.assignment, row.reading, row.condition]);
+    assert.deepEqual(queue(recovered), [[BigInt(meter), reading, 0n]]);
+    const record = JSON.parse(readFileSync(file, "utf8"));
+    assert.deepEqual([record.format, record.device, record.member, record.team, record.revision],
+      ["3", String(spare), String(ana.id), String(ana.team), "1"]);
+    // The owner is now part of the record, so no further recovery is needed.
+    assert.deepEqual(queue(attempt(ana, null)()), queue(recovered));
+    return recovered;
+  }
+  recoverLegacy(join(root, "legacy-format-2.json"), 2n, functions["fieldwork.entry.pack"](BigInt(meter), 78n, 0n).value, 78n);
+  // The replacement device resumes its recovered format 1 queue.
+  const upgraded = recoverLegacy(path, 1n, (BigInt(meter) << 24n) + 77n, 77n);
   assert.equal(await upgraded.sync(transport(ana, spare)), "synced");
 
   // Damaged or foreign records are refused and left for recovery.
@@ -341,16 +374,106 @@ try {
   const last = 1073741823n, endState = (1073741824n << 31n) + last;
   const words = Array(8).fill(0n);
   words[Number(last % 8n)] = functions["fieldwork.entry.pack"](BigInt(meter), 92n, 1n).value;
-  const parts = [2n, endState, BigInt(spare), ...words];
-  const endSeal = parts.reduce((sum, item) => functions["fieldwork.seal.step"](sum, item).value, 1n);
-  const finalRecord = JSON.stringify({ format: "2", state: String(endState), device: String(spare),
-    slots: words.map(String), seal: String(endSeal) });
-  const finalStore = { text: finalRecord, read() { return this.text; }, write(text) { this.text = text; } };
+  const finalRecord = outboxRecord(3n, endState, owner, 1n, words);
+  const finalStore = memoryStorage(finalRecord);
   const finalDevice = open(ana, spare, finalStore);
   const conflicting = { lookup: async () => ({ status: 200, row: { assignment: BigInt(meter), reading: 93n, condition: 1n } }) };
   assert.equal(await finalDevice.keepBoth(last, conflicting), "exhausted");
   assert.equal(finalStore.text, finalRecord);
   assert.deepEqual(finalDevice.pending().map(item => item.reading), [92n]);
+
+  const readings = device => device.pending().map(item => item.reading);
+  // A queue stays with the member, team and device that wrote it, even after
+  // the device is reassigned. A supplied legacy owner cannot override that.
+  {
+    const store = memoryStorage(), device = open(ana, spare, store);
+    for (const [reading, revision] of [[110n, "1"], [111n, "2"]]) {
+      assert.equal(device.capture(note(meter, reading)), "stored");
+      const record = JSON.parse(store.text);
+      assert.deepEqual([record.format, record.device, record.member, record.team, record.revision],
+        ["3", String(spare), String(ana.id), String(ana.team), revision]);
+    }
+    const owned = store.text;
+    for (const [worker, target, known, error] of [
+      [ben, spare, null, /another worker/],
+      [ben, spare, owner, /another worker/],
+      [{ ...ana, team: 2 }, spare, null, /another worker/],
+      [ana, tablet, null, /another device/],
+    ]) {
+      assert.throws(() => open(worker, target, store, known), error);
+      assert.equal(store.text, owned);
+    }
+    // Editing the owner without resealing is damage, not a reassignment.
+    const edited = JSON.stringify({ ...JSON.parse(owned), member: String(ben.id) });
+    const editedStore = memoryStorage(edited);
+    assert.throws(() => open(ben, spare, editedStore), /seal mismatch/);
+    assert.equal(editedStore.text, edited);
+    assert.deepEqual(readings(open(ana, spare, store)), [110n, 111n]);
+  }
+
+  // Two handles share one record. A handle that waited on the network must not
+  // overwrite a reading the other handle captured in the meantime.
+  {
+    const store = memoryStorage(), slow = open(ana, spare, store);
+    assert.equal(slow.capture(note(meter, 120n)), "stored");
+    const rival = open(ana, spare, store);
+    let answer;
+    const lateChoice = slow.keepBoth(0n, { lookup: () => new Promise(resolve => { answer = resolve; }) });
+    assert.equal(rival.capture(note(meter, 121n)), "stored");
+    let won = store.text;
+    answer({ status: 200, row: { assignment: BigInt(meter), reading: 129n, condition: 1n } });
+    await assert.rejects(lateChoice, /stale outbox/);
+    assert.equal(store.text, won);
+    assert.throws(() => slow.capture(note(meter, 122n)), /stale outbox/);
+    assert.equal(store.text, won);
+
+    // The same holds when the delayed reply is an acknowledgement.
+    const syncing = open(ana, spare, store);
+    const lateSync = syncing.sync({ submit: () => new Promise(resolve => { answer = resolve; }) });
+    assert.equal(rival.capture(note(meter, 123n)), "stored");
+    won = store.text;
+    answer(201);
+    await assert.rejects(lateSync, /stale outbox/);
+    assert.equal(store.text, won);
+
+    const reopened = open(ana, spare, store), submitted = [];
+    assert.deepEqual(readings(reopened), [120n, 121n, 123n]);
+    assert.equal(await reopened.sync({ submit: async item => { submitted.push(item.reading); return 201; } }), "synced");
+    assert.deepEqual(submitted, [120n, 121n, 123n]);
+    assert.deepEqual(readings(open(ana, spare, store)), []);
+  }
+
+  // Revisions are bounded. At the limit the queue stays readable but unchanged.
+  for (const [revision, admitted] of [[0n, false], [1n, true], [2147483647n, true], [2147483648n, false]]) {
+    const sealed = outboxRecord(3n, endState, owner, revision, words), store = memoryStorage(sealed);
+    if (admitted) assert.deepEqual(readings(open(ana, spare, store)), [92n]);
+    else assert.throws(() => open(ana, spare, store));
+    assert.equal(store.text, sealed);
+  }
+  const spentRecord = outboxRecord(3n, 0n, owner, 2147483647n, Array(8).fill(0n)), spentStore = memoryStorage(spentRecord);
+  const spent = open(ana, spare, spentStore);
+  assert.throws(() => spent.capture(note(meter, 130n)));
+  assert.equal(spentStore.text, spentRecord);
+  assert.deepEqual(spent.pending(), []);
+
+  // The generated module makes these decisions, not the host.
+  for (const [expected, ...args] of [
+    [0n, 3n, 1n, 7n, 5n, 1n, 7n, 5n, 1n],
+    [1n, 1n, 0n, 7n, 5n, 1n, 7n, 5n, 1n],
+    [1n, 2n, 0n, 7n, 5n, 1n, 7n, 5n, 1n],
+    [2n, 4n, 1n, 7n, 5n, 1n, 7n, 5n, 1n],
+    [2n, 3n, 0n, 7n, 5n, 1n, 7n, 5n, 1n],
+    [2n, 3n, 2147483648n, 7n, 5n, 1n, 7n, 5n, 1n],
+    [2n, 3n, 1n, 7n, 5n, 1n, 7n, 0n, 1n],
+    [3n, 3n, 1n, 8n, 5n, 1n, 7n, 5n, 1n],
+    [4n, 3n, 1n, 7n, 6n, 1n, 7n, 5n, 1n],
+    [4n, 3n, 1n, 7n, 5n, 2n, 7n, 5n, 1n],
+    [5n, 2n, 0n, 7n, 0n, 0n, 7n, 5n, 1n],
+  ]) assert.equal(functions["fieldwork.outbox.admit"](...args).value, expected, "admit " + args.join(", "));
+  for (const [expected, ...args] of [
+    [1n, 0n, true], [2n, 1n, true], [2147483647n, 2147483646n, true],
+    [-1n, 2147483647n, true], [-1n, 1n, false], [-1n, -1n, true],
+  ]) assert.equal(functions["fieldwork.outbox.advance"](...args).value, expected, "advance " + args.join(", "));
 
   refused("fieldwork.outbox.requeue", 1n << 31n, 0n, 3n);
   refused("fieldwork.outbox.capture", 8n << 31n);

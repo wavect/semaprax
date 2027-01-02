@@ -1,7 +1,7 @@
 // Synthetic workload scaffolding only; not a shipped or authenticated client.
 // This harness stores test words and forwards scripted replies. The checked
 // domain predicates and state transitions come from src/domain.spx.
-const FORMAT = 2n, SLOTS = 8;
+const FORMAT = 3n, SLOTS = 8;
 const ACTIONS = ["acknowledged", "lookup", "sign-in", "review", "retry", "conflict"];
 
 export class DomainRefusal extends Error {
@@ -13,30 +13,55 @@ export class DomainRefusal extends Error {
 
 function word(value) {
   if (typeof value !== "string" || !/^(0|[1-9][0-9]{0,18})$/.test(value)) throw new Error("malformed outbox record");
-  return BigInt(value);
+  const result = BigInt(value);
+  if (result > 9223372036854775807n) throw new Error("malformed outbox record");
+  return result;
 }
 
 // storage.read() returns text or null. storage.write(text) must replace the
 // whole record atomically and return only once it is stored.
 // identity is { device, member, team }, all bigint.
-export function openDevice(functions, storage, identity) {
+// Cooperating browser callers hold an exclusive Web Lock during mutations.
+// A recovery operator may supply the independently known pre-v3 owner.
+export function openDevice(functions, storage, identity, legacyOwner = null) {
+  const plausible = id => typeof id === "bigint" && id > 0n && id <= 9223372036854775807n;
+  if (![identity.device, identity.member, identity.team].every(plausible)) throw new Error("invalid identity");
   identity = Object.freeze({ device: identity.device, member: identity.member, team: identity.team });
   const call = (name, ...args) => {
     const id = "fieldwork." + name, result = functions[id](...args);
     if (!result.ok) throw new DomainRefusal(id, result.status);
     return result.value;
   };
-  const seal = (format, state, device, slots) =>
-    [format, state, device, ...slots].reduce((sum, item) => call("seal.step", sum, item), 1n);
+  const seal = words => words.reduce((sum, item) => call("seal.step", sum, item), 1n);
+  const admit = (format, revision, device, member, team) => {
+    const decision = call("outbox.admit", format, revision, device, member, team,
+      identity.device, identity.member, identity.team);
+    if (decision === 0n || decision === 1n) return decision;
+    throw new Error(["", "", "unsupported outbox format, revision or identity", "outbox belongs to another device",
+      "outbox belongs to another worker or team", "trusted legacy owner required"][Number(decision)]);
+  };
 
-  let state = 0n, slots = Array(SLOTS).fill(0n);
+  let state = 0n, slots = Array(SLOTS).fill(0n), revision = 0n, text = storage.read();
+  const current = () => {
+    if (storage.read() !== text) throw new Error("stale outbox, reopen before retrying");
+  };
 
-  // Publish in memory only after the complete record is stored.
+  // The host serializes writers. Check the original bytes inside that
+  // critical section even when an operation has waited for a transport.
   function commit(nextState, nextSlots) {
-    storage.write(JSON.stringify({
-      format: String(FORMAT), state: String(nextState), device: String(identity.device),
-      slots: nextSlots.map(String), seal: String(seal(FORMAT, nextState, identity.device, nextSlots)),
-    }) + "\n");
+    const unchanged = storage.read() === text;
+    const next = call("outbox.advance", revision, unchanged);
+    if (next < 0n) throw new Error(unchanged ? "outbox revision exhausted" : "stale outbox, reopen before retrying");
+    const { device, member, team } = identity;
+    const checksum = seal([FORMAT, nextState, device, member, team, next, ...nextSlots]);
+    const replacement = JSON.stringify({
+      format: String(FORMAT), state: String(nextState), device: String(device),
+      member: String(member), team: String(team), revision: String(next),
+      slots: nextSlots.map(String), seal: String(checksum),
+    }) + "\n";
+    storage.write(replacement);
+    text = replacement;
+    revision = next;
     state = nextState;
     slots = nextSlots;
   }
@@ -47,21 +72,30 @@ export function openDevice(functions, storage, identity) {
   };
 
   // Any refusal below leaves the stored bytes alone for recovery.
-  const text = storage.read();
-  if (text !== null) {
+  if (text === null) {
+    // Refuse malformed identities even before the first capture.
+    admit(FORMAT, 1n, identity.device, identity.member, identity.team);
+  } else {
     const saved = JSON.parse(text);
     if (!Array.isArray(saved?.slots) || saved.slots.length !== SLOTS) throw new Error("malformed outbox record");
     const format = word(saved.format), savedState = word(saved.state), device = word(saved.device);
     let savedSlots = saved.slots.map(word);
-    if (format !== 1n && format !== FORMAT) throw new Error("unsupported outbox format " + format);
-    if (word(saved.seal) !== seal(format, savedState, device, savedSlots)) throw new Error("outbox seal mismatch");
-    if (device !== identity.device) throw new Error("outbox belongs to another device");
+    const legacy = format === 1n || format === 2n;
+    // Zero is outside both ID domains. For ownerless formats a pair of
+    // zeros tells the checked admission rule there is no recovery record.
+    const trusted = legacyOwner?.device === device && plausible(legacyOwner.member) && plausible(legacyOwner.team);
+    const member = legacy ? (trusted ? legacyOwner.member : 0n) : word(saved.member);
+    const team = legacy ? (trusted ? legacyOwner.team : 0n) : word(saved.team);
+    revision = legacy ? 0n : word(saved.revision);
+    const fields = legacy ? [] : [member, team, revision];
+    if (word(saved.seal) !== seal([format, savedState, device, ...fields, ...savedSlots])) throw new Error("outbox seal mismatch");
+    const decision = admit(format, revision, device, member, team);
     if (!call("outbox.valid", savedState)) throw new Error("invalid outbox state");
     if (format === 1n) savedSlots = savedSlots.map(item => call("entry.upgrade", item));
     for (const sequence of pendingSequences(savedState)) {
       if (!call("entry.valid", savedSlots[Number(call("outbox.slot", sequence))])) throw new Error("invalid pending entry");
     }
-    if (format === FORMAT) { state = savedState; slots = savedSlots; }
+    if (decision === 0n) { state = savedState; slots = savedSlots; }
     else commit(savedState, savedSlots);
   }
 
@@ -100,6 +134,7 @@ export function openDevice(functions, storage, identity) {
     // read again first, so an outdated choice changes nothing.
     // Returns "kept", "stale", "exhausted", or the sync action that applies instead.
     async keepBoth(sequence, transport) {
+      current();
       if (!pendingSequences(state).includes(sequence) || sequence !== call("outbox.acknowledged", state)) return "stale";
       const item = entry(sequence), code = await lookup(item, transport), action = ACTIONS[Number(code)];
       // A concurrent sync may have acknowledged the item during the lookup.
@@ -131,6 +166,7 @@ export function openDevice(functions, storage, identity) {
     async sync(transport) {
       while (call("outbox.pending", state) > 0n) {
         const item = entry(call("outbox.acknowledged", state));
+        current();
         let status;
         try { status = await transport.submit(item); } catch { status = 0; }
         let action = ACTIONS[Number(call("sync.reply", BigInt(status)))];

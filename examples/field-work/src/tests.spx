@@ -5,6 +5,8 @@ use function @id("fieldwork.outbox.can_capture") from fieldwork.domain as outbox
 use function @id("fieldwork.outbox.capture") from fieldwork.domain as outbox_capture;
 use function @id("fieldwork.outbox.acknowledge") from fieldwork.domain as outbox_acknowledge;
 use function @id("fieldwork.outbox.requeue") from fieldwork.domain as outbox_requeue;
+use function @id("fieldwork.outbox.admit") from fieldwork.domain as outbox_admit;
+use function @id("fieldwork.outbox.advance") from fieldwork.domain as outbox_advance;
 use function @id("fieldwork.entry.valid") from fieldwork.domain as entry_valid;
 use function @id("fieldwork.entry.pack") from fieldwork.domain as entry_pack;
 use function @id("fieldwork.entry.upgrade") from fieldwork.domain as entry_upgrade;
@@ -100,8 +102,36 @@ fn test_snapshot_admission() -> i64
     if replies && identities && rows { 0 } else { 1 }
 }
 
+@id("fieldwork.tests.outbox_owner")
+fn test_outbox_owner() -> i64
+{
+    let current = outbox_admit(3, 1, 8, 3, 1, 8, 3, 1) == 0 && outbox_admit(3, 2147483647, 8, 3, 1, 8, 3, 1) == 0;
+    let drift = outbox_admit(3, 1, 9, 3, 1, 8, 3, 1) == 3 && outbox_admit(3, 1, 8, 4, 1, 8, 3, 1) == 4 && outbox_admit(3, 1, 8, 3, 2, 8, 3, 1) == 4 && outbox_admit(3, 1, 8, 0, 0, 8, 3, 1) == 2;
+    let invalid = outbox_admit(3, 1, 0, 3, 1, 8, 3, 1) == 2 && outbox_admit(3, 1, 8, 0, 1, 8, 3, 1) == 2 && outbox_admit(3, 1, 8, 3, 0, 8, 3, 1) == 2 && outbox_admit(3, 1, 8, 3, 1, 0, 3, 1) == 2 && outbox_admit(3, 1, 8, 3, 1, 8, 0, 1) == 2 && outbox_admit(3, 1, 8, 3, 1, 8, 3, 0) == 2;
+    if current && drift && invalid { 0 } else { 1 }
+}
+
+@id("fieldwork.tests.outbox_legacy")
+fn test_outbox_legacy() -> i64
+{
+    let trusted = outbox_admit(1, 0, 8, 3, 1, 8, 3, 1) == 1 && outbox_admit(2, 0, 8, 3, 1, 8, 3, 1) == 1;
+    let missing = outbox_admit(1, 0, 8, 0, 0, 8, 3, 1) == 5 && outbox_admit(2, 0, 8, 0, 0, 8, 3, 1) == 5;
+    let drift = outbox_admit(1, 0, 9, 3, 1, 8, 3, 1) == 3 && outbox_admit(2, 0, 8, 4, 1, 8, 3, 1) == 4 && outbox_admit(2, 0, 8, 3, 2, 8, 3, 1) == 4;
+    if trusted && missing && drift { 0 } else { 1 }
+}
+
+@id("fieldwork.tests.outbox_revision")
+fn test_outbox_revision() -> i64
+{
+    let formats = outbox_admit(0, 0, 8, 3, 1, 8, 3, 1) == 2 && outbox_admit(4, 1, 8, 3, 1, 8, 3, 1) == 2;
+    let revisions = outbox_admit(3, 0, 8, 3, 1, 8, 3, 1) == 2 && outbox_admit(3, -1, 8, 3, 1, 8, 3, 1) == 2 && outbox_admit(3, 2147483648, 8, 3, 1, 8, 3, 1) == 2 && outbox_admit(1, 1, 8, 3, 1, 8, 3, 1) == 2 && outbox_admit(2, 1, 8, 3, 1, 8, 3, 1) == 2;
+    let advanced = outbox_advance(0, true) == 1 && outbox_advance(1, true) == 2 && outbox_advance(2147483646, true) == 2147483647;
+    let refused = outbox_advance(0, false) == -1 && outbox_advance(1, false) == -1 && outbox_advance(2147483647, true) == -1 && outbox_advance(-1, true) == -1;
+    if formats && revisions && advanced && refused { 0 } else { 1 }
+}
+
 @id("fieldwork.tests.main")
 fn main() -> i64
 {
-    test_queue() + test_conflict() + test_entries() + test_sync() + test_authorization() + test_snapshot_state() + test_snapshot_admission()
+    test_queue() + test_conflict() + test_entries() + test_sync() + test_authorization() + test_snapshot_state() + test_snapshot_admission() + test_outbox_owner() + test_outbox_legacy() + test_outbox_revision()
 }

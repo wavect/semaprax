@@ -342,6 +342,31 @@ async function dashboard(browser) {
     };
     await assignmentScenario({ page, context, reload, call, record, stored, meter,
       activate, signIn: () => signIn("ana", context) });
+    const identity = { assignment: meter, device: spare, member };
+    await twoTabs({ first: page, context, url: desk.url, identity, record, stored });
+
+    // Even a supervisor with write permission cannot sync another user's
+    // queue through a session change after the queue was opened.
+    assert.equal(await call("capture", 94), "stored");
+    const kept = await record(), prior = await stored();
+    await context.clearCookies();
+    await signIn("north", context);
+    assert.equal(await call("sync"), "sign-in");
+    assert.deepEqual(await stored(), prior);
+    assert.equal(await record(), kept);
+    await context.clearCookies();
+    await signIn("ben", context);
+    await page.goto(desk.url + "/queue-test");
+    await assert.rejects(page.evaluate(openQueue, { ...identity, member: Number(ids.ben) }), /another worker/);
+    assert.equal(await page.evaluate(() => "queue" in globalThis), false);
+    assert.equal(await record(), kept);
+    await context.clearCookies();
+    await signIn("ana", context);
+    await reload();
+    assert.equal(await record(), kept);
+    assert.equal(await call("sync"), "synced");
+    assert.deepEqual(await call("waiting"), []);
+    assert.deepEqual((await stored()).map(row => row.reading), [...prior.map(row => row.reading), 94]);
   } finally {
     await desk?.stop();
     rmSync(root, { recursive: true, force: true });
@@ -358,32 +383,84 @@ function asset(path) {
   return { type: name?.endsWith(".wasm") ? "application/wasm" : "text/javascript", body: readFileSync(file) };
 }
 
-// Runs in the page. The record adapter is test scaffolding over localStorage.
-// With a live identity it uses the page's signed-in session and the server's
-// HTTP contract. Otherwise it posts to the scripted receiver.
-async function openQueue(live) {
+// Runs in the page, so it can use nothing from this module's scope. The record
+// adapter is test scaffolding over localStorage. With a live identity it uses
+// the page's signed-in session and the server's HTTP contract. With no options,
+// or with `scripted`, it posts to the scripted receiver.
+//
+// options: { assignment, device, member, team, legacy, interrupt, scripted }.
+// `legacy` is the known prior owner { device, member, team } of a format 1 or 2
+// record, supplied by the operator. It is never derived from the session.
+// `interrupt` fails the first outbox write before any stored byte changes.
+//
+// Every operation that can write the outbox runs under one exclusive Web Lock
+// shared by the origin, including opening (which may upgrade) and a capture
+// made through the assignment snapshot. The lock name carries no identity.
+// Keep it equal to OUTBOX_LOCK below.
+async function openQueue(options) {
+  // A refused open must not leave an earlier identity's queue reachable.
+  delete globalThis.queue;
+  const live = options && !options.scripted ? options : null;
+  const { assignment = 1, device = 7, member = 3, team = 1, legacy = null, interrupt = false } = options ?? {};
+  if (!globalThis.isSecureContext || !navigator.locks) throw new Error("Web Locks are unavailable on this page");
   const { instantiateBytes } = await import("/web/semaprax.bindings.js");
   const { openDevice } = await import("/test-device.mjs");
   const { functions } = await instantiateBytes(new Uint8Array(await (await fetch("/web/app.wasm")).arrayBuffer()));
-  const storage = { read: () => localStorage.getItem("outbox"), write: text => localStorage.setItem("outbox", text) };
-  const { assignment, device, member } = live ?? { assignment: 1, device: 7, member: 3 };
-  const queue = openDevice(functions, storage, { device: BigInt(device), member: BigInt(member), team: 1n });
+  const owner = value => ({ device: BigInt(value.device), member: BigInt(value.member), team: BigInt(value.team) });
+
+  let holding = false, loaded = false, seen = null, failNext = interrupt;
+  const locked = run => navigator.locks.request("fieldwork.outbox", { mode: "exclusive" }, async () => {
+    holding = true;
+    try { return await run(); } finally { holding = false; }
+  });
+  // `seen` is the exact text this page last loaded or stored. A write is
+  // refused unless the stored text still equals it and the lock is held, so
+  // another tab's commit is never overwritten, also after an awaited reply.
+  const storage = {
+    read() {
+      const text = localStorage.getItem("outbox");
+      if (!loaded) { loaded = true; seen = text; }
+      return text;
+    },
+    write(text) {
+      if (!holding) throw new Error("outbox write outside the exclusive lock");
+      if (failNext) { failNext = false; throw new Error("interrupted write"); }
+      if (!loaded || localStorage.getItem("outbox") !== seen) throw new Error("stale outbox: the stored record changed");
+      localStorage.setItem("outbox", text);
+      seen = text;
+    },
+  };
+  const identity = owner({ device, member, team });
+  const queue = await locked(() => openDevice(functions, storage, identity, legacy && owner(legacy)));
   const conditions = ["Unknown", "Normal", "Attention"];
-  const pinned = async () => ({ "x-semaprax-session": (await fetch("/api/session")).headers.get("x-semaprax-session") ?? "" });
+  const request = (path, options = {}) => fetch(path, { ...options, signal: AbortSignal.timeout(10000),
+    cache: "no-store", mode: "same-origin", redirect: "error" });
+  const pinned = async () => {
+    const reply = await request("/api/session");
+    const pin = reply.headers.get("x-semaprax-session");
+    if (reply.status !== 200 || !pin) return null;
+    const user = await reply.json();
+    if (user.id !== member || user.team !== team) return null;
+    return { "x-semaprax-session": pin };
+  };
   const transport = live ? {
     submit: async item => {
       const headers = await pinned();
-      const csrf = await fetch("/api/session/csrf", { headers: { "x-semaprax-create-for": "observation" } });
+      if (!headers) return 401;
+      const csrf = await request("/api/session/csrf", { headers: { ...headers, "x-semaprax-create-for": "observation" } });
+      if (csrf.status !== 200) return csrf.status;
       headers["x-csrf-token"] = (await csrf.json()).token;
       headers["x-semaprax-create-ticket"] = csrf.headers.get("x-semaprax-create-ticket");
       headers["content-type"] = "application/json";
-      return (await fetch("/api/observation/once", { method: "POST", headers, body: JSON.stringify({
-        assignment_id: Number(item.assignment), device_id: device, member_id: member, team: 1, sequence: Number(item.sequence),
+      return (await request("/api/observation/once", { method: "POST", headers, body: JSON.stringify({
+        assignment_id: Number(item.assignment), device_id: device, member_id: member, team, sequence: Number(item.sequence),
         reading: Number(item.reading), condition: conditions[Number(item.condition)], verdict: "Pending",
       }) })).status;
     },
     lookup: async sequence => {
-      const reply = await fetch("/api/observation?filter.device_id=" + device, { headers: await pinned() });
+      const headers = await pinned();
+      if (!headers) return { status: 401, row: null };
+      const reply = await request("/api/observation?filter.device_id=" + device, { headers });
       const row = reply.status === 200 ? (await reply.json()).find(row => BigInt(row.sequence) === sequence) : null;
       return { status: reply.status, row: row ? { assignment: BigInt(row.assignment_id), reading: BigInt(row.reading),
         condition: BigInt(conditions.indexOf(row.condition)) } : null };
@@ -395,24 +472,129 @@ async function openQueue(live) {
   let assignments;
   if (live) {
     const { openBrowserAssignments } = await import("/browser-assignments.mjs");
-    assignments = openBrowserAssignments(functions, queue, {
-      device: BigInt(device), member: BigInt(member), team: 1n,
-    });
+    assignments = openBrowserAssignments(functions, queue, identity);
   }
+  // The snapshot receives the unwrapped queue, so its capture takes the lock
+  // once here rather than a second time inside.
   globalThis.queue = {
     ...(live && {
       refresh: () => assignments.refresh(),
       list: () => assignments.list(),
-      captureAssignment: (id, reading) => assignments.capture(id, reading),
+      captureAssignment: (id, reading) => locked(() => assignments.capture(id, reading)),
       mismatch: () => assignments.mismatch(),
       interrupt: () => assignments.interrupt(),
     }),
-    capture: (reading, team = 1) => queue.capture({ assignment: BigInt(assignment), team: BigInt(team), reading: BigInt(reading), condition: 1n }),
+    capture: (reading, entryTeam = team) => locked(() =>
+      queue.capture({ assignment: BigInt(assignment), team: BigInt(entryTeam), reading: BigInt(reading), condition: 1n })),
     readings: () => queue.pending().map(item => Number(item.reading)),
     waiting: () => queue.pending().map(item => [Number(item.sequence), Number(item.reading)]),
-    keepBoth: sequence => queue.keepBoth(BigInt(sequence), transport),
-    sync: () => queue.sync(transport),
+    keepBoth: sequence => locked(() => queue.keepBoth(BigInt(sequence), transport)),
+    sync: () => locked(() => queue.sync(transport)),
   };
+}
+
+const OUTBOX_LOCK = "fieldwork.outbox";
+
+// Runs in the page. Rewrites a current record as format 2, which names the
+// device but neither worker nor team, with the seal that format used.
+async function legacyRecord(text) {
+  const { instantiateBytes } = await import("/web/semaprax.bindings.js");
+  const { functions } = await instantiateBytes(new Uint8Array(await (await fetch("/web/app.wasm")).arrayBuffer()));
+  const { state, device, slots } = JSON.parse(text);
+  const seal = ["2", state, device, ...slots].map(BigInt).reduce((sum, item) => {
+    const result = functions["fieldwork.seal.step"](sum, item);
+    if (!result.ok) throw new Error("seal step refused");
+    return result.value;
+  }, 1n);
+  return JSON.stringify({ format: "2", state, device, slots, seal: String(seal) }) + "\n";
+}
+
+// Two tabs of one signed-in worker share the origin's outbox record. `first`
+// is an open queue page in `context` with its static routes installed, and
+// `identity` is the live argument of openQueue. Nothing is pending on entry.
+// One reply is lost after the server commits. No reading may be lost or sent twice.
+async function twoTabs({ first, context, url, identity, record, stored }) {
+  const second = watch(await context.newPage(), "second tab");
+  const once = "**/api/observation/once";
+  const load = async tab => { await tab.goto(url + "/queue-test"); await tab.evaluate(openQueue, identity); };
+  const call = (tab, name, ...args) => tab.evaluate(([name, args]) => globalThis.queue[name](...args), [name, args]);
+  // The outcome is awaited later; an early refusal must still reach that await.
+  const started = promise => { promise.catch(() => {}); return promise; };
+  const versions = async () => (await stored()).map(row => [row.sequence, row.reading]);
+  const revision = text => BigInt(JSON.parse(text).revision);
+  try {
+    await second.route("**/*", route => {
+      const file = asset(new URL(route.request().url()).pathname);
+      return file ? route.fulfill({ contentType: file.type, body: file.body }) : route.continue();
+    });
+    const before = await versions(), base = before.at(-1)[0] + 1;
+    await load(first);
+    await load(second);
+    assert.deepEqual(await call(first, "waiting"), []);
+    const zero = await record();
+
+    // Both tabs loaded the same bytes. The second commits, so the first is stale.
+    assert.equal(await call(second, "captureAssignment", identity.assignment, 90), "stored");
+    const one = await record();
+    assert.equal(revision(one), revision(zero) + 1n);
+    for (const key of ["member", "team", "device"]) assert.equal(JSON.parse(one)[key], String(identity[key] ?? 1));
+    await assert.rejects(call(first, "capture", 91), /stale outbox/);
+    assert.equal(await record(), one);
+    assert.deepEqual(await versions(), before);
+    await load(first);
+    assert.deepEqual(await call(first, "waiting"), [[base, 90]]);
+
+    // The first tab syncs. The server commits 90 and the reply is held, so the
+    // tab keeps the lock across its await. The second tab's capture queues
+    // behind it instead of writing in between.
+    let release, reached;
+    const gate = new Promise(ok => { release = ok; }), arrived = new Promise(ok => { reached = ok; });
+    await first.route(once, async route => {
+      reached((await route.fetch()).status());
+      await gate;
+      return route.abort();
+    }, { times: 1 });
+    const syncing = started(call(first, "sync"));
+    assert.equal(await Promise.race([arrived, syncing]), 201);
+    const capturing = started(call(second, "capture", 92));
+    await second.waitForFunction(async name => {
+      const { held, pending } = await navigator.locks.query();
+      return held.some(lock => lock.name === name && lock.mode === "exclusive") && pending.some(lock => lock.name === name);
+    }, OUTBOX_LOCK);
+    assert.equal(await record(), one);
+    release();
+    // The reply is lost, so nothing is acknowledged and 90 stays queued.
+    assert.equal(await syncing, "retry");
+    assert.equal(await capturing, "stored");
+    const two = await record();
+    assert.equal(revision(two), revision(one) + 1n);
+    assert.deepEqual(await call(second, "waiting"), [[base, 90], [base + 1, 92]]);
+    assert.deepEqual(await versions(), [...before, [base, 90]]);
+
+    // A stale first tab must reopen before it can sync again.
+    await assert.rejects(call(first, "sync"), /stale outbox/);
+    assert.equal(await record(), two);
+    assert.deepEqual(await versions(), [...before, [base, 90]]);
+
+    // After an explicit reload the retry matches 90 on the server and sends 92 once.
+    await load(first);
+    assert.deepEqual(await call(first, "waiting"), [[base, 90], [base + 1, 92]]);
+    assert.equal(await call(first, "sync"), "synced");
+    const three = await record(), after = [...before, [base, 90], [base + 1, 92]];
+    assert.deepEqual(await versions(), after);
+
+    // Now the second tab is the stale one, and a sync from it sends nothing again.
+    await assert.rejects(call(second, "capture", 93), /stale outbox/);
+    assert.equal(await record(), three);
+    await load(second);
+    assert.deepEqual(await call(second, "waiting"), []);
+    assert.equal(await call(second, "sync"), "synced");
+    assert.equal(await record(), three);
+    assert.deepEqual(await versions(), after);
+  } finally {
+    await first.unroute(once);
+    await second.close();
+  }
 }
 
 async function queue(browser) {
@@ -459,6 +641,47 @@ async function queue(browser) {
     await assert.rejects(reload(), /seal mismatch/);
     assert.equal(await page.evaluate(() => localStorage.getItem("outbox")), damaged);
     await page.evaluate(text => localStorage.setItem("outbox", text), good);
+
+    // An earlier format names the device only. Opening it as the signed-in
+    // identity is refused: the prior owner is never guessed.
+    const record = () => page.evaluate(() => localStorage.getItem("outbox"));
+    const open = async options => { await page.reload(); await page.evaluate(openQueue, { scripted: true, ...options }); };
+    const unopened = async text => {
+      assert.equal(await record(), text);
+      assert.equal(await page.evaluate(() => "queue" in globalThis), false);
+    };
+    const prior = { device: 7, member: 3, team: 1 }, waiting = expected.slice(1);
+    const legacy = await page.evaluate(legacyRecord, good);
+    await page.evaluate(text => localStorage.setItem("outbox", text), legacy);
+    await assert.rejects(reload(), /legacy owner/);
+    await unopened(legacy);
+    // A supplied owner must be this worker and team, on the stored device.
+    await assert.rejects(open({ legacy: { ...prior, member: 4 } }), /another worker/);
+    await unopened(legacy);
+    await assert.rejects(open({ legacy: { ...prior, team: 2 } }), /another worker/);
+    await unopened(legacy);
+    await assert.rejects(open({ device: 8, legacy: { ...prior, device: 8 } }), /another device/);
+    await unopened(legacy);
+    // An interrupted upgrade leaves the old record, and the next attempt converts it.
+    await assert.rejects(open({ legacy: prior, interrupt: true }), /interrupted write/);
+    await unopened(legacy);
+    await open({ legacy: prior });
+    assert.deepEqual(await readings(), waiting);
+    const upgraded = await record(), owned = JSON.parse(upgraded), old = JSON.parse(legacy);
+    assert.deepEqual([owned.format, owned.device, owned.member, owned.team, owned.revision], ["3", "7", "3", "1", "1"]);
+    assert.deepEqual([owned.state, owned.slots], [old.state, old.slots]);
+    // The current format carries its owner, so reopening needs no recovery
+    // input and rewrites nothing. Drift in any part of the identity is refused.
+    await reload();
+    assert.deepEqual(await readings(), waiting);
+    assert.equal(await record(), upgraded);
+    for (const [drift, refusal] of [[{ member: 4 }, /another worker/], [{ team: 2 }, /another worker/], [{ device: 8 }, /another device/]]) {
+      await assert.rejects(open(drift), refusal);
+      await unopened(upgraded);
+      // A recovery owner cannot override the owner the record already names.
+      await assert.rejects(open({ ...drift, legacy: { ...prior, ...drift } }), refusal);
+      await unopened(upgraded);
+    }
 
     await reload();
     assert.equal(await sync(), "synced");

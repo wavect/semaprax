@@ -25,8 +25,9 @@ could read the released ticket after reactivation.
 | --- | --- |
 | Application logic, authorization, UI definitions, migration | [support-desk.spx](support-desk.spx) |
 | Smaller earlier schema, the starting point of the upgrade drill | [support-desk-v1.spx](support-desk-v1.spx) |
+| Recovery release for a rollback that keeps later work | [support-desk-rollback.spx](support-desk-rollback.spx) |
 | Generated | The `site/` directories: schema, browser application and server |
-| Test drivers, no desk rules | [check.mjs](check.mjs), [history-policy.mjs](history-policy.mjs), [history-sequence.mjs](history-sequence.mjs), [browser.mjs](browser.mjs), [client.mjs](client.mjs), [split-check.mjs](split-check.mjs) |
+| Test drivers, no desk rules | [check.mjs](check.mjs), [rollback-check.mjs](rollback-check.mjs), [history-policy.mjs](history-policy.mjs), [history-sequence.mjs](history-sequence.mjs), [browser.mjs](browser.mjs), [client.mjs](client.mjs), [split-check.mjs](split-check.mjs) |
 | Test infrastructure, no desk rules | [split.mjs](split.mjs), a loopback static host and reverse proxy |
 | Platform | Node.js 22 or later, a browser, a local filesystem |
 
@@ -145,17 +146,66 @@ fresh directory and never alters the old one.
 1. Back up the old site's data with `--for-migration` and keep both digests.
 2. Run `--plan-migration` with the new site and review the plan. Tickets gain
    `priority`, set to `Normal`, and `requester`, set to 0. They lose
-   `assignee`, which the earlier schema always kept at 0. Data without
+   `assignee`, which the earlier release always kept at 0. Data without
    contacts, from any build before #4010, is not supported: a migration can
    fill a field but cannot create the contact rows it must refer to.
 3. Apply it with `--migrate-from` into a new directory and start the new site.
 4. To roll back, restore the same backup with the old site into another
-   directory. Changes made after the backup are lost.
+   directory. Changes made after the backup are lost. To keep them, use the
+   [recovery release](#roll-back-without-losing-later-work).
 
 The exact commands are in [Migrate to a fresh directory](../../docs/WEBAPP-PROJECTION-V3.md#migrate-to-a-fresh-directory)
 and [Back up and restore](../../docs/WEBAPP-PROJECTION-V3.md#back-up-and-restore).
 Remove `ticket_migrate_priority` and `ticket_migrate_requester` before the next
 schema change. Otherwise they run again and reset those fields.
+
+### Roll back without losing later work
+
+The first release cannot open current data, because it has no tables for
+replies, notes and attachments. [support-desk-rollback.spx](support-desk-rollback.spx)
+is a recovery release. It stores exactly the fields of the current release,
+including priority, and returns to the first release's behavior: intake
+without workflow actions. Because the stored fields match, the move copies
+every row unchanged and runs no migration function in either direction.
+Build it alongside the current site and rehearse both moves:
+
+```sh
+cargo run --locked -p semaprax -- webapp examples/support-desk/support-desk-rollback.spx -o "$DESK/site-rollback" --title "Support desk" &&
+node examples/support-desk/rollback-check.mjs "$DESK/site" "$DESK/site-rollback"
+```
+
+Success ends with `support-desk-rollback-ok` and the request count. To roll
+back:
+
+1. Stop the current site so that no later write is missed.
+2. Back up its data with the current site and `--for-migration`. Keep both
+   digests and the old directory.
+3. Run `--plan-migration` with the recovery site. Continue only if `changed`
+   is `false` and `input_sha256` equals `output_sha256`. Any other plan means
+   the two releases no longer store the same fields. Stop and keep the backup.
+4. Apply the reviewed plan with `--migrate-from` into a new directory.
+5. Start the recovery site there with the flags from
+   [Run the desk](#run-the-desk), without `--live-updates`. Check an urgent
+   ticket and an assigned one before reopening access.
+
+To roll forward, repeat the steps with the two sites exchanged. Use the same
+current source, or a fixed build that stores the same fields. A release that
+changes them is an ordinary upgrade and needs its own migration review.
+
+- Ticket priority, holder, requester, stage and resolution are kept, as are
+  the other tables, row histories, passwords and the audit log.
+- People can submit tickets with a priority, edit open ones, and add replies,
+  notes and files.
+- Assigned and resolved tickets stay readable but cannot be edited. Nobody
+  can assign, release, resolve or reopen until the desk rolls forward.
+- Read access is the same in both releases. The recovery release grants no
+  additional write access, and nobody can delete a member.
+- An assignee must remain staff of that workspace, and active while the
+  ticket is in progress. The current release has the same rule, so the data
+  stays valid for the roll forward.
+- Everyone must sign in again after each move.
+- The recovery release does not accept a backup from the first release, which
+  has no priority. Restore that data with the first release instead.
 
 ## Limits
 

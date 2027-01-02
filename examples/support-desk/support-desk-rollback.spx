@@ -1,0 +1,299 @@
+module support_desk;
+
+variant Role {
+    Requester,
+    Agent,
+    Lead,
+    Operator,
+}
+
+variant Stage {
+    Open,
+    Assigned,
+    Resolved,
+}
+
+variant Priority {
+    Normal,
+    High,
+    Urgent,
+}
+
+record Member {
+    email: string,
+    tenant: i64,
+    role: Role,
+    active: bool,
+}
+    requires string_contains(email, "@")
+    requires tenant >= 0
+
+record Contact {
+    tenant: i64,
+    member_id: i64,
+    name: string,
+}
+    requires tenant > 0
+    requires string_len(name) > 0 && string_len(name) <= 120
+
+record Ticket {
+    tenant: i64,
+    contact_id: i64,
+    member_id: i64,
+    subject: string,
+    details: string,
+    priority: Priority,
+    stage: Stage,
+    requester: i64,
+    resolution: string,
+}
+    requires tenant > 0
+    requires string_len(subject) > 0 && string_len(subject) <= 120
+    requires string_len(details) > 0 && string_len(details) <= 4000
+    requires requester >= 0
+    requires string_len(resolution) <= 2000
+
+record Reply {
+    tenant: i64,
+    ticket_id: i64,
+    requester: i64,
+    member_id: i64,
+    body: string,
+}
+    requires string_len(body) > 0 && string_len(body) <= 4000
+
+record Note {
+    tenant: i64,
+    ticket_id: i64,
+    member_id: i64,
+    body: string,
+}
+    requires string_len(body) > 0 && string_len(body) <= 4000
+
+record Attachment {
+    tenant: i64,
+    ticket_id: i64,
+    requester: i64,
+    member_id: i64,
+    label: string,
+    file: Bytes,
+}
+
+record TicketLockedDefaults {
+    requester: i64,
+    resolution: string,
+}
+
+record TicketTable {
+    subject: string,
+    priority: string,
+    stage: string,
+    requester: string,
+    member_id: string,
+}
+
+record TicketForm {
+    tenant: string,
+    contact_id: string,
+    member_id: string,
+    subject: string,
+    details: string,
+    priority: string,
+    stage: string,
+    requester: string,
+    resolution: string,
+}
+
+record AttachmentUploads {
+    file: i64,
+}
+
+fn staff(role: Role) -> bool
+{
+    role == Role::Agent {} || role == Role::Lead {}
+}
+
+fn shared_read(tenant: i64, requester: i64, me: i64, my_tenant: i64, my_role: Role) -> bool
+{
+    tenant == my_tenant && (staff(my_role) || requester == me)
+}
+
+fn requester_of(member_id: i64, requester: i64) -> i64
+{
+    if requester == 0 { member_id } else { requester }
+}
+
+fn member_account(email: string, active: bool) -> bool
+{
+    active
+}
+
+fn member_valid(tenant: i64, role: Role) -> bool
+    requires (role == Role::Operator {}) == (tenant == 0)
+{
+    true
+}
+
+fn member_can_read(email: string, tenant: i64, role: Role, my_email: string, my_tenant: i64, my_role: Role) -> bool
+{
+    email == my_email || tenant == my_tenant && (staff(my_role) || staff(role)) || my_role == Role::Operator {} && role == Role::Lead {}
+}
+
+fn member_can_write(email: string, tenant: i64, role: Role, my_email: string, my_tenant: i64, my_role: Role) -> bool
+{
+    email != my_email && (my_role == Role::Operator {} && role == Role::Lead {} || my_role == Role::Lead {} && tenant == my_tenant && role != Role::Operator {})
+}
+
+fn member_can_delete() -> bool
+{
+    false
+}
+
+fn contact_key(member_id: i64) -> i64
+{
+    member_id
+}
+
+fn contact_can_read(tenant: i64, member_id: i64, me: i64, my_tenant: i64, my_role: Role) -> bool
+{
+    shared_read(tenant, member_id, me, my_tenant, my_role)
+}
+
+fn contact_can_write(tenant: i64, member_id: i64, me: i64, my_tenant: i64, my_role: Role) -> bool
+{
+    tenant == my_tenant && (my_role == Role::Lead {} || member_id == me)
+}
+
+fn contact_constraint_member(tenant: i64, member_id: i64, other_member_id: i64, other_member_tenant: i64) -> bool
+{
+    member_id != other_member_id || tenant == other_member_tenant
+}
+
+fn ticket_valid(stage: Stage, requester: i64, resolution: string) -> bool
+    requires (stage == Stage::Open {}) == (requester == 0)
+    requires (stage == Stage::Resolved {}) == (string_len(resolution) > 0)
+{
+    true
+}
+
+fn ticket_stage_step(from: Stage, to: Stage) -> bool
+{
+    from == Stage::Open {} && to == Stage::Open {}
+}
+
+fn ticket_can_read(tenant: i64, member_id: i64, requester: i64, me: i64, my_tenant: i64, my_role: Role) -> bool
+{
+    shared_read(tenant, requester_of(member_id, requester), me, my_tenant, my_role)
+}
+
+fn ticket_can_write(tenant: i64, member_id: i64, requester: i64, me: i64, my_tenant: i64, my_role: Role) -> bool
+{
+    requester == 0 && shared_read(tenant, member_id, me, my_tenant, my_role)
+}
+
+fn ticket_can_delete() -> bool
+{
+    false
+}
+
+fn ticket_constraint_requester(tenant: i64, requester: i64, other_member_id: i64, other_member_tenant: i64) -> bool
+{
+    requester != other_member_id || tenant == other_member_tenant
+}
+
+fn ticket_constraint_contact(tenant: i64, contact_id: i64, member_id: i64, requester: i64, other_contact_id: i64, other_contact_tenant: i64, other_contact_member_id: i64) -> bool
+{
+    contact_id != other_contact_id || tenant == other_contact_tenant && requester_of(member_id, requester) == other_contact_member_id
+}
+
+fn ticket_constraint_holder(tenant: i64, member_id: i64, requester: i64, stage: Stage, other_member_id: i64, other_member_tenant: i64, other_member_role: Role, other_member_active: bool) -> bool
+{
+    member_id != other_member_id || tenant == other_member_tenant && (requester == 0 || staff(other_member_role) && (stage != Stage::Assigned {} || other_member_active))
+}
+
+fn ticket_defaults() -> TicketLockedDefaults
+{
+    TicketLockedDefaults { requester: 0, resolution: "" }
+}
+
+fn ticket_table() -> TicketTable
+{
+    TicketTable { subject: "Subject", priority: "Priority", stage: "Stage", requester: "Requester number once assigned", member_id: "Current holder" }
+}
+
+fn ticket_form() -> TicketForm
+{
+    TicketForm { tenant: "Workspace number", contact_id: "Requester contact", member_id: "Current holder", subject: "Subject", details: "Details", priority: "Priority", stage: "Stage", requester: "Requester number once assigned", resolution: "Resolution" }
+}
+
+fn reply_can_read(tenant: i64, requester: i64, me: i64, my_tenant: i64, my_role: Role) -> bool
+{
+    shared_read(tenant, requester, me, my_tenant, my_role)
+}
+
+fn reply_can_write(tenant: i64, requester: i64, member_id: i64, me: i64, my_tenant: i64, my_role: Role) -> bool
+{
+    member_id == me && shared_read(tenant, requester, me, my_tenant, my_role)
+}
+
+fn reply_can_delete() -> bool
+{
+    false
+}
+
+fn reply_constraint_ticket(tenant: i64, ticket_id: i64, requester: i64, other_ticket_id: i64, other_ticket_tenant: i64, other_ticket_member_id: i64, other_ticket_requester: i64) -> bool
+{
+    ticket_id != other_ticket_id || tenant == other_ticket_tenant && requester == requester_of(other_ticket_member_id, other_ticket_requester)
+}
+
+fn note_can_read(tenant: i64, my_tenant: i64, my_role: Role) -> bool
+{
+    tenant == my_tenant && staff(my_role)
+}
+
+fn note_can_write(tenant: i64, member_id: i64, me: i64, my_tenant: i64, my_role: Role) -> bool
+{
+    tenant == my_tenant && staff(my_role) && member_id == me
+}
+
+fn note_can_delete() -> bool
+{
+    false
+}
+
+fn note_constraint_ticket(tenant: i64, ticket_id: i64, other_ticket_id: i64, other_ticket_tenant: i64) -> bool
+{
+    ticket_id != other_ticket_id || tenant == other_ticket_tenant
+}
+
+fn attachment_can_read(tenant: i64, requester: i64, me: i64, my_tenant: i64, my_role: Role) -> bool
+{
+    shared_read(tenant, requester, me, my_tenant, my_role)
+}
+
+fn attachment_can_write(tenant: i64, requester: i64, member_id: i64, me: i64, my_tenant: i64, my_role: Role) -> bool
+{
+    member_id == me && shared_read(tenant, requester, me, my_tenant, my_role)
+}
+
+fn attachment_can_delete() -> bool
+{
+    false
+}
+
+fn attachment_constraint_ticket(tenant: i64, ticket_id: i64, requester: i64, other_ticket_id: i64, other_ticket_tenant: i64, other_ticket_member_id: i64, other_ticket_requester: i64) -> bool
+{
+    ticket_id != other_ticket_id || tenant == other_ticket_tenant && requester == requester_of(other_ticket_member_id, other_ticket_requester)
+}
+
+fn attachment_uploads() -> AttachmentUploads
+{
+    AttachmentUploads { file: 262144 }
+}
+
+fn attachment_valid(label: string, file: borrow Slice<u8>) -> bool
+    requires string_len(label) > 0
+    requires byte_len(file) > 0usize
+{
+    true
+}

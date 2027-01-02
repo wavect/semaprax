@@ -371,10 +371,10 @@ fn http_row(effects: &[String]) -> bool {
         })
 }
 
-/// The one task scope that moves an owner: three pure single-argument calls
-/// in a line. The first takes an owned `Bytes` place from outside the scope,
-/// each later one takes exactly the result before it, the first two return
-/// owned `Bytes` and the last returns the `i64` that `join` names. No result
+/// A linear chain of 2 through 32 pure single-argument calls. The first
+/// takes an owned `Bytes` place from outside the scope, each later one takes
+/// exactly the result before it, and all but the last return owned `Bytes`.
+/// The last returns the `i64` that `join` names. No result
 /// is borrowed, projected, read twice or published while it owns storage.
 /// `results` maps every binding of the scope to its position.
 fn owned_chain(
@@ -393,9 +393,11 @@ fn owned_chain(
         }
         _ => None,
     };
-    let last = 2;
-    statements.len() == last + 1
-        && whole(expression, &ResolvedType::I64, OwnershipMode::Value)
+    if !(2..=32).contains(&statements.len()) {
+        return false;
+    }
+    let last = statements.len() - 1;
+    whole(expression, &ResolvedType::I64, OwnershipMode::Value)
         && whole(tail, &ResolvedType::I64, OwnershipMode::Value)
         && root(tail) == Some(Some(last))
         && statements.iter().enumerate().all(|(index, statement)| {

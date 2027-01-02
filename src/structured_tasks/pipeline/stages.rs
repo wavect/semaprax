@@ -1,8 +1,8 @@
 //! Checked pure stages behind one scoped pipeline.
 //!
 //! Admission selects one explicit `fn(own Bytes) -> i64` whose whole body is a
-//! three-task chain: produce, transform, consume. The wrapper may state nothing
-//! else, because a pipeline dispatches the three callees separately and never
+//! two- to 32-task chain: produce, zero or more transforms, consume. The wrapper
+//! may state nothing else, because a pipeline dispatches the callees separately and never
 //! runs the wrapper itself. Every stage is an interpreter call of its checked
 //! function, including that function's contracts and cleanup.
 
@@ -20,14 +20,14 @@ use crate::interpreter::retained_call::{
 };
 
 const SHAPE_HELP: &str = "write `fn process(input: own Bytes) -> i64 { tasks { let a = produce(input); let b = transform(a); let c = consume(b); join c } }` with an explicit `@id` and no contracts or effects";
-const STAGE_HELP: &str = "use effect-free stages `fn(own Bytes) -> Bytes`, `fn(own Bytes) -> Bytes` and `fn(own Bytes) -> i64`";
+const STAGE_HELP: &str = "use effect-free producer and transform stages `fn(own Bytes) -> Bytes` and a consumer `fn(own Bytes) -> i64`";
 
-/// The three admitted calls. They borrow the immutable program and hold no
+/// The admitted calls borrow the immutable program and hold no
 /// mutable state, so concurrent workers can share one value.
 pub(super) struct Stages<'a> {
     program: &'a ResolvedProgram,
     produce: PreparedRetainedCall,
-    transform: PreparedRetainedCall,
+    transforms: Vec<PreparedRetainedCall>,
     consume: PreparedRetainedCall,
 }
 
@@ -52,18 +52,24 @@ impl<'a> Stages<'a> {
                 SHAPE_HELP,
             ));
         }
-        let [produce, transform, consume] = chain(wrapper).ok_or_else(|| {
+        let chain = chain(wrapper).ok_or_else(|| {
             refused(
-                format!("pipeline `{id}` must contain only one linear three-task chain over its owned input"),
+                format!("pipeline `{id}` must contain only one linear chain of 2 to 32 tasks over its owned input"),
                 wrapper.span,
                 SHAPE_HELP,
             )
         })?;
+        let produce = stage(program, id, chain[0], &ResolvedType::Bytes)?;
+        let transforms = chain[1..chain.len() - 1]
+            .iter()
+            .map(|callee| stage(program, id, callee, &ResolvedType::Bytes))
+            .collect::<Result<Vec<_>, _>>()?;
+        let consume = stage(program, id, chain[chain.len() - 1], &ResolvedType::I64)?;
         Ok(Self {
             program,
-            produce: stage(program, id, produce, &ResolvedType::Bytes)?,
-            transform: stage(program, id, transform, &ResolvedType::Bytes)?,
-            consume: stage(program, id, consume, &ResolvedType::I64)?,
+            produce,
+            transforms,
+            consume,
         })
     }
 
@@ -71,8 +77,18 @@ impl<'a> Stages<'a> {
         bytes(self.call(&self.produce, input, max_steps)?)
     }
 
-    pub(super) fn transform(&self, input: Vec<u8>, max_steps: usize) -> Result<Vec<u8>, Failure> {
-        bytes(self.call(&self.transform, input, max_steps)?)
+    pub(super) fn transform_count(&self) -> usize {
+        self.transforms.len()
+    }
+
+    pub(super) fn transform(
+        &self,
+        index: usize,
+        input: Vec<u8>,
+        max_steps: usize,
+    ) -> Result<Vec<u8>, Failure> {
+        let stage = self.transforms.get(index).ok_or(Failure::Rejected)?;
+        bytes(self.call(stage, input, max_steps)?)
     }
 
     pub(super) fn consume(&self, input: Vec<u8>, max_steps: usize) -> Result<i64, Failure> {
@@ -110,7 +126,7 @@ fn find<'a>(program: &'a ResolvedProgram, id: &str) -> Option<&'a ResolvedFuncti
 
 /// Return the callees in dependency order, or `None` if the wrapper has any
 /// other statement, dependency, result or obligation that stages would skip.
-fn chain(wrapper: &ResolvedFunction) -> Option<[&DeclarationId; 3]> {
+fn chain(wrapper: &ResolvedFunction) -> Option<Vec<&DeclarationId>> {
     if !signature_is_admitted(wrapper, &ResolvedType::I64)
         || !wrapper.requires.is_empty()
         || !wrapper.ensures.is_empty()
@@ -118,14 +134,22 @@ fn chain(wrapper: &ResolvedFunction) -> Option<[&DeclarationId; 3]> {
         return None;
     }
     let (statements, tail) = task_block(&wrapper.body)?;
-    let [first, second, third] = statements else {
+    if !(2..=32).contains(&statements.len()) {
         return None;
-    };
-    let input = &wrapper.params.first()?.id;
-    let (produced, produce) = link(first, input, &ResolvedType::Bytes)?;
-    let (transformed, transform) = link(second, produced, &ResolvedType::Bytes)?;
-    let (consumed, consume) = link(third, transformed, &ResolvedType::I64)?;
-    reads(tail, consumed, &ResolvedType::I64).then_some([produce, transform, consume])
+    }
+    let mut previous = &wrapper.params.first()?.id;
+    let mut callees = Vec::with_capacity(statements.len());
+    for (index, statement) in statements.iter().enumerate() {
+        let result = if index + 1 == statements.len() {
+            &ResolvedType::I64
+        } else {
+            &ResolvedType::Bytes
+        };
+        let (binding, callee) = link(statement, previous, result)?;
+        callees.push(callee);
+        previous = binding;
+    }
+    reads(tail, previous, &ResolvedType::I64).then_some(callees)
 }
 
 /// The scope is either the function block itself or that block's only content.

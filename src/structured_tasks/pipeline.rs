@@ -1,4 +1,4 @@
-//! Bounded host execution of a checked three-stage byte pipeline.
+//! Bounded host execution of a checked linear byte pipeline.
 //!
 //! The single-input SEMAPRAX function remains the source of truth. This
 //! adapter admits just a closed chain and overlaps independent invocations.
@@ -177,15 +177,22 @@ impl<'a> Pipeline<'a> {
                         thread::Builder::new()
                             .spawn_scoped(scope, move || {
                                 guarded(cancel, || {
-                                    while let Some(item) = rx.receive(lane) {
+                                    'items: while let Some(mut item) = rx.receive(lane) {
                                         if cancel.is_cancelled() {
                                             break;
                                         }
-                                        let transformed =
-                                            item.apply(Stage::Transform, byte_limit, |v| {
-                                                self.0.transform(v, max_steps)
+                                        for index in 0..self.0.transform_count() {
+                                            if cancel.is_cancelled() {
+                                                break 'items;
+                                            }
+                                            item = item.apply(Stage::Transform, byte_limit, |v| {
+                                                self.0.transform(index, v, max_steps)
                                             });
-                                        if !transformed.send(tx, lane) {
+                                            if item.payload.is_err() {
+                                                break;
+                                            }
+                                        }
+                                        if !item.send(tx, lane) {
                                             break;
                                         }
                                     }

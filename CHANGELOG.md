@@ -1,3 +1,9 @@
+## Owned byte pipelines
+
+- Connect [2 to 32 tasks](docs/TASK-SCOPES-V1.md#owned-byte-pipelines)
+  with one owner per transfer. The Rust batch runner checks each intermediate
+  result without adding a queue per transform (#4235).
+
 ## Conditional byte moves
 
 - [Repair a flat byte record](docs/OWNED-BYTE-RECORD-ALGEBRA-V1.md#repairing-a-conditional-move)

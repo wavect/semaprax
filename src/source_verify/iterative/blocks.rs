@@ -68,17 +68,19 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
             }
         }
     }
-    /// The one task scope that moves an owner: `let a = f(x); let b = g(a);
-    /// let c = h(b); join c`. `x` is an owned `Bytes` binding from outside the
-    /// scope, `f` and `g` are pure `fn(own Bytes) -> Bytes`, and `h` is a pure
-    /// `fn(own Bytes) -> i64` whose result is the only value that leaves. Each
+    /// A linear owned task chain has 2 through 32 stages. The first takes an
+    /// outside owned `Bytes` binding, intermediate stages return `Bytes`, and
+    /// the final `fn(own Bytes) -> i64` supplies the join. Each
     /// stage consumes exactly the result before it, so nothing is borrowed,
     /// read twice or joined while it still owns storage. The answer depends on
     /// the whole scope, so every statement of it agrees.
     fn owned_task_chain(&self, statements: &[Statement], tail: &Expr, scope: usize) -> bool {
         use crate::ast::{ExprKind, LetSyntax};
+        if !(2..=32).contains(&statements.len()) {
+            return false;
+        }
         let bindings = &self.scopes[scope].bindings;
-        let mut stages = Vec::with_capacity(3);
+        let mut stages = Vec::with_capacity(statements.len());
         for statement in statements {
             let Statement::Let {
                 syntax: LetSyntax::Task,
@@ -110,9 +112,6 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                 return false;
             }
             stages.push((name, callee, argument));
-        }
-        if stages.len() != 3 {
-            return false;
         }
         let last = stages.len() - 1;
         let is_task = |word: &String| stages.iter().any(|(task, _, _)| *task == word);
@@ -227,7 +226,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         self.diagnostics.push(error(
                             self.program,
                             "SPX-T398",
-                            "a task requires a pure monomorphic scalar call, a pure i64 call with one outer byte view, owned Bytes or admitted owned byte record capture and optional scalar arguments, a stage of a linear three-call owned Bytes pipeline or a row of an all-HTTP scope of `fn() -> bool` calls",
+                            "a task requires a pure monomorphic scalar call, a pure i64 call with one outer byte view, owned Bytes or admitted owned byte record capture and optional scalar arguments, a stage of a linear 2-to-32-call owned Bytes pipeline or a row of an all-HTTP scope of `fn() -> bool` calls",
                             value.span,
                         ));
                     }

@@ -235,3 +235,214 @@ fn failed_producer_and_transform_drain_without_publication() {
         drained(&report);
     }
 }
+
+fn pipeline_of_length(length: usize) -> String {
+    assert!((2..=32).contains(&length));
+    let mut rows = String::from("let s0 = produce(input); ");
+    for i in 1..length - 1 {
+        rows.push_str(&format!("let s{i} = transform(s{}); ", i - 1));
+    }
+    rows.push_str(&format!(
+        "let s{} = consume(s{}); join s{}",
+        length - 1,
+        length - 2,
+        length - 1
+    ));
+    // The sample transform copies a dynamic range. Thirty worst-case
+    // copies exceed the static payload budget, so make every stage of
+    // the longest legal chain observable by incrementing in place.
+    let (prefix, _) = SOURCE.split_once("fn main()").unwrap();
+    let source = prefix.replace(
+        "let a = produce(input); let b = transform(a); let c = consume(b); join c",
+        &rows,
+    );
+    let source = if length == 32 {
+        let (start, _) = source.split_once("    let view =").unwrap();
+        let (_, end) = source.split_once(r#"@id("pipeline.consume")"#).unwrap();
+        format!(
+            r#"{start}    let mut buffer = input;
+    let view = bytes_as_slice(buffer);
+    let first = match byte_get(view, 0usize) {{
+        Option::Some {{ value }} => i64_from_u8(value),
+        None => 0,
+    }};
+    buffer = bytes_set(buffer, 0usize, u8_from_i64(first + 1));
+    buffer
+}}
+@id("pipeline.consume"){end}"#
+        )
+    } else {
+        source
+    };
+    format!("{source}fn main() -> i64 {{ process(bytes_zeroed(32usize)) }}\n")
+}
+
+#[test]
+fn shortest_and_longest_pipelines_replay_and_match_each_engine() {
+    for (length, expected) in [(2, 32), (32, 62)] {
+        let source = pipeline_of_length(length);
+        let program = parse(&source, "long-pipeline.spx").unwrap();
+        let canonical = format::canonical(&program);
+        let parsed = parse(&canonical, "long-pipeline.spx").unwrap();
+        assert_eq!(format::canonical(&parsed), canonical);
+        let document = graph::to_json(&parsed).unwrap();
+        graph::verify_json(&parsed, &document).unwrap();
+        let g: Value = serde_json::from_str(&document).unwrap();
+        let node = g["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["id"] == "pipeline.process")
+            .unwrap();
+        let scope = &node["task_scopes"][0];
+        let tasks = scope["tasks"].as_array().unwrap();
+        assert_eq!(tasks.len(), length);
+        for (i, task) in tasks.iter().enumerate() {
+            assert_eq!(task["transfer"]["mode"], "own");
+            if i > 0 {
+                assert_eq!(task["transfer"]["source"], tasks[i - 1]["id"]);
+            }
+        }
+        assert_eq!(scope["join"], tasks[length - 1]["id"]);
+        let options = graph::AgentContextV2Options::new(
+            0,
+            65536,
+            1,
+            [graph::AgentContextFilter::Effects],
+            graph::AgentContextDirection::Forward,
+        )
+        .unwrap();
+        let context: Value = serde_json::from_str(
+            &graph::agent_context_v2_json(&parsed, "pipeline.process", &options)
+                .unwrap()
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(context["facts"][0]["task_scopes"][0], *scope);
+        super::default_prints(&canonical, expected, "");
+
+        let program = resolved(&canonical);
+        let pipeline = Pipeline::prepare(&program, "pipeline.process").unwrap();
+        let config = Config {
+            byte_limit: 32,
+            ..LIMITS
+        };
+        let report = pipeline
+            .run(
+                config,
+                vec![vec![0; 32], vec![0; 31]],
+                &Cancellation::new(),
+                |_, _| true,
+            )
+            .unwrap();
+        assert_eq!(report.end, End::Complete);
+        assert_eq!(report.values, [expected, expected - 1]);
+        for hub in [&report.inbound, &report.outbound] {
+            assert_eq!(hub.received + hub.discarded, hub.sent);
+            assert!(hub.peak_messages <= config.capacity && hub.peak_bytes <= config.byte_limit);
+        }
+    }
+}
+
+#[test]
+fn four_stage_pipeline_refuses_bad_edges_and_join() {
+    let source = pipeline_of_length(4);
+    for changed in [
+        source.replace("transform(s1)", "transform(s0)"),
+        source.replace("transform(s1)", "transform(input)"),
+        source.replace("consume(s2)", "consume(s1)"),
+        source.replace("join s3", "join s2"),
+    ] {
+        let errors = hir::resolve(&parse(&changed, "bad-four-stage.spx").unwrap()).unwrap_err();
+        assert!(
+            errors
+                .iter()
+                .any(|e| e.code == "SPX-T398" || e.code == "SPX-O101"),
+            "{errors:?}"
+        );
+    }
+}
+
+#[test]
+fn middle_pipeline_failure_and_size_limit_stop_before_later_stages() {
+    let source = pipeline_of_length(4).replace(
+        "@id(\"pipeline.consume\")",
+        "@id(\"pipeline.fail\") fn fail(input: own Bytes) -> Bytes requires false { input }\n@id(\"pipeline.consume\")",
+    ).replace("let s1 = transform(s0)", "let s1 = fail(s0)");
+    let program = resolved(&source);
+    let pipeline = Pipeline::prepare(&program, "pipeline.process").unwrap();
+    let report = pipeline
+        .run(LIMITS, inputs(3), &Cancellation::new(), |_, _| {
+            panic!("unexpected output")
+        })
+        .unwrap();
+    assert!(
+        matches!(
+            report.end,
+            End::Failed {
+                index: 0,
+                stage: Stage::Transform,
+                failure: Failure::Language(_)
+            }
+        ),
+        "{report:?}"
+    );
+    assert!(report.values.is_empty());
+    drained(&report);
+
+    let source = pipeline_of_length(4).replace(
+        "@id(\"pipeline.consume\")",
+        "@id(\"pipeline.grow\") fn grow(input: own Bytes) -> Bytes { bytes_zeroed(5usize) }\n@id(\"pipeline.consume\")",
+    ).replace("let s1 = transform(s0)", "let s1 = grow(s0)");
+    let program = resolved(&source);
+    let pipeline = Pipeline::prepare(&program, "pipeline.process").unwrap();
+    let report = pipeline
+        .run(LIMITS, inputs(3), &Cancellation::new(), |_, _| {
+            panic!("oversized intermediate reached consumer")
+        })
+        .unwrap();
+    assert_eq!(
+        report.end,
+        End::Failed {
+            index: 0,
+            stage: Stage::Transform,
+            failure: Failure::TooLarge
+        }
+    );
+    assert!(report.values.is_empty());
+    drained(&report);
+}
+
+#[test]
+fn pipeline_replay_rejects_a_middle_stage_that_reuses_the_producer() {
+    use hir::{ResolvedExprKind as E, ResolvedStatement as S};
+    let mut program = resolved(&pipeline_of_length(4));
+    hir::validate(&program).unwrap();
+    let f = program
+        .functions
+        .iter_mut()
+        .find(|f| f.id.as_str() == "pipeline.process")
+        .unwrap();
+    let E::Block { tail, .. } = &mut f.body.kind else {
+        panic!()
+    };
+    let E::Block { statements, .. } = &mut tail.kind else {
+        panic!()
+    };
+    let S::Let { binding, .. } = &statements[0] else {
+        panic!()
+    };
+    let first = binding.id.clone();
+    let S::Let { value, .. } = &mut statements[2] else {
+        panic!()
+    };
+    let E::Call { args, .. } = &mut value.kind else {
+        panic!()
+    };
+    let E::Place(place) = &mut args[0].kind else {
+        panic!()
+    };
+    place.root = first;
+    assert_eq!(hir::validate(&program).unwrap_err().code, "SPX-H006");
+    assert!(Pipeline::prepare(&program, "pipeline.process").is_err());
+}

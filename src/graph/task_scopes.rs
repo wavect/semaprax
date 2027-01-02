@@ -73,7 +73,7 @@ pub(super) fn append(
                     if let ResolvedExprKind::Place(place) = &argument.kind {
                         // An outer input with an i64 result is a capture. Stages
                         // of the owned chain keep their `transfer` fact: the
-                        // first two return Bytes, the last reads a sibling.
+                        // last reads a sibling and all earlier stages return Bytes.
                         // The task validator has checked the complete owner
                         // type. Both buffers and record subtrees carry paths.
                         let owner = argument.ownership == hir::OwnershipMode::Own

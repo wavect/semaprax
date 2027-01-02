@@ -474,10 +474,19 @@ for the combination with a projected loan and a direct byte reader.
 ## Owned byte pipelines
 
 [The pipeline example](../examples/task-pipeline.spx) declares this second
-form of task scope. An owned input passes through exactly three pure calls.
+form of task scope. An owned input passes through 2 to 32 pure calls.
 Each argument names the complete owner. No stage can project, borrow, duplicate
-or retain a previous result. The first two calls return owned `Bytes` and
-the third returns the `i64` selected by the join.
+or retain a previous result. The producer and up to 30 transforms return
+owned `Bytes`. The final consumer returns the `i64` selected by the join.
+For a direct producer-to-consumer pipeline, omit the middle binding below
+and call `consume(a)`. For longer chains, pass each result to the next
+transform and the last result to the consumer.
+
+The ordinary allocation limits apply to the entire chain. For example,
+repeating the example's dynamic copy 30 times exceeds the worst-case
+payload budget (`SPX-T267`). The [32-stage test](../tests/language/printing_web/pipeline.rs)
+instead increments one byte in each transform using a mutable local and
+[same-owner replacement](BYTE-BUFFER-RENEWAL-V1.md).
 
 ```spx
 tasks {
@@ -522,7 +531,13 @@ and out of a fresh evaluation. Only owned buffers cross channel boundaries.
 Native and Web batch execution is unsupported.
 
 One producer sends to one through four workers in rotation. Each worker
-reads a private input lane and writes a private output lane. The consumer
+reads a private input lane and writes a private output lane. Each worker
+runs all transforms on its item in order, or forwards the producer's output
+directly when there are none. Each transform gets its own step budget.
+The worker checks cancellation before each transform and checks the byte
+limit on each result, even if a later transform could shrink it. A failure
+of any intermediate call is reported as `Stage::Transform`. The number
+of queues and threads depends on the worker count alone. The consumer
 on the calling thread selects ready output lanes in rotation, skips empty
 ones and buffers out-of-order results by input index. Each endpoint stays
 inside the call. A full sender or empty receiver sleeps on a condition
@@ -542,7 +557,7 @@ outside locks. Active evaluations drain and all threads join before return.
 - The consumer visits the contiguous prefix in order. A failed stage skips
   downstream work on that item. The earliest failed index stops publication.
   Returning false or panicking ends delivery after the value offered to the
-  observer. Cancellation is cooperative at message and publication boundaries.
+  observer. Cancellation is cooperative between stages and at publication.
   A host callback that never returns can delay shutdown indefinitely. Use a
   fresh token per run. No retry or rollback of observer effects is implied.
 

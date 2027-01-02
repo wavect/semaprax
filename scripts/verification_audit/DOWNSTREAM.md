@@ -51,6 +51,9 @@ python3 -IB scripts/verification_audit/downstream.py --as-of 2027-01-01 \
 | `files` | SHA-256 pins grouped by origin, without paths |
 | `locks` | Pins from `files` that are dependency locks. Empty means none recorded. |
 
+This tool does not open locks. Use the [package inventory](PACKAGE-INVENTORY.md)
+to check a lock against the packages that the measured project used.
+
 ## Read the result
 
 Each project is `measured`, `missing`, `blocked` or `excluded`, with a reason.

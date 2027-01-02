@@ -105,6 +105,34 @@ def digests(entry):
     return [pin for pins in entry.get("files", {}).values() for pin in pins]
 
 
+def withheld(entry):
+    """Return (status, reason) for an external record without permission."""
+    consent = entry.get("consent")
+    need(isinstance(consent, dict), "fields", "consent")
+    status = consent.get("status")
+    if entry.get("origin") != "external" or status not in ("pending", "revoked"):
+        return None
+    keys(consent, {"status"}, "consent")
+    need(set(entry) == WITHHELD, "consent", "remove metadata without approval")
+    if status == "pending":
+        return "blocked", "consent-pending"
+    return "excluded", "consent-revoked"
+
+
+def permitted(entry, as_of):
+    """Check the consent of a complete record. Return None when it is current."""
+    consent = entry["consent"]
+    if entry["origin"] != "external":
+        need(consent == {"status": "first-party"}, "consent", "first-party status")
+        return None
+    keys(consent, {"status", "approved_on", "expires_on"}, "consent")
+    need(consent["status"] == "approved", "consent", "status")
+    start, end = day(consent["approved_on"]), day(consent["expires_on"])
+    need(start <= as_of, "consent", "approval is in the future")
+    need(0 < (end - start).days <= 366, "consent", "approval period")
+    return ("excluded", "consent-stale") if end <= as_of else None
+
+
 def check_entry(entry, as_of):
     """Return None when eligible, otherwise (status, reason)."""
     need(isinstance(entry, dict), "fields", "entry")
@@ -116,15 +144,9 @@ def check_entry(entry, as_of):
         need(text(entry.get("id"), SLUG), "fields", "id")
     origin = entry.get("origin")
     need(origin in ("external", "first-party"), "fields", "entry origin")
-    consent = entry.get("consent")
-    need(isinstance(consent, dict), "fields", "consent")
-    status = consent.get("status")
-    if origin == "external" and status in ("pending", "revoked"):
-        keys(consent, {"status"}, "consent")
-        need(set(entry) == WITHHELD, "consent", "remove metadata without approval")
-        if status == "pending":
-            return "blocked", "consent-pending"
-        return "excluded", "consent-revoked"
+    block = withheld(entry)
+    if block:
+        return block
 
     keys(entry, ENTRY, "entry")
     external = origin == "external"
@@ -153,16 +175,7 @@ def check_entry(entry, as_of):
     need(1 <= len(pins) <= 256, "files", "pin 1 to 256 files")
     need(all(text(pin, DIGEST) for pin in pins), "files", "digest")
     names(entry["locks"], set(pins), "locks")
-
-    if not external:
-        need(consent == {"status": "first-party"}, "consent", "first-party status")
-        return None
-    keys(consent, {"status", "approved_on", "expires_on"}, "consent")
-    need(status == "approved", "consent", "status")
-    start, end = day(consent["approved_on"]), day(consent["expires_on"])
-    need(start <= as_of, "consent", "approval is in the future")
-    need(0 < (end - start).days <= 366, "consent", "approval period")
-    return ("excluded", "consent-stale") if end <= as_of else None
+    return permitted(entry, as_of)
 
 
 def check_report(report):

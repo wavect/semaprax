@@ -710,3 +710,70 @@ fn forged_subtree_capture_cannot_cover_a_reader_at_last_use() {
     assert_eq!(error.code, "SPX-H006");
     assert_eq!(error.message, "invalid lexical task scope");
 }
+
+#[test]
+fn forged_concrete_generic_record_capture_is_rejected() {
+    use hir::{OwnershipMode, ResolvedExprKind as E, ResolvedStatement as S, ResolvedType};
+    let source = r#"module generic_task_capture;
+@id("generic_task.pair")
+record Pair<T, U> {
+    @id("generic_task.pair.left") left: T,
+    @id("generic_task.pair.right") right: U,
+}
+@id("generic_task.score")
+fn score(pair: own Pair<Bytes, bool>) -> i64 {
+    match own pair {
+        Pair { left: payload, right: present } => if present { byte_len(bytes_as_slice(payload)) as i64 } else { 0 },
+    }
+}
+@id("generic_task.add") fn add(a: i64, b: i64) -> i64 { a + b }
+@id("generic_task.run")
+fn run(first: own Pair<Bytes, bool>, second: own Pair<Bytes, bool>) -> i64 {
+    tasks { let a = score(first); let b = score(second); let result = add(a, b); join result }
+}
+@id("generic_task.main") fn main() -> i64 {
+    let first = Pair<Bytes, bool> { left: bytes_zeroed(2usize), right: true };
+    let second = Pair<Bytes, bool> { left: bytes_zeroed(3usize), right: true };
+    run(first, second)
+}
+"#;
+    let parsed = parse(source, "generic-task-capture.spx").unwrap();
+    let valid = hir::resolve(&parsed).unwrap();
+    hir::validate(&valid).unwrap();
+
+    for forge_type in [false, true] {
+        let mut hostile = valid.clone();
+        let function = hostile
+            .functions
+            .iter_mut()
+            .find(|f| f.id.as_str() == "generic_task.run")
+            .unwrap();
+        let E::Block { tail, .. } = &mut function.body.kind else {
+            panic!()
+        };
+        let E::Block { statements, .. } = &mut tail.kind else {
+            panic!()
+        };
+        let S::Let { value, .. } = &mut statements[0] else {
+            panic!()
+        };
+        let E::Call { args, .. } = &mut value.kind else {
+            panic!()
+        };
+        assert_eq!(args[0].ownership, OwnershipMode::Own);
+        if forge_type {
+            let ResolvedType::Nominal { arguments, .. } = &mut args[0].ty else {
+                panic!()
+            };
+            assert_eq!(arguments[1], ResolvedType::Bool);
+            arguments[1] = ResolvedType::I64;
+        } else {
+            args[0].ownership = OwnershipMode::Borrow;
+        }
+        assert_eq!(
+            hir::validate(&hostile).unwrap_err().code,
+            "SPX-H006",
+            "forge_type={forge_type}"
+        );
+    }
+}

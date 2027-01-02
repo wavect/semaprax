@@ -227,7 +227,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         self.diagnostics.push(error(
                             self.program,
                             "SPX-T398",
-                            "a task requires a pure monomorphic scalar call, a pure `fn(borrow Slice<u8>) -> i64` or `fn(own Bytes) -> i64` call on one outer binding (including an owned byte field for a move), a pure `fn(own R) -> i64` call that moves one whole monomorphic byte record `R` or a record field of one, a stage of a linear three-call owned Bytes pipeline or a row of an all-HTTP scope of `fn() -> bool` calls",
+                            "a task requires a pure monomorphic scalar call, a pure `fn(borrow Slice<u8>) -> i64` or `fn(own Bytes) -> i64` call on one outer binding (including an owned byte field for a move), a pure `fn(own R) -> i64` call that moves one whole monomorphic byte record `R` or a record field of one, or in a nongeneric caller one whole flat concrete generic byte record, a stage of a linear three-call owned Bytes pipeline or a row of an all-HTTP scope of `fn() -> bool` calls",
                             value.span,
                         ));
                     }

@@ -135,6 +135,14 @@ owned prefix. Failure during update settles completed replacements and the
 staged base exactly once; displaced and retained byte leaves follow the
 authenticated child-region plan. The operation adds no mutation or authority.
 
+### Moving a whole instance into a task
+
+A [task scope](TASK-SCOPES-V1.md#moving-records-into-tasks) may pass a
+fully live flat instance to a pure, nongeneric function taking that exact
+owner and returning `i64`. The caller must be nongeneric. The task names
+the root binding, and the ordinary call commit transfers all of its byte
+fields together. Cleanup follows the checked plans in source order.
+
 ### Replacing a moved field
 
 An ordinary function can restore a flat concrete instance after moving a

@@ -2512,6 +2512,7 @@ impl<'a> HirValidator<'a> {
         #[inline(never)]
         fn enter_phase_2<'a: 'e, 'e>(
             validator: &mut HirValidator<'a>,
+            function: &FunctionExecutionId,
             expression: &'e ResolvedExpr,
             scope: scope_checkpoint::Scope,
             path: &'e str,
@@ -2606,7 +2607,9 @@ impl<'a> HirValidator<'a> {
                     statements, tail, ..
                 } => {
                     super::vec_constructor::authenticate(expression)?;
-                    task_scope::authenticate(validator, expression, statements, tail, &scope)?;
+                    task_scope::authenticate(
+                        validator, function, expression, statements, tail, &scope,
+                    )?;
                     validator.validate_record_traversal(expression, &scope)?;
                     let outer_ids = scope.ids();
                     let outer = scope.clone();
@@ -5545,6 +5548,7 @@ impl<'a> HirValidator<'a> {
                         | ResolvedExprKind::Upcast { .. }
                         | ResolvedExprKind::Yield { .. } => enter_phase_2(
                             validator,
+                            function,
                             expression,
                             scope,
                             path,
@@ -6669,7 +6673,7 @@ impl<'a> HirValidator<'a> {
                 statements, tail, ..
             } => {
                 super::vec_constructor::authenticate(expression)?;
-                task_scope::authenticate(self, expression, statements, tail, scope)?;
+                task_scope::authenticate(self, function, expression, statements, tail, scope)?;
                 self.validate_record_traversal(expression, scope)?;
                 let mut block_scope = scope.clone();
                 for (index, statement) in statements.iter().enumerate() {

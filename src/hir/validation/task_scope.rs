@@ -5,12 +5,20 @@ use super::*;
 /// `scope` holds the bindings live where the task scope begins.
 pub(super) fn authenticate(
     validator: &HirValidator<'_>,
+    function: &FunctionExecutionId,
     expression: &ResolvedExpr,
     statements: &[ResolvedStatement],
     tail: &ResolvedExpr,
     scope: &dyn ScopeRead,
 ) -> Result<(), Diagnostic> {
-    check(validator, expression, statements, tail, Some(scope))
+    check(
+        validator,
+        expression,
+        statements,
+        tail,
+        Some(scope),
+        matches!(function, FunctionExecutionId::Monomorphic(_)),
+    )
 }
 
 /// A generic body lacks entry bindings to authenticate record transfers
@@ -21,7 +29,7 @@ pub(super) fn authenticate_template(
     statements: &[ResolvedStatement],
     tail: &ResolvedExpr,
 ) -> Result<(), Diagnostic> {
-    check(validator, expression, statements, tail, None)
+    check(validator, expression, statements, tail, None, false)
 }
 
 fn check(
@@ -30,6 +38,7 @@ fn check(
     statements: &[ResolvedStatement],
     tail: &ResolvedExpr,
     scope: Option<&dyn ScopeRead>,
+    ordinary_caller: bool,
 ) -> Result<(), Diagnostic> {
     if !statements
         .iter()
@@ -138,7 +147,14 @@ fn check(
                 || argument.ownership != parameter.ownership
                 || !projected
                 || results.contains_key(&place.root)
-                || (mode == Capture::Record && !owned_record(validator, scope, place, parameter))
+                || (mode == Capture::Record
+                    && !(ordinary_caller
+                        && validator
+                            .program
+                            .declarations
+                            .type_parameters(&target.id)
+                            .is_none_or(|parameters| parameters.is_empty())
+                        && owned_record(validator, scope, place, parameter)))
             {
                 return Err(invalid());
             }
@@ -249,8 +265,11 @@ fn overlaps(left: &[PlaceProjection], right: &[PlaceProjection]) -> bool {
 }
 
 /// Rederive a moved record from the binding live at scope entry. The root must
-/// be a directly owned monomorphic byte record, and its declared fields must
-/// lead to exactly the record the callee takes, with every leaf still live.
+/// be a directly owned byte record, and its declared fields must lead to
+/// exactly the record the callee takes, with every leaf still live. A
+/// monomorphic root may give up a complete subtree. A concrete generic root
+/// must be flat after substitution and moves only as a whole, so its
+/// declaration and ordered type arguments must equal the callee's.
 /// The types cached on the argument are not evidence. A generic body has no
 /// entry bindings here, so it cannot move a record into a task.
 fn owned_record(
@@ -262,8 +281,12 @@ fn owned_record(
     let Some(root) = scope.and_then(|scope| scope.get(&place.root)) else {
         return false;
     };
+    let ResolvedType::Nominal { arguments, .. } = &root.ty else {
+        return false;
+    };
     root.ownership == OwnershipMode::Own
-        && crate::hir::is_repairable_byte_record(&validator.program.declarations, &root.ty)
+        && (arguments.is_empty() || (place.projections.is_empty() && root.ty == parameter.ty))
+        && crate::hir::is_repairable_update(&validator.program.declarations, &root.ty)
         && HirValidator::place_availability(root, &place.projections) == Availability::Available
         && validator
             .resolve_place(place, root)
@@ -279,9 +302,11 @@ enum Capture {
     /// The owner is a whole binding or one leaf under a record-field path,
     /// and a scope names each exact `(root, path)` at most once.
     Moved,
-    /// `own R` for a monomorphic owned byte record `R`: the ordinary call
-    /// takes a whole binding or one complete record subtree under a
-    /// record-field path. No other move in the scope may overlap that path.
+    /// `own R` for an owned byte record `R`. If `R` is monomorphic, the
+    /// ordinary call takes a whole binding or one complete record subtree
+    /// under a record-field path. If `R` is a flat concrete generic instance,
+    /// it takes a whole binding only. No other move in the scope may overlap
+    /// that path.
     Record,
 }
 
@@ -304,7 +329,7 @@ fn captured<'a>(
         (OwnershipMode::Borrow, ResolvedType::SliceU8) => Capture::Shared,
         (OwnershipMode::Own, ResolvedType::Bytes) => Capture::Moved,
         (OwnershipMode::Own, ty)
-            if crate::hir::is_repairable_byte_record(&validator.program.declarations, ty) =>
+            if crate::hir::is_repairable_update(&validator.program.declarations, ty) =>
         {
             Capture::Record
         }

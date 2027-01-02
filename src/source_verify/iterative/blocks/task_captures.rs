@@ -5,8 +5,10 @@
 //! whole binding from outside the scope and never a sibling result. An owner
 //! may also be one `Bytes` leaf `x.left.payload` of an owned nested byte
 //! record. A pure `fn(own R) -> i64` moves a whole monomorphic byte record
-//! `x` or a complete record subtree `x.left` in the same way. Ordinary scalar
-//! rows may surround it. A reader may accompany a move only when it borrows a
+//! `x` or a complete record subtree `x.left` in the same way. In a function
+//! without type parameters, `R` may also be a flat concrete instance such as
+//! `Pair<Bytes, bool>`, moved only as a whole binding. Ordinary scalar rows
+//! may surround it. A reader may accompany a move only when it borrows a
 //! disjoint byte owner. Views may repeat or overlap each other. Two moves may
 //! share a root binding only when neither field path is a prefix of the other.
 //!
@@ -165,6 +167,15 @@ impl IterativeVerifier<'_, '_, '_> {
         true
     }
 
+    /// A template body is checked as a specialization whose type parameters are
+    /// cleared, so only the authored declaration tells it from an ordinary
+    /// function. An unknown caller is refused.
+    fn caller_is_authored_without_type_parameters(&self) -> bool {
+        self.functions
+            .get(self.current.name())
+            .is_some_and(|function| function.payload().type_parameters.is_empty())
+    }
+
     /// Only the type and mode of the place are read: an owner that an earlier
     /// row moved keeps both, and its availability belongs to the call check.
     fn capture_row(&self, statements: &[Statement], index: usize, scope: usize) -> Option<Capture> {
@@ -234,6 +245,20 @@ impl IterativeVerifier<'_, '_, '_> {
                     && self.types.is_nested_owned_byte_record(ty)
                     && self.types.is_nested_owned_byte_record(&binding.ty)
                     && records_are_monomorphic(self.types, &binding.ty) =>
+            {
+                Mode::Owner
+            }
+            // A concrete generic instance moves only as a whole flat record.
+            // Equal types include equal arguments, and the flat check
+            // substitutes them and requires a direct `Bytes` field.
+            (ParamMode::Own, ty @ Type::Named { arguments, .. })
+                if !arguments.is_empty()
+                    && whole
+                    && binding.mode == ParamMode::Own
+                    && self.caller_is_authored_without_type_parameters()
+                    && place.ty == *ty
+                    && place.mode == ParamMode::Own
+                    && self.types.is_flat_owned_byte_record(ty) =>
             {
                 Mode::Owner
             }

@@ -1,3 +1,8 @@
+## Task captures
+
+- Pass a whole [flat generic byte record](docs/TASK-SCOPES-V1.md#moving-records-into-tasks)
+  to a checked task. The consuming call runs in source order (#4226).
+
 ## Package checks
 
 - Require a fresh whole-module contract proof before publishing a

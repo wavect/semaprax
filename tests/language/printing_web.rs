@@ -1201,16 +1201,18 @@ mod statistics;
 mod taken_values;
 #[path = "printing_web/task_captures.rs"]
 mod task_captures;
+#[path = "printing_web/task_generic_captures.rs"]
+mod task_generic_captures;
 #[path = "printing_web/task_outer_loans.rs"]
 mod task_outer_loans;
-#[path = "printing_web/task_record_captures.rs"]
-mod task_record_captures;
 #[path = "printing_web/task_reader_cleanup.rs"]
 mod task_reader_cleanup;
 #[path = "printing_web/task_reader_parity.rs"]
 mod task_reader_parity;
 #[path = "printing_web/task_reader_workers.rs"]
 mod task_reader_workers;
+#[path = "printing_web/task_record_captures.rs"]
+mod task_record_captures;
 #[path = "printing_web/text_copies.rs"]
 mod text_copies;
 #[path = "printing_web/variant_lists.rs"]

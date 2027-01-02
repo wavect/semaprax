@@ -384,9 +384,9 @@ for both task orders and ordinary nested blocks.
 ### Moving records into tasks
 
 A pure `fn(own R) -> i64` may take an entire byte record or a complete
-record field. Both the enclosing owner and `R` must be monomorphic
+record field. A nongeneric caller can move separate fields without
+unpacking them when both the enclosing owner and `R` are monomorphic
 records of checked scalars, owned buffers and other such records.
-A nongeneric caller can move separate fields without unpacking them.
 
 ```spx
 tasks {
@@ -407,8 +407,17 @@ These calls run on the caller in source order. The ordinary call commit
 transfers every owned leaf of the selected record together. An earlier
 failure leaves an unstarted transfer with the caller. A failure after
 commit follows the callee's cleanup plan. The native reader queue accepts
-no record owners. Generic payloads, resources and host handles remain
-outside this rule.
+no record owners. Resources and host handles remain outside this rule.
+
+A whole binding can also be a [flat concrete generic record](CONCRETE-GENERIC-OWNED-BYTE-RECORDS-V1.md).
+For example, two tasks can each take a different `Pair<Bytes, bool>`.
+Both caller and callee must be nongeneric. Substituting the concrete
+arguments must give at least one stored `Bytes` field and only buffers or
+admitted Copy scalars. A type argument used only as a phantom cannot
+supply an owner. The callee must take the exact instance. A partially
+moved value cannot be handed off, and a live view into any field conflicts
+with the transfer. This extension does not move nested generic records.
+See the [concrete capture tests](../tests/language/printing_web/task_generic_captures.rs).
 
 For a record field, `capture.projections` stops at that field. A whole
 binding has no projections. See [Graph v91](NESTED-OWNED-BYTE-RECORDS-V1.md#graph-v91-and-task-record-transfers)

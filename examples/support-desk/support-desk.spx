@@ -284,6 +284,11 @@ fn ticket_can_write(tenant: i64, member_id: i64, requester: i64, me: i64, my_ten
     tenant == my_tenant && (my_role == Role::Lead {} || my_role == Role::Agent {} && (requester == 0 || member_id == me) || my_role == Role::Requester {} && member_id == me && requester == 0)
 }
 
+fn ticket_can_delete() -> bool
+{
+    false
+}
+
 fn ticket_constraint_requester(tenant: i64, requester: i64, other_member_id: i64, other_member_tenant: i64) -> bool
 {
     requester != other_member_id || tenant == other_member_tenant
@@ -389,6 +394,11 @@ fn reply_can_write(tenant: i64, requester: i64, member_id: i64, me: i64, my_tena
     member_id == me && shared_read(tenant, requester, me, my_tenant, my_role)
 }
 
+fn reply_can_delete() -> bool
+{
+    false
+}
+
 fn reply_constraint_ticket(tenant: i64, ticket_id: i64, requester: i64, other_ticket_id: i64, other_ticket_tenant: i64, other_ticket_member_id: i64, other_ticket_requester: i64) -> bool
 {
     ticket_id != other_ticket_id || tenant == other_ticket_tenant && requester == requester_of(other_ticket_member_id, other_ticket_requester)
@@ -429,6 +439,11 @@ fn note_can_write(tenant: i64, member_id: i64, me: i64, my_tenant: i64, my_role:
     tenant == my_tenant && staff(my_role) && member_id == me
 }
 
+fn note_can_delete() -> bool
+{
+    false
+}
+
 fn note_constraint_ticket(tenant: i64, ticket_id: i64, other_ticket_id: i64, other_ticket_tenant: i64) -> bool
 {
     ticket_id != other_ticket_id || tenant == other_ticket_tenant
@@ -457,6 +472,11 @@ fn attachment_can_read(tenant: i64, requester: i64, me: i64, my_tenant: i64, my_
 fn attachment_can_write(tenant: i64, requester: i64, member_id: i64, me: i64, my_tenant: i64, my_role: Role) -> bool
 {
     member_id == me && shared_read(tenant, requester, me, my_tenant, my_role)
+}
+
+fn attachment_can_delete() -> bool
+{
+    false
 }
 
 fn attachment_constraint_ticket(tenant: i64, ticket_id: i64, requester: i64, other_ticket_id: i64, other_ticket_tenant: i64, other_ticket_member_id: i64, other_ticket_requester: i64) -> bool

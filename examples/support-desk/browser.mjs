@@ -45,6 +45,13 @@ async function act(page, verb, label, value) {
   await form.getByLabel(label).fill(value);
   await form.getByRole("button", { name: verb, exact: true }).click();
 }
+// A detail page that offers Edit. Retained entities offer no Delete beside it.
+const remove = (page) => page.getByRole("button", { name: "Delete", exact: true });
+async function editable(page, removable) {
+  await page.getByRole("link", { name: "Edit", exact: true }).first().waitFor();
+  if (removable) await remove(page).waitFor();
+  else assert.equal(await remove(page).count(), 0);
+}
 
 try {
   const OPS = "ops@example.test", LEAD = "lead@one.test", AGENT = "agent@one.test", USER = "user@one.test";
@@ -88,6 +95,7 @@ try {
   await act(agent, "Assign", "Assignee", agentId);
   await sees(agent, "In progress");
   await sees(user, "In progress");
+  await editable(agent, false);
   await agent.goto(url + "/#/reply/new");
   await field(agent, "Workspace number").fill("1");
   await field(agent, "Ticket").selectOption("1");
@@ -96,6 +104,7 @@ try {
   await field(agent, "Message").fill("Please install version 8.");
   await agent.getByRole("button", { name: "Create", exact: true }).click();
   await agent.waitForURL(/#\/reply\/1$/);
+  await editable(agent, false);
   await user.getByRole("link", { name: "Please install version 8.", exact: true }).waitFor();
   await agent.goto(url + "/#/ticket/1");
   await act(agent, "Resolve", "Resolution", "Installed version 8");
@@ -103,6 +112,10 @@ try {
   await sees(user, "Done");
   await sees(user, "Installed version 8");
   assert.equal(await user.getByRole("link", { name: "Edit", exact: true }).count(), 0);
+  // Control. Contacts declare no deletion policy, so their writer keeps Delete.
+  const boss = await person(LEAD, "#/contact/" + contact.value.id);
+  await editable(boss, true);
+  await boss.context().browser().close();
 
   await scaleWalk({ desk, relay, url, person, hire, ops, lead, agent, user, first: "VPN rejects my login",
     requester: { id: Number(userId), contact: contact.value.id } });

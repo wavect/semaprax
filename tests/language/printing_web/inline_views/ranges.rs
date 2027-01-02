@@ -257,3 +257,94 @@ fn nested_ranges_hold_only_the_selected_loan_until_the_last_read() {
         assert!(related > 0, "{error:?}");
     }
 }
+
+#[test]
+fn cumulative_depth_survives_aliases_and_points_at_the_first_excess() {
+    // At 64 the next alias is free, while another application is not.
+    for composed in [false, true] {
+        let helpers = if composed {
+            sixteen_steps()
+        } else {
+            String::new()
+        };
+        let calls = if composed { 4 } else { 64 };
+        let mut body = String::new();
+        let mut previous = "right_view".to_owned();
+        for index in 0..calls {
+            let advance = if composed {
+                format!("view_facade({previous})")
+            } else {
+                format!("byte_range({previous}, 0usize, 3usize)")
+            };
+            body.push_str(&format!("    let step_{index} = {advance};\n"));
+            previous = format!("step_{index}");
+        }
+        body.push_str(&format!("    let alias = {previous};\n"));
+        // Use a parameter root. An owning caller has an independent limit
+        // on the cleanup work of many successive fallible operations.
+        let module = |tail: &str| {
+            format!(
+                r#"module test.depth;
+{helpers}
+@id("depth.probe") fn probe(right_view: borrow Slice<u8>) -> usize {{
+{body}
+    {tail}
+}}
+@id("app.main") fn main() -> i64 {{ 0 }}
+"#
+            )
+        };
+        let accepted = module("byte_len(alias)");
+        let checked = semaprax::check(&accepted, "depth.spx").unwrap();
+        let resolved = semaprax::hir::resolve(&checked).unwrap();
+        semaprax::hir::validate(&resolved).unwrap();
+        for change in 0..3 {
+            let mut forged = resolved.clone();
+            let plan = &mut forged
+                .functions
+                .iter_mut()
+                .find(|f| f.id.as_str() == "depth.probe")
+                .unwrap()
+                .cleanup_plan;
+            assert_eq!(plan.status_sources.len(), 64);
+            match change {
+                0 => plan.status_sources.swap(12, 13),
+                1 => plan.edges[24].to = plan.edges[25].to,
+                _ => plan.exits[12].continuation = plan.exits[13].continuation.clone(),
+            }
+            assert!(
+                semaprax::hir::validate(&forged).is_err(),
+                "accepted change {change}"
+            );
+        }
+
+        let excess = if composed {
+            "view_s1(alias)"
+        } else {
+            "byte_range(alias, 0usize, 3usize)"
+        };
+        let invalid = module(&format!("let extra = {excess};\n    byte_len(extra)"));
+        // The source-only API resolves projected helpers immediately.
+        // For ordinary named ranges the shared limit belongs to HIR.
+        let parsed = parse(&invalid, Path::new("depth.spx")).unwrap();
+        let Err(errors) = semaprax::hir::resolve(&parsed) else {
+            panic!("resolved 65 range steps (composed={composed})");
+        };
+        if composed {
+            let Err(source_errors) = semaprax::check(&invalid, "depth.spx") else {
+                panic!("projected a helper exceeding the limit");
+            };
+            assert_eq!(source_errors[0].span, errors[0].span);
+            assert_eq!(source_errors[0].code, errors[0].code);
+        }
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        let error = &errors[0];
+        assert_eq!(error.code, "SPX-H006");
+        assert!(error.message.contains("64 range steps"), "{error:?}");
+        assert!(!error.message.contains("spx_view_"));
+        let span = error
+            .span
+            .expect("the first excess range has an authored span");
+        assert_eq!(&invalid[span.start..span.end], excess);
+    }
+}

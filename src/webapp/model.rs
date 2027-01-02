@@ -8,6 +8,7 @@ mod dashboard;
 mod defaults;
 mod forms;
 mod live;
+mod permissions;
 mod routes;
 mod uploads;
 mod v3;
@@ -90,6 +91,7 @@ pub(super) struct Entity {
     pub(super) rollups: Vec<Rollup>,
     pub(super) can_read: Option<String>,
     pub(super) can_write: Option<String>,
+    pub(super) can_delete: Option<String>,
     /// Retained changes for an entity with a live feed.
     pub(super) live: Option<u32>,
     /// Plain-text facts for `webapp --api`: computed names with types,
@@ -153,6 +155,7 @@ enum Kind {
     Account,
     CanRead,
     CanWrite,
+    CanDelete,
     Computed,
     Presentation(Presentation),
     Action { verb: String, partial: bool },
@@ -266,6 +269,7 @@ fn kind(entity: &Entity, suffix: &str) -> Kind {
         "account" => Kind::Account,
         "can_read" => Kind::CanRead,
         "can_write" => Kind::CanWrite,
+        "can_delete" => Kind::CanDelete,
         "constraint" => Kind::Constraint,
         _ if suffix.starts_with("constraint_") => Kind::Constraint,
         _ if suffix.starts_with("migrate_") => Kind::Migration(suffix[8..].to_owned()),
@@ -382,7 +386,7 @@ fn entities_of(
     entities
 }
 
-const PARAM_HELP: &str = "a parameter is a field of the entity (same name and type); in `can_read`/`can_write` also `me: i64` or `my_<account field>`; in a computed field also a rollup `count_<child>`, `count_<child>_<bool field>`, or `sum_<child>_<number field>`; a `_step` function takes two values of the field's variant";
+const PARAM_HELP: &str = "a parameter is a field of the entity (same name and type); in `can_read`/`can_write`/`can_delete` also `me: i64` or `my_<account field>`; in a computed field also a rollup `count_<child>`, `count_<child>_<bool field>`, or `sum_<child>_<number field>`; a `_step` function takes two values of the field's variant";
 
 /// Build the whole model, or every diagnostic that prevents it.
 pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagnostic>> {
@@ -412,10 +416,44 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
     let mut classified = Vec::new();
     let mut signatures = Vec::new();
     for function in &program.functions {
+        // A deletion restriction must never disappear into a helper, route
+        // or computed field because of a misspelled or shadowed prefix.
+        let owner = owning_entity(&entities, &function.name);
+        if function.name == "can_delete"
+            || function.name.ends_with("_can_delete")
+            || function.name.starts_with("can_delete_")
+            || owner.is_some_and(|(_, len)| function.name[len + 1..].starts_with("can_delete_"))
+        {
+            let unique = function
+                .name
+                .strip_suffix("_can_delete")
+                .is_some_and(|prefix| {
+                    entities
+                        .iter()
+                        .filter(|e| e.path == prefix || e.name.to_ascii_lowercase() == prefix)
+                        .count()
+                        == 1
+                        && owner.is_some_and(|(_, len)| len == prefix.len())
+                });
+            if !unique
+                || routes::declares(&routes, function)
+                || presentations.contains_key(function.name.as_str())
+            {
+                errors.push(shape_error(
+                    format!(
+                        "ambiguous or missing entity for deletion policy `{}`",
+                        function.name
+                    ),
+                    function.name_span,
+                    "use exactly one <entity>_can_delete policy per entity",
+                ));
+                continue;
+            }
+        }
         if routes::declares(&routes, function) {
             continue;
         }
-        let Some((index, prefix)) = owning_entity(&entities, &function.name) else {
+        let Some((index, prefix)) = owner else {
             continue;
         };
         let suffix = function.name[prefix + 1..].to_owned();
@@ -617,6 +655,18 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
         } else {
             &mut translator
         };
+        if *kind == Kind::CanDelete
+            && (account_entity.is_none()
+                || projected.contains(index)
+                || entities[*index].can_delete.is_some())
+        {
+            errors.push(shape_error(
+                format!("invalid deletion policy `{}`", function.name),
+                function.name_span,
+                "declare accounts and at most one <entity>_can_delete policy on an entity with ordinary row routes",
+            ));
+            continue;
+        }
         if let Kind::Migration(field) = kind {
             if !migration_fields.insert((*index, field.clone())) {
                 errors.push(shape_error(
@@ -693,7 +743,7 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
                 Err(vec![shape_error(
                     format!("`{}` must return bool", function.name),
                     function.name_span,
-                    "keys may return any webapp scalar; `_step`, `_account`, `can_read`, and `can_write` return bool",
+                    "keys may return any webapp scalar; `_step`, `_account`, `can_read`, `can_write`, and `can_delete` return bool",
                 )])
             }
         };
@@ -792,7 +842,7 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
                     ));
                 })
             }),
-            Kind::CanRead | Kind::CanWrite => returns_bool().and_then(|()| {
+            Kind::CanRead | Kind::CanWrite | Kind::CanDelete => returns_bool().and_then(|()| {
                 translator.body(function, &bound).map(|(body, fields)| {
                     let create = if *kind == Kind::CanWrite && !fields.is_empty() {
                         write_metadata(translator.creation(function, &bound), &fields)
@@ -805,6 +855,8 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
                     );
                     if *kind == Kind::CanRead {
                         entity.can_read = Some(test);
+                    } else if *kind == Kind::CanDelete {
+                        entity.can_delete = Some(test);
                     } else {
                         entity.can_write = Some(test);
                     }
@@ -880,7 +932,7 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
             .filter(|b| b.field)
             .map(|b| (b.name.clone(), b.ty.clone()))
             .collect();
-        let takes_account = row.len() != bound.len();
+        let actors = permissions::inputs(function, &bound);
         // Keep the helper bodies of private-only defaults out of schema.js.
         let translator = if !projected.is_empty()
             && !entities.iter().enumerate().any(|(i, e)| {
@@ -908,7 +960,7 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
                         !row.is_empty()
                     )
                 },
-                takes_account,
+                actors,
             )),
             Err(mut more) => errors.append(&mut more),
         }
@@ -932,10 +984,15 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
             } else {
                 &mut entity.can_write
             };
-            if let (None, Some((_, _, test, takes_account))) = (slot.as_ref(), applicable) {
+            if let (None, Some((_, _, test, actors))) = (slot.as_ref(), applicable) {
+                for (name, ty, span) in actors {
+                    if entity.fields.iter().any(|f| f.name == *name && f.ty == *ty) {
+                        errors.push(permissions::ambiguous(&entity.name, name, *span));
+                    }
+                }
                 *slot = Some(test.clone());
                 if kind == Kind::CanRead {
-                    *reads_account = *takes_account;
+                    *reads_account = !actors.is_empty();
                 }
             }
         }
@@ -1010,8 +1067,8 @@ fn write_metadata(create: String, fields: &[String]) -> String {
 }
 
 /// A default policy: its kind, the row fields it names, its test object, and
-/// whether it takes the signed-in account.
-type DefaultPolicy = (Kind, Vec<(String, Ty)>, String, bool);
+/// the actor inputs to check against the fields of the selected entity.
+type DefaultPolicy = (Kind, Vec<(String, Ty)>, String, Vec<permissions::Input>);
 
 /// `can_read`, `can_write`, `can_read_<name>`, or `can_write_<name>`.
 fn default_policy_kind(name: &str) -> Option<Kind> {
@@ -1037,17 +1094,8 @@ fn bind_account(
     for param in &function.params {
         let ty = scalar(&param.ty, enums).filter(|_| param.mode == ParamMode::Value);
         let binding = ty.as_ref().and_then(|ty| {
-            if param.name == "me" && *ty == Ty::Int {
-                return Some(("u.id".to_owned(), false));
-            }
-            if let Some(field) = param.name.strip_prefix("my_") {
-                if entities[account]
-                    .fields
-                    .iter()
-                    .any(|f| f.name == field && f.ty == *ty)
-                {
-                    return Some((format!("u.{field}"), false));
-                }
+            if let Some(js) = permissions::actor(&entities[account], &param.name, ty) {
+                return Some((js, false));
             }
             entities
                 .iter()
@@ -1125,6 +1173,28 @@ fn bind(
             }
             let stored = entity.fields.iter().find(|f| f.name == param.name);
             let field = stored.is_some_and(|f| f.ty == ty);
+            if matches!(kind, Kind::CanRead | Kind::CanWrite | Kind::CanDelete) {
+                if let Some(js) =
+                    account.and_then(|i| permissions::actor(&entities[i], &param.name, &ty))
+                {
+                    if field {
+                        errors.push(permissions::ambiguous(
+                            &entity.name,
+                            &param.name,
+                            param.span,
+                        ));
+                    }
+                    return Some((
+                        Bound {
+                            name: param.name.clone(),
+                            js,
+                            ty,
+                            field: false,
+                        },
+                        None,
+                    ));
+                }
+            }
             // A stored action parameter can never become a caller input,
             // even when its declared type mismatches the field.
             let input = matches!(kind, Kind::Action { .. })
@@ -1141,36 +1211,6 @@ fn bind(
                     },
                     None,
                 ));
-            }
-            if matches!(kind, Kind::CanRead | Kind::CanWrite) {
-                let account = &entities[account?];
-                if param.name == "me" && ty == Ty::Int {
-                    return Some((
-                        Bound {
-                            name: param.name.clone(),
-                            js: "u.id".to_owned(),
-                            ty,
-                            field: false,
-                        },
-                        None,
-                    ));
-                }
-                let field = param.name.strip_prefix("my_")?;
-                return account
-                    .fields
-                    .iter()
-                    .any(|f| f.name == field && f.ty == ty)
-                    .then(|| {
-                        (
-                            Bound {
-                                name: param.name.clone(),
-                                js: format!("u.{field}"),
-                                ty,
-                                field: false,
-                            },
-                            None,
-                        )
-                    });
             }
             if *kind == Kind::Computed {
                 let rollup = rollup(&param.name, &ty, index, entities, signatures)?;
@@ -1258,7 +1298,7 @@ fn param_help(
     if matches!(kind, Kind::Action { .. }) {
         options.push("input_<snake_case_name> by value (webapp scalar or enum, no stored name, id, *_id, actor, me, my_* or password)".to_owned());
     }
-    if matches!(kind, Kind::CanRead | Kind::CanWrite) {
+    if matches!(kind, Kind::CanRead | Kind::CanWrite | Kind::CanDelete) {
         match account {
             Some(account) => {
                 options.push("me: i64".to_owned());

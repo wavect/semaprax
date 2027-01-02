@@ -930,6 +930,10 @@ const canR = (c, t, r) => t.published ? true : sealed(t) ? member(c, t.ent.canRe
   : c.free || !t.ent.canRead || pass(t.ent.canRead, r, c.u);
 const canW = (c, t, r) => t.ent.projected ? sealed(t) && member(c, t.ent.canWrite, r)
   : c.free || !t.ent.canWrite || pass(t.ent.canWrite, r, c.u);
+// A declared deletion policy only narrows write authority. It needs a
+// signed-in account, so setup cannot bypass it and a malformed one denies.
+const canD = (c, t, r) => canW(c, t, r) &&
+  (!Object.hasOwn(t.ent, "canDelete") || member(c, t.ent.canDelete, r));
 const canNew = (c, t) => !t.ent.projected && rt.canNew(c, t);
 // The audit log stores projected changes for the operator but never returns
 // them, nor entries of a former entity whose status is no longer known.
@@ -1636,8 +1640,8 @@ async function api(req, res, parts, c, routed = null) {
     }
     if (hist) return send(res, 200, "[" + log.filter((e) => e.p === t.ent.path && e.id === id).map((e) => e.line).join(",") + "]");
     if (m === "GET") return send(res, 200, out(t, cur), undefined, { "X-Semaprax-Row": rowTag(t, cur) });
-    if (!canW(c, t, cur)) return fail(res, 403, `not allowed to ${m === "DELETE" ? "delete" : "update"} this ${t.ent.name}`);
-    // Decide only after read and write authority. A header cannot turn an
+    if (!(m === "DELETE" ? canD : canW)(c, t, cur)) return fail(res, 403, `not allowed to ${m === "DELETE" ? "delete" : "update"} this ${t.ent.name}`);
+    // Decide only after read, write and deletion authority. A header cannot turn an
     // ordinary action URL into a guarded one. Keep the final digest check
     // after any asynchronous body read or credential work.
     if (REQUIRE_ROW_GUARDS && !guarded && (action || req.headers["x-semaprax-if-row"] === undefined))
@@ -2405,6 +2409,7 @@ async function selfTest() {
   const byPath = new Map(entities.map((e) => [e.path, e]));
   const PW = "self-test-password", withPw = (body) => body.slice(0, -1) + `,"password":${JSON.stringify(PW)}}`;
   const pass = (p, r, u) => { try { return p.test(r, u) === true; } catch { return false; } };
+  const restrictsDelete = (ent) => Object.hasOwn(ent, "canDelete");
   const allowRule = { text: "account may sign in", test: (r) => pass({ test: ACCOUNT.allowed }, r) };
   // dependency order: refs first
   const order = [], seen = new Set();
@@ -2519,9 +2524,11 @@ async function selfTest() {
         const tg = made.find((m) => m.ent.path === f.ref);
         if (tg && !tried.has(f.ref)) {
           tried.add(f.ref);
-          const r = await call("DELETE", `${f.ref}/${tg.id}`);
-          check(tg.ent.name, "409", "409 while referenced", `${r.status} ${r.text}`, r.status === 409);
-          note("reference", `DELETE ${tg.ent.name} #${tg.id} ${r.status} (${ent.name}.${f.name})`);
+          // A deletion policy answers before the reference check.
+          const r = await call("DELETE", `${f.ref}/${tg.id}`), guarded = restrictsDelete(tg.ent);
+          if (guarded) check(tg.ent.name, "delete policy", "403 in setup mode while referenced", `${r.status} ${r.text}`, r.status === 403);
+          else check(tg.ent.name, "409", "409 while referenced", `${r.status} ${r.text}`, r.status === 409);
+          if (!guarded) note("reference", `DELETE ${tg.ent.name} #${tg.id} ${r.status} (${ent.name}.${f.name})`);
         }
         const r = await call("POST", ent.path, rt.toJSON(ent, { ...row, [f.name]: 999999n }));
         if (r.status === 400) note("refmiss", `missing ${ent.name}.${f.name} ${r.status}`);
@@ -2617,6 +2624,13 @@ async function selfTest() {
             }
             if (!read) note("permRead", `${role} list ${m.ent.name} hides #${m.id}`);
             else if (!write && r.status === 403) note("permWrite", `${role} PUT ${m.ent.name} #${m.id} 403`);
+            // Send only deletions that must be refused. Later accounts and
+            // the teardown still need every row.
+            if (restrictsDelete(m.ent) && !(read && write && pass(m.ent.canDelete, mr, u))) {
+              r = await call("DELETE", `${m.ent.path}/${m.id}`, undefined, ck);
+              const refused = read ? 403 : 404;
+              check(m.ent.name, "delete policy", `${what}: DELETE ${refused}`, `${r.status} ${r.text}`, r.status === refused);
+            }
           }
           r = await call("DELETE", "session", undefined, ck);
           check(n, "auth", "204 sign-out", `${r.status} ${r.text}`, r.status === 204);
@@ -2626,9 +2640,25 @@ async function selfTest() {
         }
         await stop(); fixtureAuth(JSON.stringify({ version: 1, passwords: {}, sessions: {} })); base = await start(); // back to setup mode for the deletes
       }
-      for (const { ent, id } of [...[...ownRows].reverse(), ...[...extra].reverse(), ...[...made].reverse()]) {
+      // Setup cannot bypass a deletion policy. Each row it retains also keeps
+      // the rows it references, directly or through another retained row.
+      const kept = [];
+      for (const m of [...[...ownRows].reverse(), ...[...extra].reverse(), ...[...made].reverse()]) {
+        const { ent, id } = m, guarded = restrictsDelete(ent);
+        const held = kept.some((k) => k.ent.fields.some((f) => f.type === "ref" && f.ref === ent.path && k.row[f.name] === id));
+        const want = guarded ? 403 : held ? 409 : 204;
+        const saved = async () => {
+          const shown = await call("GET", `${ent.path}/${id}`), history = await call("GET", `${ent.path}/${id}/history`);
+          return shown.status === 200 && history.status === 200 ? shown.text + "\n" + history.text : null;
+        };
+        const before = want === 204 ? null : await saved();
         const r = await call("DELETE", `${ent.path}/${id}`);
-        check(ent.name, "delete", "204", `${r.status} ${r.text}`, r.status === 204);
+        check(ent.name, guarded ? "delete policy" : "delete", String(want), `${r.status} ${r.text}`, r.status === want);
+        if (want !== 204) {
+          kept.push(m);
+          const after = await saved();
+          check(ent.name, "delete refused", "unchanged row and history", after ?? "missing row or history", before !== null && after === before);
+        }
         if (ent.path === cr.path && id === cr.id0) cr.txt = cr.txt.replace("DELETE @", `DELETE ${r.status}`);
       }
     }
@@ -2643,7 +2673,7 @@ async function selfTest() {
     (ACCOUNT ? `, accounts (${roles} roles)` : "") + ` (create, read, list, update, validate, 404, key, workflow, audit, csv, rollup, 409, persist${ACCOUNT ? ", auth, permissions" : ""}, delete)`);
   const lines = [], put = (k, v) => { if (v) lines.push(`${k}: ${v}`); };
   put("crud", cr.txt); put("validate", ev.get("validate")); put("rule", ev.get("rule")); put("key", ev.get("key")); put("workflow", ev.get("workflow"));
-  put("rollup", ev.get("rollup")); put("reference", ev.get("reference") && ev.get("reference") + (ev.get("refmiss") ? ", " + ev.get("refmiss") : "")); put("audit", ev.get("audit"));
+  put("rollup", ev.get("rollup")); put("reference", [ev.get("reference"), ev.get("refmiss")].filter(Boolean).join(", ")); put("audit", ev.get("audit"));
   put("csv", ev.get("csv")); put("persist", persisted && `${persisted} rows identical after restart`);
   if (ACCOUNT) {
     put("auth", authNote.join(", "));

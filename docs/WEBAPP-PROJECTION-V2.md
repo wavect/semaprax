@@ -30,6 +30,7 @@ rules). The suffix selects its meaning:
 | `<field>_step` | Workflow over the variant-typed `<field>` | exactly two values of that variant, bound positionally as current and proposed | `bool` |
 | `account` | This entity holds the accounts; the first parameter is the string sign-in field, and the result says whether that row may sign in | fields | `bool` |
 | `can_read`, `can_write` | Permission for the signed-in account | fields, `me: i64`, `my_<account field>` | `bool` |
+| `can_delete` | Optional extra condition for deleting a row | as `can_write`, or none | `bool` |
 | anything else | v1 computed field, which may also take rollups | fields, rollups | admitted scalar |
 
 Unprefixed `can_read` / `can_write`, and `can_read_<name>` /
@@ -39,6 +40,18 @@ default naming row fields applies to every entity that has all of them with
 the same types. Among applicable defaults, the one naming the most row fields
 wins, and declaration order breaks ties. A module may have at most one
 `_account` function. Permissions and the defaults require one.
+
+`<entity>_can_delete` exists only in the entity-specific form and also
+requires an account entity. An unprefixed or named `can_delete` is no
+default. The compiler rejects either form with `SPX-WA102`. The entity function may
+take no parameters and return `false`, which retains every row of that entity.
+
+For all three permissions, a parameter cannot refer to both an account
+input and a stored row field of the same name and type. For example, if
+the account has `active: bool`, a policy taking `my_active: bool` on a row
+with its own `my_active: bool` fails with `SPX-WA102`. Rename the stored
+field to distinguish the two. The rule covers `me: i64` as well. A default
+is checked on the entities where it actually supplies the policy.
 
 A rollup parameter of a computed field aggregates the rows of a child entity
 whose single reference field names this entity:
@@ -57,8 +70,9 @@ be unique. `id` and `password` are reserved stored and computed field names, and
 ## Runtime behavior
 
 `schema.js` gains `export const account` and, per entity, `keys`, `steps`,
-`rollups`, `canRead`, and `canWrite`. A v1 schema keeps its v1 behavior. The
-runtime files implement:
+`rollups`, `canRead`, and `canWrite`. An entity with a deletion policy also
+has `canDelete`, shaped like `canWrite` without the create preview. A v1
+schema keeps its v1 behavior. The runtime files implement:
 
 - **Keys:** a duplicate value is a 400 naming the key's fields. The
   account's sign-in field is always unique. Candidate or stored-row key
@@ -130,6 +144,29 @@ runtime files implement:
   write policy for each candidate next-state row, so approval states remain
   hidden from restricted accounts while their ordinary transitions remain
   available.
+- **Deletion policy:** `<entity>_can_delete` can only narrow deletion. A
+  `DELETE` of a row first passes CSRF, the read policy and the write policy
+  with their existing responses. The server then requires a signed-in
+  account and a true result for the stored row. A false result, a trap or
+  a missing account returns 403 `not allowed to delete this <Entity>`.
+  Setup and free mode therefore cannot delete rows of such an entity. This
+  check precedes the `x-semaprax-if-row` comparison, so plain and
+  conditional requests receive the same refusal and publish nothing.
+  - Write policy. Create, `PUT`, actions and session routes ignore the
+    deletion policy. An account can keep editing a row it may never delete.
+  - References. An allowed deletion still meets the 409 reference check.
+    A retained row keeps every row it refers to undeletable.
+  - History. A refused deletion writes no audit entry. The row and its
+    history page stay as they were.
+  - Files. A refused deletion removes no uploaded file. Retained uploads
+    keep counting toward the storage limits.
+  - Migrations. The policy is a function over existing fields and adds no
+    stored data. It governs the row `DELETE` route only. Backup, restore
+    and migration do not consult it.
+  - Contracts and UI. `api-contract.json` marks the entity with
+    `"delete_policy": true`. Entities without a policy gain no field and
+    delete as before. The browser omits Delete where the policy refuses
+    the account and leaves Edit in place. The server check is the authority.
 - **Audit:** every create, update, and delete is published with its required
   audit fact in the atomic `state.json` snapshot and mirrored to `audit.jsonl`
   with time, account, entity, id, and the changed fields with old and new

@@ -78,8 +78,9 @@ pub(super) fn schema(model: &Model, module: &str, title: &str) -> (String, Count
         counts.keys += entity.keys.len();
         counts.workflows += entity.steps.len();
         counts.rollups += entity.rollups.len();
-        counts.permissions +=
-            usize::from(entity.can_read.is_some()) + usize::from(entity.can_write.is_some());
+        counts.permissions += usize::from(entity.can_read.is_some())
+            + usize::from(entity.can_write.is_some())
+            + usize::from(entity.can_delete.is_some());
         let label = entity
             .fields
             .iter()
@@ -124,6 +125,9 @@ pub(super) fn schema(model: &Model, module: &str, title: &str) -> (String, Count
         list(&mut out, "rollups", &rollups);
         optional(&mut out, "canRead", &entity.can_read);
         optional(&mut out, "canWrite", &entity.can_write);
+        if entity.can_delete.is_some() {
+            optional(&mut out, "canDelete", &entity.can_delete);
+        }
         if !entity.routes.is_empty() {
             let handlers: Vec<_> = super::api_contract::handlers(entity)
                 .into_iter()
@@ -222,6 +226,9 @@ pub(super) fn api(model: &Model) -> String {
                 policy(&entity.can_read),
                 policy(&entity.can_write)
             ));
+            if entity.can_delete.is_some() {
+                out.push_str(&format!(", delete {}", policy(&entity.can_delete)));
+            }
         }
         out.push('\n');
     }

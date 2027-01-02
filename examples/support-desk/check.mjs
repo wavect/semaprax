@@ -197,7 +197,7 @@ try {
 
   // Discussion, private notes and one file.
   const reply = (member_id, body, rest = {}) => ({ tenant: 1, ticket_id: id, requester: userId, member_id, body, ...rest });
-  await created(agent, "reply", reply(agentId, "Which client version?"));
+  const answer = await created(agent, "reply", reply(agentId, "Which client version?"));
   await created(user, "reply", reply(userId, "Version 7 <b>beta</b>"));
   await expect(403, desk.create(user, "reply", reply(agentId, "As the agent")));
   await expect(400, desk.create(agent, "reply", reply(agentId, "Wrong addressee", { requester: peerId })));
@@ -215,7 +215,7 @@ try {
   await expect(403, send(user, { ...file, member_id: agentId }, bytes));
   await expect(400, send(user, file, Buffer.alloc(0)));
   await expect(413, send(user, file, Buffer.alloc(262145)));
-  const download = `/api/attachment/${(await expect(201, send(user, file, bytes))).value.id}/uploads/file`;
+  const attachment = `/api/attachment/${(await expect(201, send(user, file, bytes))).value.id}`, download = attachment + "/uploads/file";
   assert.deepEqual((await expect(200, desk.get(agent, download))).bytes, bytes);
   await expect(404, desk.get(rival, download));
   await expect(404, desk.get(peer, download));
@@ -233,6 +233,64 @@ try {
   assert.deepEqual([done.stage, done.member_id, done.requester, done.resolution], ["Resolved", agentId, userId, "Installed version 8.1"]);
   // Refused, stale and rolled-back attempts are absent from the history.
   assert.deepEqual(await actions(user, route), ["create", "update", "update", "update", "update"]);
+
+  // The conversation is permanent. Each writer below may edit the row, which
+  // the edit proves, but may not delete it. The older ticket has no replies, so
+  // only the policy protects it. Writers are read late: sessions are renewed.
+  const retained = [
+    { entity: "Ticket", at: route, by: () => agent, edit: { details: "It stopped after the update to version 7." } },
+    { entity: "Ticket", at: old, by: () => user, edit: { details: "It also prints blank pages." } },
+    { entity: "Reply", at: `/api/reply/${answer}`, by: () => agent, edit: { body: "Which client version do you use?" } },
+    { entity: "Note", at: `/api/note/${note}`, by: () => agent, edit: { body: "Known fault in the version 7 beta" } },
+    { entity: "Attachment", at: attachment, by: () => user, edit: { label: "Client log, version 7" } },
+  ];
+  const remove = async (by, target, tag) =>
+    desk.send("DELETE", target, { ...(await desk.prepare(by)), ...(tag !== undefined && { "x-semaprax-if-row": tag }) });
+  const record = async ({ at: target, by }) => {
+    const seen = await expect(200, desk.get(by(), target));
+    return { text: seen.text, tag: seen.headers.get("x-semaprax-row"), history: (await expect(200, desk.get(by(), target + "/history"))).text };
+  };
+  for (const item of retained) {
+    const { id: _row, ...value } = (await expect(200, desk.get(item.by(), item.at))).value;
+    item.stale = await desk.tag(item.by(), item.at);
+    const earlier = await actions(item.by(), item.at);
+    await expect(200, desk.put(item.by(), item.at, { ...value, ...item.edit }, item.stale));
+    assert.deepEqual(await actions(item.by(), item.at), [...earlier, "update"]);
+    item.record = await record(item);
+    assert.notEqual(item.record.tag, item.stale);
+  }
+  // A missing, stale or current guard gives the same refusal, and the published
+  // snapshot, which holds rows, history and files, keeps every byte.
+  const permanent = async (data) => {
+    const state = path.join(data, "state.json"), published = fs.readFileSync(state);
+    for (const item of retained) {
+      assert.deepEqual(await record(item), item.record, `${item.at}: the record changed`);
+      for (const tag of [undefined, item.stale, item.record.tag]) {
+        const reply = await expect(403, remove(item.by(), item.at, tag));
+        assert.deepEqual(reply.value, { error: `not allowed to delete this ${item.entity}` });
+      }
+      assert.deepEqual(await record(item), item.record, `${item.at}: a refusal changed the record`);
+    }
+    assert.deepEqual((await expect(200, desk.get(user, download))).bytes, bytes);
+    assert.ok(fs.readFileSync(state).equals(published), "a refused deletion was published");
+  };
+  await permanent(at("live"));
+  await expect(403, remove(lead, route, retained[0].record.tag));
+  // An outsider gets the answer for a row that does not exist, even with its tag.
+  for (const item of retained) {
+    const [, api, entity, number] = item.at.split("/");
+    for (const outsider of [rival, peer]) {
+      const missing = await expect(404, remove(outsider, `/${api}/${entity}/999999`, item.record.tag));
+      const hidden = await expect(404, remove(outsider, item.at, item.record.tag));
+      assert.equal(hidden.text, missing.text.replace("999999", number));
+    }
+  }
+  // Contacts declare no such restriction and keep the ordinary guarded path.
+  const spare = `/api/contact/${await created(agent, "contact", { tenant: 1, member_id: agentId, name: "Agent One" })}`;
+  await expect(428, remove(agent, spare));
+  await expect(412, remove(agent, spare, "0".repeat(64)));
+  await expect(204, remove(agent, spare, await desk.tag(agent, spare)));
+  await expect(404, desk.get(agent, spare));
 
   // The other workspace saw none of this. Its first event is its own ticket.
   await created(rival, "ticket", ticket(2, rival.id, "Second workspace"));
@@ -298,6 +356,8 @@ try {
   await open(app, at("live"), SERVE);
   await expect(401, desk.get(user, route));
   user = await desk.pin(user);
+  agent = await desk.pin(agent);
+  await permanent(at("live"));
   const before = (await expect(200, desk.get(user, route))).text;
   // A backup runs beside the serving writer.
   const saved = hex(succeed(app, ["--data", at("live"), "--backup-to", at("backup")]), "sha256");
@@ -307,8 +367,9 @@ try {
   await open(app, at("restored"), SERVE);
   await expect(401, desk.get(user, route));
   user = await desk.signIn(USER);
+  agent = await desk.signIn(AGENT);
   assert.equal((await expect(200, desk.get(user, route))).text, before);
-  assert.deepEqual((await expect(200, desk.get(user, download))).bytes, bytes);
+  await permanent(at("restored"));
   await close();
 
   // ---- rollback: the first release opens its own snapshot again ----

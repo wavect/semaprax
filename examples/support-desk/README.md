@@ -45,9 +45,19 @@ node examples/support-desk/check.mjs "$DESK/site" "$DESK/site-v1"
 Success ends with `support-desk-ok`, the request count and the elapsed time.
 That time belongs to this small sequential scenario. It is not a load test.
 
+For the compiler and server permission regressions, use the same private
+scratch directory and set `SPX` to the absolute path of the compiler.
+
+```sh
+mkdir "$DESK/policy" "$DESK/actors"
+node examples/support-desk/delete-policy.mjs "$SPX" "$DESK/policy"
+node examples/support-desk/actor-inputs.mjs "$SPX" "$DESK/actors"
+```
+
 The [browser walkthrough](BROWSER-WALK.md) checks five pages of tickets,
 role-specific search results, a connection outage and a lost submission
-reply. Use an installed Playwright package to run it in Chromium.
+reply. It also expects Edit without Delete for the agent on a ticket and a
+reply, and both controls for the Lead on a contact. Use an installed Playwright package to run it in Chromium.
 
 ```sh
 node examples/support-desk/browser.mjs "$DESK/site" /absolute/path/to/node_modules/playwright
@@ -104,6 +114,11 @@ For a service on a network, follow [direct HTTPS](../../docs/WEBAPP-PROJECTION-V
 
 - The server applies these rules to reads, writes, downloads and live events.
   Replies, notes and attachments can be changed only by their author.
+- Nobody can delete a ticket, reply, note or attachment. Each has a
+  [deletion policy](../../docs/WEBAPP-PROJECTION-V2.md#runtime-behavior),
+  such as `ticket_can_delete`, that returns false. An account that may edit
+  the row gets 403 for a direct `DELETE`, with or without a row guard. The
+  row, its history and its file stay. The browser shows Edit without Delete.
 - A ticket's `member_id` is its current holder: the requester while it is
   open, then the assignee. It is a checked reference, so a missing member is
   refused. A constraint also requires an assignee to be staff of the same
@@ -153,13 +168,17 @@ schema change. Otherwise they run again and reset those fields.
   or releases those tickets. For urgent removal, change their password first.
 - Disable members instead of deleting them. A disabled requester keeps their
   tickets, and staff can still release or resolve them. Deletion is refused
-  while a ticket, contact or message refers to the member. The runtime has no
-  switch that turns deletion off, so a Lead can still delete a member to whom
-  nothing refers.
+  while a ticket, contact or message refers to the member. Members and
+  contacts declare no deletion policy, so a Lead can still delete one to
+  which nothing refers.
 - A requester without a contact cannot submit a ticket. To readdress an open
   ticket, change its contact and its holder in the same edit.
-- Anyone who can edit a ticket, reply, note or file can also delete it. The
-  entry remains in stored audit data, but its history page is gone.
+- Tickets, replies, notes and attachments are permanent. The desk has no
+  removal or redaction route for a mistaken or sensitive entry. Retained
+  files keep counting toward the 16 MiB total. A requester and their contact
+  stay undeletable for as long as their tickets exist, which is now forever.
+- The retention rule covers the row `DELETE` route. Restoring an older
+  backup or migrating into a fresh directory can still leave rows behind.
 - If staff readdress an open ticket or a reply, its new requester can read its history.
 - Missing and hidden reference targets give the same validation response.
   A blocked deletion still reveals that a dependency exists. Sign-in emails

@@ -343,6 +343,9 @@ const free = () => !ACC || SETUP;
 const pass = (p, r, u) => { try { return p.test(r, u) === true; } catch { return false; } };
 // Projected entities ship no policy and accept no generic write, even in setup.
 const canW = (e, r) => !e.projected && (free() || !e.canWrite || pass(e.canWrite, r, ME));
+// A deletion policy only narrows write access, and setup does not waive it.
+const canD = (e, r) => canW(e, r) &&
+  (!Object.hasOwn(e, "canDelete") || (!free() && !!ME && pass(e.canDelete, r, ME)));
 const canNew = (e) => !e.projected && rt.canNew({ free: free(), u: ME }, e);
 const canAudit = (me = ME, setup = SETUP) => !ACC || setup || !ents[ACC.entity].canWrite || pass(ents[ACC.entity].canWrite, me, me);
 
@@ -572,8 +575,8 @@ function listView(e, listing, current) {
         h("th", { scope: "col" }, "Actions"))),
       h("tbody", {}, page.map((r) => h("tr", {},
         cols.map((c) => h("td", { class: numeric(c) ? "num" : "" }, cell(c, valOf(r, c)))),
-        h("td", {}, link(`#/${e.path}/${r.id}`, "view"), canW(e, r) && [" ", link(`#/${e.path}/${r.id}/edit`, "edit"), " ",
-          h("button", { class: "del", onclick: (ev) => active() && ev.currentTarget.isConnected && del(e, r) }, "delete")])))));
+        h("td", {}, link(`#/${e.path}/${r.id}`, "view"), canW(e, r) && [" ", link(`#/${e.path}/${r.id}/edit`, "edit")],
+          canD(e, r) && [" ", h("button", { class: "del", onclick: (ev) => active() && ev.currentTarget.isConnected && del(e, r) }, "delete")])))));
   };
   const draw = () => {
     for (const [name, button] of buttons) button.setAttribute("aria-pressed", String(name === S.board));
@@ -887,7 +890,7 @@ function detailView(e, row, links, current) {
     labels.size ? h("ul", {}, Array.from(labels, ([id, label]) => h("li", {}, link(`#/${entity.path}/${id}`, label))))
       : h("p", { class: "mut" }, "None.")));
   return h("div", {}, h("h1", {}, `${e.name} ${labelOf(e.path, row.id)}`),
-    h("div", { class: "bar" }, canW(e, row) && [link(`#/${e.path}/${row.id}/edit`, "Edit", "btn"), h("button", { class: "del", onclick: () => del(e, row) }, "Delete")], link("#/" + e.path, "Back to list")),
+    h("div", { class: "bar" }, canW(e, row) && link(`#/${e.path}/${row.id}/edit`, "Edit", "btn"), canD(e, row) && h("button", { class: "del", onclick: () => del(e, row) }, "Delete"), link("#/" + e.path, "Back to list")),
     e.view && customView(e, row),
     rowActions(e, row),
     h("dl", {}, colsOf(e).map((c) => [h("dt", {}, c.name), h("dd", {}, cell(c, valOf(row, c)), c.type === "upload" && [" ", h("button", { type: "button",

@@ -38,6 +38,138 @@ pub(super) fn cleanup_inert_large_decisions_can_be_summarized(function: &Resolve
         && function.cleanup_plan.edges.len() > CLEANUP_INERT_EDGE_SUMMARY_THRESHOLD
 }
 
+// A straight-line borrowed range chain has one success spine and one
+// immediate failure exit per call. Match the complete ordered skeleton
+// directly against HIR. Replaying every prefix separately is quadratic.
+// Ordinary inventory, status, reachability, edge and exit validation still
+// run. Any other shape must go through the general comparison.
+fn linear_ranges(function: &ResolvedFunction) -> bool {
+    use crate::cleanup_plan::ExitTargetId;
+    use ResolvedExprKind as K;
+    let plan = &function.cleanup_plan;
+    let n = plan.status_sources.len();
+    let K::Block { statements, tail } = &function.body.kind else {
+        return false;
+    };
+    let [region] = plan.regions.as_slice() else {
+        return false;
+    };
+    if !(16..=crate::byte_ops::MAX_RANGE_DEPTH).contains(&n)
+        || statements.len() > n * 3 + 1
+        || !function.requires.is_empty()
+        || !function.ensures.is_empty()
+        || function.return_type != ResolvedType::Usize
+        || !matches!(function.params.as_slice(), [p] if p.ty == ResolvedType::SliceU8 && p.ownership == OwnershipMode::Borrow)
+        || plan.schema != CLEANUP_PLAN_SCHEMA_V4
+        || plan.lexical_control.is_some()
+        || !plan.slots.is_empty()
+        || !plan.entry_state.live_owned_parameters.is_empty()
+        || !plan.entry_state.conditional_owned_parameters.is_empty()
+        || region.id != CleanupRegionId(0)
+        || region.parent.is_some()
+        || !region.slots.is_empty()
+        || region.normal_scope_end != ExitTargetId(n as u32)
+        || plan.blocks.len() != 2 * n + 1
+        || plan.edges.len() != 2 * n
+        || plan.exits.len() != n + 1
+        || plan.entry != BlockId(0)
+    {
+        return false;
+    }
+    let mut previous = &function.params[0].id;
+    let place = |expr: &ResolvedExpr, root: &crate::hir::ValueId| matches!(&expr.kind, K::Place(p) if p.projections.is_empty() && &p.root == root);
+    let committed = |i: usize, expr: &ResolvedExpr| {
+        let block = &plan.blocks[i];
+        block.id.0 as usize == i
+            && block.region == region.id
+            && matches!(block.transitions.as_slice(),
+                [CleanupTransition::CallCommit { call, arguments }] if call == &expr.id && arguments.is_empty())
+    };
+    let exits = |block: usize, index: usize| {
+        let exit = &plan.exits[index];
+        exit.id.0 as usize == index
+            && exit.from.0 as usize == block
+            && exit.leaves_regions.as_slice() == [region.id]
+            && exit.finalize_in_order.is_empty()
+            && plan.blocks[block].terminator == CleanupTerminator::Exit(exit.id)
+    };
+    let mut i = 0;
+    let mut current = 0;
+    for stmt in statements {
+        let ResolvedStatement::Let {
+            task: false,
+            mutable: false,
+            value,
+            binding,
+            ..
+        } = stmt
+        else {
+            return false;
+        };
+        if binding.ty != ResolvedType::SliceU8 {
+            return false;
+        }
+        if place(value, previous) {
+            previous = &binding.id;
+            continue;
+        }
+        let K::ByteRange {
+            operation,
+            source,
+            start,
+            end,
+        } = &value.kind
+        else {
+            return false;
+        };
+        if i >= n
+            || operation.as_str() != crate::byte_ops::RANGE_ID
+            || !place(source, previous)
+            || !matches!(start.kind, K::Usize(_))
+            || !matches!(end.kind, K::Usize(_))
+        {
+            return false;
+        }
+        let status = &plan.status_sources[i];
+        let ok = &plan.edges[2 * i];
+        let err = &plan.edges[2 * i + 1];
+        let failed = &plan.blocks[2 * i + 2];
+        if status.id.expression != value.id
+            || status.id.lane != StatusLane::OperationFailure
+            || !matches!(&status.producer, StatusProducer::PropagatedCall { callee } if callee == operation)
+            || !committed(current, value)
+            || !matches!(&plan.blocks[current].terminator, CleanupTerminator::Branch(edges)
+                if edges.as_slice() == [ok.id, err.id])
+            || ok.id.0 as usize != 2 * i
+            || err.id.0 as usize != 2 * i + 1
+            || ok.from.0 as usize != current
+            || err.from != ok.from
+            || ok.to.0 as usize != 2 * i + 1
+            || err.to.0 as usize != 2 * i + 2
+            || !matches!(&ok.condition, EdgeCondition::StatusZero(s) if s == &status.id)
+            || !matches!(&err.condition, EdgeCondition::StatusNonzero(s) if s == &status.id)
+            || failed.id != err.to
+            || failed.region != region.id
+            || !matches!(failed.transitions.as_slice(), [CleanupTransition::SelectFailure{source}] if source == &status.id)
+            || !exits(2 * i + 2, i)
+            || !matches!(&plan.exits[i].continuation, ExitContinuation::ReturnFailure{source} if source == &status.id)
+        {
+            return false;
+        }
+        previous = &binding.id;
+        current = 2 * i + 1;
+        i += 1;
+    }
+    i == n
+        && matches!(&tail.kind, K::Call { callee, args, instance: None, type_arguments }
+        if callee.as_str() == crate::byte_ops::LEN_ID && type_arguments.is_empty()
+        && matches!(args.as_slice(), [arg] if place(arg,previous)))
+        && committed(current, tail)
+        && exits(current, n)
+        && matches!(&plan.exits[n].continuation, ExitContinuation::CommitResult {
+            source: CleanupResultSource::Scalar { expression } } if expression == &function.body.id)
+}
+
 /// Long scalar sequences can have one checked-status failure path per
 /// statement. Every retained suffix repeats its complete successful prefix,
 /// even though the plan carries no ownership state. Above the bounded exact
@@ -45,19 +177,20 @@ pub(super) fn cleanup_inert_large_decisions_can_be_summarized(function: &Resolve
 /// sticky-selection validators are the canonical summary for this shape.
 pub(super) fn status_only_paths_can_be_summarized(function: &ResolvedFunction) -> bool {
     let plan = &function.cleanup_plan;
-    plan.status_sources.len() > STATUS_ONLY_PATH_SUMMARY_THRESHOLD
-        && plan.slots.is_empty()
-        && plan.entry_state.live_owned_parameters.is_empty()
-        && plan.entry_state.conditional_owned_parameters.is_empty()
-        && plan
-            .blocks
-            .iter()
-            .flat_map(|block| &block.transitions)
-            .all(|transition| matches!(transition, CleanupTransition::SelectFailure { .. }))
-        && plan
-            .exits
-            .iter()
-            .all(|exit| exit.finalize_in_order.is_empty())
+    linear_ranges(function)
+        || plan.status_sources.len() > STATUS_ONLY_PATH_SUMMARY_THRESHOLD
+            && plan.slots.is_empty()
+            && plan.entry_state.live_owned_parameters.is_empty()
+            && plan.entry_state.conditional_owned_parameters.is_empty()
+            && plan
+                .blocks
+                .iter()
+                .flat_map(|block| &block.transitions)
+                .all(|transition| matches!(transition, CleanupTransition::SelectFailure { .. }))
+            && plan
+                .exits
+                .iter()
+                .all(|exit| exit.finalize_in_order.is_empty())
 }
 
 pub(super) fn plan_structure_units(plan: &crate::cleanup_plan::CleanupPlan) -> usize {

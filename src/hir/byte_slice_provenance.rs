@@ -725,6 +725,16 @@ pub(super) fn derive_byte_slice_provenance_from(
                     }
                 };
                 if provenance.ranges.len() >= crate::byte_ops::MAX_RANGE_DEPTH {
+                    // This source is known. Retrying it as an unresolved alias
+                    // would discard both the limit and the authored call span.
+                    static_error.get_or_insert_with(|| {
+                        hir_error(format!(
+                            "a byte view cannot exceed {} range steps",
+                            crate::byte_ops::MAX_RANGE_DEPTH
+                        ))
+                        .refused_at(value.span)
+                        .with_help("derive the view from an earlier slice with fewer range steps")
+                    });
                     return true;
                 }
                 provenance.producer = Some(value.id.clone());

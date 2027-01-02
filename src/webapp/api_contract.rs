@@ -83,6 +83,9 @@ fn entity(e: &Entity) -> Value {
         "read_policy": e.can_read.is_some(),
         "write_policy": e.can_write.is_some(),
     });
+    if e.can_delete.is_some() {
+        value["delete_policy"] = Value::Bool(true);
+    }
     if e.projected() {
         value["projected"] = Value::Bool(true);
     }

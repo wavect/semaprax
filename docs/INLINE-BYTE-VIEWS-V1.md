@@ -142,6 +142,21 @@ Writing `byte_range(byte_range(...), ...)` directly in a helper,
 computed bounds and a range expression in a helper argument remain
 outside this profile.
 
+Across successive calls the ordinary limit of 64 range steps from a
+single root still applies. An alias keeps the existing count. A plain
+`byte_range` adds one, and a projected call adds the number of ranges
+selected from its declaration. At HIR resolution, `SPX-H006` points at the
+first range or helper call that would exceed 64. Checking projected
+helpers resolves their core immediately. For ordinary named ranges,
+the source-only check precedes this limit.
+
+For a straight chain of 16 through 64 literal ranges from one borrowed
+slice parameter to a final `byte_len`, cleanup replay checks the ordered
+calls, each success edge and each immediate failure exit directly against
+the resolved body. The compiler still checks the structural work budget.
+Bodies with owners, branches or contracts use the general replay rules
+and can reach their own work limit before the view reaches 64 steps.
+
 In the private copy, each step before the last binds a fresh immutable
 alias in execution order. The compiler authenticates every intermediate
 alias against the checked slice provenance and the ultimate root. The

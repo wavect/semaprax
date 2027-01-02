@@ -226,7 +226,10 @@ Reversing the rows cannot make an overlapping transfer valid. A view
 parameter alone gives no proof of disjointness. The HIR validator checks
 the same rule against resolved aliases and live bindings.
 [Graph v89](NESTED-OWNED-BYTE-RECORDS-V1.md#graph-v89-and-mixed-task-scopes)
-records this combination with a direct byte reader. All mixed scopes run
+records this combination with a direct byte reader.
+[Graph v90](NESTED-OWNED-BYTE-RECORDS-V1.md#graph-v90-and-sibling-views)
+also tracks a second field loan when a helper selects one of two views.
+All mixed scopes run
 serially on the caller, including their readers. A later failure does
 not return an owner that an earlier call already consumed.
 

@@ -3,6 +3,10 @@
 mod ordinary;
 #[path = "inline_views/ordinary_errors.rs"]
 mod ordinary_errors;
+#[path = "inline_views/record_errors.rs"]
+mod record_errors;
+#[path = "inline_views/records.rs"]
+mod records;
 #[path = "inline_views/two_input_errors.rs"]
 mod two_input_errors;
 #[path = "inline_views/two_inputs.rs"]

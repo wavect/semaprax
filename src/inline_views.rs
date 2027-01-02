@@ -2,7 +2,7 @@
 //! The caller owns the range descriptor. No borrowed return crosses an ABI.
 mod lower;
 
-use crate::ast::{ExprKind, Function, ParamMode, Program, Span, Type};
+use crate::ast::{ExprKind, Function, ParamMode, Program, Span, Type, TypeDeclarationKind};
 use crate::diagnostic::Diagnostic;
 use crate::digest_hex::sha256_hex;
 use crate::hir::{self, ResolvedExprKind, ResolvedStatement, ResolvedType};
@@ -96,7 +96,7 @@ fn template(f: &Function) -> Option<Template> {
 
 fn extract(program: &Program) -> Result<BTreeMap<String, Template>, Diagnostic> {
     if !program.module_uses.is_empty()
-        || !program.types.is_empty()
+        || program.types.len() > 256
         || !program.interfaces.is_empty()
         || !program.protocols.is_empty()
         || !program.implementations.is_empty()
@@ -106,10 +106,51 @@ fn extract(program: &Program) -> Result<BTreeMap<String, Template>, Diagnostic> 
         || program.exports.is_some()
         || program.functions.len() > 256
     {
-        return Err(Diagnostic::io("SPX-Y107","inline views require a self-contained, capability-free module of at most 256 functions"));
+        return Err(Diagnostic::io(
+            "SPX-Y107",
+            "inline views require a self-contained, capability-free module of at most 256 functions",
+        ));
     }
     let mut names = BTreeSet::new();
     let mut ids = BTreeSet::new();
+    // Helpers disappear before ordinary resolution. Reserve the record and
+    // field identities here too, so no erased ID can name a surviving item.
+    // Leave cycle, layout and ownership checks to the ordinary core resolver.
+    for decl in &program.types {
+        let unsupported = || refusal(decl.span, "inline views require plain monomorphic records");
+        let TypeDeclarationKind::Record { fields } = &decl.kind else {
+            return Err(unsupported());
+        };
+        if !decl.type_parameters.is_empty()
+            || decl.extends.is_some()
+            || decl.invariants.is_some()
+            || !names.insert(&decl.name)
+            || !ids.insert(&decl.stable_id)
+        {
+            return Err(unsupported());
+        }
+        for field in fields {
+            let plain = match &field.ty {
+                Type::Bytes
+                | Type::I64
+                | Type::I32
+                | Type::U32
+                | Type::Usize
+                | Type::Bool
+                | Type::Char
+                | Type::U8
+                | Type::F32
+                | Type::F64 => true,
+                Type::Named { name, arguments } => {
+                    arguments.is_empty() && program.types.iter().any(|d| d.name == *name)
+                }
+                _ => false,
+            };
+            if !plain || !ids.insert(&field.stable_id) {
+                return Err(unsupported());
+            }
+        }
+    }
     let mut templates = BTreeMap::new();
     for f in &program.functions {
         if !names.insert(&f.name)
@@ -307,7 +348,12 @@ impl Projection {
                     }
                     _ => false,
                 };
-                if !supplied || actual.root != origin.root {
+                if !supplied
+                    || actual.root != origin.root
+                    || actual.projections != origin.projections
+                    || actual.projected_type != origin.projected_type
+                    || actual.vector_field != origin.vector_field
+                {
                     return Err(invalid());
                 }
             }
@@ -315,6 +361,17 @@ impl Projection {
                 let mut row = json!({"caller":site.caller,"helper":site.helper,"argument":site.argument,"arguments":site.arguments,"input":site.input,
                 "binding":site.binding,"result":binding.id.as_str(),
                 "root":origin.root.as_str(),"range_steps":origin.ranges.len()});
+                if !origin.projections.is_empty() {
+                    let path = origin
+                        .projections
+                        .iter()
+                        .map(|p| match p {
+                            hir::PlaceProjection::Field(id) => Ok(id.as_str()),
+                            hir::PlaceProjection::VariantField { .. } => Err(invalid()),
+                        })
+                        .collect::<Result<Vec<_>, _>>()?;
+                    row["projections"] = json!(path);
+                }
                 if spans {
                     row["span"] = json!([site.span.start, site.span.end]);
                 }

@@ -23,7 +23,9 @@ pub(super) fn direct_byte_read_refusal(program: &ResolvedProgram) -> Option<Diag
     }
     Some(Diagnostic::io(
         "SPX-G410",
-        if direct_byte_read::schema(program) == direct_byte_read::TASK_SCHEMA {
+        if direct_byte_read::schema(program) == direct_byte_read::SIBLING_SCHEMA {
+            "mixed tasks with views of sibling byte fields require Graph v90"
+        } else if direct_byte_read::schema(program) == direct_byte_read::TASK_SCHEMA {
             "nested byte loans in mixed tasks with direct helper reads require Graph v89"
         } else if direct_byte_read::schema(program) == direct_byte_read::RANGED_SCHEMA {
             "nested owned records with direct helper byte reads and local array ranges require Graph v88"
@@ -754,6 +756,7 @@ pub(super) fn graph_schema_includes_modern_composite_facts(schema: &str) -> bool
             | direct_byte_read::SCHEMA
             | direct_byte_read::RANGED_SCHEMA
             | direct_byte_read::TASK_SCHEMA
+            | direct_byte_read::SIBLING_SCHEMA
             | "semaprax.graph.v77"
             | "semaprax.graph.v75"
     )
@@ -807,6 +810,7 @@ pub(super) fn graph_schema_includes_loans(schema: &str) -> bool {
             | direct_byte_read::SCHEMA
             | direct_byte_read::RANGED_SCHEMA
             | direct_byte_read::TASK_SCHEMA
+            | direct_byte_read::SIBLING_SCHEMA
             | "semaprax.graph.v77"
             | "semaprax.graph.v75"
     )
@@ -858,6 +862,7 @@ pub(super) fn graph_schema_includes_projected_provenance(schema: &str) -> bool {
             | direct_byte_read::SCHEMA
             | direct_byte_read::RANGED_SCHEMA
             | direct_byte_read::TASK_SCHEMA
+            | direct_byte_read::SIBLING_SCHEMA
             | "semaprax.graph.v77"
             | "semaprax.graph.v75"
     )
@@ -867,6 +872,7 @@ pub(super) fn rejected_evidence_schema(schema: &str) -> Option<Diagnostic> {
     let message = match schema {
         super::byte_partition::SCHEMA => "byte partition graph is outside this evidence flow's admission",
         direct_byte_read::SCHEMA => "nested owned records composed with direct helper byte reads select `semaprax.graph.v87`, which is outside this evidence flow's admission",
+        direct_byte_read::SIBLING_SCHEMA => "mixed tasks with views of sibling byte fields require Graph v90 outside this evidence flow",
         direct_byte_read::TASK_SCHEMA => "mixed task scopes with projected byte loans and direct reads require Graph v89 outside this evidence flow",
         direct_byte_read::RANGED_SCHEMA => "nested owned records composed with direct helper byte reads and local array ranges select `semaprax.graph.v88`, which is outside this evidence flow's admission",
         "semaprax.graph.v85" => { "scoped Vec field source forms select `semaprax.graph.v85`, which is outside this evidence flow's admission" }

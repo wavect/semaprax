@@ -64,12 +64,44 @@ a one-argument helper. An owner passed in place of a slice is a type
 error. Other signatures still follow the
 [returned-view diagnostics](RETURNED-VIEW-DIAGNOSTICS-V1.md).
 
+## Select a field of an owned record
+
+Two views can refer to different buffers in one record. Bind each field as
+a named slice before the call. For example, with the two-input helper below,
+the left buffer can move after the call while the right buffer stays borrowed.
+
+```text
+@id("audit.second")
+fn view_second(first: borrow Slice<u8>, second: borrow Slice<u8>) -> Slice<u8>
+{
+    second
+}
+```
+
+```text
+let left = bytes_as_slice(packet.left.payload);
+let right = bytes_as_slice(packet.right.payload);
+let chosen = view_second(left, right);
+let alias = chosen;
+let view = byte_range(alias, 1usize, 2usize);
+```
+
+In the [executable example](../tests/language/printing_web/inline_views/records.rs),
+a second helper takes the range. One task reads it while a sibling task
+consumes the other buffer. The mixed scope executes serially. Moving
+the selected field before its last read is a
+[compile-time error](../tests/language/printing_web/inline_views/record_errors.rs).
+
 ## What the compiler checks
 
 - Use a self-contained module with at most 1 MiB of canonical source and
-  256 functions. The module must have no
-  imports, exports, type declarations, protocols, agents or permits.
-  Give each function a distinct name and identity. The compiler reserves
+  256 functions. The module must have no imports, exports, interfaces,
+  protocols, agents or permits. Up to 256 plain local records may contain
+  scalar, `Bytes` and other local record fields. Generics, invariants,
+  extensions and other type declarations are outside this profile.
+  Ordinary [layout and ownership checks](NESTED-OWNED-BYTE-RECORDS-V1.md)
+  still apply. Function and record names must be distinct. Record, field
+  and function identities must be unique before helpers are removed. The compiler reserves
   the `core.` prefix for its own operations on this helper path. Bodies and
   contracts may contain up to 64 expression levels including their root.
 - A template has an explicit `@id`, a name beginning with `view_` and a
@@ -95,7 +127,10 @@ error. Other signatures still follow the
 
 For a module using these helpers, `graph` adds an `inline_views` object.
 Its `views` array identifies the authored declarations. Its `calls` array
-links each helper to the checked caller, result and owner. The graph
+links each helper to the checked caller, result and owner. For a field,
+`projections` lists the stable field IDs from that owner to its borrowed
+leaf, in order. A whole buffer omits this key. The explicit report below
+uses the same path. The graph
 revision covers the authored program. The executable nodes represent
 the lowered core. Generated names use the canonical source, so changing
 whitespace or comments preserves these links.

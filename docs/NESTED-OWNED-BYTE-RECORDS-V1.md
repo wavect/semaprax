@@ -189,6 +189,28 @@ every moved path at scope entry. Serial execution respects the same
 source order as other mixed scopes. Frozen evidence and legacy graph
 routes refuse this composition.
 
+### Graph v90 and sibling views
+
+An [inline view helper](INLINE-BYTE-VIEWS-V1.md#select-a-field-of-an-owned-record)
+can select one of two named slices of a record. The other field may move
+after its own last use. Testing the record root alone would conflate the
+two loans.
+
+Graph v90 extends the mixed task profile when a nested function has two
+chains on distinct nested byte fields of one root. It tracks the most
+recent loan separately for each ordered path. Each slice must name the
+previous loan on its own path as parent, starting without a parent.
+The reader's first argument must borrow the final loan on the selected
+path. Other nested functions with loans may still have one chain. All
+ranges must belong to those chains. A reader can widen a byte with
+`i64_from_u8`. The usual HIR and plan checks still verify the complete
+program before emission. This adds no dispatch or lifetime authority.
+
+[Two field selections](../tests/language/printing_web/inline_views/records.rs)
+exercise the authored graph, graph replay, the lowered report and execution.
+A changed field path fails replay. Legacy and frozen evidence routes
+refuse this graph.
+
 ## Runtime lowering
 
 The reference interpreter, native C11 backend, and Core Wasm backend consume

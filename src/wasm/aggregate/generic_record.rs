@@ -40,6 +40,11 @@ pub(super) fn match_result_is_admitted(
     else {
         return false;
     };
+    if ordinary
+        && hir::owned_record_subtree::independent_match_result(&program.declarations, expression)
+    {
+        return true;
+    }
     let ordinary_shape = ordinary
         && (hir::is_admitted_nested_owned_byte_record(&program.declarations, &scrutinee.ty)
             || hir::owned_text_record::runtime_admitted(&scrutinee.ty, &program.declarations))

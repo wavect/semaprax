@@ -52,6 +52,32 @@ leaves the owner available after the arm. Explicit modes on Copy records and
 top-level wildcard explicit matches are rejected with `SPX-O117`. A plain
 match on a non-Copy record remains `SPX-O111`.
 
+### Return an independent owner from a borrowed match
+
+An ordinary monomorphic function can borrow a flat byte record in a
+single exhaustive arm and return a flat byte record that it owns
+independently. For example, a decoder can advance an owned cursor while
+reading a range from another record.
+
+```semaprax
+fn advance(cursor: own Cursor, window: borrow Window) -> Cursor {
+    match borrow window {
+        Window { data, position } => {
+            let view = bytes_as_slice(data);
+            step(cursor, byte_range(view, 0usize, position))
+        },
+    }
+}
+```
+
+The graph records the scrutinee mode as `borrow` and the result mode as
+`own`. The caller retains the window. Moving its borrowed data into the
+cursor is rejected with `SPX-O108`. Moving the independent cursor twice
+is rejected with `SPX-O101`. Normal staged call cleanup applies if the
+range fails after the cursor argument was staged. The
+[focused cases](../tests/language/owned_record_outcomes.rs) cover this
+addition separately from the original hosted baseline.
+
 ## Ownership representation
 
 Type facts distinguish `needs_drop` from user-resource containment. `Bytes`

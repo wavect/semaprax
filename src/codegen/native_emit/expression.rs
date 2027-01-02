@@ -1677,6 +1677,10 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                     }
                     if *mode == hir::ResolvedMatchMode::Own {
                         self.finish_record_match_phase(expr, &anchors, &mut value)?;
+                    } else if *mode == hir::ResolvedMatchMode::Borrow && aggregate_result {
+                        // Only the result can transfer. No borrowed binding is
+                        // an owner, including when a let or call takes it here.
+                        self.finish_record_match_phase(expr, &BTreeSet::new(), &mut value)?;
                     }
                     self.variables = saved;
                     return Ok(CValue {

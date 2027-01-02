@@ -92,6 +92,11 @@ pub(super) fn match_result_is_admitted(
             &scrutinee.ty,
             &arm.pattern,
         );
+    if ordinary_shape
+        && hir::owned_record_subtree::independent_match_result(&program.declarations, expression)
+    {
+        return true;
+    }
     *mode == hir::ResolvedMatchMode::Own
         && expression.ty == arm.value.ty
         && (expression.ownership == OwnershipMode::Own || terminal)

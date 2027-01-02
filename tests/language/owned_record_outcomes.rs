@@ -5,7 +5,7 @@
 use super::owned_string_loops_v1::support::Fixture;
 use crate::native_names::declaration as symbol;
 use semaprax::interpreter::{self, InterpreterOptions};
-use semaprax::{codegen, parse, verify, wasm};
+use semaprax::{codegen, format, graph, hir, parse, verify, wasm};
 use serde_json::Value;
 use std::path::Path;
 use std::process::Command;
@@ -370,5 +370,198 @@ fn an_owning_record_holds_owning_outcomes_and_no_owning_variant() {
             let report = verify::verify(&parsed);
             assert_eq!(report.is_empty(), held != "Either", "{held}: {report:?}");
         }
+    }
+}
+
+/// #4207: one exhaustive `match borrow` arm reads a field of a borrowed record
+/// and yields a different, independently owned byte record.
+const WINDOWS: &str = r#"module test.windows;
+
+@id("cursor")
+record Cursor {
+    @id("cursor.data")
+    data: Bytes,
+    @id("cursor.position")
+    position: usize,
+}
+
+@id("window")
+record Window {
+    @id("window.data")
+    data: Bytes,
+    @id("window.position")
+    position: usize,
+}
+
+@id("cursor.make")
+fn begin(position: usize) -> Cursor {
+    Cursor { data: bytes_zeroed(4usize), position: position }
+}
+
+@id("window.make")
+fn frame(position: usize) -> Window {
+    Window { data: bytes_zeroed(3usize), position: position }
+}
+
+@id("cursor.step")
+fn step(cursor: own Cursor, part: borrow Slice<u8>) -> Cursor {
+    match own cursor { Cursor { data, position } => Cursor { data: data, position: position + byte_len(part) }, }
+}
+
+@id("cursor.advance")
+fn advance(cursor: own Cursor, window: borrow Window) -> Cursor {
+    match borrow window {
+        Window { data, position } => {
+            let view = bytes_as_slice(data);
+            step(cursor, byte_range(view, 0usize, position))
+        },
+    }
+}
+
+@id("window.extent")
+fn extent(window: borrow Window) -> i64 {
+    match borrow window {
+        Window { data, position } => {
+            let view = bytes_as_slice(data);
+            i64_from_usize(byte_len(view)) * 10 + i64_from_usize(position)
+        },
+    }
+}
+
+@id("cursor.finish")
+fn finish(cursor: own Cursor) -> i64 {
+    match own cursor {
+        Cursor { data, position } => {
+            let view = bytes_as_slice(data);
+            i64_from_usize(byte_len(view)) * 100 + i64_from_usize(position)
+        },
+    }
+}
+
+@id("window.retire")
+fn retire(window: own Window) -> i64 {
+    match own window { Window { data, position } => i64_from_usize(position), }
+}
+
+@id("cursor.failure")
+fn failure() -> i64 {
+    let window = frame(9usize);
+    finish(advance(begin(0usize), window))
+}
+
+@id("app.main")
+fn main() -> i64 {
+    let window = frame(2usize);
+    let before = extent(window);
+    let first = advance(begin(1usize), window);
+    let second = advance(first, window);
+    let after = extent(window);
+    before + after * 100 + finish(second) * 10000 + retire(window) * 100000000
+}
+"#;
+
+// 32 before; 32 after both advances; a 4-byte cursor at 1 + 2 + 2; the window
+// is still owned by `main` and gives its position up last.
+const WINDOWS_VALUE: i64 = 32 + 3_200 + 405 * 10_000 + 2 * 100_000_000;
+
+/// The arm of `cursor.advance` that the refusals replace.
+const WINDOWS_ARM: &str = "step(cursor, byte_range(view, 0usize, position))";
+
+fn matches_in<'graph>(node: &'graph Value, found: &mut Vec<&'graph Value>) {
+    match node {
+        Value::Object(fields) => {
+            if fields.get("kind").and_then(Value::as_str) == Some("match") {
+                found.push(node);
+            }
+            fields.values().for_each(|child| matches_in(child, found));
+        }
+        Value::Array(items) => items.iter().for_each(|child| matches_in(child, found)),
+        _ => {}
+    }
+}
+
+/// The failure is the range past the window's three bytes: the cursor is
+/// already staged for `step` and the window is still borrowed by the arm.
+#[test]
+fn a_borrowed_record_match_yields_an_independent_owner_on_every_engine() {
+    agrees(WINDOWS, "cursor", WINDOWS_VALUE);
+}
+
+#[test]
+fn a_borrowed_record_match_hands_its_result_to_a_binding_or_call() {
+    let start = WINDOWS.find("    match borrow window").unwrap();
+    let end = start + WINDOWS[start..].find("\n}").unwrap();
+    let arm = &WINDOWS[start..end];
+    let with_sink = WINDOWS.replace(
+        "@id(\"cursor.advance\")",
+        "@id(\"cursor.relay\")\nfn relay(cursor: own Cursor) -> Cursor { cursor }\n\n@id(\"cursor.advance\")",
+    );
+    for expression in [format!("let next = {arm}; next"), format!("relay({arm})")] {
+        let source = with_sink.replacen(arm, &expression, 1);
+        agrees(&source, "cursor", WINDOWS_VALUE);
+    }
+}
+
+/// `SPX-H006` "resolved record match arm must produce i64 or bool" was the
+/// retained refusal of the program the source verifier had accepted.
+#[test]
+fn a_borrowed_record_match_with_an_owned_result_is_retained() {
+    let checked = semaprax::check(WINDOWS, "windows.spx").unwrap();
+    let canonical = format::canonical(&checked);
+    let reparsed = parse(&canonical, Path::new("windows.spx")).unwrap();
+    assert_eq!(format::canonical(&reparsed), canonical);
+    assert!(verify::verify(&reparsed).is_empty());
+
+    let resolved = hir::resolve(&reparsed).unwrap();
+    hir::validate(&resolved).unwrap();
+
+    let text = graph::to_json(&reparsed).unwrap();
+    assert_eq!(text, graph::to_json(&reparsed).unwrap());
+    let document: Value = serde_json::from_str(&text).unwrap();
+    let mut found = Vec::new();
+    matches_in(&document, &mut found);
+    let modes = |scrutinee: &str, result: &str| {
+        found
+            .iter()
+            .filter(|node| {
+                node["ownership_mode"] == scrutinee && node["result_ownership_mode"] == result
+            })
+            .count()
+    };
+    // `advance` alone borrows its scrutinee and yields an owner; `step` owns
+    // both; `extent` borrows and `finish` and `retire` consume for a scalar.
+    assert_eq!(modes("borrow", "own"), 1, "{found:?}");
+    assert_eq!(modes("own", "own"), 1, "{found:?}");
+    assert_eq!(modes("borrow", "value"), 1, "{found:?}");
+    assert_eq!(modes("own", "value"), 2, "{found:?}");
+    assert_eq!(found.len(), 5, "{found:?}");
+}
+
+#[test]
+fn a_borrowed_record_match_moves_its_independent_owner_once() {
+    let twice = format!("let once = {WINDOWS_ARM};\n            {WINDOWS_ARM}");
+    let source = WINDOWS.replacen(WINDOWS_ARM, &twice, 1);
+    assert_ne!(source, WINDOWS);
+    let found = semaprax::check(&source, "windows-twice.spx").unwrap_err();
+    assert!(found.iter().any(|d| d.code == "SPX-O101"), "{found:?}");
+}
+
+/// A borrowed field cannot leave the arm as an owner, even through a call.
+#[test]
+fn a_borrowed_record_match_keeps_its_borrowed_field_inside_the_arm() {
+    for escape in [
+        "Cursor { data: data, position: position }",
+        "step(Cursor { data: data, position: position }, byte_range(view, 0usize, position))",
+    ] {
+        let source = WINDOWS.replacen(WINDOWS_ARM, escape, 1);
+        assert_ne!(source, WINDOWS);
+        let parsed = parse(&source, Path::new("windows-escape.spx")).unwrap();
+        let found = verify::verify(&parsed);
+        assert!(
+            found
+                .iter()
+                .any(|d| d.severity.is_error() && d.code == "SPX-O108"),
+            "{escape}: {found:?}"
+        );
     }
 }

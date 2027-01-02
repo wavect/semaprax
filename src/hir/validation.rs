@@ -8655,9 +8655,12 @@ impl HirValidator<'_> {
             || binding.moved_places.is_empty()
             || binding.ownership != OwnershipMode::Own
             || base.ownership != OwnershipMode::Own
+            // Every template body is validated under a proof return before its
+            // instances, so refusing a generic root here closes both.
             || !matches!(&binding.ty, ResolvedType::Nominal { declaration, arguments }
-                if declaration == record && arguments.is_empty())
-            || !super::is_repairable_byte_record(&self.program.declarations, &binding.ty)
+                if declaration == record
+                    && (arguments.is_empty() || self.proof_return.is_none()))
+            || !super::is_repairable_update(&self.program.declarations, &binding.ty)
         {
             return Ok(());
         }
@@ -8665,7 +8668,7 @@ impl HirValidator<'_> {
         // different branches. Require exact agreement for every projection.
         for (path, state) in &binding.moved_places {
             if *state != Availability::Moved
-                || !update_holes::covers(&self.program.declarations, record, fields, path)
+                || !update_holes::covers(&self.program.declarations, &binding.ty, fields, path)
             {
                 return Ok(());
             }

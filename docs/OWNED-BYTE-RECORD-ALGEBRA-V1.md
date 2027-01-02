@@ -129,7 +129,8 @@ let reversed = repaired with { right: a, left: b };
 ```
 
 The base must be an unprojected owned binding of a monomorphic record in
-the flat profile above. Every missing field must be a direct `Bytes` field
+the flat profile above or a [flat concrete generic instance](CONCRETE-GENERIC-OWNED-BYTE-RECORDS-V1.md#replacing-a-moved-field)
+in an ordinary function. Every missing field must be a direct `Bytes` field
 moved on every incoming path and named exactly once in the update. A read
 of the incomplete record or an uncovered move gives `SPX-O109`. An
 uncertain move gives `SPX-O110`. A live loan of even a retained sibling

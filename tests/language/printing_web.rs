@@ -1201,6 +1201,8 @@ mod statistics;
 mod taken_values;
 #[path = "printing_web/task_captures.rs"]
 mod task_captures;
+#[path = "printing_web/task_outer_loans.rs"]
+mod task_outer_loans;
 #[path = "printing_web/task_record_captures.rs"]
 mod task_record_captures;
 #[path = "printing_web/task_reader_cleanup.rs"]

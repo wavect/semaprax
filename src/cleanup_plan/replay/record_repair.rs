@@ -55,13 +55,31 @@ fn child_record<'a>(
     }
 }
 
-/// Only the flat profile and the bounded nested byte profile can be repaired.
-/// No record on any path may have type arguments.
+/// Only a flat concrete instance can introduce a type parameter. Admission
+/// guarantees that its replacement is a direct leaf, so substitution never
+/// materializes a type tree or changes the depth of the walk.
+fn is_buffer(root: &ResolvedType, field: &ResolvedType) -> Result<bool, Diagnostic> {
+    if let (
+        ResolvedType::Nominal {
+            declaration,
+            arguments,
+        },
+        ResolvedType::TypeParameter { .. },
+    ) = (root, field)
+    {
+        return Ok(
+            crate::hir::substitute_type(field, declaration, arguments)? == ResolvedType::Bytes
+        );
+    }
+    Ok(*field == ResolvedType::Bytes)
+}
+
+/// Nested repair remains restricted to monomorphic trees.
 fn repair_fields<'a>(
     declarations: &'a DeclarationIndex,
     ty: &ResolvedType,
 ) -> Option<&'a [ResolvedFieldDeclaration]> {
-    if !crate::hir::is_repairable_byte_record(declarations, ty) {
+    if !crate::hir::is_repairable_update(declarations, ty) {
         return None;
     }
     child_record(declarations, ty)
@@ -104,11 +122,15 @@ pub(super) fn transfer_work_upper(
     let mut weight = replacements.len();
     let mut walk = Walk::new(fields);
     while let Some(field) = walk.advance() {
-        if field.ty == ResolvedType::Bytes || child_record(declarations, &field.ty).is_some() {
+        if matches!(field.ty, ResolvedType::TypeParameter { .. }) {
+            weight = checked_skeleton_add(function, weight, 1)?;
+        }
+        let buffer = is_buffer(&base.ty, &field.ty)?;
+        if buffer || child_record(declarations, &field.ty).is_some() {
             // Clone and push the next key, then look up its full path.
             weight = checked_skeleton_add(function, weight, walk.frames.len() + 2)?;
         }
-        if field.ty == ResolvedType::Bytes {
+        if buffer {
             weight = checked_skeleton_add(function, weight, 1)?;
             // Clone both places and the site, then push one observation. Each
             // path component is cloned and pushed once into both places.
@@ -242,7 +264,10 @@ fn stage_live_leaves(
     walk.enter(fields);
     while let Some(field) = walk.advance() {
         let children = child_record(declarations, &field.ty);
-        if field.ty != ResolvedType::Bytes && children.is_none() {
+        if matches!(field.ty, ResolvedType::TypeParameter { .. }) {
+            work.charge(1, "repair field substitution")?;
+        }
+        if !is_buffer(&base.ty, &field.ty)? && children.is_none() {
             continue;
         }
         // Reuse the common prefix. A moved subtree prunes its entire

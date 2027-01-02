@@ -193,7 +193,7 @@ impl PlanBuilder<'_> {
         evaluated: &mut EvalResult,
     ) -> Result<(), Diagnostic> {
         if matches!(&base.kind, ResolvedExprKind::Place(place) if place.projections.is_empty())
-            && crate::hir::is_repairable_byte_record(&self.program.declarations, &base.ty)
+            && crate::hir::is_repairable_update(&self.program.declarations, &base.ty)
         {
             let flags = self.flags_under(&source);
             if flags.iter().any(|flag| !evaluated.state.is_live(*flag)) {

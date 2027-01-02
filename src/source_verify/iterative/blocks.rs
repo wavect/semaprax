@@ -16,6 +16,7 @@ use crate::source_verify::IterativeVerifier;
 use std::collections::{BTreeSet, HashMap, HashSet};
 
 mod http_tasks;
+mod outer_loans;
 mod task_captures;
 
 impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {

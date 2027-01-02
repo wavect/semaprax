@@ -160,6 +160,8 @@ fn a_bytes_owner_cannot_replace_two_fields() {
     );
 }
 
+#[path = "owned_record_updates/generic_repair.rs"]
+mod generic_repair;
 #[path = "owned_record_updates/nested_repair.rs"]
 mod nested_repair;
 #[path = "owned_record_updates/repair_plan.rs"]

@@ -4,9 +4,10 @@ use super::*;
 
 /// The path must select one `Bytes` leaf or one whole owned byte record, and
 /// exactly one initializer must replace the direct field that contains it.
+/// Each field type is substituted with the arguments of the record it is in.
 pub(super) fn covers(
     declarations: &DeclarationIndex,
-    record: &DeclarationId,
+    root: &ResolvedType,
     fields: &[ResolvedFieldInitializer],
     path: &[PlaceProjection],
 ) -> bool {
@@ -16,30 +17,40 @@ pub(super) fn covers(
     if fields.iter().filter(|item| item.field == *direct).count() != 1 {
         return false;
     }
-    let mut owner = record;
-    let mut selected: Option<&ResolvedType> = None;
+    let mut selected = std::borrow::Cow::Borrowed(root);
     for projection in path {
-        // An earlier projection selected a nominal field, or there is none.
-        match selected {
-            None => {}
-            Some(ResolvedType::Nominal { declaration, .. }) => owner = declaration,
-            Some(_) => return false,
-        }
+        let ResolvedType::Nominal {
+            declaration,
+            arguments,
+        } = selected.as_ref()
+        else {
+            return false;
+        };
         let PlaceProjection::Field(id) = projection else {
             return false;
         };
         let Some(field) = declarations
-            .record_fields(owner)
+            .record_fields(declaration)
             .and_then(|declared| declared.iter().find(|field| field.id == *id))
         else {
             return false;
         };
-        selected = Some(&field.ty);
+        let next = if field.ty.is_substitution_leaf() {
+            std::borrow::Cow::Borrowed(&field.ty)
+        } else {
+            let Ok(ty) = substitute_type(&field.ty, declaration, arguments) else {
+                return false;
+            };
+            std::borrow::Cow::Owned(ty)
+        };
+        selected = next;
     }
-    // The classifier admits a direct `Bytes` leaf as well as a record.
-    selected.is_some_and(|ty| {
-        crate::hir::type_reachability::is_admitted_nested_owned_byte_record(declarations, ty)
-    })
+    // The classifier admits a direct `Bytes` leaf as well as a record. The
+    // path is not empty, so the root itself is never the selected type.
+    crate::hir::type_reachability::is_admitted_nested_owned_byte_record(
+        declarations,
+        selected.as_ref(),
+    )
 }
 
 /// Copy already covered paths after charging the outer entry, every set entry

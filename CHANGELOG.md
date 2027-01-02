@@ -8,6 +8,12 @@
 
 ## Byte owners
 
+- Replace a moved byte field or swap the two buffers of a
+  [flat concrete generic record](docs/CONCRETE-GENERIC-OWNED-BYTE-RECORDS-V1.md#replacing-a-moved-field)
+  in an ordinary function (#4220).
+- Point to the conflicting transfer and the original loan when a nested
+  task moves an owner whose view is read after the join (#4222).
+
 - Pass a [whole byte record or subtree](docs/TASK-SCOPES-V1.md#moving-records-into-tasks)
   to a consuming task. Overlapping moves and reads report both capture
   sites (#4217).

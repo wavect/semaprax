@@ -2,8 +2,8 @@
 //! preparation and resumption.
 
 use crate::ast::{
-    Expr, FieldDeclaration, ParamMode, Type, TypeDeclaration, TypeDeclarationKind,
-    VariantCaseDeclaration,
+    Expr, ExprKind, FieldDeclaration, FieldInitializer, ParamMode, Type, TypeDeclaration,
+    TypeDeclarationKind, VariantCaseDeclaration,
 };
 use crate::diagnostic::Diagnostic;
 use crate::source_verify::binding::{Availability, Binding, CheckedValue};
@@ -48,12 +48,21 @@ fn repairs_base(
     let Some(VerifierFrame::ResumeUpdateBase { base, fields, .. }) = frame else {
         return false;
     };
-    if !std::ptr::eq(*base, expression)
-        || binding.mode != ParamMode::Own
+    std::ptr::eq(*base, expression) && replaces_every_move(fields, binding, types)
+}
+
+/// Whether `fields` replaces every moved path of a repairable root. A flat
+/// record may be a concrete generic instance; a nested tree may not hold one.
+fn replaces_every_move(
+    fields: &[FieldInitializer],
+    binding: &Binding,
+    types: &TypeTable<'_>,
+) -> bool {
+    if binding.mode != ParamMode::Own
         || binding.moved_places.is_empty()
         || !(types.is_flat_owned_byte_record(&binding.ty)
-            || types.is_nested_owned_byte_record(&binding.ty))
-        || !records_are_monomorphic(types, &binding.ty)
+            || (types.is_nested_owned_byte_record(&binding.ty)
+                && records_are_monomorphic(types, &binding.ty)))
     {
         return false;
     }
@@ -73,23 +82,25 @@ fn repairs_base(
         })
 }
 
-/// Whether `path` selects one `Bytes` leaf or one whole owned byte record.
+/// Whether `path` selects one `Bytes` leaf or one whole owned byte record,
+/// after substituting the arguments of each record on the way.
 fn names_owned_bytes(types: &TypeTable<'_>, root: &Type, path: &[String]) -> bool {
-    let mut ty = root;
+    let mut ty = root.clone();
     for name in path {
         let Some(field) = types
-            .record_fields(ty)
+            .record_fields(&ty)
             .and_then(|fields| fields.iter().find(|field| field.name == *name))
+            .and_then(|field| types.record_field_type(&ty, field))
         else {
             return false;
         };
-        ty = &field.ty;
+        ty = field;
     }
-    !path.is_empty() && (*ty == Type::Bytes || types.is_nested_owned_byte_record(ty))
+    !path.is_empty() && (ty == Type::Bytes || types.is_nested_owned_byte_record(&ty))
 }
 
 /// Call only for an admitted root, whose record tree is acyclic and bounded.
-/// Generic records stay outside the repair profile even as intact siblings.
+/// Generic records stay outside nested repair even as intact siblings.
 pub(super) fn records_are_monomorphic(types: &TypeTable<'_>, root: &Type) -> bool {
     let mut pending = vec![root];
     while let Some(ty) = pending.pop() {
@@ -111,6 +122,39 @@ pub(super) fn records_are_monomorphic(types: &TypeTable<'_>, root: &Type) -> boo
 }
 
 impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
+    /// A template body is checked as a specialization without type parameters,
+    /// so `read_state` sees `Pair<Bytes, T>` as a concrete instance. Look up
+    /// the authored function and refuse the repair that it let through.
+    fn refuse_template_repair(&mut self, base: &Expr, fields: &[FieldInitializer], scope: usize) {
+        let ExprKind::Var(name) = &base.kind else {
+            return;
+        };
+        let in_template = self
+            .functions
+            .get(self.current.name())
+            .is_some_and(|function| !function.payload().type_parameters.is_empty());
+        if !in_template || !self.allow_moves {
+            return;
+        }
+        let Some(binding) = self.scopes[scope].bindings.get(name) else {
+            return;
+        };
+        if binding.availability == Availability::Available
+            && matches!(&binding.ty, Type::Named { arguments, .. } if !arguments.is_empty())
+            && replaces_every_move(fields, binding, self.types)
+        {
+            self.diagnostics.push(
+                error(
+                    self.program,
+                    "SPX-O109",
+                    format!("use of partially moved place `{name}`"),
+                    base.span,
+                )
+                .with_help("replace a moved field in a function without type parameters"),
+            );
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn frame_prepare_record_field(
         &mut self,
@@ -626,6 +670,8 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                 expression.span,
             ));
         }
+        // Check before the base is consumed and its moved paths are forgotten.
+        self.refuse_template_repair(base, fields, scope);
         if self.types.needs_drop(&base_value.ty) {
             match base_value.mode {
                 ParamMode::Own if self.allow_moves => mark_value_sources_moved(

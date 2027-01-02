@@ -130,6 +130,7 @@ struct Pass<'a> {
     cases: cases::Cases,
     owners: owner_arms::Owners,
     owning: BTreeSet<String>,
+    generic_updates: BTreeMap<String, updates::FlatRecord>,
     /// The value that is read next is discarded.
     discarded: bool,
     scope: Scope,
@@ -171,6 +172,7 @@ impl Parser {
             cases: cases::cases(program),
             owners: owner_arms::owners(program),
             owning: updates::owning_records(program),
+            generic_updates: updates::flat_records(program),
             discarded: false,
             scope: Scope::default(),
         };

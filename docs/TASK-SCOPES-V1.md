@@ -372,6 +372,15 @@ cleanup plan. A shared capture names the point after the call as the end of
 the argument borrow. An outer view may remain live for later reads. No
 extra cleanup or release is inferred from capture order.
 
+### Using a view after joining
+
+If an enclosing expression still reads a byte view after a task scope,
+the owner must survive the join. Moving it in a task gives `SPX-T265`
+at the transfer, with the loan location, even when earlier tasks do
+unrelated work. This applies to an alias or subrange too. A separate
+field of the same record can still move. See the [outer loan cases](../tests/language/printing_web/task_outer_loans.rs)
+for both task orders and ordinary nested blocks.
+
 ### Moving records into tasks
 
 A pure `fn(own R) -> i64` may take an entire byte record or a complete

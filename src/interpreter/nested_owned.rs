@@ -151,8 +151,7 @@ fn validate_runtime_record(
     require_unique: bool,
     replacements: Option<&BTreeSet<&hir::DeclarationId>>,
 ) -> Result<bool, Flow> {
-    let repairable =
-        replacements.is_some() && hir::is_repairable_byte_record(declarations, expected);
+    let repairable = replacements.is_some() && hir::is_repairable_update(declarations, expected);
     let mut pending = vec![(expected.clone(), root, 1usize, false)];
     let mut visited = 0usize;
     let mut root_owns = None;

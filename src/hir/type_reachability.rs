@@ -969,6 +969,17 @@ pub(crate) fn is_repairable_byte_record(
     true
 }
 
+/// Only an update may repair a concrete generic instance. Its fields must
+/// resolve directly to byte owners or Copy scalars. A monomorphic root still
+/// checks every nested record, including otherwise untouched siblings.
+pub(crate) fn is_repairable_update(declarations: &DeclarationIndex, root: &ResolvedType) -> bool {
+    if matches!(root, ResolvedType::Nominal { arguments, .. } if !arguments.is_empty()) {
+        is_flat_owned_byte_record(declarations, root)
+    } else {
+        is_repairable_byte_record(declarations, root)
+    }
+}
+
 pub(crate) fn is_flat_owned_byte_record(
     declarations: &DeclarationIndex,
     ty: &ResolvedType,

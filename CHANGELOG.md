@@ -1,3 +1,11 @@
+## Byte owners
+
+- Replace an entire field after moving out a nested buffer. The
+  [update](docs/NESTED-OWNED-RECORD-UPDATE-V1.md#replacing-a-partially-moved-subtree)
+  keeps live siblings in the cleanup plan (#4215).
+- Run eligible [native readers](docs/TASK-SCOPES-V1.md#readers-before-an-ownership-transfer)
+  concurrently before a task takes a separate byte owner (#4216).
+
 ## Source evidence
 
 - Reuse authenticated addition positions when packing source history.

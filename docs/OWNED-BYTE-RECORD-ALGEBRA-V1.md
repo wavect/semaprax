@@ -133,8 +133,9 @@ the flat profile above. Every missing field must be a direct `Bytes` field
 moved on every incoming path and named exactly once in the update. A read
 of the incomplete record or an uncovered move gives `SPX-O109`. An
 uncertain move gives `SPX-O110`. A live loan of even a retained sibling
-blocks the update (`SPX-T265`). The rule does not extend to an owner
-moved as a whole, a nested place or an application-defined resource.
+blocks the update (`SPX-T265`). A moved root, a projected base and an
+application-defined resource remain outside this rule. For a nested record,
+see [replacing a partially moved subtree](NESTED-OWNED-RECORD-UPDATE-V1.md#replacing-a-partially-moved-subtree).
 
 When an initializer reads the base, the existing
 [parser rule](../src/parser/inferred/updates.rs) stages the reads first.

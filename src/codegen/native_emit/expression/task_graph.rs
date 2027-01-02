@@ -5,6 +5,10 @@
 //! The thunk and the call site derive the same graph from the same HIR, so a
 //! site can only name a thunk that `emit_graphs` has already written. A block
 //! that is refused here keeps its ordinary left-to-right lowering.
+//!
+//! When a row moves an owned `Bytes`, the graph ends before the first such row.
+//! The caller joins that prefix, then emits the move and every later row once
+//! in source order.
 use super::super::{CFunction, NativeEmissionContext};
 use super::*;
 use crate::hir::{ResolvedBinding, ResolvedFunction, ResolvedProgram};
@@ -32,7 +36,27 @@ fn scalar(ty: &ResolvedType) -> bool {
     hir::is_scalar_resolved_type(ty)
 }
 
-/// The graph of `block`, or `None` when it must run as an ordinary block.
+/// Whether `value` calls a function that takes one owned `Bytes`.
+fn moves_bytes(functions: &HashMap<FunctionExecutionId, CFunction>, value: &ResolvedExpr) -> bool {
+    let ResolvedExprKind::Call {
+        callee,
+        instance: None,
+        ..
+    } = &value.kind
+    else {
+        return false;
+    };
+    functions
+        .get(&FunctionExecutionId::Monomorphic(callee.clone()))
+        .is_some_and(|target| {
+            target.params.as_slice() == [ResolvedType::Bytes]
+                && target.param_ownerships.as_slice() == [hir::OwnershipMode::Own]
+        })
+}
+
+/// The graph of `block`, or `None` when it must run as an ordinary block. Its
+/// nodes are the leading rows of the block: all of them, or those before the
+/// first row that moves an owned `Bytes`.
 fn graph<'x>(
     program: &ResolvedProgram,
     functions: &'x HashMap<FunctionExecutionId, CFunction>,
@@ -60,8 +84,12 @@ fn graph<'x>(
         };
         tasks.push((binding, value));
     }
-    let mut nodes = Vec::with_capacity(tasks.len());
-    for (index, (binding, value)) in tasks.iter().copied().enumerate() {
+    let scheduled = tasks
+        .iter()
+        .position(|(_, value)| moves_bytes(functions, value))
+        .unwrap_or(tasks.len());
+    let mut nodes = Vec::with_capacity(scheduled);
+    for (index, (binding, value)) in tasks.iter().copied().take(scheduled).enumerate() {
         let ResolvedExprKind::Call {
             callee,
             instance: None,
@@ -125,10 +153,11 @@ fn graph<'x>(
         });
     }
     // The costlier transitive check of the callees runs on a fitting shape only.
-    if scoped_pair::task_admission::admit(program, block) {
+    if scoped_pair::task_admission::admit(program, block, scheduled) {
         Some((nodes, false))
     } else {
-        scoped_pair::task_admission::split::admit(program, block).then_some((nodes, true))
+        (scheduled == tasks.len() && scoped_pair::task_admission::split::admit(program, block))
+            .then_some((nodes, true))
     }
 }
 
@@ -144,6 +173,7 @@ fn retained_byte_owner(program: &ResolvedProgram, ty: &ResolvedType) -> bool {
 /// changes its cleanup flags. In a caller retaining byte owners, require
 /// every possible failing call to select the same ordered finalizers. The
 /// parent can then use its existing shared epilogue after the queue drains.
+/// `statements` are the scheduled rows only. A later move has its own exit.
 fn shared_reader_cleanup(
     program: &ResolvedProgram,
     function: &ResolvedFunction,
@@ -290,19 +320,20 @@ impl<O: COutput> CEmitter<'_, O> {
         false
     }
 
-    /// Emit the statements of a task block as one dispatch. `true` means that
-    /// every task has succeeded and its binding is ready for the block's tail.
-    /// `false` means that nothing was emitted.
+    /// Emit the leading statements of a task block as one dispatch and return
+    /// their number. Each of them has succeeded and its binding is ready. The
+    /// caller must emit exactly the remaining statements. Zero means that
+    /// nothing was emitted.
     pub(super) fn emit_task_graph(
         &mut self,
         expr: &ResolvedExpr,
         statements: &[ResolvedStatement],
-    ) -> Result<bool, Diagnostic> {
+    ) -> Result<usize, Diagnostic> {
         if !scoped_pair::available(self.output_profile)
             || self.program_metered
             || self.exact_terminal_routes()
         {
-            return Ok(false);
+            return Ok(0);
         }
         let Some((nodes, split)) = graph(
             self.program,
@@ -311,15 +342,20 @@ impl<O: COutput> CEmitter<'_, O> {
             expr,
             statements,
         ) else {
-            return Ok(false);
+            return Ok(0);
         };
-        if self.bytes_plan.is_some()
-            && (split || !shared_reader_cleanup(self.program, self.function, statements, &nodes))
+        let scheduled = &statements[..nodes.len()];
+        // A later move needs the plan that keeps its owner on the caller.
+        let planned = self.bytes_plan.is_some() || scheduled.len() != statements.len();
+        if planned
+            && (self.bytes_plan.is_none()
+                || split
+                || !shared_reader_cleanup(self.program, self.function, scheduled, &nodes))
         {
-            return Ok(false);
+            return Ok(0);
         }
         if !self.has_task_thunk(expr) {
-            return Ok(false);
+            return Ok(0);
         }
         let symbol = graph_symbol(&expr.id);
         let local = self.next_local;
@@ -398,6 +434,6 @@ impl<O: COutput> CEmitter<'_, O> {
                 )));
             }
         }
-        Ok(true)
+        Ok(nodes.len())
     }
 }

@@ -230,9 +230,9 @@ the same rule against resolved aliases and live bindings.
 records this combination with a direct byte reader.
 [Graph v90](NESTED-OWNED-BYTE-RECORDS-V1.md#graph-v90-and-sibling-views)
 also tracks a second field loan when a helper selects one of two views.
-All mixed scopes run
-serially on the caller, including their readers. A later failure does
-not return an owner that an earlier call already consumed.
+The caller runs every ownership transfer in source order. The native
+backend can schedule [readers before the first transfer](#readers-before-an-ownership-transfer).
+A later failure does not return an owner that an earlier call consumed.
 
 [The example](../examples/task-captures.spx) binds two disjoint ranges
 of the same view before calling the two readers. Neither range copies the
@@ -290,9 +290,9 @@ that pass the HIR byte-record checks. For example, the caller can bind
 The frame holds the slice descriptor. The caller keeps the whole record,
 including its unread siblings, and its original cleanup flags.
 
-The compiler requires the shared epilogue and checks that every task call has
-a failure exit with the same ordered finalizers. A missing exit, different
-order, lexical cleanup context or transfer in the scope keeps it serial.
+The compiler requires the shared epilogue and checks that every queued call
+has a failure exit with the same ordered finalizers. A missing exit,
+different order or lexical cleanup context keeps the scope serial.
 A worker never owns the allocation or changes a cleanup flag. The parent
 runs the existing cleanup after the last join.
 
@@ -322,6 +322,40 @@ buffer, the right payload and the left payload in that order. The cases include
 a denied second thread start and a division by zero while other readers
 are active. A later addition overflow cannot replace the earlier failure.
 Only the instrumented native run observes physical reads, joins and frees.
+
+### Readers before an ownership transfer
+
+Consider two views and a separate owned buffer `body`.
+
+```spx
+tasks {
+    let a = sum(first_view);
+    let b = sum(second_view);
+    let c = size(body);
+    let result = combine_three(a, b, c);
+    join result
+}
+```
+
+The native queue may run the first two readers concurrently. Both join
+before `size` can consume `body`. If either reader fails, the parent
+still owns `body` and follows its existing failure cleanup. If `size`
+fails, the ordinary call boundary already transferred the buffer.
+The parent evaluates the remaining calls once in source order.
+
+Dispatch requires at least two eligible readers before the first move.
+Every earlier row, including any scalar helper, must pass the usual
+queue checks. A move first, a single reader before a move or an
+ineligible earlier row keeps this mixed scope serial. The compiler never
+schedules a second group after the first move. The interpreter and
+WebAssembly continue to use source order.
+
+The local [native probes](../tests/language/printing_web/task_reader_cleanup.rs)
+observed two readers on the original allocation and required every join
+before entry to the owning callee. They covered denied startup, competing
+reader failures and failures inside and after the consuming call, both
+for separate buffers and for sibling leaves. The [backend checks](../tests/language/printing_web/task_reader_parity.rs)
+covered both reader orders, the result 42 and division by zero.
 
 The existing loan and cleanup plans remain authoritative.
 Moving an owner twice or failing the mixed-scope check produces `SPX-T399` with

@@ -193,14 +193,14 @@ impl PlanBuilder<'_> {
         evaluated: &mut EvalResult,
     ) -> Result<(), Diagnostic> {
         if matches!(&base.kind, ResolvedExprKind::Place(place) if place.projections.is_empty())
-            && matches!(&base.ty, ResolvedType::Nominal { arguments, .. } if arguments.is_empty())
-            && crate::hir::is_flat_owned_byte_record(&self.program.declarations, &base.ty)
+            && crate::hir::is_repairable_byte_record(&self.program.declarations, &base.ty)
         {
             let flags = self.flags_under(&source);
             if flags.iter().any(|flag| !evaluated.state.is_live(*flag)) {
                 for flag in flags {
-                    let [field] = self.leaves[&flag].place.projections.as_slice() else {
-                        return Err(plan_error("record repair requires direct owned leaves"));
+                    let leaf = &self.leaves[&flag].place;
+                    let Some(field) = leaf.projections.first() else {
+                        return Err(plan_error("record repair requires a field path"));
                     };
                     if !evaluated.state.is_live(flag) {
                         if fields.iter().filter(|init| init.field == *field).count() != 1 {
@@ -208,11 +208,13 @@ impl PlanBuilder<'_> {
                         }
                         continue;
                     }
+                    let mut target = destination.clone();
+                    target.projections.extend_from_slice(&leaf.projections);
                     self.transfer(
                         evaluated.block,
                         base.id.clone(),
-                        source.projected(field.clone()),
-                        destination.projected(field.clone()),
+                        leaf.clone(),
+                        target,
                         &mut evaluated.state,
                         true,
                     )?;

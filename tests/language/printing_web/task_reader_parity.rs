@@ -81,3 +81,94 @@ fn main() -> i64 {
     assert!(output.status.success(), "{output:?}");
     assert_eq!(output.stdout, b"0\n");
 }
+
+// Two independent readers can finish before a later task takes an unrelated
+// owner. The owning call remains in the same scope and the scalar result uses
+// every row, so parity covers the prefix and its continuation together.
+fn readers_then_owner(reverse: bool, failing_reader: bool, failing_owner: bool) -> String {
+    let (sum, _) = SOURCE.split_once("@id(\"task_captures.add\")").unwrap();
+    let second = sum
+        .split_once('@')
+        .unwrap()
+        .1
+        .replace("task_captures.sum", "task_captures.sum_second")
+        .replace("fn sum(", "fn sum_second(");
+    let second = if failing_reader {
+        second.replace("total = total + value", "total = total / value")
+    } else {
+        second
+    };
+    let (first_row, second_row) = if reverse {
+        (
+            "let b = sum_second(second_view);",
+            "let a = sum(first_view);",
+        )
+    } else {
+        (
+            "let a = sum(first_view);",
+            "let b = sum_second(second_view);",
+        )
+    };
+    let size_result = if failing_owner {
+        "1 / i64_from_usize(byte_len(view))"
+    } else {
+        "i64_from_usize(byte_len(view))"
+    };
+    let owner_length = if failing_owner { 0 } else { 7 };
+    format!(
+        r#"{sum}
+@{second}
+@id("task_captures.size_after_readers")
+fn size_after_readers(input: own Bytes) -> i64 {{
+    let view = bytes_as_slice(input);
+    {size_result}
+}}
+@id("task_captures.combine_three")
+fn combine_three(a: i64, b: i64, c: i64) -> i64 {{ a + b + c }}
+@id("task_captures.main")
+fn main() -> i64 {{
+    let first_data = [2u8, 3u8];
+    let second_data = [0u8, 11u8, 19u8];
+    let first = bytes_copy(array_as_slice(first_data));
+    let second = bytes_copy(array_as_slice(second_data));
+    let owner = bytes_zeroed({owner_length}usize);
+    let first_view = bytes_as_slice(first);
+    let second_view = bytes_as_slice(second);
+    tasks {{
+        {first_row}
+        {second_row}
+        let c = size_after_readers(owner);
+        let result = combine_three(a, b, c);
+        join result
+    }}
+}}
+"#
+    )
+}
+
+#[test]
+fn reader_prefix_then_owning_call_matches_all_backends() {
+    for reverse in [false, true] {
+        let source = readers_then_owner(reverse, false, false);
+        assert_eq!(dispatch_count(&source), 1);
+        super::default_prints(&source, 42, "");
+    }
+}
+
+#[test]
+fn reader_failure_before_owning_call_matches_all_backends() {
+    for reverse in [false, true] {
+        let source = readers_then_owner(reverse, true, false);
+        assert_eq!(dispatch_count(&source), 1);
+        super::default_fails(&source, super::ARITHMETIC, "semaprax.arithmetic.v1 4");
+    }
+}
+
+#[test]
+fn owning_callee_failure_after_reader_join_matches_all_backends() {
+    for reverse in [false, true] {
+        let source = readers_then_owner(reverse, false, true);
+        assert_eq!(dispatch_count(&source), 1);
+        super::default_fails(&source, super::ARITHMETIC, "semaprax.arithmetic.v1 4");
+    }
+}

@@ -8628,6 +8628,7 @@ mod generic_variant;
 mod iterator_loops;
 mod place_resolution;
 mod string_replacement;
+mod update_holes;
 mod variant_guard_state;
 mod variant_or;
 
@@ -8656,48 +8657,21 @@ impl HirValidator<'_> {
             || base.ownership != OwnershipMode::Own
             || !matches!(&binding.ty, ResolvedType::Nominal { declaration, arguments }
                 if declaration == record && arguments.is_empty())
-            || !super::type_reachability::is_flat_owned_byte_record(
-                &self.program.declarations,
-                &binding.ty,
-            )
+            || !super::is_repairable_byte_record(&self.program.declarations, &binding.ty)
         {
             return Ok(());
         }
-        let Some(declared) = self.program.declarations.record_fields(record) else {
-            return Ok(());
-        };
         // A definitely partial root can still have different holes on
         // different branches. Require exact agreement for every projection.
         for (path, state) in &binding.moved_places {
-            let [PlaceProjection::Field(id)] = path.as_slice() else {
-                return Ok(());
-            };
             if *state != Availability::Moved
-                || !declared
-                    .iter()
-                    .any(|f| f.id == *id && f.ty == ResolvedType::Bytes)
-                || fields.iter().filter(|f| f.field == *id).count() != 1
+                || !update_holes::covers(&self.program.declarations, record, fields, path)
             {
                 return Ok(());
             }
         }
         if let Some(observed) = self.update_holes {
-            use crate::cleanup_plan::replay_btree_node_upper;
-            scope_checkpoint::charge::reserve(
-                replay_btree_node_upper::<ExpressionId, BTreeSet<DeclarationId>>().and_then(
-                    |map| {
-                        let node = replay_btree_node_upper::<DeclarationId, ()>()?;
-                        map.checked_add(node.checked_mul(binding.moved_places.len())?)
-                    },
-                ),
-            )?;
-            let mut holes = BTreeSet::new();
-            for path in binding.moved_places.keys() {
-                let [PlaceProjection::Field(id)] = path.as_slice() else {
-                    unreachable!("only direct fields passed the coverage check")
-                };
-                holes.insert(id.clone());
-            }
+            let holes = update_holes::collect(&binding.moved_places)?;
             observed.borrow_mut().insert(base.id.clone(), holes);
         }
         let binding = scope
@@ -8709,7 +8683,9 @@ impl HirValidator<'_> {
     }
 }
 
-type UpdateHoles = BTreeMap<ExpressionId, BTreeSet<DeclarationId>>;
+/// Full field paths from each update root. A whole missing subtree is the one
+/// path of that subtree, never the paths of its leaves.
+type UpdateHoles = BTreeMap<ExpressionId, BTreeSet<Vec<DeclarationId>>>;
 
 /// Reconstruct exact update holes from function ownership flow alone. Never
 /// consult the cleanup plan that this evidence will be used to replay.

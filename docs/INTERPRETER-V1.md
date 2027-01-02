@@ -552,7 +552,11 @@ ownership checks with or without type arguments. An update consumes the
 unique base, carries untouched buffers forward and releases displaced
 buffers once. Replacing just a scalar also consumes the base. A
 [covered field move](OWNED-BYTE-RECORD-ALGEBRA-V1.md#replacing-a-moved-buffer)
-leaves an empty slot in the unique carrier until the update fills it. The
+leaves an empty slot in the unique carrier until the update fills it.
+For a [nested repair](NESTED-OWNED-RECORD-UPDATE-V1.md#replacing-a-partially-moved-subtree),
+an empty slot may also represent a moved subtree. Only a direct replacement
+of the containing outer field covers it. The interpreter still validates
+the live siblings and requires complete incoming values. The
 [update tests](../tests/language/owned_record_updates.rs) cover branch-selected
 buffers and a failing scalar initializer after transfer. A record update
 with a fixed byte array remains outside this profile (`SPX-F102`,

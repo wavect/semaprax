@@ -52,24 +52,15 @@ pub(super) fn update_work_upper(
     {
         // UpdateBase: one temporary and at most four staging operations.
         // A repair may instead stage every remaining Bytes leaf separately.
-        // Each transfer clones both places, projects both, clones its site
-        // and pushes one observation. Count displaced live fields too.
-        if matches!(&expression.kind, ResolvedExprKind::UpdateRecord { base, .. }
-            if matches!(&base.kind, ResolvedExprKind::Place(place) if place.projections.is_empty())
-                && matches!(&base.ty, ResolvedType::Nominal { arguments, .. } if arguments.is_empty())
-                && crate::hir::is_flat_owned_byte_record(program.declarations(), &base.ty))
-        {
-            if let Some(declared) = program.declarations().record_fields(record) {
-                let leaves = declared
-                    .iter()
-                    .filter(|field| field.ty == ResolvedType::Bytes)
-                    .count();
-                weight = checked_skeleton_add(
-                    function,
-                    weight,
-                    checked_skeleton_mul(function, leaves, 8)?,
-                )?;
-            }
+        // Each transfer clones both places, projects both by the full leaf
+        // path, clones its site and pushes one observation. Count displaced
+        // live leaves and the visits to nested records too.
+        if let ResolvedExprKind::UpdateRecord { base, .. } = &expression.kind {
+            weight = checked_skeleton_add(
+                function,
+                weight,
+                record_repair::transfer_work_upper(program, function, base, fields)?,
+            )?;
         }
         // Finish: two temporaries, then result temporary and source clone.
         weight = checked_skeleton_add(function, weight, 9)?;

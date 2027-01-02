@@ -151,10 +151,12 @@ fn validate_runtime_record(
     require_unique: bool,
     replacements: Option<&BTreeSet<&hir::DeclarationId>>,
 ) -> Result<bool, Flow> {
-    let mut pending = vec![(expected.clone(), root, 1usize)];
+    let repairable =
+        replacements.is_some() && hir::is_repairable_byte_record(declarations, expected);
+    let mut pending = vec![(expected.clone(), root, 1usize, false)];
     let mut visited = 0usize;
     let mut root_owns = None;
-    while let Some((ty, record, depth)) = pending.pop() {
+    while let Some((ty, record, depth, covered)) = pending.pop() {
         let owns_bytes = classify_record(declarations, &ty)
             .ok_or(Flow::Guard(
                 "record update carrier is outside its bounded profile",
@@ -194,19 +196,20 @@ fn validate_runtime_record(
                 .fields
                 .get(&field.id)
                 .ok_or(Flow::Guard("record update carrier omits a field"))?;
-            // A moved field carries no owner. Only a checked replacement at
-            // this root may fill it. Nested and incoming values must be whole.
+            // Coverage starts only at a direct replacement. Continue checking
+            // every live sibling, even inside a subtree about to be displaced.
+            let replaced = covered
+                || (depth == 1
+                    && repairable
+                    && replacements.is_some_and(|fields| fields.contains(&field.id)));
             if matches!(value, Value::Moved)
-                && depth == 1
-                && arguments.is_empty()
-                && field_ty == ResolvedType::Bytes
-                && replacements.is_some_and(|fields| fields.contains(&field.id))
-                && hir::is_flat_owned_byte_record(declarations, expected)
+                && replaced
+                && hir::is_admitted_nested_owned_byte_record(declarations, &field_ty)
             {
                 continue;
             }
             if let (ResolvedType::Nominal { .. }, Value::Record(nested)) = (&field_ty, value) {
-                pending.push((field_ty, nested, depth + 1));
+                pending.push((field_ty, nested, depth + 1, replaced));
             } else {
                 validate_runtime_value(declarations, &field_ty, value, require_unique)?;
             }

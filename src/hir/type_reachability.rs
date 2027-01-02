@@ -933,6 +933,42 @@ pub(crate) fn is_admitted_nested_owned_byte_record(
     }
 }
 
+/// Repairs allow only records with no type arguments anywhere in the
+/// carrier, including untouched siblings. The first walk bounds the tree.
+pub(crate) fn is_repairable_byte_record(
+    declarations: &DeclarationIndex,
+    root: &ResolvedType,
+) -> bool {
+    if matches!(root, ResolvedType::Nominal { arguments, .. } if arguments.is_empty())
+        && is_flat_owned_byte_record(declarations, root)
+    {
+        return true;
+    }
+    if !matches!(root, ResolvedType::Nominal { .. })
+        || !is_admitted_nested_owned_byte_record(declarations, root)
+    {
+        return false;
+    }
+    let mut pending = vec![root];
+    while let Some(ty) = pending.pop() {
+        let ResolvedType::Nominal {
+            declaration,
+            arguments,
+        } = ty
+        else {
+            continue;
+        };
+        if !arguments.is_empty() {
+            return false;
+        }
+        let Some(fields) = declarations.record_fields(declaration) else {
+            return false;
+        };
+        pending.extend(fields.iter().map(|field| &field.ty));
+    }
+    true
+}
+
 pub(crate) fn is_flat_owned_byte_record(
     declarations: &DeclarationIndex,
     ty: &ResolvedType,

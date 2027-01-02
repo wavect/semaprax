@@ -83,7 +83,7 @@ enum Mode {
     Denied,
 }
 
-fn inject_entry(c: &mut String, id: &str, body: &str) {
+pub(super) fn inject_entry(c: &mut String, id: &str, body: &str) {
     let hex: String = id.as_bytes().iter().map(|b| format!("{b:02x}")).collect();
     let symbol = format!("spx_decl_{hex}(");
     let suffix = "int64_t *spx_result_out) {";

@@ -4802,7 +4802,14 @@ fn expression_skeleton_run<'hir>(
                             )
                         })?;
                         if source != staged_base {
-                            repairs.stage(program, base, source, &staged_base, path, work)?;
+                            repairs.stage(
+                                program,
+                                (base, fields),
+                                source,
+                                &staged_base,
+                                path,
+                                work,
+                            )?;
                         }
                         path.owned_source =
                             Some(work.clone_owned(&staged_base, "update base source clone")?);

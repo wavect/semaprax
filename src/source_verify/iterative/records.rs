@@ -2,7 +2,8 @@
 //! preparation and resumption.
 
 use crate::ast::{
-    Expr, FieldDeclaration, ParamMode, Type, TypeDeclaration, VariantCaseDeclaration,
+    Expr, FieldDeclaration, ParamMode, Type, TypeDeclaration, TypeDeclarationKind,
+    VariantCaseDeclaration,
 };
 use crate::diagnostic::Diagnostic;
 use crate::source_verify::binding::{Availability, Binding, CheckedValue};
@@ -50,28 +51,63 @@ fn repairs_base(
     if !std::ptr::eq(*base, expression)
         || binding.mode != ParamMode::Own
         || binding.moved_places.is_empty()
-        || !matches!(&binding.ty, Type::Named { arguments, .. } if arguments.is_empty())
-        || !types.is_flat_owned_byte_record(&binding.ty)
+        || !(types.is_flat_owned_byte_record(&binding.ty)
+            || types.is_nested_owned_byte_record(&binding.ty))
+        || !records_are_monomorphic(types, &binding.ty)
     {
         return false;
     }
-    let Some(declared) = effective_record_fields(types, &binding.ty) else {
-        return false;
-    };
+    // A join keeps every path that moved on only some edges as `MaybeMoved`,
+    // even when its ancestors are definitely partial, so one uncertain path
+    // refuses the repair.
     let mut supplied = HashSet::new();
     fields
         .iter()
         .all(|field| supplied.insert(field.name.as_str()))
         && binding.moved_places.iter().all(|(path, state)| {
-            let [name] = path.as_slice() else {
-                return false;
-            };
             *state == Availability::Moved
-                && supplied.contains(name.as_str())
-                && declared
-                    .iter()
-                    .any(|field| field.name == *name && field.ty == Type::Bytes)
+                && path
+                    .first()
+                    .is_some_and(|name| supplied.contains(name.as_str()))
+                && names_owned_bytes(types, &binding.ty, path)
         })
+}
+
+/// Whether `path` selects one `Bytes` leaf or one whole owned byte record.
+fn names_owned_bytes(types: &TypeTable<'_>, root: &Type, path: &[String]) -> bool {
+    let mut ty = root;
+    for name in path {
+        let Some(field) = types
+            .record_fields(ty)
+            .and_then(|fields| fields.iter().find(|field| field.name == *name))
+        else {
+            return false;
+        };
+        ty = &field.ty;
+    }
+    !path.is_empty() && (*ty == Type::Bytes || types.is_nested_owned_byte_record(ty))
+}
+
+/// Call only for an admitted root, whose record tree is acyclic and bounded.
+/// Generic records stay outside the repair profile even as intact siblings.
+fn records_are_monomorphic(types: &TypeTable<'_>, root: &Type) -> bool {
+    let mut pending = vec![root];
+    while let Some(ty) = pending.pop() {
+        let Type::Named { name, arguments } = ty else {
+            continue;
+        };
+        let Some(declaration) = types.declaration(name) else {
+            return false;
+        };
+        let TypeDeclarationKind::Record { fields } = &declaration.kind else {
+            return false;
+        };
+        if !arguments.is_empty() {
+            return false;
+        }
+        pending.extend(fields.iter().map(|field| &field.ty));
+    }
+    true
 }
 
 impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {

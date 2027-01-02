@@ -333,9 +333,10 @@ pub(crate) use inspection::validate_core_with_storage as validate_core;
 pub(crate) use type_reachability::owned_oracle::owned_reachable_types as owned_reachable_types_oracle;
 pub(crate) use type_reachability::{
     all_member_nominal_declarations, authored_nominal_declarations,
-    is_admitted_nested_owned_byte_record, is_flat_owned_byte_record, member_nominal_declarations,
-    nominal_declarations, reachable_authored_types, reachable_authored_types_with_roots,
-    reachable_scalar_authored_types, template_nominal_declarations, BorrowedTypeInventory,
+    is_admitted_nested_owned_byte_record, is_flat_owned_byte_record, is_repairable_byte_record,
+    member_nominal_declarations, nominal_declarations, reachable_authored_types,
+    reachable_authored_types_with_roots, reachable_scalar_authored_types,
+    template_nominal_declarations, BorrowedTypeInventory,
 };
 #[cfg(test)]
 use validation::HirValidator;

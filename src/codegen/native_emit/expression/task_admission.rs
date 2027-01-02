@@ -42,14 +42,22 @@ struct Frame<'a> {
     callee_stack: usize,
 }
 
+/// Admit the first `scheduled` rows of `block`. The bindings and the join are
+/// checked for the complete block. A shorter prefix must hold at least two byte
+/// readers and end exactly at a call that takes an owned `Bytes`. That call and
+/// every later row stay on the caller, so their bodies are not inspected.
 pub(in crate::codegen::native_emit) fn admit(
     program: &hir::ResolvedProgram,
     block: &ResolvedExpr,
+    scheduled: usize,
 ) -> bool {
     let ResolvedExprKind::Block { statements, tail } = &block.kind else {
         return false;
     };
-    if !(1..=MAX_TASKS).contains(&statements.len()) || !scalar_value(block) {
+    if !(1..=MAX_TASKS).contains(&statements.len())
+        || !(1..=statements.len()).contains(&scheduled)
+        || !scalar_value(block)
+    {
         return false;
     }
     let mut bindings: Vec<&hir::ResolvedBinding> = Vec::with_capacity(statements.len());
@@ -88,9 +96,22 @@ pub(in crate::codegen::native_emit) fn admit(
             return false;
         }
     }
+    let (prefix, rest) = statements.split_at(scheduled);
+    if let Some(boundary) = rest.first() {
+        let readers = prefix
+            .iter()
+            .filter(|row| {
+                matches!(&row.value().kind, ResolvedExprKind::Call { args, .. }
+                    if matches!(args.as_slice(), [view] if view.ty == ResolvedType::SliceU8))
+            })
+            .count();
+        if readers < 2 || !takes_bytes(&functions, boundary.value()) {
+            return false;
+        }
+    }
     let mut proven = BTreeMap::new();
     let mut nodes = MAX_NODES;
-    statements.iter().enumerate().all(|(index, statement)| {
+    prefix.iter().enumerate().all(|(index, statement)| {
         let value = statement.value();
         // Reader admission is deliberately confined to top-level tasks.
         // A transitive scalar helper may never acquire a borrowed parameter.
@@ -135,6 +156,26 @@ pub(in crate::codegen::native_emit) fn admit(
             })
             && bounded_call(&functions, function, &mut proven, &mut nodes)
     })
+}
+
+/// A direct call whose one argument moves a `Bytes` owner into the callee.
+fn takes_bytes(functions: &Functions<'_>, expr: &ResolvedExpr) -> bool {
+    let ResolvedExprKind::Call {
+        callee,
+        type_arguments,
+        instance: None,
+        args,
+    } = &expr.kind
+    else {
+        return false;
+    };
+    type_arguments.is_empty()
+        && matches!(args.as_slice(), [owner]
+            if owner.ty == ResolvedType::Bytes && owner.ownership == hir::OwnershipMode::Own)
+        && functions.get(callee).is_some_and(|function| {
+            matches!(function.params.as_slice(), [param]
+                if param.ty == ResolvedType::Bytes && param.ownership == hir::OwnershipMode::Own)
+        })
 }
 
 fn scalar_value(expr: &ResolvedExpr) -> bool {

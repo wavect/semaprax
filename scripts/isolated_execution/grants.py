@@ -17,6 +17,7 @@ import time
 
 POLICY = "grants.json"
 SLOT = "slot.lock"
+MARKER = "active.lock"
 MAX_POLICY = 131072
 FIELDS = {
     "id",
@@ -41,7 +42,7 @@ OPEN = os.O_NOFOLLOW | os.O_NONBLOCK | os.O_CLOEXEC
 
 
 class Denied(Exception):
-    """Carries exactly DENIED, BUSY or EXHAUSTED."""
+    """Carries exactly DENIED, BUSY, EXHAUSTED or QUARANTINED."""
 
 
 def _require(condition):
@@ -132,6 +133,24 @@ def _lock(root):
     return slot
 
 
+def _settled(root):
+    """Refuse while an earlier invocation is unreclaimed. The caller holds the slot."""
+    try:
+        os.stat(MARKER, dir_fd=root, follow_symlinks=False)
+    except FileNotFoundError:
+        return
+    raise Denied("QUARANTINED")
+
+
+def _sync(root, descriptor):
+    """Make a new directory entry durable."""
+    os.fsync(descriptor)
+    os.fsync(root)
+    # On macOS fsync alone can leave the entry in the drive cache.
+    if hasattr(fcntl, "F_FULLFSYNC"):
+        fcntl.fcntl(descriptor, fcntl.F_FULLFSYNC)
+
+
 def _charge(root, grant):
     """Record one use durably. The caller holds the slot."""
     record = json.dumps(grant, sort_keys=True, separators=(",", ":"))
@@ -149,11 +168,7 @@ def _charge(root, grant):
         dir_fd=root,
     )
     try:
-        os.fsync(use)
-        os.fsync(root)
-        # On macOS fsync alone can leave the entry in the drive cache.
-        if hasattr(fcntl, "F_FULLFSYNC"):
-            fcntl.fcntl(use, fcntl.F_FULLFSYNC)
+        _sync(root, use)
     finally:
         os.close(use)
 
@@ -175,6 +190,7 @@ def _claim(state, token, operation, source_sha256, compiler_sha256):
         slot = _lock(root)
         try:
             grant = _select(root, *wanted)
+            _settled(root)
             _charge(root, grant)
         except BaseException:
             os.close(slot)

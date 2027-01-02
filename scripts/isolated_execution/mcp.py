@@ -16,6 +16,7 @@ import time
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import grants
+import quarantine
 import run
 
 VERSION = "2025-11-25"
@@ -131,6 +132,8 @@ class Job:
             self.principal = stack.enter_context(
                 grants.admit(args.state, token, operation, digest, run.COMPILER)
             )
+            # Released after drain and before the slot.
+            self.guard = stack.enter_context(quarantine.guard(args.state))
             self.child = subprocess.Popen(
                 [
                     sys.executable,
@@ -156,7 +159,10 @@ class Job:
                 stderr=subprocess.DEVNULL,
                 bufsize=0,
                 start_new_session=True,
+                # The lock outlives this server for as long as the runner does.
+                pass_fds=(self.guard.descriptor,),
             )
+            self.guard.launched()
             stack.callback(self.drain)
             os.set_blocking(self.child.stdin.fileno(), False)
             os.set_blocking(self.child.stdout.fileno(), False)
@@ -175,8 +181,15 @@ class Job:
             except subprocess.TimeoutExpired:
                 self.child.kill()
                 self.child.wait()
+        # A shutdown can arrive before step() has read the final receipt.
+        while len(self.output) <= 4096:
+            chunk = self.child.stdout.read(4097 - len(self.output))
+            if not chunk:
+                break
+            self.output.extend(chunk)
         self.child.stdin.close()
         self.child.stdout.close()
+        self.guard.finish(self.output, self.child.returncode)
 
     def step(self):
         proc = self.child
@@ -305,7 +318,8 @@ class Session:
             self.job = Job(key, self.args, self.token, *parsed)
         except grants.Denied as exc:
             code = str(exc)
-            return denied(key, code if code in {"BUSY", "EXHAUSTED"} else "DENIED")
+            known = {"BUSY", "EXHAUSTED", "QUARANTINED"}
+            return denied(key, code if code in known else "DENIED")
         except ValueError:
             return invalid(key)
         except OSError:

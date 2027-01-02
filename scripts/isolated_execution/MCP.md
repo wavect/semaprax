@@ -6,7 +6,8 @@
 | --- | --- |
 | `mcp.py` | Stdio transport, worker child process and runner integration. |
 | `grants.py` | Policy validation, durable spend and the single execution slot. |
-| `test_grants.py`, `test_mcp.py` | Focused checks for admission and for the protocol. |
+| `quarantine.py` | Marker that blocks new work until teardown is confirmed, and the operator's recovery command. |
+| `test_grants.py`, `test_quarantine.py`, `test_mcp.py` | Focused checks for admission, for unconfirmed teardown and for the protocol. |
 
 ## Trust
 
@@ -59,7 +60,7 @@ PY
 | `expires` | Integer Unix seconds. |
 | `uses` | Integer from 1 through 32. |
 
-The file holds one object with the single key `grants` and 1 through 64 records. Extra fields, a duplicate of token, operation and source, a symlink or a wrong mode make the whole policy invalid, and every call is then denied. The server reads the policy again on each admission, so edits need no restart. Remove a record to revoke it. Once a grant has been used, changing its record under the same `id` returns `DENIED`. Restoring the original record preserves its spend. Use a fresh `id` for fresh approval. Keep `spent-*` and `slot.lock` intact. Removing these files can reset quotas or let two sessions run at once.
+The file holds one object with the single key `grants` and 1 through 64 records. Extra fields, a duplicate of token, operation and source, a symlink or a wrong mode make the whole policy invalid, and every call is then denied. The server reads the policy again on each admission, so edits need no restart. Remove a record to revoke it. Once a grant has been used, changing its record under the same `id` returns `DENIED`. Restoring the original record preserves its spend. Use a fresh `id` for fresh approval. Keep `spent-*`, `slot.lock` and `active.lock` intact. Removing these files can reset quotas, let two sessions run at once or admit a client beside an earlier client's leftovers.
 
 ## Launch
 
@@ -113,6 +114,7 @@ When the guest refuses an admitted program, the receipt is still included and `i
 | `DENIED` | Wrong or missing credential, no matching grant, expired grant, source or compiler digest drift, or invalid state. |
 | `EXHAUSTED` | The matching grant has no uses left. |
 | `BUSY` | Another invocation holds the slot, in this session or in any other session sharing the state directory. |
+| `QUARANTINED` | An earlier invocation was never confirmed as reclaimed. No use is spent. The operator must [recover](#quarantine-and-recovery) the state directory. |
 
 A failed runner or unconfirmed removal yields `EXECUTION_FAILED` without a successful receipt. Malformed requests receive a JSON-RPC error. No credential, raw error, path or source text appears in a reply. A use is charged at admission, before the VM exists, and stays charged whatever happens next. A replayed call therefore spends the grant until `EXHAUSTED`, and a new session or a restarted server sees the same remaining count.
 
@@ -124,12 +126,38 @@ A failed runner or unconfirmed removal yields `EXECUTION_FAILED` without a succe
 
 The server stops the worker, waits for the runner to remove the VM and sends no result for the cancelled request, following the [MCP cancellation guidance](https://modelcontextprotocol.io/specification/2025-11-25/basic/utilities/cancellation). The use stays spent. The slot is released only after the child has drained, so a call sent immediately afterwards may return `BUSY` and can be retried. Closing standard input or sending `SIGTERM` drains the child, reclaims its VM and exits.
 
+## Quarantine and recovery
+
+The server creates an empty `active.lock` before it starts a runner. It removes the file only when the runner has exited with a complete receipt that does not report `TEARDOWN`, and no `spx-*` directory remains in the state directory. A runner cancelled before it began also counts as reclaimed. In every other case, including a killed runner, a killed server and a power loss, the file stays. Approved calls in every session then return `QUARANTINED`, across restarts.
+
+The runner inherits a lock on the file, so the recovery command can tell when a runner has outlived its server. Recovery is an operator action:
+
+```sh
+python3 -I -B scripts/isolated_execution/quarantine.py --state "$work/state"
+```
+
+It prints one JSON object with a single `code` and no path or VM name. It exits 0 for `CLEAN` and `RECOVERED`, and 1 otherwise. It never removes a VM or a directory.
+
+| Code | Meaning |
+| --- | --- |
+| `CLEAN` | There was no marker. |
+| `RECOVERED` | No live runner, scratch directory or runner VM was found, and the marker was removed. |
+| `BUSY` | A session holds the slot. |
+| `RUNNER_ACTIVE` | The earlier runner is still alive. Let it finish its own teardown, then retry. |
+| `SCRATCH_PRESENT` | An `spx-*` directory remains. It can hold client source. |
+| `VM_PRESENT` | The container service lists a VM with a runner name. It may belong to another state directory. |
+| `INSPECTION_FAILED` | The container service could not be listed. |
+| `INVALID_STATE`, `ARGUMENTS` | The state directory or the command line was not acceptable. |
+
+For `SCRATCH_PRESENT` and `VM_PRESENT`, confirm ownership as the [runner guide](README.md#assumptions) describes, remove the leftovers and run the command again. Before recovering from a killed runner, also confirm that no `container create` process it started is still running, because that process does not hold the lock and could create a VM after the check.
+
 ## Checks
 
-Run these serially with the runner prerequisites in place. They open no listener and use no network.
+Run these serially. They open no listener and use no network. The first two need only Python 3.12 or later. `test_quarantine.py` uses stand-in runners and a fake container listing, so it is no evidence about real VM removal. `test_mcp.py` needs the runner prerequisites.
 
 ```sh
 TMPDIR="$work/scratch" python3 -I -B scripts/isolated_execution/test_grants.py
+TMPDIR="$work/scratch" python3 -I -B scripts/isolated_execution/test_quarantine.py
 TMPDIR="$work/scratch" SEMAPRAX_GUEST_COMPILER="$work/semaprax-v0.15.0-aarch64-unknown-linux-gnu/semaprax" \
   python3 -I -B scripts/isolated_execution/test_mcp.py
 ```
@@ -143,5 +171,6 @@ TMPDIR="$work/scratch" SEMAPRAX_GUEST_COMPILER="$work/semaprax-v0.15.0-aarch64-u
 - `principal` is a label the operator assigned to a token. It proves possession of the token and nothing more. Receipts are unsigned and carry no authority.
 - Expiry uses the host clock. A grant limits the number of calls and nothing else about their rate.
 - One invocation runs at a time per state directory. Two state directories are two independent policies with independent spend.
-- A forced server kill can release the slot before a surviving child exits. Recovery after `SIGKILL` or power loss is unverified. Sweep leftover VMs and job directories as the runner guide describes. Spent uses stay spent.
+- A forced server kill can release the slot before a surviving child exits, but the [quarantine](#quarantine-and-recovery) then refuses new work. One failed teardown therefore stops every client of that state directory until the operator recovers it. Behaviour after a real `SIGKILL` with a live VM, or after a power loss, is unverified. Spent uses stay spent.
+- Confirmation relies on the runner's own receipt and on the container service's listing. Neither is independent evidence that a VM was destroyed.
 - This is a local, operator-controlled transport and any run of it is private evidence. A hosted service and independent remote operator evidence remain in #3975.

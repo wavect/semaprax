@@ -13,9 +13,9 @@ import find_library
 INVENTORY = Path(__file__).with_name("reference-modules.json")
 MATRIX = audit.ROOT / "tests/project/standard_library/execution_matrix.rs"
 SCHEMA = "semaprax.reference-modules.v1"
-REPORT = "semaprax.reference-modules-report.v2"
+REPORT = "semaprax.reference-modules-report.v3"
 APPLICATION_INVENTORY = Path(__file__).with_name("reference-applications.json")
-APPLICATION_SCHEMA = "semaprax.reference-applications.v1"
+APPLICATION_SCHEMA = "semaprax.reference-applications.v2"
 APPLICATIONS = (
     "examples/field-work", "examples/support-desk", "examples/release-inspector",
 )
@@ -30,6 +30,13 @@ APPLICATION_KINDS = {
     "functions": "web projection hooks",
     "calls": "compiler operations",
     "library": "imported library calls",
+}
+# Every group is required, so a local result cannot hide missing evidence.
+APPLICATION_QUOTES = {
+    "measurements": "Historical measurement",
+    "local_checks": "Recorded local check",
+    "limits": "Limit",
+    "open_evidence": "Open evidence",
 }
 # Markdown links assume the report is saved beside this file.
 REPORT_DIRECTORY = "scripts/surface_audit"
@@ -205,7 +212,7 @@ def consumer(inventory):
 
 
 def applications(inventory, index):
-    """Check each application's named operations and quoted limits."""
+    """Check each application's named operations and quoted evidence."""
     audit.require(inventory.get("schema") == APPLICATION_SCHEMA, "application schema")
     entries = inventory["applications"]
     audit.require(
@@ -250,13 +257,14 @@ def applications(inventory, index):
                     re.search(pattern, text, re.MULTILINE),
                     "{}: {} not found: {}".format(label, kind, name),
                 )
-        audit.require(entry["limits"], label + ": limits must be stated")
-        for cited in [entry["recorded"], *entry["limits"]]:
-            quote = " ".join(cited["quote"].split())
-            audit.require(
-                quote and quote in " ".join(owned(cited["source"]).split()),
-                label + ": quote not found: " + quote,
-            )
+        for group in APPLICATION_QUOTES:
+            audit.require(entry.get(group), label + ": " + group + " must be stated")
+            for cited in entry[group]:
+                quote = " ".join(cited["quote"].split())
+                audit.require(
+                    quote and quote in " ".join(owned(cited["source"]).split()),
+                    "{}: {} quote not found: {}".format(label, group, quote),
+                )
         imported = set()
         for path in sorted((audit.ROOT / label).rglob("*.spx")):
             if not path.name.startswith("."):
@@ -417,15 +425,15 @@ def markdown(result):
     lines += [
         "", "## Applications", "",
         "These applications exercise a subset of the catalog.",
-        "Quoted results are historical and were not repeated for this report.",
+        "Measurements and local checks are quoted from earlier local runs. They were",
+        "not repeated for this report and do not describe the current revision.",
+        "Open evidence lists what remains unmeasured, untested or unrecorded.",
     ]
     for entry in result["applications"]:
-        recorded = entry["recorded"]
         lines += [
             "", "### " + entry["path"].rsplit("/", 1)[1], "",
             "- **Scope** — {}.".format(entry["scope"]),
             "- **Imported packages** — {}.".format(package_scope(entry)),
-            '- **Recorded result** — "{}" ({})'.format(recorded["quote"], link(recorded["source"])),
         ]
         for operation in entry["operations"]:
             kind = next(kind for kind in APPLICATION_KINDS if kind in operation)
@@ -433,8 +441,11 @@ def markdown(result):
                 operation["need"], code(operation[kind]),
                 APPLICATION_KINDS[kind], link(operation["source"]),
             ))
-        for limit in entry["limits"]:
-            lines.append('- **Limit** — "{}" ({})'.format(limit["quote"], link(limit["source"])))
+        for group, title in APPLICATION_QUOTES.items():
+            for cited in entry[group]:
+                lines.append('- **{}** — "{}" ({})'.format(
+                    title, cited["quote"], link(cited["source"])
+                ))
     lines += [
         "", "## Limits", "",
         "- Source checks are lexical. They do not prove that a call is reachable or ran.",

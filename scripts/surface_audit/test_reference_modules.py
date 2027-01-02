@@ -160,6 +160,9 @@ class ReferenceModules(unittest.TestCase):
         def no_limits(app):
             app["limits"] = []
 
+        def no_open_evidence(app):
+            del app["open_evidence"]
+
         def foreign_source(app):
             app["operations"][0]["source"] = "std/time/src/examples.spx"
 
@@ -170,8 +173,9 @@ class ReferenceModules(unittest.TestCase):
             (missing_id, "ids not found: fieldwork.absent"),
             (declared_not_called, "calls not found"),
             (missing_hook, "functions not found"),
-            (stale_limit, "quote not found"),
+            (stale_limit, "limits quote not found: At most nine entries wait"),
             (no_limits, "limits must be stated"),
+            (no_open_evidence, "open_evidence must be stated"),
             (foreign_source, "source outside application"),
             (renamed, "reference applications"),
         ):
@@ -184,6 +188,48 @@ class ReferenceModules(unittest.TestCase):
         self.assertIsNone(re.search(pattern, "fn staff(role: Role)"))
         self.assertIsNotNone(re.search(pattern, "if staff(role) {"))
 
+    def test_missing_quotations_are_refused_in_every_application(self):
+        original = audit.parse(ref.APPLICATION_INVENTORY.read_bytes())
+        _, index = ref.find_library.inventory(audit.CATALOG.read_bytes())
+        # The unchanged inventory passes, so each refusal below is the edit's.
+        ref.applications(original, index)
+        for position, app in enumerate(original["applications"]):
+            for group in ref.APPLICATION_QUOTES:
+                for quote in ("This sentence is in no application source.", " "):
+                    with self.subTest(app=app["path"], group=group, quote=quote):
+                        changed = copy.deepcopy(original)
+                        changed["applications"][position][group][-1]["quote"] = quote
+                        message = re.escape(
+                            "{}: {} quote not found: {}".format(
+                                app["path"], group, quote.strip()
+                            )
+                        )
+                        with self.assertRaisesRegex(ValueError, message):
+                            ref.applications(changed, index)
+
+        # The two claims that went stale in #4244.
+        for suffix, group, quote in (
+            ("/support-desk", "measurements", "296 HTTP requests passed in 3.412 seconds."),
+            ("/release-inspector", "limits", "Entry names inside a `tar.gz` are not inspected"),
+        ):
+            with self.subTest(quote=quote):
+                changed = copy.deepcopy(original)
+                app = next(a for a in changed["applications"] if a["path"].endswith(suffix))
+                app[group][0]["quote"] = quote
+                with self.assertRaisesRegex(ValueError, re.escape("quote not found: " + quote)):
+                    ref.applications(changed, index)
+
+    def test_checked_in_application_section_is_current(self):
+        def section(text):
+            return text.split("\n## Applications\n", 1)[1].split("\n## Limits\n", 1)[0]
+
+        saved = audit.ROOT / ref.REPORT_DIRECTORY / "REFERENCE-COVERAGE.md"
+        self.assertEqual(
+            section(saved.read_text(encoding="utf-8")),
+            section(ref.markdown(self.result).decode()),
+            "regenerate REFERENCE-COVERAGE.md; see REFERENCE_MODULES.md",
+        )
+
     def test_markdown_matches_the_report_and_links_resolve(self):
         text = ref.markdown(self.result).decode()
         for name, row in self.rows.items():
@@ -195,8 +241,9 @@ class ReferenceModules(unittest.TestCase):
             for gap in row["gaps"]:
                 self.assertIn("- **Gap** — " + gap["missing"], text)
         for entry in self.result["applications"]:
-            for limit in entry["limits"]:
-                self.assertIn(limit["quote"], text)
+            for group, title in ref.APPLICATION_QUOTES.items():
+                for cited in entry[group]:
+                    self.assertIn('- **{}** — "{}" ('.format(title, cited["quote"]), text)
         directory = audit.ROOT / ref.REPORT_DIRECTORY
         links = [t for t in re.findall(r"\]\(([^)]+)\)", text) if "://" not in t]
         self.assertTrue(links)

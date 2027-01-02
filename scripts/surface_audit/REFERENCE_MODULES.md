@@ -10,7 +10,6 @@ following commands from the checkout root.
 tool=scripts/surface_audit/reference_modules.py
 python3 -I -B "$tool" --help               # status and application scope
 python3 -I -B "$tool"                      # all 17
-python3 -I -B "$tool" --markdown > scripts/surface_audit/REFERENCE-COVERAGE.md
 python3 -I -B "$tool" std/map              # one module
 python3 -I -B "$tool" --workflow encoding  # one kind of work
 python3 -I -B "$tool" std/json --json      # full facts for tools
@@ -87,13 +86,40 @@ program that does not call the operations listed for it. Example
 checks are lexical, not proof that a call is reachable or was executed.
 
 The [application inventory](reference-applications.json) names core
-operations, sources and recorded limits for the three applications.
+operations and sources for the three applications. It quotes their evidence
+in four required groups:
+
+- `measurements` are historical numbers from a recorded run.
+- `local_checks` are recorded passes on one machine, usually with synthetic data.
+- `limits` are what the application does not do.
+- `open_evidence` is what no recorded run shows, such as a pilot, a hosted
+  deployment or a physical device.
+
 The JSON report and the Markdown generator use the same validated rows.
-A removed declaration, call, hook or quoted limit fails the report.
+A removed declaration, call, hook or quotation fails the report. Quotations
+must match the source exactly, apart from line breaks and repeated spaces.
+A match shows that the source still says so, not that the claim is true.
+
 The [stream verifier](../../examples/release-inspector/stream/README.md)
-uses the [incremental library API](../../std/crypto/README.md) to check
-pinned archives with bounded working memory. It still lacks streaming
-decompression and entry inspection.
+checks pinned archives with bounded working memory, including the members of
+a TAR.GZ. It still lacks streaming ZIP structure checks.
+
+## Regenerate the comparison
+
+Run this after changing an inventory or a quoted source. The temporary file
+keeps the old report if validation fails.
+
+```sh
+(
+  set -eu
+  dir=scripts/surface_audit
+  new=$(mktemp "$dir/.coverage.XXXXXX")
+  trap 'rm -f "$new"' EXIT
+  python3 -I -B "$dir/reference_modules.py" --markdown > "$new"
+  cat "$new" > "$dir/REFERENCE-COVERAGE.md"
+  python3 -I -B "$dir/reference_modules.py" --markdown | cmp - "$dir/REFERENCE-COVERAGE.md"
+)
+```
 
 ## Limits
 
@@ -105,6 +131,9 @@ decompression and entry inspection.
   list here; see their cited document.
 - The recorded results cover the combined consumer. Other examples and
   individual package gates need their own runs.
+
+These offline tests also compare the saved application section with the
+generator. They do not compare the catalog digest or the module rows.
 
 ```sh
 python3 -I -B -m unittest discover -s scripts/surface_audit -p test_reference_modules.py

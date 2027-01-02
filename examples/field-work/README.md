@@ -1,5 +1,9 @@
 # Offline field work
 
+Use the [generated capture screen](#record-and-sync-offline) for a worker
+queue that reopens without a network. The earlier measurements below
+use separate test drivers.
+
 Six declared-input tests and a synthetic WebAssembly and server run passed
 on macOS arm64 with Node 24.15.0 and optimized compiler digest `e0f1883049eb`.
 The driver recorded 14 observations and synced eight entries over loopback
@@ -54,7 +58,9 @@ Node, the browser and the file system are platform services.
 
 The synthetic workload and mobile binding recipe use `src/domain.spx`. The
 webapp projection accepts one file, so `dashboard.spx` repeats the last five rules
-of that module. The workload fails if the two copies differ by a byte.
+of that module. The workload fails if those copies differ by a byte.
+Its `offline_*` functions also adapt the domain queue and assignment rules
+for the [offline projection](../../docs/WEBAPP-PROJECTION-V3.md#offline-queue).
 
 ## Run the regression
 
@@ -147,8 +153,8 @@ package against its source.
 The dashboard server can offer an [offline copy of its public application
 files](../../docs/WEBAPP-PROJECTION-V3.md#keep-an-offline-copy-of-the-application-shell).
 It opens the application page after a browser restart without a connection.
-It contains no assignments, readings or account, and it cannot capture
-readings.
+The public cache contains no assignments, readings or account.
+The worker unlocks a separate private record to capture readings.
 
 To try it, initialize the first account as described under
 [Operate and recover](#operate-and-recover). Set `DATA` to that directory,
@@ -191,7 +197,68 @@ open a separate [encrypted record](../../docs/WEBAPP-PROJECTION-V3.md#private-de
 The driver holds the test key outside the browser. The
 [fault checks](device-record-faults.mjs) interrupt a replacement and
 try damaged or swapped records. This exercises the generated host's
-storage service. The dashboard still has no offline capture screen.
+storage service independently of the capture screen.
+
+## Record and sync offline
+
+The [dashboard source](dashboard.spx) defines the worker's form, messages,
+assignment checks, outbox transitions and reply decisions. Generate it
+with the commands under [Check the offline shell](#check-the-offline-shell).
+Use [direct HTTPS](../../docs/WEBAPP-PROJECTION-V3.md#direct-https)
+outside loopback. Keep the same dedicated origin and browser profile.
+The server must use `--pin-assets --offline-shell`. Enable
+`--require-row-guards --require-create-ticket --require-session-pin`
+as in the [client regression](offline-client.mjs).
+
+1. Have a supervisor register a separate device for the worker and
+   supply its number. On `/offline/`, sign in as that worker, choose
+   **Save offline copy** and wait for **Offline copy ready**.
+2. In **Offline readings**, enter the device number and choose **Prepare
+   device**. Keep the recovery key in a trusted place outside the
+   browser. Confirm with **I saved my key**. Preparing a device cannot
+   replace an existing queue. To resume, enter the device number and
+   unlock key and choose **Unlock queue**.
+3. Choose **Refresh assignments** while online. Offline, select the
+   assignment and condition, enter the reading and choose **Queue
+   reading**. Check **Queued readings** before leaving. Use **Lock
+   queue** before handing over the device. Restart at the saved
+   `/offline/` address and unlock again, even without a connection.
+4. Reconnect and sign in as the same worker. Unlock, refresh and choose
+   **Sync readings**. An interrupted submission stays queued. Retry
+   to check the stored reading before sending more. A lost session or
+   denied device holds the assignments until an authorized refresh.
+5. If another reading has the same device and entry number, compare
+   **Local reading** and **Server reading**. **Keep both** checks the
+   remote copy again and moves the local reading to the back under a
+   new number. Sync again to submit it.
+
+If a write is interrupted or a second tab saves first, unlock again
+and check the list before reentering anything. Use a secure browser with
+Web Locks, IndexedDB and Web Crypto enabled. Unlocking the encrypted
+format 1 record upgrades it to format 2 with a revision number. If
+that write fails, retry with the same key. The earlier document stays
+available. Neither format accepts plaintext records from the test driver.
+
+Keep the server backup,
+device key and old deployment available during an upgrade. Test the new
+deployment on the same origin with the same module, entity paths, queue
+format and fields. Verify pending rows before retiring the previous
+version. Sync before changing that schema. An incompatible record must
+be recovered using its original application. Removing the public shell
+does not remove the encrypted queue. Clearing site data destroys it.
+[Private device records](../../docs/WEBAPP-PROJECTION-V3.md#private-device-records)
+describes the limits of local protection.
+
+Run these checks with the two generated sites above and a local
+Playwright installation. The compiler checks use intentionally invalid
+copies. The browser check uses a synthetic team and an isolated profile.
+
+```sh
+mkdir -m 700 "$WORK/queue-check" "$WORK/client-check"
+node examples/field-work/queue-guards.mjs "$SPX" "$WORK/queue-check"
+node examples/field-work/offline-client.mjs "$WORK/shell-site" \
+  /absolute/path/to/node_modules/playwright "$WORK/client-check" "$WORK/shell-next"
+```
 
 ## Review conflicting readings
 
@@ -369,18 +436,20 @@ supervisors and workers. Supervisors create assignments and devices.
   64 KiB before decoding. Real hosts must provide their own bounds. The three
   reads behind a refresh are not one server transaction.
 - If storing a hold is interrupted, a restart shows the earlier snapshot until
-  the next contact. The stored titles are not encrypted or erased by a hold.
+  the next contact. The generated client encrypts its record and removes
+  the cached titles on a successful hold. The synthetic snapshot driver
+  keeps the original unencrypted titles.
 - The mobile bindings expose the snapshot decisions. Only the Node and
-  Chromium tests exercise snapshot storage. There is no capture screen.
+  Chromium tests exercise snapshot storage. There is no native capture screen.
 - An observation carries a number and a condition, without text or photos.
-- There is no packaged client or capture UI that signs in and syncs. The
-  JavaScript device code is synthetic test scaffolding, not an application.
-  A browser client would have to share the server's origin.
+- The generated browser client uses the server's origin. Its encrypted
+  queue is independent of the legacy test records. It accepts no imports
+  of untrusted test data. There is no packaged mobile application.
 - An entry in conflict blocks the entries behind it until someone chooses to
-  keep both. There is no screen for that choice yet. An entry held for review
+  keep both. An entry held for review
   for another reason, such as a deleted assignment, still blocks the queue and
   cannot be corrected or discarded on the device.
-- Cooperating browser tabs use Web Locks to compare the exact stored bytes
+- The synthetic driver uses Web Locks to compare the exact stored bytes
   with the bytes last read before replacing the outbox. A stale write fails.
   Reload before retrying. The lock covers queue mutations, including
   network waits during sync. An assignment refresh takes the same lock
@@ -391,7 +460,7 @@ supervisors and workers. Supervisors create assignments and devices.
   assignment remains usable until the browser learns of a hold. A device
   cannot detect remote revocation without contacting the server. Keep
   the Node file store to one writer.
-- The record is unencrypted and malicious scripts can rewrite the checksum.
+- The synthetic test record is unencrypted and scripts can rewrite its checksum.
   Browser storage can be cleared and
   does not promise survival after power loss. The file store in the workload
   syncs the file but not its directory.
@@ -415,7 +484,7 @@ supervisors and workers. Supervisors create assignments and devices.
   Firefox, WebKit, mobile browsers, assistive technology, HTTPS or a browser
   restart. By default nothing caches the page, so it cannot be loaded while
   offline. The opt-in [offline shell](#check-the-offline-shell) saves only the
-  public application files. Opening private field data after an offline
-  restart remains open in #4198.
+  public application files. The separate worker client regression exercises
+  a cold restart and unlock in desktop Chromium.
 - Battery, memory, mobile latency and physical Android and iOS hardware are
   unmeasured. The consented pilot in the issue remains open.

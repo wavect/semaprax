@@ -663,6 +663,10 @@ async function deviceTransaction(mode, work) {
 function deviceSnapshot(scope, cipher, sealed, text) {
   return Object.freeze({
     text,
+    // Cooperating clients can check freshness inside a Web Lock before a
+    // remote operation. Replacement always repeats the comparison atomically.
+    isCurrent: () => deviceOperation(async () =>
+      await deviceTransaction("readonly", store => store.get(scope)) === sealed),
     replace: (nextText) => deviceOperation(async () => {
       const next = await cipher.seal(nextText);
       await deviceTransaction("readwrite", (store, tx) => {

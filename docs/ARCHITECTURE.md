@@ -6398,6 +6398,14 @@ ordinary candidate validation, update and audit path.
 multipart bodies within declared bounds and never touches storage. Only
 `server.mjs` stores an upload, and only with the operator's `--allow-uploads`.
 
+[Offline queues](WEBAPP-PROJECTION-V3.md#offline-queue) are checked in
+`webapp/model/offline.rs`. For opted-in applications `webapp/emit.rs`
+includes the translated callbacks and the `offline-view.js`,
+`offline-network.js` and `offline-queue.js` host templates in `schema.js`.
+Only the browser on the enabled offline page mounts that panel. The
+private IndexedDB operation in `webapp/runtime/runtime.js` requires a
+separate key and conveys no server authority.
+
 [Live updates](WEBAPP-LIVE-V1.md) are classified in `webapp/model/live.rs`.
 `webapp/runtime/live.mjs` owns the bounded history, cursors and streams. It
 cannot change rows or sessions. `server.mjs` publishes to it only after a

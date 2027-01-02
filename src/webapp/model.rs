@@ -8,6 +8,7 @@ mod dashboard;
 mod defaults;
 mod forms;
 mod live;
+mod offline;
 mod permissions;
 mod routes;
 mod uploads;
@@ -140,6 +141,7 @@ pub(super) struct Model {
     /// The account entity's path and sign-in field, for the API listing.
     pub(super) login: Option<(String, String)>,
     pub(super) helpers: String,
+    pub(super) offline: Option<String>,
     pub(super) public_helpers: Option<String>,
     pub(super) server_module: Option<(String, super::Counts)>,
 }
@@ -1005,6 +1007,7 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
         &reads_account,
     ));
 
+    let offline = offline::bind(program, &entities, account_entity, &mut translator)?;
     let public_helpers = (!projected.is_empty()).then(|| translator.helpers());
     translator.include_helpers(private);
 
@@ -1012,6 +1015,7 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
     // would be silently ignored, which usually means a misspelled prefix.
     for function in &program.functions {
         if function.name != "main"
+            && !(offline.is_some() && function.name.starts_with("offline_"))
             && !routes::declares(&routes, function)
             && default_policy_kind(&function.name).is_none()
             && owning_entity(&entities, &function.name).is_none()
@@ -1042,6 +1046,7 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
     }
     views::bind_reference_labels(&mut entities, windows);
     Ok(Model {
+        offline,
         public_helpers,
         server_module: None,
         helpers: translator.helpers(),

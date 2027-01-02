@@ -240,7 +240,8 @@ describes the browser check.
 The generated `runtime.js` also provides an explicit browser storage
 operation for a client that needs to resume with no network. Importing
 the module, signing in or saving the public shell opens no database.
-The generated dashboard has no capture or unlock screen yet.
+The [offline queue](#offline-queue) uses this operation after explicit
+setup or unlock.
 
 1. Choose a stable, public scope specific to the application, account,
    device and record. Use 1 to 160 ASCII letters, digits or `._:-`.
@@ -282,6 +283,72 @@ Removing the offline shell leaves these records in place. Clearing site
 data, eviction, device failure or losing the only key can permanently
 lose unsynced work. Keep recoverable backups where the application
 requires them.
+
+### Offline queue
+
+[Field work](../examples/field-work/dashboard.spx) opts in with an
+explicitly identified `offline_queue() -> string`. The client mounts
+only on the operator-enabled `/offline/` page. No ordinary visit creates
+a record, obtains a device key or submits queued work. It uses the same
+source, projection, account, session pin, CSRF, create-ticket and row
+checks as an online create. Local state grants no HTTP access.
+
+The following declarations are pure, monomorphic and have explicit
+`@id`s. While opted in, the `offline_` prefix belongs to the queue.
+Omitting a required callback, colliding with an entity function or adding
+an unknown callback is a projection error (`SPX-WA102`). The compiler
+uses the ordinary [checked expression subset](WEBAPP-PROJECTION-V1.md#expression-subset-and-semantics)
+for their bodies and contracts.
+
+- `offline_queue`, `offline_choices` and `offline_devices` return distinct
+  entity paths as literal strings. All three require read rules. The
+  queue requires a write rule, a form and a key over the device reference
+  and sequence. The device references the signed-in account. The queue
+  references the account, device and choice. Projected routes are excluded.
+- `offline_group` names a shared integer field on those entities and the
+  account. `offline_sequence` names the queue's integer sequence field.
+  `offline_label` names a text field on the choice. The form supplies
+  order and labels. The client fills identity, group, sequence and initial
+  workflow values. The user selects a choice and enters the remaining
+  integers and payload-free variants. All wire integers must fit the
+  browser's safe integer range.
+- `offline_text(key: string) -> string` supplies the messages and buttons.
+  The [example](../examples/field-work/dashboard.spx) lists the keys.
+  The host displays text via DOM nodes. It keeps keys in memory and
+  discards the unlocked view on a session change or page exit.
+- `offline_revision(format, revision)` checks the stored format and
+  revision. `offline_advance(revision)` yields the next revision.
+  The first encrypted document format has no revision. The host checks
+  it with revision zero, validates every row and publishes format 2
+  atomically on unlock. Each update advances the revision. The browser
+  must support Web Locks. A cooperating tab takes a lock for one device,
+  compares the encrypted record before dispatch and compares it again
+  within the replacing IndexedDB transaction.
+- `offline_valid`, `offline_first`, `offline_next`, `offline_can_capture`,
+  `offline_capture`, `offline_acknowledge` and `offline_requeue` govern
+  one integer outbox state. Its first and next numbers delimit the
+  pending rows. A transition and the corresponding rows commit together.
+- `offline_identity`, `offline_row`, `offline_refresh`, `offline_publish`,
+  `offline_hold`, `offline_may_capture`, `offline_snapshot_valid` and
+  `offline_access` check the choice snapshot. Access 1 admits capture.
+  Refresh 0 publishes, 1 holds and 2 retries. Other outcomes stop for
+  review. The host checks a complete response before replacing a snapshot.
+- `offline_preflight` returns the status passed on from credential
+  discovery. Only 200 permits submission. `offline_reply` and
+  `offline_reconcile` map the write and lookup responses respectively
+  to acknowledge (0), look up (1), hold (2), review (3), retry (4) or
+  conflict (5). The host requires a 201 with matching fields from the
+  write, or a 200 with a matching row from the lookup, before removing
+  a reading. Keeping both checks the conflict again.
+
+The [binder](../src/webapp/model/offline.rs) lists positional signatures.
+The [operator guide](../examples/field-work/README.md#record-and-sync-offline)
+covers setup and recovery. Server responses are bounded to 256 KiB,
+choice lists to 32 entries and the whole encrypted document's plaintext
+to 64 KiB. A lookup reads a device's visible history. Histories exceeding
+the response bound need operator review. Offline operation cannot detect
+remote revocation. A failed storage write can leave a previous authorized
+snapshot available until the next successful contact.
 
 ## Initialize the first account offline
 

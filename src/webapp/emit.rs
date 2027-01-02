@@ -168,6 +168,12 @@ pub(super) fn schema(model: &Model, module: &str, title: &str) -> (String, Count
         out.push_str(",\n  },");
     }
     out.push_str("\n];\n");
+    if let Some(offline) = &model.offline {
+        out.push_str(offline);
+        out.push_str(include_str!("runtime/offline-network.js"));
+        out.push_str(include_str!("runtime/offline-view.js"));
+        out.push_str(include_str!("runtime/offline-queue.js"));
+    }
     (out, counts)
 }
 

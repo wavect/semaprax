@@ -1433,6 +1433,7 @@ function watchLifetime(text, wall, monotonic) {
   check();
 }
 function clearSession() {
+  lockOfflineQueue?.();
   confirmation = null;
   cancelLifetime();
   stopLive();
@@ -2128,5 +2129,14 @@ function offlineCopy() {
   void refresh();
 }
 offlineCopy();
+let lockOfflineQueue;
+if (globalThis.location?.pathname === "/offline/" && S.mountOfflineQueue) {
+  const panel = document.getElementById("spx-offline");
+  if (panel) {
+    const root = h("div", {});
+    panel.after(root);
+    lockOfflineQueue = S.mountOfflineQueue(root, h, sourceFetch, () => ME);
+  }
+}
 window.addEventListener("hashchange", () => void route());
 route();

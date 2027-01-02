@@ -138,7 +138,7 @@ def inventory(root):
     SPX and Path(SPX).is_absolute() and TMPDIR and Path(TMPDIR).is_absolute(),
     "absolute SPX and TMPDIR required",
 )
-class PackagePublicationChecks(unittest.TestCase):
+class PublicationFixture(unittest.TestCase):
     def setUp(self):
         work = tempfile.TemporaryDirectory(prefix="package-checks-", dir=TMPDIR)
         self.addCleanup(work.cleanup)
@@ -216,6 +216,8 @@ class PackagePublicationChecks(unittest.TestCase):
         self.assertNotEqual(checks["test_report"], checks["property_report"])
         return checks
 
+
+class PackagePublicationChecks(PublicationFixture):
     def test_passing_package_publishes_and_retries_with_the_same_receipt(self):
         good = self.source("good.spx", PASSING)
         first = self.publish(good)
@@ -267,7 +269,7 @@ class PackagePublicationChecks(unittest.TestCase):
         args = SimpleNamespace(
             command="publish", source=good, token_file=self.token, compiler=Path(SPX),
             package="vendor.math", version="1.0.0", store=self.store,
-            quality_target=None, require_properties=True,
+            quality_target=None, require_properties=True, require_proof=None,
         )
         checked_subject = publisher.checked_subject
         for change in ("source", "compiler"):

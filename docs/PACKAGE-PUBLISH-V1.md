@@ -236,8 +236,153 @@ source and revoked versions are refused with or without the option.
 - `checks` is an unsigned statement in the local store. Anyone who can write
   the store can forge it. The catalog does not carry it, so a consumer who
   installs from a catalog does not see which policy was used.
-- Locked multi-package inputs, required proofs and hosted signing remain open
-  in [#3825](https://github.com/wavect/semaprax/issues/3825).
+- Locked multi-package inputs and hosted signing remain open in
+  [#3825](https://github.com/wavect/semaprax/issues/3825).
+
+### Require contract proofs
+
+Sampling can miss the one input that breaks a postcondition. Add
+`--require-proof` with the absolute path of a trusted Python that has
+`z3-solver==5.5.0.0` to also require a
+[whole-module proof](../scripts/graph_review/VERIFY-CONTRACTS.md#use-the-compiler-command).
+The option applies to `publish` only and implies `--require-properties`.
+[Set up the solver](SOLVER-SETUP.md) first, then save this module as
+`packed.spx`.
+
+```semaprax
+module acme.packed;
+
+@id("acme.packed.pack")
+fn pack(high: i64, low: i64) -> i64
+    requires 0 <= high && high <= 255
+    requires 0 <= low && low <= 255
+    ensures result == high * 256 + low
+{
+    i64_bit_or(i64_shl(high, 8), low)
+}
+
+@id("acme.packed.test_pack")
+fn test_pack() -> i64
+    ensures result == 0
+{
+    if pack(18, 52) == 4660 { 0 } else { 1 }
+}
+
+@id("acme.packed.main")
+fn main() -> i64
+    ensures result == 0
+{
+    0
+}
+```
+
+```sh
+"$SPX" fmt packed.spx
+python3 -IB scripts/package-publish.py publish --store store \
+  --compiler "$SPX" --token-file acme.token \
+  --package acme.packed --version 1.0.0 --source packed.spx \
+  --require-proof /absolute/path/to/python
+```
+
+Suppose the body returned a wrong value only for `pack(173, 94)`. The named
+test would pass and 64 samples could miss that pair. The proof considers all
+65,536 admitted pairs, so it cannot succeed for that body.
+
+After the property checks, the publisher runs this command on the same
+private copy, with its own private directory as `WORK`.
+
+```sh
+semaprax verify --contracts package.spx --solver /absolute/path/to/python --scratch WORK --full
+```
+
+#### What the proof admits
+
+The held file must match the canonical text shipped in the package byte for byte.
+The verifier and subject must also agree on the graph revision.
+
+Every function must have an explicit `@id` and at least one `ensures` clause,
+including `main` and each named test. The report must use the `calls` engine,
+mark every function `proved` and list exactly the stable IDs in the property
+report. That engine handles pure scalar functions whose calls form no cycle.
+Its [size and solver limits](../scripts/graph_review/CALL_PROOF.md#limits)
+also apply.
+
+| Input or result | Outcome |
+| --- | --- |
+| A function has no `ensures` clause or no explicit `@id` | Refused |
+| A postcondition is false for an admitted input | Refused |
+| The solver times out or cannot decide | Refused |
+| The module has a generic template, a variant, recursion or a countdown proved by the loop engine | Refused |
+| The source, compiler or solver changes during the run | Refused |
+
+There is no partial scope and no option that accepts a saved report. A
+refusal creates no release record and prints no receipt.
+
+#### Read the proof record
+
+The release record and the receipt gain a `proof` member beside `checks`. A
+release never has `proof` without `checks`. The digests below are elided.
+
+```json
+{
+  "schema": "semaprax.publish-proof.v1",
+  "functions": 3,
+  "report": "sha256:…",
+  "graph": "sha256:…",
+  "python": "sha256:…",
+  "solver": "sha256:…"
+}
+```
+
+| Field | Value |
+| --- | --- |
+| `functions` | Number of proved functions, including `main` and tests |
+| `report` | Digest of the full report bytes, including the final newline |
+| `graph` | Digest of the semantic graph that was checked |
+| `python` | Digest of the Python executable |
+| `solver` | Digest of the report's `tools.solver` object as compact JSON with sorted keys and a final newline |
+
+The source and compiler digests are in the same release record. To reproduce
+the evidence, save the released source as `package.spx`. Use the recorded
+compiler with the same Python and solver files, then compare these digests
+with `report` and `solver`.
+
+```sh
+"$SPX" verify --contracts package.spx --solver "$PYTHON" --scratch "$TMPDIR" --full > report.json
+shasum -a 256 report.json
+jq -cS .tools.solver report.json | shasum -a 256
+```
+
+#### Retry a proved release
+
+These rows cover an existing release with the same source.
+
+| Existing release | Request | Result |
+| --- | --- | --- |
+| Has `proof` | With `--require-proof` | The tests, samples and proof run again. The original record returns only if the compiler, `checks` and `proof` are all identical. |
+| Has only `checks`, or neither | With `--require-proof` | Refused with an error containing `without required proof`. Publish a new version. |
+| Has `proof` | With `--require-properties` only | The same compiler returns the original record, including `proof`. A different compiler is refused. |
+| Has `proof` | With neither option | The original record returns, including `proof`, whichever compiler is used. |
+
+Keep the compiler, Python and solver installation for as long as you may need
+a proof retry. Replacing any of them changes a recorded digest, so the retry
+is refused. A slower or busier machine can also exhaust a solver time limit.
+A refused retry leaves the existing release unchanged.
+
+#### What the proof relies on
+
+- The selected Python and its native solver library run with your operating
+  system privileges. They can read the credential file and write the store.
+  Choose them as carefully as the compiler. Recorded digests identify these
+  files but do not make them safe.
+- The result trusts the compiler's graph, the checker's translation to solver
+  terms and Z3. It does not cover native or Wasm output, or limits on time,
+  stack and memory.
+- A proof covers the clauses as written. A weak postcondition can be proved
+  while the code is wrong, and a narrow `requires` leaves other inputs
+  unchecked.
+- `proof` is unsigned and absent from the catalog, like `checks`. Multi-package
+  proofs and hosted signing are separate work.
 
 ## Publish a locked library
 
@@ -530,9 +675,10 @@ Existing installations keep working and receive no notice.
 - Records are unsigned. The pin authenticates a catalog's bytes. It does not
   prove who published them. [Registry v3](PACKAGE-REGISTRY-HOST-V2.md) is a
   separate signed route that this script does not use.
-- Tests show only the cases they run. Publication does not prove contracts or
-  measure coverage. [Required property checks](#require-generated-property-checks)
-  add a fixed set of samples.
+- Tests show only the cases they run. Publication does not measure coverage.
+  [Required property checks](#require-generated-property-checks) add a fixed
+  set of samples. Contracts are proved only with
+  [`--require-proof`](#require-contract-proofs).
 - Single-file `publish` includes the source tests and has no dependencies.
   For `publish-project`, the combined sources and input objects and the final
   encoded subject must each fit 4 MiB. Replay limits may reduce this further.

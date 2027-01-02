@@ -125,10 +125,11 @@ def run_checks(compiler, work, run_compiler, refused, source):
         "properties", "package.spx", "--strict", "--brief",
         "--seed", str(SEED), "--max-cases", str(MAX_CASES),
     )
+    report = json.loads(properties)
     checks = {
         "schema": SCHEMA, "seed": SEED, "max_cases": MAX_CASES,
-        "tests": named, "properties": _properties(json.loads(properties), source, refused),
+        "tests": named, "properties": _properties(report, source, refused),
         "test_report": _digest(tests), "property_report": _digest(properties),
     }
     validate_checks(checks, refused)
-    return checks
+    return checks, {row["stable_id"]: row["ensures"] for row in report["functions"]}

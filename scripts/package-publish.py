@@ -25,6 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "package_proposals"))
 from asset_source import render_assets  # noqa: E402
 from assets import read_assets  # noqa: E402
 from publication_checks import run_checks, validate_checks  # noqa: E402
+from publication_proof import proof_receipt, validate_proof  # noqa: E402
 from snapshot import snapshot as snapshot_tree  # noqa: E402
 
 AUTHORITY = "semaprax.package-authority.v1"
@@ -212,11 +213,15 @@ class Store:
         if not os.path.lexists(path):
             return None
         value = self.record(path, RELEASE)
-        # Only a release published under --require-properties has `checks`.
-        if set(value) - {"checks"} != {"schema", "package", "version", "namespace", "source", "subject", "compiler"}:
+        # A proof supplements the generated checks in the same record.
+        if set(value) - {"checks", "proof"} != {"schema", "package", "version", "namespace", "source", "subject", "compiler"}:
             raise Refused("invalid release record")
         if "checks" in value:
             validate_checks(value["checks"], Refused)
+        if "proof" in value:
+            if "checks" not in value:
+                raise Refused("proof without required publication checks")
+            validate_proof(value["proof"], Refused)
         package = check_name(value["package"])
         version = check_version(value["version"])
         if f"{package}@{version}.json" != name or value["namespace"] not in self.authority["namespaces"] or not within(package, value["namespace"]):
@@ -331,19 +336,16 @@ def initialize(args):
     return {"schema": AUTHORITY, "namespaces": sorted(namespaces)}
 
 
-def checked_subject(compiler, source, package, version, require_properties=False):
-    """Run the package's checks, then build a subject from the same held bytes.
-
-    Returns the subject and, if properties are required, the `checks` record.
-    """
-    checks = None
+def checked_subject(compiler, source, package, version, require_properties, solver, compiler_digest):
+    """Use one held source for tests, optional proof and the installable subject."""
+    checks = proof = None
     with tempfile.TemporaryDirectory(prefix="semaprax-publish-") as temporary:
         work = Path(temporary).resolve(strict=True)
         # A fixed relative name keeps the subject independent of author paths.
         (work / "package.spx").write_bytes(source)
         if require_properties:
             # This runs the named tests and the generated postcondition checks.
-            checks = run_checks(compiler, work, run_compiler, Refused, source)
+            checks, postconditions = run_checks(compiler, work, run_compiler, Refused, source)
         else:
             # A file without a test or law fails here too.
             run_compiler(compiler, work, "test", "package.spx")
@@ -354,6 +356,26 @@ def checked_subject(compiler, source, package, version, require_properties=False
             raise Refused("package subject is too large")
         if (work / "package.spx").read_bytes() != source:
             raise Refused("checked source changed")
+        if solver:
+            # Package subjects ship canonical text. Do not prove another spelling
+            # and assume it is equivalent to the bytes an installer receives.
+            shipped = json.loads(subject)["payload"]["report"]["payload"]["source"]
+            if shipped["text"].encode() != source:
+                raise Refused("proof requires canonical package source. Run semaprax fmt first")
+            if not postconditions or not all(postconditions.values()):
+                raise Refused("proof requires an ensures clause on every function")
+            python_digest = compiler_hash(solver)
+            raw = run_compiler(
+                compiler, work, "verify", "--contracts", "package.spx",
+                "--solver", solver, "--scratch", work, "--full",
+            )
+            proof = proof_receipt(
+                raw, digest(source), compiler_digest, python_digest, postconditions, Refused
+            )
+            if json.loads(raw)["analysis"]["input"]["revision"] != shipped["revision"]:
+                raise Refused("proved revision differs from package subject")
+            if read_regular(work / "package.spx", MAX_SOURCE) != source:
+                raise Refused("checked source changed")
         (work / "subject.json").write_bytes(subject)
         # A one-entry catalog replays the subject and states its coordinate.
         run_compiler(
@@ -367,7 +389,7 @@ def checked_subject(compiler, source, package, version, require_properties=False
         )
     if entry["digest"] != digest(subject):
         raise Refused("compiler catalog holds different package bytes")
-    return subject, checks
+    return subject, checks, proof
 
 
 def settled_checks(existing, compiler_digest):
@@ -487,15 +509,20 @@ def publish(args):
 
     with store.locked():
         existing = store.settled(name, digest(source))
+    solver = args.require_proof
+    required = args.require_properties or solver is not None
     if existing:
-        if args.require_properties:
-            settled_checks(existing, compiler_hash(args.compiler))
-        return {**existing, "status": "already-published"}
+        if solver and "proof" not in existing:
+            raise Refused("published without required proof. Publish a new version")
+        if not solver:
+            if required:
+                settled_checks(existing, compiler_hash(args.compiler))
+            return {**existing, "status": "already-published"}
     compiler_digest = compiler_hash(args.compiler)
     if inspected_by is not None and compiler_digest != inspected_by:
         raise Refused("compiler changed after package quality inspection")
-    subject, checks = checked_subject(
-        args.compiler, source, package, version, args.require_properties
+    subject, checks, proof = checked_subject(
+        args.compiler, source, package, version, required, solver, compiler_digest
     )
     if assets is not None:
         report = json.loads(subject)["payload"]["report"]["payload"]
@@ -509,7 +536,7 @@ def publish(args):
                 raise Refused("compiler did not retain the asset inventory")
         if read_assets(Path(args.project)) != assets:
             raise Refused("asset inputs changed during verification")
-    if not args.require_properties and compiler_hash(args.compiler) != compiler_digest:
+    if not required and compiler_hash(args.compiler) != compiler_digest:
         raise Refused("compiler changed during verification")
     release = {
         "schema": RELEASE,
@@ -522,17 +549,23 @@ def publish(args):
     }
     if checks is not None:
         release["checks"] = checks
+    if proof is not None:
+        release["proof"] = proof
     with store.locked():
         # Another publisher can have finished while the compiler ran.
         existing = store.settled(name, digest(source))
-        if args.require_properties:
+        if required:
             # Waiting for the lock can take long, so look at both inputs again.
             if read_regular(args.source, MAX_SOURCE) != source:
                 raise Refused("source changed during verification")
             if compiler_hash(args.compiler) != compiler_digest:
                 raise Refused("compiler changed during verification")
+            if solver and compiler_hash(solver) != proof["python"]:
+                raise Refused("proof interpreter changed during verification")
             if existing:
                 settled_checks(existing, compiler_digest)
+                if solver and existing != release:
+                    raise Refused("existing release differs from fresh proof or required checks")
         if existing:
             return {**existing, "status": "already-published"}
         write_once(store.objects / (digest(subject)[7:] + ".json"), subject)
@@ -752,9 +785,13 @@ def main():
         action="store_true",
         help="refuse unless named tests and sampled postconditions pass",
     )
+    publication.add_argument(
+        "--require-proof", type=compiler_path, metavar="PYTHON",
+        help="require generated checks and prove every scalar function with a trusted solver Python",
+    )
     command(
         "publish-assets", publish, "compiler", "token-file", "package", "version", "project"
-    ).set_defaults(quality_target=None, require_properties=False)
+    ).set_defaults(quality_target=None, require_properties=False, require_proof=None)
     command(
         "publish-project", publish_project,
         "compiler", "token-file", "package", "version", "project",

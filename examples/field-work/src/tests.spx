@@ -14,6 +14,8 @@ use function @id("fieldwork.entry.matches") from fieldwork.domain as entry_match
 use function @id("fieldwork.seal.step") from fieldwork.domain as seal_step;
 use function @id("fieldwork.sync.reply") from fieldwork.domain as sync_reply;
 use function @id("fieldwork.sync.lookup") from fieldwork.domain as sync_lookup;
+use function @id("fieldwork.sync.reconcile") from fieldwork.domain as sync_reconcile;
+use function @id("fieldwork.sync.preflight") from fieldwork.domain as sync_preflight;
 use function @id("fieldwork.snapshot.valid") from fieldwork.domain as snapshot_valid;
 use function @id("fieldwork.snapshot.refresh") from fieldwork.domain as snapshot_refresh;
 use function @id("fieldwork.snapshot.identity") from fieldwork.domain as snapshot_identity;
@@ -72,6 +74,80 @@ fn test_sync() -> i64
     let replies = sync_reply(201) == 0 && sync_reply(400) == 1 && sync_reply(401) == 2 && sync_reply(403) == 3 && sync_reply(0) == 4 && sync_reply(503) == 4;
     let lookups = sync_lookup(true, true) == 0 && sync_lookup(true, false) == 5 && sync_lookup(false, false) == 3;
     if replies && lookups && seal_step(1, 5) != seal_step(1, 6) { 0 } else { 1 }
+}
+
+@id("fieldwork.tests.sync_submission")
+fn test_sync_submission() -> i64
+{
+    let success = sync_reply(201) == 0 && sync_reply(200) == 3 && sync_reply(202) == 3 && sync_reply(204) == 3;
+    let retries = sync_reply(0) == 4 && sync_reply(409) == 4 && sync_reply(429) == 4 && sync_reply(500) == 4 && sync_reply(599) == 4;
+    let others = sync_reply(400) == 1 && sync_reply(401) == 2 && sync_reply(404) == 3 && sync_reply(499) == 3;
+    if success && retries && others { 0 } else { 1 }
+}
+
+@id("fieldwork.tests.sync_reconcile")
+fn test_sync_reconcile() -> i64
+{
+    let rows = sync_reconcile(200, true, true) == 0 && sync_reconcile(200, true, false) == 5 && sync_reconcile(200, false, false) == 3;
+    let wrong = sync_reconcile(201, true, true) == 3 && sync_reconcile(201, true, false) == 3 && sync_reconcile(201, false, false) == 3 && sync_reconcile(204, true, true) == 3;
+    let refused = sync_reconcile(400, true, true) == 3 && sync_reconcile(401, true, true) == 2 && sync_reconcile(403, true, true) == 3 && sync_reconcile(499, true, true) == 3;
+    let retries = sync_reconcile(0, true, true) == 4 && sync_reconcile(409, true, true) == 4 && sync_reconcile(429, true, true) == 4 && sync_reconcile(500, true, true) == 4 && sync_reconcile(599, true, true) == 4;
+    if rows && wrong && refused && retries && sync_reconcile(0, false, false) == 4 { 0 } else { 1 }
+}
+
+@id("fieldwork.tests.sync_reconcile_range")
+fn test_sync_reconcile_range() -> i64
+{
+    let mut status = 0;
+    let mut acknowledged = 0;
+    let mut sign_in = 0;
+    let mut review = 0;
+    let mut retry = 0;
+    let mut row_dependent = 0;
+    while status <= 599 {
+        let matching = sync_reconcile(status, true, true);
+        let different = sync_reconcile(status, true, false);
+        let missing = sync_reconcile(status, false, false);
+        if matching == 0 { acknowledged = acknowledged + 1; }
+        if matching == 2 { sign_in = sign_in + 1; }
+        if matching == 3 { review = review + 1; }
+        if matching == 4 { retry = retry + 1; }
+        if matching != different || matching != missing { row_dependent = row_dependent + 1; }
+        status = status + 1;
+        0
+    }
+    if acknowledged == 1 && sign_in == 1 && review == 495 && retry == 103 && row_dependent == 1 { 0 } else { 1 }
+}
+
+@id("fieldwork.tests.sync_preflight")
+fn test_sync_preflight() -> i64
+{
+    let decisions = sync_preflight(200) == 200 && sync_preflight(401) == 401;
+    let retries = sync_preflight(0) == 0 && sync_preflight(409) == 409 && sync_preflight(429) == 429 && sync_preflight(500) == 500 && sync_preflight(503) == 503 && sync_preflight(599) == 599;
+    let refused = sync_preflight(201) == 422 && sync_preflight(204) == 422 && sync_preflight(302) == 422 && sync_preflight(400) == 422 && sync_preflight(403) == 422 && sync_preflight(499) == 422;
+    let actions = sync_reply(sync_preflight(201)) == 3 && sync_reply(sync_preflight(400)) == 3 && sync_reply(sync_preflight(401)) == 2 && sync_reply(sync_preflight(0)) == 4 && sync_reply(sync_preflight(503)) == 4;
+    if decisions && retries && refused && actions { 0 } else { 1 }
+}
+
+@id("fieldwork.tests.sync_preflight_range")
+fn test_sync_preflight_range() -> i64
+{
+    let mut status = 0;
+    let mut proceed = 0;
+    let mut review = 0;
+    let mut retry = 0;
+    let mut acknowledged = 0;
+    while status <= 599 {
+        let decision = sync_preflight(status);
+        let action = sync_reply(decision);
+        if decision == 200 { proceed = proceed + 1; }
+        if decision == 422 { review = review + 1; }
+        if decision == status && action == 4 { retry = retry + 1; }
+        if action == 0 { acknowledged = acknowledged + 1; }
+        status = status + 1;
+        0
+    }
+    if proceed == 1 && review == 495 && retry == 103 && acknowledged == 0 { 0 } else { 1 }
 }
 
 @id("fieldwork.tests.authorization")
@@ -133,5 +209,5 @@ fn test_outbox_revision() -> i64
 @id("fieldwork.tests.main")
 fn main() -> i64
 {
-    test_queue() + test_conflict() + test_entries() + test_sync() + test_authorization() + test_snapshot_state() + test_snapshot_admission() + test_outbox_owner() + test_outbox_legacy() + test_outbox_revision()
+    test_queue() + test_conflict() + test_entries() + test_sync() + test_sync_submission() + test_sync_reconcile() + test_sync_reconcile_range() + test_sync_preflight() + test_sync_preflight_range() + test_authorization() + test_snapshot_state() + test_snapshot_admission() + test_outbox_owner() + test_outbox_legacy() + test_outbox_revision()
 }

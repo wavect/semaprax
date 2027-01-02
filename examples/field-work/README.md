@@ -270,11 +270,17 @@ its separate simulator and emulator evidence.
 - **Ownership and revision.** `fieldwork.outbox.admit` checks the record
   against the current identity. `fieldwork.outbox.advance` increments the
   revision once per commit. Revisions run from 1 to 2147483647 without wrapping.
-- **Replay.** The server keeps one row per device and sequence number. After
-  a refusal the device reads that row back. Matching content counts as
-  acknowledged. Different content is a conflict (`fieldwork.sync.lookup`
-  returns 5, previously 3) and stays queued. A missing row stays queued for
-  review.
+- **Submission.** Only a 201 from the observation write acknowledges a
+  submission. `fieldwork.sync.preflight` allows that write only after a
+  200 from the CSRF request. An unexpected 201 stops before the write.
+- **Replay.** The server keeps one row per device and sequence number.
+  After a 400 from the write the device reads the row back.
+  `fieldwork.sync.reconcile` requires a 200 response and a matching
+  assignment, reading and condition to acknowledge the entry. A different
+  row signals conflict. A missing row or an unexpected 201 leaves the
+  reading queued for review, including during **Keep both**.
+  The Web build keeps the lower-level `sync.lookup` comparison and
+  `may_submit` internal. The mobile bindings still expose both.
 - **Keep both.** `fieldwork.outbox.requeue` moves the oldest entry to a new
   sequence number behind the others, even when the queue is full. It accepts
   only a conflict on the oldest entry, and an outdated local choice changes

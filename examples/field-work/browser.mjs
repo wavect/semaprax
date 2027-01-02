@@ -374,12 +374,55 @@ async function dashboard(browser) {
     await signIn("ana", context);
     await reload();
     assert.equal(await record(), kept);
+    await wrongSuccess({ page, call, record, stored, kept, prior });
     assert.equal(await call("sync"), "synced");
     assert.deepEqual(await call("waiting"), []);
     assert.deepEqual((await stored()).map(row => row.reading), [...prior.map(row => row.reading), 94]);
   } finally {
     await desk?.stop();
     rmSync(root, { recursive: true, force: true });
+  }
+}
+
+// A 201 is a success only as the reply to the write itself. `page` is the open
+// live queue holding one unsent reading, `kept` is its stored record and
+// `prior` the server rows. The reading is still queued on return, and the
+// server holds it once, so the caller's ordinary retry acknowledges it.
+async function wrongSuccess({ page, call, record, stored, kept, prior }) {
+  const path = name => url => url.pathname === name;
+  const csrf = path("/api/session/csrf"), once = path("/api/observation/once"), list = path("/api/observation");
+  const writes = [], note = request => { if (new URL(request.url()).pathname === "/api/observation/once") writes.push(request.method()); };
+  const readings = async () => (await stored()).map(row => row.reading);
+  page.on("request", note);
+  try {
+    // On the preflight: no write is sent and nothing leaves the queue.
+    await page.route(csrf, route => route.fulfill({ status: 201, contentType: "application/json",
+      headers: { "x-semaprax-create-ticket": "unissued" }, body: '{"token":"unissued"}' }));
+    assert.equal(await call("sync"), "review");
+    await page.unroute(csrf);
+    assert.deepEqual(writes, []);
+    assert.equal(await record(), kept);
+    assert.deepEqual(await stored(), prior);
+
+    // The server commits the write and its reply is lost.
+    await page.route(once, async route => { await route.fetch(); return route.abort(); }, { times: 1 });
+    assert.equal(await call("sync"), "retry");
+    assert.equal(await record(), kept);
+    const committed = [...prior.map(row => row.reading), 94];
+    assert.deepEqual(await readings(), committed);
+
+    // On the lookup: the retry and keep-both both leave the reading queued.
+    const [[sequence]] = await call("waiting");
+    await page.route(list, route => route.fulfill({ status: 201, contentType: "application/json", body: "[]" }));
+    assert.equal(await call("sync"), "review");
+    assert.equal(await call("keepBoth", sequence), "review");
+    await page.unroute(list);
+    assert.equal(await record(), kept);
+    assert.deepEqual(await call("waiting"), [[sequence, 94]]);
+    assert.deepEqual(await readings(), committed);
+  } finally {
+    page.off("request", note);
+    for (const route of [csrf, once, list]) await page.unroute(route);
   }
 }
 
@@ -458,7 +501,11 @@ async function openQueue(options) {
       const headers = await pinned();
       if (!headers) return 401;
       const csrf = await request("/api/session/csrf", { headers: { ...headers, "x-semaprax-create-for": "observation" } });
-      if (csrf.status !== 200) return csrf.status;
+      // The checked preflight rule decides. Only its 200 reaches the write, and
+      // a refused or missing rule is reported as a reply that needs review.
+      const gate = functions["fieldwork.sync.preflight"]?.(BigInt(csrf.status));
+      const proceed = gate?.ok ? Number(gate.value) : 422;
+      if (proceed !== 200) return proceed;
       headers["x-csrf-token"] = (await csrf.json()).token;
       headers["x-semaprax-create-ticket"] = csrf.headers.get("x-semaprax-create-ticket");
       headers["content-type"] = "application/json";

@@ -172,6 +172,7 @@ fn seal_step(seal: i64, word: i64) -> i64
 fn sync_reply(status: i64) -> i64
     requires status >= 0 && status <= 599
     ensures result >= 0 && result <= 4
+    ensures result == 0 == (status == 201)
 {
     match status { 201 => 0, 400 => 1, 401 => 2, 0 | 409 | 429 => 4, n if n >= 500 => 4, _ => 3, }
 }
@@ -183,6 +184,29 @@ fn sync_lookup(found: bool, same: bool) -> i64
     ensures result != 5 || found && !same
 {
     if found { if same { 0 } else { 5 } } else { 3 }
+}
+
+// Only the submission may use 201 as an acknowledgement. The credential
+// preflight can permit a write, request a retry or stop, never confirm one.
+@id("fieldwork.sync.preflight")
+fn sync_preflight(status: i64) -> i64
+    requires status >= 0 && status <= 599
+    ensures result >= 0 && result <= 599
+    ensures result == 200 == (status == 200)
+    ensures result != 201 && result != 400
+{
+    match status { 0 | 200 | 401 | 409 | 429 => status, n if n >= 500 => status, _ => 422, }
+}
+
+// A read can confirm an earlier submission only by comparing actual content.
+@id("fieldwork.sync.reconcile")
+fn sync_reconcile(status: i64, found: bool, same: bool) -> i64
+    requires status >= 0 && status <= 599
+    ensures result >= 0 && result <= 5 && result != 1
+    ensures result == 0 == (status == 200 && found && same)
+    ensures result == 5 == (status == 200 && found && !same)
+{
+    if status == 200 { sync_lookup(found, same) } else { sync_reply(sync_preflight(status)) }
 }
 
 @id("fieldwork.snapshot.access")

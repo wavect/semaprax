@@ -362,6 +362,37 @@ try {
   assert.equal(await concurrent.sync(disconnected), "retry");
   assert.equal(await concurrent.keepBoth(0n, disconnected), "retry");
   assert.equal(memory.text, saved);
+
+  // Only a 200 lookup with a matching row acknowledges. Any other status,
+  // including another success code, leaves the queue and its bytes alone.
+  for (const recover of ["sync", "keepBoth"]) {
+    const store = memoryStorage(), device = open(ana, spare, store);
+    assert.equal(device.capture(note(meter, 94n)), "stored");
+    const kept = store.text, queue = device.pending();
+    const match = { assignment: BigInt(meter), reading: 94n, condition: 1n };
+    // A 400 submission means the sequence may be taken, so sync looks it up.
+    const answering = (status, row) => ({ submit: async () => 400, lookup: async () => ({ status, row }) });
+    const unchanged = async (expected, link, label) => {
+      for (const operation of ["sync", "keepBoth"]) {
+        const result = operation === "sync" ? await device.sync(link) : await device.keepBoth(0n, link);
+        assert.equal(result, expected, operation + " " + label);
+        assert.equal(store.text, kept, operation + " " + label);
+        assert.deepEqual(device.pending(), queue, operation + " " + label);
+      }
+    };
+    for (const [status, expected] of [[201, "review"], [202, "review"], [204, "review"], [400, "review"], [403, "review"],
+      [401, "sign-in"], [0, "retry"], [409, "retry"], [429, "retry"], [503, "retry"]]) {
+      for (const row of [match, { ...match, reading: 95n }, null]) await unchanged(expected, answering(status, row), "lookup " + status);
+    }
+    await unchanged("review", answering(200, null), "missing row");
+    await unchanged("retry", { submit: async () => 400, lookup: async () => { throw new Error("interrupted"); } }, "interrupted lookup");
+    // The same entry is acknowledged once a completed lookup finds its row.
+    const found = answering(200, match);
+    if (recover === "sync") assert.equal(await device.sync(found), "synced");
+    else assert.equal(await device.keepBoth(0n, found), "acknowledged");
+    assert.deepEqual(open(ana, spare, store).pending(), []);
+  }
+
   let release;
   const delayed = { lookup: () => new Promise(resolve => { release = resolve; }) };
   const choice = concurrent.keepBoth(0n, delayed);
@@ -474,6 +505,19 @@ try {
     [1n, 0n, true], [2n, 1n, true], [2147483647n, 2147483646n, true],
     [-1n, 2147483647n, true], [-1n, 1n, false], [-1n, -1n, true],
   ]) assert.equal(functions["fieldwork.outbox.advance"](...args).value, expected, "advance " + args.join(", "));
+  // Each operation has its own status table. 201 is a success only for a submission.
+  for (const [status, reply, reconcile, preflight] of [
+    [0n, 4n, 4n, 0n], [200n, 3n, 0n, 200n], [201n, 0n, 3n, 422n], [204n, 3n, 3n, 422n], [302n, 3n, 3n, 422n],
+    [400n, 1n, 3n, 422n], [401n, 2n, 2n, 401n], [403n, 3n, 3n, 422n], [409n, 4n, 4n, 409n], [422n, 3n, 3n, 422n],
+    [429n, 4n, 4n, 429n], [499n, 3n, 3n, 422n], [500n, 4n, 4n, 500n], [599n, 4n, 4n, 599n],
+  ]) {
+    assert.equal(functions["fieldwork.sync.reply"](status).value, reply, "reply " + status);
+    assert.equal(functions["fieldwork.sync.preflight"](status).value, preflight, "preflight " + status);
+    for (const [found, same, expected] of [[true, true, reconcile], [true, false, status === 200n ? 5n : reconcile],
+      [false, false, status === 200n ? 3n : reconcile]]) {
+      assert.equal(functions["fieldwork.sync.reconcile"](status, found, same).value, expected, "reconcile " + [status, found, same].join(", "));
+    }
+  }
 
   refused("fieldwork.outbox.requeue", 1n << 31n, 0n, 3n);
   refused("fieldwork.outbox.capture", 8n << 31n);

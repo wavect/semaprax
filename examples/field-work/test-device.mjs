@@ -118,11 +118,11 @@ export function openDevice(functions, storage, identity, legacyOwner = null) {
   // Returns the domain's reply code for the server row under this sequence.
   async function lookup(item, transport) {
     let reply;
-    try { reply = await transport.lookup(item.sequence); } catch { return 4n; }
+    try { reply = await transport.lookup(item.sequence); } catch { reply = { status: 0 }; }
     const { status, row } = reply;
-    if (status !== 200) return call("sync.reply", BigInt(status));
-    const same = row !== null && call("entry.matches", item.word, row.assignment, row.reading, row.condition);
-    return call("sync.lookup", row !== null, same);
+    const found = status === 200 && row != null;
+    const same = found && call("entry.matches", item.word, row.assignment, row.reading, row.condition);
+    return call("sync.reconcile", BigInt(status), found, same);
   }
 
   return {
@@ -140,7 +140,7 @@ export function openDevice(functions, storage, identity, legacyOwner = null) {
       // A concurrent sync may have acknowledged the item during the lookup.
       if (!pendingSequences(state).includes(sequence) || sequence !== call("outbox.acknowledged", state)) return "stale";
       if (action === "acknowledged") { acknowledge(sequence); return action; }
-      if (action !== "conflict") return action === "lookup" ? "review" : action;
+      if (action !== "conflict") return action;
       const target = call("outbox.next", state);
       if (target >= 1073741824n) return "exhausted";
       const next = call("outbox.requeue", state, sequence, code);
@@ -172,7 +172,7 @@ export function openDevice(functions, storage, identity, legacyOwner = null) {
         let action = ACTIONS[Number(call("sync.reply", BigInt(status)))];
         if (action === "lookup") action = ACTIONS[Number(await lookup(item, transport))];
         // A refused lookup stays queued. It never counts as an acknowledgement.
-        if (action !== "acknowledged") return action === "lookup" ? "review" : action;
+        if (action !== "acknowledged") return action;
         acknowledge(item.sequence);
       }
       return "synced";

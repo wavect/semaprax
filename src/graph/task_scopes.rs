@@ -74,11 +74,15 @@ pub(super) fn append(
                         // An outer input with an i64 result is a capture. Stages
                         // of the owned chain keep their `transfer` fact: the
                         // first two return Bytes, the last reads a sibling.
-                        // A projected capture is an owned leaf reached
-                        // through record fields only; a view is never
-                        // projected.
+                        // The task validator has checked the complete owner
+                        // type. Both buffers and record subtrees carry paths.
+                        let owner = argument.ownership == hir::OwnershipMode::Own
+                            && matches!(
+                                argument.ty,
+                                hir::ResolvedType::Bytes | hir::ResolvedType::Nominal { .. }
+                            );
                         let admitted = place.projections.is_empty()
-                            || (argument.ty == hir::ResolvedType::Bytes
+                            || (owner
                                 && place
                                     .projections
                                     .iter()
@@ -86,12 +90,7 @@ pub(super) fn append(
                         let outer = admitted
                             && value.ty == hir::ResolvedType::I64
                             && !earlier.contains(&place.root);
-                        if outer
-                            && matches!(
-                                argument.ty,
-                                hir::ResolvedType::Bytes | hir::ResolvedType::SliceU8
-                            )
-                        {
+                        if outer && (owner || argument.ty == hir::ResolvedType::SliceU8) {
                             append_capture(output, value, callee, argument, place);
                         } else if argument.ty == hir::ResolvedType::Bytes {
                             write!(output, ",\"transfer\":{{\"mode\":\"own\",\"source\":{},\"commit\":\"call\",\"span\":[{},{}]}}",
@@ -124,7 +123,7 @@ fn append_capture(
     argument: &ResolvedExpr,
     place: &hir::Place,
 ) {
-    let owned = argument.ty == hir::ResolvedType::Bytes;
+    let owned = argument.ownership == hir::OwnershipMode::Own;
     write!(
         output,
         ",\"capture\":{{\"mode\":{},\"source\":{}",
@@ -133,7 +132,7 @@ fn append_capture(
     )
     .unwrap();
     // Only a projected move carries the path: the stable field declaration
-    // IDs from `source` to the moved leaf, in order. A whole capture keeps
+    // IDs from `source` to the moved field, in order. A whole capture keeps
     // its earlier bytes.
     if !place.projections.is_empty() {
         output.write_str(",\"projections\":[").unwrap();

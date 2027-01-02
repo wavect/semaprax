@@ -306,15 +306,24 @@ fn settling(body: &str) -> String {
 
 /// The `capture` facts of the first two tasks in `settle`.
 fn projected_facts(source: &str, modes: [&str; 2]) -> [Value; 2] {
+    capture_facts(source, modes, "audit.consume")
+}
+
+fn capture_facts(source: &str, modes: [&str; 2], consuming: &str) -> [Value; 2] {
     let ast = parse(source, "projected.spx").unwrap();
     let document = graph::to_json(&ast).unwrap();
     let g: Value = serde_json::from_str(&document).unwrap();
     if modes.contains(&"borrow") {
-        assert_eq!(g["schema"], "semaprax.graph.v89");
+        let schema = if consuming == "audit.score" {
+            "semaprax.graph.v91"
+        } else {
+            "semaprax.graph.v89"
+        };
+        assert_eq!(g["schema"], schema);
         graph::verify_json(&ast, &document).unwrap();
         assert_eq!(graph::to_legacy_json(&ast).unwrap_err()[0].code, "SPX-G410");
-        assert!(graph::reject_evidence_schema("semaprax.graph.v89").is_err());
-        let forged = document.replacen("semaprax.graph.v89", "semaprax.graph.v27", 1);
+        assert!(graph::reject_evidence_schema(schema).is_err());
+        let forged = document.replacen(schema, "semaprax.graph.v27", 1);
         assert_eq!(
             graph::verify_json(&ast, &forged).unwrap_err()[0].code,
             "SPX-G411"
@@ -350,7 +359,7 @@ fn projected_facts(source: &str, modes: [&str; 2]) -> [Value; 2] {
         assert!(capture["source"].is_string());
         if modes[index] == "own" {
             assert_eq!(capture["commit"]["call"], tasks[index]["call"]);
-            assert_eq!(capture["cleanup_order"]["function"], "audit.consume");
+            assert_eq!(capture["cleanup_order"]["function"], consuming);
         } else {
             assert_eq!(capture["borrow_end"]["expression"], tasks[index]["call"]);
             assert_eq!(capture["borrow_end"]["phase"], "after");
@@ -614,4 +623,90 @@ fn mixed_fields_leave_only_the_untouched_owners_with_the_parent() {
         "{errors:?}"
     );
     assert!(errors.iter().all(|e| e.code != "SPX-T399"), "{errors:?}");
+}
+
+// The fixture includes a separate direct byte reader. Check the additive Graph v91
+// route when the consuming row takes a sibling subtree instead of a leaf.
+#[test]
+fn record_capture_paths_and_commits_survive_graph_and_context_replay() {
+    let source = projected(
+        "first: own Envelope, second: own Envelope) -> i64\n{\n    tasks { let a = discard(first); let b = discard(second); let c = combine(a, b); join c }",
+        "settle(make(), make())",
+    );
+    let [first, second] = capture_facts(&source, ["own"; 2], "audit.discard");
+    assert_ne!(first["source"], second["source"]);
+    for fact in [first, second] {
+        assert!(fact.get("projections").is_none());
+    }
+    for reader_first in [true, false] {
+        let mut source = mixed_fields(reader_first, true)
+            .replace("consume(packet.left.payload)", "score(packet.left)");
+        source
+            .push_str("\n@id(\"audit.score\") fn score(value: own Leaf) -> i64 { value.marker }\n");
+        let modes = if reader_first {
+            ["borrow", "own"]
+        } else {
+            ["own", "borrow"]
+        };
+        let facts = capture_facts(&source, modes, "audit.score");
+        let moved = &facts[usize::from(reader_first)];
+        assert_eq!(
+            moved["projections"],
+            serde_json::json!(["audit.envelope.left"])
+        );
+        let parsed = parse(&source, "projected.spx").unwrap();
+        let document = graph::to_json(&parsed).unwrap();
+        let actual = r#""projections":["audit.envelope.left"]"#;
+        let row = document.find("\"capture\":{\"mode\":\"own\"").unwrap();
+        let (before, after) = document.split_at(row);
+        let altered = after.replacen(actual, r#""projections":["audit.envelope.right"]"#, 1);
+        assert_ne!(after, altered);
+        assert!(graph::verify_json(&parsed, &format!("{before}{altered}")).is_err());
+    }
+}
+
+#[test]
+fn forged_subtree_capture_cannot_cover_a_reader_at_last_use() {
+    use hir::{ResolvedExprKind as E, ResolvedStatement as S};
+    let mut source =
+        mixed_fields(true, true).replace("consume(packet.left.payload)", "score(packet.left)");
+    source.push_str("\n@id(\"audit.score\") fn score(value: own Leaf) -> i64 { value.marker }\n");
+    let mut program = hir::resolve(&parse(&source, "subtree.spx").unwrap()).unwrap();
+    hir::validate(&program).unwrap();
+    let f = program
+        .functions
+        .iter_mut()
+        .find(|f| f.id.as_str() == "audit.settle")
+        .unwrap();
+    let E::Block { statements, tail } = &mut f.body.kind else {
+        panic!()
+    };
+    let E::BorrowPlace {
+        place: borrowed, ..
+    } = &statements[0].value().kind
+    else {
+        panic!()
+    };
+    let E::Block {
+        statements: rows, ..
+    } = &mut tail.kind
+    else {
+        panic!()
+    };
+    let S::Let { value, .. } = &mut rows[1] else {
+        panic!()
+    };
+    let E::Call { args, .. } = &mut value.kind else {
+        panic!()
+    };
+    let E::Place(moved) = &mut args[0].kind else {
+        panic!()
+    };
+    assert_eq!(borrowed.root, moved.root);
+    assert_eq!(moved.projections.len(), 1);
+    assert_eq!(borrowed.projections.len(), 2);
+    moved.projections[0] = borrowed.projections[0].clone();
+    let error = hir::validate(&program).unwrap_err();
+    assert_eq!(error.code, "SPX-H006");
+    assert_eq!(error.message, "invalid lexical task scope");
 }

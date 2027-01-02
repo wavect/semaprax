@@ -211,6 +211,23 @@ exercise the authored graph, graph replay, the lowered report and execution.
 A changed field path fails replay. Legacy and frozen evidence routes
 refuse this graph.
 
+### Graph v91 and task record transfers
+
+When a mixed scope in the direct-reader profile passes a whole byte
+record or a complete record subtree to a consuming task, it selects
+`semaprax.graph.v91`. The reader still needs the checked projected
+loan chain from v89 or the sibling chains from v90. Those profiles
+retain their existing limits on helper bodies and ranges. An ordinary
+record move alone does not select this composition.
+
+The [task facts](TASK-SCOPES-V1.md#moving-records-into-tasks) name the
+root and each field down to the record being transferred. The commit
+names the consuming call. The callee's plan determines how its live
+leaves are settled. The program must pass HIR and plan replay before
+projection. The [graph cases](../tests/language/printing_web/task_captures.rs)
+exercise both task orders, a redirected path, a forged overlap at last
+use, the bounded context and refusal by legacy evidence routes.
+
 ## Runtime lowering
 
 The reference interpreter, native C11 backend, and Core Wasm backend consume

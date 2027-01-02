@@ -13,8 +13,8 @@ pub(super) fn authenticate(
     check(validator, expression, statements, tail, Some(scope))
 }
 
-/// A generic body has no authenticated view origins, so it cannot mix borrowed
-/// views and moved owners. Every other rule is the same.
+/// A generic body lacks entry bindings to authenticate record transfers
+/// and the view origins needed to mix borrowing with moves.
 pub(super) fn authenticate_template(
     validator: &HirValidator<'_>,
     expression: &ResolvedExpr,
@@ -78,7 +78,7 @@ fn check(
     // A pure scope may both borrow byte views and move byte owners only when
     // their places are proven disjoint, which is checked after every row.
     let mut viewed = BTreeSet::new();
-    let mut moved = BTreeSet::new();
+    let mut moved = BTreeSet::<(&ValueId, &[PlaceProjection])>::new();
     for (index, statement) in statements.iter().enumerate() {
         let ResolvedExprKind::Call {
             callee,
@@ -108,23 +108,22 @@ fn check(
             }
             return Err(invalid());
         }
-        if let Some(mode) = captured(target) {
+        if let Some((mode, parameter)) = captured(validator, target) {
             let ([argument], ResolvedStatement::Let { binding, value, .. }) =
                 (args.as_slice(), statement)
             else {
                 return Err(invalid());
             };
-            let (ty, ownership) = mode.signature();
             let ResolvedExprKind::Place(place) = &argument.kind else {
                 return Err(invalid());
             };
-            // Only a move may name a leaf below its root, and only through
+            // Only a move may name a place below its root, and only through
             // record fields. The path grants nothing: ordinary place
-            // validation still derives the leaf type from the root binding
+            // validation still derives the place type from the root binding
             // and applies every move and loan rule to the exact path.
             let projected = match mode {
                 Capture::Shared => place.projections.is_empty(),
-                Capture::Moved => place
+                Capture::Moved | Capture::Record => place
                     .projections
                     .iter()
                     .all(|step| matches!(step, PlaceProjection::Field(_))),
@@ -135,18 +134,28 @@ fn check(
                 || value.ownership != OwnershipMode::Value
                 || binding.ty != ResolvedType::I64
                 || binding.ownership != OwnershipMode::Value
-                || argument.ty != ty
-                || argument.ownership != ownership
+                || argument.ty != parameter.ty
+                || argument.ownership != parameter.ownership
                 || !projected
                 || results.contains_key(&place.root)
-                || (mode == Capture::Moved
-                    && !moved.insert((&place.root, place.projections.as_slice())))
+                || (mode == Capture::Record && !owned_record(validator, scope, place, parameter))
             {
                 return Err(invalid());
             }
             if mode == Capture::Shared {
                 viewed.insert(&place.root);
+                continue;
             }
+            // A record move takes every leaf below its path, so a parent and
+            // its child conflict in either order, as do two equal paths.
+            let path = place.projections.as_slice();
+            if moved
+                .iter()
+                .any(|(root, other)| **root == place.root && overlaps(other, path))
+            {
+                return Err(invalid());
+            }
+            moved.insert((&place.root, path));
             continue;
         }
         if !type_arguments.is_empty()
@@ -228,13 +237,40 @@ fn separate_origin(
         && validator
             .validate_byte_view_place(crate::byte_ops::ByteOp::BytesAsSlice, origin, span, scope)
             .is_ok()
-        && moved.iter().all(|(root, path)| {
-            **root != origin.root
-                || (!origin.projections.starts_with(path) && !path.starts_with(&origin.projections))
-        })
+        && moved
+            .iter()
+            .all(|(root, path)| **root != origin.root || !overlaps(path, &origin.projections))
 }
 
-/// How a scalar-result task reads the one outer byte value it names.
+/// Whether two paths below one root share storage: they are equal or either
+/// is a prefix of the other.
+fn overlaps(left: &[PlaceProjection], right: &[PlaceProjection]) -> bool {
+    left.starts_with(right) || right.starts_with(left)
+}
+
+/// Rederive a moved record from the binding live at scope entry. The root must
+/// be a directly owned monomorphic byte record, and its declared fields must
+/// lead to exactly the record the callee takes, with every leaf still live.
+/// The types cached on the argument are not evidence. A generic body has no
+/// entry bindings here, so it cannot move a record into a task.
+fn owned_record(
+    validator: &HirValidator<'_>,
+    scope: Option<&dyn ScopeRead>,
+    place: &Place,
+    parameter: &ResolvedParam,
+) -> bool {
+    let Some(root) = scope.and_then(|scope| scope.get(&place.root)) else {
+        return false;
+    };
+    root.ownership == OwnershipMode::Own
+        && crate::hir::is_repairable_byte_record(&validator.program.declarations, &root.ty)
+        && HirValidator::place_availability(root, &place.projections) == Availability::Available
+        && validator
+            .resolve_place(place, root)
+            .is_ok_and(|(ty, ownership)| ty == parameter.ty && ownership == OwnershipMode::Own)
+}
+
+/// How a scalar-result task takes the one outer byte value it names.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Capture {
     /// `borrow Slice<u8>`: an immutable view. Tasks may repeat or overlap it.
@@ -243,32 +279,38 @@ enum Capture {
     /// The owner is a whole binding or one leaf under a record-field path,
     /// and a scope names each exact `(root, path)` at most once.
     Moved,
+    /// `own R` for a monomorphic owned byte record `R`: the ordinary call
+    /// takes a whole binding or one complete record subtree under a
+    /// record-field path. No other move in the scope may overlap that path.
+    Record,
 }
 
-impl Capture {
-    fn signature(self) -> (ResolvedType, OwnershipMode) {
-        match self {
-            Self::Shared => (ResolvedType::SliceU8, OwnershipMode::Borrow),
-            Self::Moved => (ResolvedType::Bytes, OwnershipMode::Own),
-        }
-    }
-}
-
-/// The capture mode of a pure target whose whole signature is one captured
-/// byte value returning `i64`. Any other target keeps the scalar rules. This
-/// admits a source-order call only: no backend may run it on a worker, and
-/// ordinary call validation still checks the owner and every loan.
-fn captured(target: &ResolvedFunction) -> Option<Capture> {
+/// The capture mode and parameter of a pure target whose whole signature is
+/// one captured byte value or byte record returning `i64`. Any other target
+/// keeps the scalar rules. This admits a source-order call only: it grants no
+/// worker dispatch, and ordinary call validation still checks the owner and
+/// every loan.
+fn captured<'a>(
+    validator: &HirValidator<'_>,
+    target: &'a ResolvedFunction,
+) -> Option<(Capture, &'a ResolvedParam)> {
     let [parameter] = target.params.as_slice() else {
         return None;
     };
     if !target.effects.is_empty() || target.return_type != ResolvedType::I64 {
         return None;
     }
-    [Capture::Shared, Capture::Moved].into_iter().find(|mode| {
-        let (ty, ownership) = mode.signature();
-        parameter.ty == ty && parameter.ownership == ownership
-    })
+    let mode = match (parameter.ownership, &parameter.ty) {
+        (OwnershipMode::Borrow, ResolvedType::SliceU8) => Capture::Shared,
+        (OwnershipMode::Own, ResolvedType::Bytes) => Capture::Moved,
+        (OwnershipMode::Own, ty)
+            if crate::hir::is_repairable_byte_record(&validator.program.declarations, ty) =>
+        {
+            Capture::Record
+        }
+        _ => return None,
+    };
+    Some((mode, parameter))
 }
 
 /// The one effect row a task target may declare: `network.http`, alone or

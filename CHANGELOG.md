@@ -1,5 +1,8 @@
 ## Byte owners
 
+- Pass a [whole byte record or subtree](docs/TASK-SCOPES-V1.md#moving-records-into-tasks)
+  to a consuming task. Overlapping moves and reads report both capture
+  sites (#4217).
 - Replace an entire field after moving out a nested buffer. The
   [update](docs/NESTED-OWNED-RECORD-UPDATE-V1.md#replacing-a-partially-moved-subtree)
   keeps live siblings in the cleanup plan (#4215).

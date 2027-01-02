@@ -90,7 +90,7 @@ fn names_owned_bytes(types: &TypeTable<'_>, root: &Type, path: &[String]) -> boo
 
 /// Call only for an admitted root, whose record tree is acyclic and bounded.
 /// Generic records stay outside the repair profile even as intact siblings.
-fn records_are_monomorphic(types: &TypeTable<'_>, root: &Type) -> bool {
+pub(super) fn records_are_monomorphic(types: &TypeTable<'_>, root: &Type) -> bool {
     let mut pending = vec![root];
     while let Some(ty) = pending.pop() {
         let Type::Named { name, arguments } = ty else {

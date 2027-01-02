@@ -4,10 +4,11 @@
 //! `fn(borrow Slice<u8>) -> i64` or `fn(own Bytes) -> i64`, where `x` names a
 //! whole binding from outside the scope and never a sibling result. An owner
 //! may also be one `Bytes` leaf `x.left.payload` of an owned nested byte
-//! record. Ordinary scalar rows may surround it. A reader may accompany
-//! a move only when it borrows a disjoint byte owner. Views may repeat
-//! or overlap each other. Each owner, identified by its
-//! root binding and exact field path, moves at most once.
+//! record. A pure `fn(own R) -> i64` moves a whole monomorphic byte record
+//! `x` or a complete record subtree `x.left` in the same way. Ordinary scalar
+//! rows may surround it. A reader may accompany a move only when it borrows a
+//! disjoint byte owner. Views may repeat or overlap each other. Two moves may
+//! share a root binding only when neither field path is a prefix of the other.
 //!
 //! This admits a shape and grants nothing. The ordinary call, move and loan
 //! checks still run on each row in source order.
@@ -15,6 +16,7 @@
 use crate::ast::{ExprKind, LetSyntax, ParamMode, Span, Statement, Type};
 use crate::diagnostic::RelatedLocation;
 use crate::source_verify::diagnostics::error;
+use crate::source_verify::iterative::records::records_are_monomorphic;
 use crate::source_verify::place::{source_place, SourcePlace};
 use crate::source_verify::IterativeVerifier;
 
@@ -39,11 +41,17 @@ struct Capture {
     span: Span,
 }
 
+/// Whether one field path names the other's place or an ancestor of it.
+fn paths_overlap(left: &[String], right: &[String]) -> bool {
+    left.starts_with(right) || right.starts_with(left)
+}
+
 impl Capture {
-    /// Every captured owner is a `Bytes` leaf, so two of them overlap only when
-    /// both the root and the whole field path are equal.
-    fn same_place(&self, other: &Self) -> bool {
-        self.place.root == other.place.root && self.place.projections == other.place.projections
+    /// An owner is a `Bytes` leaf or a whole record, so a record also overlaps
+    /// every place inside it.
+    fn overlaps(&self, other: &Self) -> bool {
+        self.place.root == other.place.root
+            && paths_overlap(&self.place.projections, &other.place.projections)
     }
 
     /// The place as the source writes it.
@@ -75,7 +83,7 @@ impl IterativeVerifier<'_, '_, '_> {
             .filter_map(|earlier| self.capture_row(statements, earlier, scope))
             .find(|earlier| {
                 let (view, owner) = match (earlier.mode, capture.mode) {
-                    (Mode::Owner, Mode::Owner) => return earlier.same_place(&capture),
+                    (Mode::Owner, Mode::Owner) => return earlier.overlaps(&capture),
                     (Mode::View, Mode::View) => return false,
                     (Mode::View, Mode::Owner) => (earlier, &capture),
                     (Mode::Owner, Mode::View) => (&capture, earlier),
@@ -90,9 +98,8 @@ impl IterativeVerifier<'_, '_, '_> {
                 !self.current.payload().type_parameters.is_empty()
                     || !origin.is_some_and(|origin| {
                         let fields = &origin.projections;
-                        let moved = &owner.place.projections;
                         if origin.root == owner.place.root
-                            && (fields.starts_with(moved) || moved.starts_with(fields))
+                            && paths_overlap(fields, &owner.place.projections)
                         {
                             return false;
                         }
@@ -121,9 +128,21 @@ impl IterativeVerifier<'_, '_, '_> {
         if let Some(first) = conflict {
             let owner = capture.display();
             let (message, help) = if first.mode == capture.mode {
+                let same = first.place.projections == capture.place.projections;
                 (
-                    format!("owner `{owner}` is moved into two tasks of one scope"),
-                    "give each task its own `Bytes`, or let the tasks read one `Slice<u8>` view",
+                    if same {
+                        format!("owner `{owner}` is moved into two tasks of one scope")
+                    } else {
+                        format!(
+                            "owner `{owner}` overlaps `{}`, which another task of this scope moves",
+                            first.display()
+                        )
+                    },
+                    if same && capture.place.ty == Type::Bytes {
+                        "give each task its own `Bytes`, or let the tasks read one `Slice<u8>` view"
+                    } else {
+                        "move disjoint sibling fields into the tasks, or pass the enclosing record to one task"
+                    },
                 )
             } else {
                 (
@@ -202,6 +221,19 @@ impl IterativeVerifier<'_, '_, '_> {
                     && place.mode == ParamMode::Own
                     && binding.mode == ParamMode::Own
                     && (whole || self.types.is_nested_owned_byte_record(&binding.ty)) =>
+            {
+                Mode::Owner
+            }
+            // An admitted root has an acyclic, bounded tree, so a monomorphic
+            // one holds only monomorphic records.
+            (ParamMode::Own, ty @ Type::Named { .. })
+                if self.current.payload().type_parameters.is_empty()
+                    && place.ty == *ty
+                    && place.mode == ParamMode::Own
+                    && binding.mode == ParamMode::Own
+                    && self.types.is_nested_owned_byte_record(ty)
+                    && self.types.is_nested_owned_byte_record(&binding.ty)
+                    && records_are_monomorphic(self.types, &binding.ty) =>
             {
                 Mode::Owner
             }

@@ -30,7 +30,7 @@ module app.main;
 A scope is an expression with 1 to 32 immutable, unannotated bindings
 and one final `join name`. Each initializer is a direct, monomorphic
 call with 0 to 8 arguments. An argument is a scalar literal, a variable
-in scope, an earlier task result or an owned byte field as described
+in scope, an earlier task result or an owned record or byte field as described
 [below](#whole-byte-owners-and-immutable-views). Bind negative values, nested calls
 and other computations before the scope. For scalar scopes, multiple reads of one result
 are allowed. A result becomes available only after its call succeeds.
@@ -371,6 +371,39 @@ An owner names the exact call commit and callee
 cleanup plan. A shared capture names the point after the call as the end of
 the argument borrow. An outer view may remain live for later reads. No
 extra cleanup or release is inferred from capture order.
+
+### Moving records into tasks
+
+A pure `fn(own R) -> i64` may take an entire byte record or a complete
+record field. Both the enclosing owner and `R` must be monomorphic
+records of checked scalars, owned buffers and other such records.
+A nongeneric caller can move separate fields without unpacking them.
+
+```spx
+tasks {
+    let a = score(packet.left);
+    let b = score(packet.right);
+    let c = add(a, b);
+    join c
+}
+```
+
+The caller retains any untouched siblings. A view of
+`packet.right.payload` may accompany a move of `packet.left`.
+A move of `packet.right` or `packet` overlaps the view. The same
+prefix rule forbids moving a subtree alongside a move of its leaf.
+Both task orders report `SPX-T399` with the conflicting sites.
+
+These calls run on the caller in source order. The ordinary call commit
+transfers every owned leaf of the selected record together. An earlier
+failure leaves an unstarted transfer with the caller. A failure after
+commit follows the callee's cleanup plan. The native reader queue accepts
+no record owners. Generic payloads, resources and host handles remain
+outside this rule.
+
+For a record field, `capture.projections` stops at that field. A whole
+binding has no projections. See [Graph v91](NESTED-OWNED-BYTE-RECORDS-V1.md#graph-v91-and-task-record-transfers)
+for the combination with a projected loan and a direct byte reader.
 
 ## Owned byte pipelines
 

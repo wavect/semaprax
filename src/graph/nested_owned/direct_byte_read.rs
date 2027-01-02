@@ -8,6 +8,7 @@
 //!
 //! Graph v89 combines direct readers with a projected slice passed to
 //! a mixed task scope. Graph v90 adds a second chain on a sibling field.
+//! Graph v91 permits a whole owned record or subtree beside the reader.
 //! The current HIR validator replays disjointness.
 //!
 //! Each profile is a closed whole-program allow-list. Selection replaces only
@@ -30,12 +31,12 @@ pub(in crate::graph) const SCHEMA: &str = "semaprax.graph.v87";
 pub(in crate::graph) const RANGED_SCHEMA: &str = "semaprax.graph.v88";
 
 pub(in crate::graph) const TASK_SCHEMA: &str = "semaprax.graph.v89";
+pub(in crate::graph) const RECORD_TASK_SCHEMA: &str = "semaprax.graph.v91";
 pub(in crate::graph) const SIBLING_SCHEMA: &str = "semaprax.graph.v90";
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum Profile {
-    Siblings,
-    Tasks,
+    Tasks { siblings: bool, record: bool },
     Direct,
     Ranged,
 }
@@ -45,14 +46,15 @@ enum Profile {
 /// [`authenticate`] (or [`requires`] on a refusing route).
 pub(super) fn schema(program: &ResolvedProgram) -> &'static str {
     match profile(program) {
-        Some(Profile::Tasks) => TASK_SCHEMA,
-        Some(Profile::Siblings) => SIBLING_SCHEMA,
+        Some(Profile::Tasks { record: true, .. }) => RECORD_TASK_SCHEMA,
+        Some(Profile::Tasks { siblings: true, .. }) => SIBLING_SCHEMA,
+        Some(Profile::Tasks { .. }) => TASK_SCHEMA,
         Some(Profile::Ranged) => RANGED_SCHEMA,
         Some(Profile::Direct) | None => SCHEMA,
     }
 }
 
-/// Select v87 through v90 only for the exact complete function set of the current
+/// Select v87 through v91 only for the exact complete function set of the current
 /// program, after replaying HIR (including byte-view provenance), loans,
 /// capacity and cleanup plans independently.
 pub(super) fn authenticate(
@@ -98,10 +100,11 @@ fn profile(program: &ResolvedProgram) -> Option<Profile> {
         nested |= has_nested;
         if !function.loan_plan.loans.is_empty() {
             if has_nested {
-                let profile = projected_task_reader(function)?;
-                if selected != Profile::Siblings {
-                    selected = profile;
-                }
+                let (siblings, record) = projected_task_reader(program, function)?;
+                selected = Profile::Tasks {
+                    siblings: siblings || matches!(selected, Profile::Tasks { siblings: true, .. }),
+                    record: record || matches!(selected, Profile::Tasks { record: true, .. }),
+                };
                 continue;
             }
             if !is_direct_reader(function) {
@@ -113,7 +116,7 @@ fn profile(program: &ResolvedProgram) -> Option<Profile> {
     if !nested || !read {
         return None;
     }
-    let tasks = matches!(selected, Profile::Tasks | Profile::Siblings);
+    let tasks = matches!(selected, Profile::Tasks { .. });
     for function in &program.functions {
         if tasks
             && !function.loan_plan.loans.is_empty()
@@ -139,7 +142,10 @@ fn profile(program: &ResolvedProgram) -> Option<Profile> {
 /// chain may describe a sibling input that a view helper did not select.
 /// Recheck each parent against its own field path, never just the root.
 /// Complete HIR and plan replay authenticate endpoints and disjointness.
-fn projected_task_reader(function: &ResolvedFunction) -> Option<Profile> {
+fn projected_task_reader(
+    program: &ResolvedProgram,
+    function: &ResolvedFunction,
+) -> Option<(bool, bool)> {
     let (call, views) = function.loan_plan.loans.split_last()?;
     if views.is_empty()
         || call.cause != (LoanCause::BorrowedCall { argument: 0 })
@@ -162,11 +168,13 @@ fn projected_task_reader(function: &ResolvedFunction) -> Option<Profile> {
         return None;
     }
     let mut found = false;
+    let mut record = false;
     let mut valid = true;
     crate::hir::function_value::walk(function, |expr| match &expr.kind {
         K::Block { statements, .. } => {
             let mut reader = false;
             let mut transfer = false;
+            let mut subtree = false;
             for statement in statements {
                 let ResolvedStatement::Let {
                     task: true, value, ..
@@ -176,20 +184,24 @@ fn projected_task_reader(function: &ResolvedFunction) -> Option<Profile> {
                 };
                 reader |= value.id == call.site;
                 if let K::Call { args, .. } = &value.kind {
-                    transfer |= matches!(args.as_slice(), [arg] if arg.ty == ResolvedType::Bytes
-                        && arg.ownership == OwnershipMode::Own);
+                    if let [arg] = args.as_slice() {
+                        if arg.ownership == OwnershipMode::Own {
+                            transfer |= arg.ty == ResolvedType::Bytes;
+                            subtree |= crate::hir::is_repairable_byte_record(
+                                &program.declarations,
+                                &arg.ty,
+                            );
+                        }
+                    }
                 }
             }
-            found |= reader && transfer;
+            found |= reader && (transfer || subtree);
+            record |= reader && subtree;
         }
         K::ByteRange { .. } => valid &= views.iter().any(|loan| loan.site == expr.id),
         _ => {}
     });
-    (valid && found).then_some(if tails.len() == 2 {
-        Profile::Siblings
-    } else {
-        Profile::Tasks
-    })
+    (valid && found).then_some((tails.len() == 2, record))
 }
 
 /// `Some(false)` without ranges, `Some(true)` when every range is eligible,
@@ -385,7 +397,7 @@ fn function_is_in_profile(
             !(matches!(
                 parameter.ownership,
                 OwnershipMode::Value | OwnershipMode::Own
-            ) || (matches!(selected, Profile::Tasks | Profile::Siblings)
+            ) || (matches!(selected, Profile::Tasks { .. })
                 && parameter.ownership == OwnershipMode::Borrow
                 && parameter.ty == ResolvedType::SliceU8))
         })
@@ -446,8 +458,8 @@ fn expression_is_in_profile(
                 && (matches!(callee.as_str(), COPY_ID | GET_ID | LEN_ID)
                     // The checked-overflow variant widens the byte it read.
                     // v87 keeps refusing this infallible scalar conversion.
-                    || (matches!(selected, Profile::Ranged | Profile::Siblings) && callee.as_str() == I64_FROM_U8_ID)
-                    || (matches!(selected, Profile::Tasks | Profile::Siblings) && callee.as_str() == crate::string_ops::I64_FROM_USIZE_ID)
+                    || (matches!(selected, Profile::Ranged | Profile::Tasks { siblings: true, .. }) && callee.as_str() == I64_FROM_U8_ID)
+                    || (matches!(selected, Profile::Tasks { .. }) && callee.as_str() == crate::string_ops::I64_FROM_USIZE_ID)
                     || program
                         .functions
                         .iter()

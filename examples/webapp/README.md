@@ -146,3 +146,19 @@ shows 5 under **Hours left**. Select that heading to sort. Search for
 [form controls and accessible field help](../../docs/WEBAPP-VIEWS-V1.md#choose-controls-and-field-help).
 Generate it with `semaprax webapp examples/webapp/tickets.spx -o ./tickets`.
 It has no account model. Use Workboard for the authenticated example.
+
+## Documents
+
+[documents.spx](documents.spx) stores one PNG scan of at most 64 KiB per row.
+A checked rule reads the file signature, and the computed `width` reads the
+image header. Uploads stay off without `--allow-uploads`.
+
+```sh
+DOCUMENTS="$(mktemp -d)"
+semaprax webapp examples/webapp/documents.spx -o "$DOCUMENTS/app"
+node "$DOCUMENTS/app/server.mjs" --setup --allow-uploads --port 0 --data "$DOCUMENTS/data"
+```
+
+Create an active admin member with a password and sign in. Then create a
+Document for that member. [Webapp uploads](../../docs/WEBAPP-UPLOADS-V1.md)
+lists the limits.

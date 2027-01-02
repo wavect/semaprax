@@ -265,3 +265,9 @@ fn process_interpreter_matches_callback_wire_failures_and_sticky_settlement() {
     })
     .unwrap();
 }
+
+const TIMEOUT_SOURCE: &str = include_str!("../../examples/optional-tool/src/app.spx");
+#[path = "process_timeout.rs"]
+mod process_timeout;
+#[path = "process_timeout_physical.rs"]
+mod process_timeout_physical;

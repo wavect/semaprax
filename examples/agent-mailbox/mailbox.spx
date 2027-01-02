@@ -1,0 +1,51 @@
+module mailbox;
+
+@id("mailbox.ticket_update")
+record TicketUpdate {
+    @id("mailbox.ticket_update.ticket")
+    ticket: i64,
+    @id("mailbox.ticket_update.priority")
+    priority: i64,
+}
+
+@id("mailbox.compose")
+fn compose(ticket: i64, priority: i64) -> i64
+{
+    if ticket < 1 || ticket > 100000 || priority < 1 || priority > 10 { return -1; }
+    let update = TicketUpdate { ticket: ticket, priority: priority };
+    (update.ticket - 1) * 10 + update.priority
+}
+
+@id("mailbox.admit")
+fn admit(grant: i64, to: i64, expected: i64, seq: i64, value: i64, depth: i64, capacity: i64, accepted_by_recipient: i64) -> i64
+{
+    if grant <= 0 || grant != to {
+        1
+    } else if seq < 1 || seq > 1024 || value < 1 || value > 1000000 {
+        2
+    } else if seq < expected {
+        3
+    } else if seq > expected {
+        4
+    } else if accepted_by_recipient >= 1024 {
+        5
+    } else if depth >= capacity {
+        6
+    } else {
+        0
+    }
+}
+
+@id("mailbox.receive")
+fn receive(from: i64, seq: i64, value: i64) -> i64
+{
+    if from < 1 || from > 16 || seq < 1 || seq > 1024 || value < 1 || value > 1000000 { return -1; }
+    let update = TicketUpdate { ticket: (value - 1) / 10 + 1, priority: (value - 1) % 10 + 1 };
+    (update.ticket - 1) * 10 + update.priority
+}
+
+@id("mailbox.main")
+fn main() -> i64
+{
+    receive(1, 1, compose(7, 4))
+}

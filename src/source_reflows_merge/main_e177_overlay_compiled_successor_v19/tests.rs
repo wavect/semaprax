@@ -1,3 +1,4 @@
+use super::quoted::encode_base92;
 use super::*;
 use std::cell::Cell;
 use std::io::Write;
@@ -834,7 +835,10 @@ fn compressed_overlay_keeps_both_whole_histories_and_refuses_damaged_streams() {
     let schema = wire["schema"].as_str().unwrap();
     let mut compressed = match schema {
         SCHEMA_V23 | SCHEMA_V24 | SCHEMA_V25 | SCHEMA_V26 | SCHEMA_V27 | SCHEMA_V28
-        | SCHEMA_V29 | SCHEMA_V30 => decode_base92(payload).unwrap(),
+        | SCHEMA_V29 | SCHEMA_V30 | SCHEMA_V31 => decode_base92(payload).unwrap(),
+        SCHEMA_V32 | SCHEMA_V33 | SCHEMA_V34 | SCHEMA_V35 => {
+            quoted::decode_base93(payload).unwrap()
+        }
         SCHEMA_V22 => decode_base85(payload).unwrap(),
         SCHEMA_V21 => engine.decode(payload).unwrap(),
         _ => panic!("expected compressed page"),
@@ -842,7 +846,8 @@ fn compressed_overlay_keeps_both_whole_histories_and_refuses_damaged_streams() {
     compressed.push(0);
     let damaged = match schema {
         SCHEMA_V23 | SCHEMA_V24 | SCHEMA_V25 | SCHEMA_V26 | SCHEMA_V27 | SCHEMA_V28
-        | SCHEMA_V29 | SCHEMA_V30 => encode_base92(&compressed),
+        | SCHEMA_V29 | SCHEMA_V30 | SCHEMA_V31 => encode_base92(&compressed),
+        SCHEMA_V32 | SCHEMA_V33 | SCHEMA_V34 | SCHEMA_V35 => quoted::encode_base93(&compressed),
         SCHEMA_V22 => {
             let mut encoded = Vec::new();
             for chunk in compressed.chunks(4) {
@@ -888,27 +893,7 @@ fn base85_enforces_canonical_groups_and_tails() {
     }
 }
 
-fn encode_base92(bytes: &[u8]) -> String {
-    let alphabet: Vec<_> = (b'!'..=b'~')
-        .filter(|&symbol| !matches!(symbol, b'"' | b'\\'))
-        .collect();
-    let mut encoded = Vec::new();
-    for group in bytes.chunks(13) {
-        let mut padded = [0; 16];
-        padded[16 - group.len()..].copy_from_slice(group);
-        let mut value = u128::from_be_bytes(padded);
-        let mut digits = [0; 16];
-        let width = BASE92_WIDTHS[group.len()];
-        for digit in digits[..width].iter_mut().rev() {
-            *digit = alphabet[(value % 92) as usize];
-            value /= 92;
-        }
-        encoded.extend_from_slice(&digits[..width]);
-    }
-    String::from_utf8(encoded).unwrap()
-}
-
-fn v24_envelope(logical: &[u8], framed: &[u8]) -> Value {
+pub(super) fn v24_envelope(logical: &[u8], framed: &[u8]) -> Value {
     let mut stream = flate2::write::ZlibEncoder::new(Vec::new(), flate2::Compression::best());
     stream.write_all(framed).unwrap();
     serde_json::json!({
@@ -917,7 +902,7 @@ fn v24_envelope(logical: &[u8], framed: &[u8]) -> Value {
     })
 }
 
-fn v24_fixture() -> (Vec<u8>, Vec<u8>) {
+pub(super) fn v24_fixture() -> (Vec<u8>, Vec<u8>) {
     use base64::{engine::general_purpose::URL_SAFE_NO_PAD, Engine as _};
 
     let digests = [[0; 32], [1; 32], [255; 32]];
@@ -1421,6 +1406,31 @@ fn v30_roundtrips_and_authenticates_the_logical_page() {
     let page = make(&packed);
     assert!(is_successor20(&page));
     assert_eq!(canonical(&decoded20(&page).unwrap().0), logical);
+    // V31 moves each quoted field into the column while retaining the tail.
+    let split = packed.iter().position(|&b| b == 11).unwrap();
+    let parts: Vec<_> = packed[..split].split(|&b| b == b'"').collect();
+    assert!(parts.len() >= 3 && parts.len() % 2 == 1);
+    let mut columnar = Vec::new();
+    for (i, part) in parts.iter().step_by(2).enumerate() {
+        if i != 0 {
+            columnar.push(b'"');
+        }
+        columnar.extend_from_slice(part);
+    }
+    columnar.push(11);
+    for part in parts.iter().skip(1).step_by(2) {
+        columnar.extend_from_slice(part);
+        columnar.push(b'"');
+    }
+    columnar.extend_from_slice(&packed[split + 1..]);
+    assert_eq!(
+        expand_quoted_columns(&columnar, logical.len()).unwrap(),
+        packed
+    );
+    let mut latest = v24_envelope(&logical, &columnar);
+    latest["schema"] = SCHEMA_V31.into();
+    assert!(is_successor20(&latest));
+    assert_eq!(canonical(&decoded20(&latest).unwrap().0), logical);
     let restored = expand_ordinals(&packed, logical.len()).unwrap();
     let mut older = v24_envelope(&logical, &restored);
     older["schema"] = SCHEMA_V29.into();
@@ -1443,6 +1453,30 @@ fn v30_rejects_missing_reference_column_and_early_nul() {
     ] {
         assert!(
             expand_ordinals(invalid, V21_OUTPUT_CAP).is_err(),
+            "{invalid:?}"
+        );
+    }
+}
+
+#[test]
+fn v31_refuses_bad_quoted_columns_and_preserves_opaque_tail() {
+    let packed = b"a\"b\"c\x0bx\"\"\x00\x0b\xff";
+    let expected = b"a\"x\"b\"\"c\x0b\x00\x0b\xff";
+    assert_eq!(
+        expand_quoted_columns(packed, packed.len()).unwrap(),
+        expected
+    );
+    assert!(expand_quoted_columns(packed, packed.len() - 1).is_err());
+    for invalid in [
+        &b"no delimiter"[..],
+        b"none\x0bopaque",
+        b"a\0\"b\x0bx\"",
+        b"a\"b\x0bmissing",
+        b"a\"b\x0bx\x00\"",
+        b"a\"b\x0bx\x0b\"",
+    ] {
+        assert!(
+            expand_quoted_columns(invalid, V21_OUTPUT_CAP).is_err(),
             "{invalid:?}"
         );
     }

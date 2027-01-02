@@ -1,17 +1,60 @@
 //! Single-file GET policy lives in the invoking CLI, shared by both engines.
-//! Fixture mode never creates a transport. Neither path follows redirects.
+//! Fixture mode never creates a transport. `https_get` never follows redirects.
+//! `https_get_redirect` follows only what the program asks for, and only to
+//! granted hosts. The native engine refuses it.
 
 use super::*;
 use cli::execution::HttpsOptions;
-use semaprax::https_client::{HttpsClient, HttpsError};
+use semaprax::https_client::{HttpsClient, HttpsError, MAX_HTTPS_REDIRECTS};
+use semaprax::network_provider::redirect::{
+    fetch, fixture_response, RedirectAuthority, RedirectPolicy,
+};
 use semaprax::network_provider::{
-    FixtureNetworkProvider, HttpFailure, NetworkFailure, NetworkProvider, ProviderConnection,
-    WaitState, MAX_NETWORK_FIXTURE_BYTES,
+    DeadlinePolicy, FixtureNetworkProvider, HttpFailure, NameResolver, NetworkFailure,
+    NetworkProvider, ProviderConnection, SystemResolver, WaitState, MAX_NETWORK_FIXTURE_BYTES,
 };
 
+/// Admit a checked program with the provider these options select. Only after
+/// a fixture satisfies `network.http.recorded` is that restriction discharged,
+/// so the engines, which refuse an open one, see ordinary `network.http`.
+/// [`Provider::new`] reads the same options and is then a fixture or an error.
+pub(super) fn select(
+    mut program: semaprax::ast::Program,
+    options: &HttpsOptions,
+    json: bool,
+) -> Result<semaprax::ast::Program, u8> {
+    let granted = !options.hosts.is_empty();
+    if granted && options.fixture.is_some() {
+        semaprax::source_command::validate_https_provider(&program.permits, true)
+            .map_err(|error| refuse_provider(error, json))?;
+        let open = |effect: &String| effect != semaprax::source_command::RECORDED_HTTPS_EFFECT;
+        program.permits.retain(open);
+        for function in &mut program.functions {
+            function.effects.retain(open);
+        }
+    }
+    admit(&program, granted, json)?;
+    Ok(program)
+}
+
+fn refuse_provider(error: Diagnostic, json: bool) -> u8 {
+    report_all(&[error], json);
+    2
+}
+
+/// Admit a program without a selected fixture. A restriction that is still
+/// present here has no provider and is refused.
 pub(super) fn admit(program: &semaprax::ast::Program, granted: bool, json: bool) -> Result<(), u8> {
     let permits = &program.permits;
     let http = permits.iter().any(|effect| effect == "network.http");
+    let recorded = permits
+        .iter()
+        .any(|effect| effect == semaprax::source_command::RECORDED_HTTPS_EFFECT);
+    // Clock and file restrictions of other runs belong to their own routes.
+    if granted || http || recorded {
+        semaprax::source_command::validate_https_provider(permits, false)
+            .map_err(|error| refuse_provider(error, json))?;
+    }
     let refusal = if granted && !http {
         Diagnostic::io("SPX-F102", "--allow-https requires the network.http permit")
     } else if http
@@ -48,6 +91,7 @@ enum Transport {
 pub(super) struct Provider {
     origins: Vec<reqwest::Url>,
     transport: Transport,
+    resolver: SystemResolver,
     remaining: usize,
 }
 
@@ -111,6 +155,7 @@ impl Provider {
         Ok(Self {
             origins,
             transport,
+            resolver: SystemResolver::new(),
             remaining: 1_048_576,
         })
     }
@@ -203,6 +248,84 @@ impl NetworkProvider for Provider {
         Ok(response)
     }
 
+    fn https_get_public(
+        &mut self,
+        url: &str,
+        follow: usize,
+        observe: bool,
+        max: usize,
+    ) -> Result<Vec<u8>, HttpFailure> {
+        if !(1..=65_536).contains(&max) || self.remaining == 0 {
+            return Err(HttpFailure::ResponseTooLarge);
+        }
+        let max = max.min(self.remaining);
+        let origins: Vec<_> = self.origins.iter().map(reqwest::Url::as_str).collect();
+        let authority = RedirectAuthority::new(&origins, MAX_HTTPS_REDIRECTS)?;
+        let policy = RedirectPolicy { follow, observe };
+        let bytes = match &mut self.transport {
+            Transport::Fixture(fixture) => {
+                fixture.set_https_redirect_authority(authority);
+                fixture.https_get_public(url, follow, observe, max)?
+            }
+            Transport::Live(_) => {
+                let deadline = DeadlinePolicy::default().start();
+                semaprax::network_provider::public::fetch(
+                    url,
+                    policy,
+                    max,
+                    &authority,
+                    &deadline,
+                    &self.resolver,
+                )?
+                .canonical_http1_bytes(max)?
+            }
+        };
+        self.remaining = self
+            .remaining
+            .checked_sub(bytes.len())
+            .ok_or(HttpFailure::ResponseTooLarge)?;
+        Ok(bytes)
+    }
+
+    fn https_get_redirect(
+        &mut self,
+        url: &str,
+        follow: usize,
+        observe: bool,
+        max: usize,
+    ) -> Result<Vec<u8>, HttpFailure> {
+        if !(1..=65_536).contains(&max) || self.remaining == 0 {
+            return Err(HttpFailure::ResponseTooLarge);
+        }
+        let max = max.min(self.remaining);
+        let origins: Vec<&str> = self.origins.iter().map(reqwest::Url::as_str).collect();
+        let authority = RedirectAuthority::new(&origins, MAX_HTTPS_REDIRECTS)?;
+        let policy = RedirectPolicy { follow, observe };
+        let deadline = DeadlinePolicy::default().start();
+        let transport = &mut self.transport;
+        let response = fetch(
+            url,
+            policy,
+            max,
+            &authority,
+            &deadline,
+            |url, max, remaining| match &mut *transport {
+                Transport::Fixture(fixture) => {
+                    fixture_response(&fixture.https_get(url.as_str(), max)?)
+                }
+                Transport::Live(client) => {
+                    client.get_hop(url.clone(), max, remaining).map_err(failure)
+                }
+            },
+        )?
+        .canonical_http1_bytes(max)?;
+        self.remaining = self
+            .remaining
+            .checked_sub(response.len())
+            .ok_or(HttpFailure::ResponseTooLarge)?;
+        Ok(response)
+    }
+
     fn connect(&mut self, _: &str, _: u16) -> Result<ProviderConnection, NetworkFailure> {
         Err(NetworkFailure::AuthorityDenied)
     }
@@ -219,6 +342,7 @@ impl NetworkProvider for Provider {
         Err(NetworkFailure::AuthorityDenied)
     }
     fn settle(&mut self) {
+        self.resolver.settle();
         if let Transport::Fixture(fixture) = &mut self.transport {
             fixture.settle();
         }
@@ -263,8 +387,7 @@ pub(super) fn native(path: &Path, options: &HttpsOptions) -> Result<(), u8> {
     use std::os::unix::net::UnixStream;
     use std::process::Stdio;
 
-    let program = checked(path)?;
-    admit(&program, true, false)?;
+    let program = select(checked(path)?, options, false)?;
     let source = or_what_main_reaches(&program, codegen::emit_c_with_source_https)
         .map_err(|error| report(&in_file(&program, error), false))?;
     let mut provider = Provider::new(options, false)?;
@@ -328,6 +451,7 @@ mod tests {
             origins: vec![origin("example.test").unwrap()],
             transport: Transport::Fixture(Box::new(fixture)),
             remaining,
+            resolver: SystemResolver::new(),
         }
     }
 
@@ -367,6 +491,27 @@ mod tests {
         }
         assert_eq!(host.https_get(URL, 1024).unwrap(), OK.as_bytes());
         assert_eq!(host.remaining, 0);
+    }
+
+    #[test]
+    fn redirect_control_uses_the_cli_grants_and_budget() {
+        let reply = "HTTP/1.1 302 Found\r\nlocation: https://other.test/?t=secret\r\n\r\n";
+        let mut host = provider(reply, 1024);
+        let observed = host.https_get_redirect(URL, 0, true, 4096).unwrap();
+        assert_eq!(host.remaining, 1024 - observed.len());
+        let text = String::from_utf8(observed).unwrap();
+        assert!(text.contains("x-semaprax-destination-origin: https://other.test\r\n"));
+        assert!(text.contains("x-semaprax-destination-authorized: false\r\n"));
+        assert!(!text.contains("secret"));
+        // Following needs a grant for the destination as well.
+        let mut host = provider(reply, 1024);
+        assert_eq!(
+            host.https_get_redirect(URL, 1, false, 1024),
+            Err(HttpFailure::AuthorityDenied)
+        );
+        // The plain GET still refuses every redirect.
+        let mut host = provider(reply, 1024);
+        assert_eq!(host.https_get(URL, 1024), Err(HttpFailure::AuthorityDenied));
     }
 
     #[test]

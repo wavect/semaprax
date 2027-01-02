@@ -94,6 +94,21 @@ pub(super) fn admit(bytes: &[u8], owned_branch: bool) -> Result<bool, Diagnostic
     Ok(uses_owned_vec)
 }
 
+/// The module and the name of each import of an emitted module, in its order.
+pub(crate) fn names(bytes: &[u8]) -> Vec<[String; 2]> {
+    Parser::new(0)
+        .parse_all(bytes)
+        .filter_map(Result::ok)
+        .filter_map(|payload| match payload {
+            Payload::ImportSection(section) => Some(section),
+            _ => None,
+        })
+        .flat_map(|section| section.into_imports())
+        .filter_map(Result::ok)
+        .map(|import| [import.module.to_owned(), import.name.to_owned()])
+        .collect()
+}
+
 /// Whether `bytes`, which [`admit`] accepted, imports a `Box` of one scalar
 /// and so needs the runtime text of [`super::owned_vec_web::splice_box`].
 pub(super) fn uses_box(bytes: &[u8]) -> bool {

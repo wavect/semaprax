@@ -41,6 +41,8 @@ pub struct ProjectRevision {
     pub(super) source_agents: Vec<super::ResolvedSourceAgent>,
     pub(super) agent_definitions: Vec<crate::agent_definition::CompiledAgentDefinition>,
     pub(super) agent_interaction_contract_facts: Option<super::AgentInteractionContractFacts>,
+    /// See [`Self::production_revision`].
+    pub(super) production: Option<Box<ProjectRevision>>,
 }
 
 impl ProjectRevision {
@@ -60,6 +62,7 @@ impl ProjectRevision {
             source_agents: built.source_agents,
             agent_definitions: built.agent_definitions,
             agent_interaction_contract_facts: built.agent_interaction_contract_facts,
+            production: built.production,
         }
     }
 
@@ -279,6 +282,9 @@ impl ProjectRevision {
     /// interface. The returned artifact contains no executable bytes or host
     /// authority.
     pub fn scalar_wit_interface_v1(&self) -> Result<ScalarWitInterfaceArtifactV1, Vec<Diagnostic>> {
+        if let Some(production) = &self.production {
+            return production.scalar_wit_interface_v1();
+        }
         if self.manifest.project_profile() != ProjectProfile::ScalarV1 {
             return Err(vec![Diagnostic::io(
                 "SPX-J105",
@@ -304,6 +310,9 @@ impl ProjectRevision {
         descriptor_bytes: &[u8],
         digest: &str,
     ) -> Result<ScalarWitInterfaceArtifactV1, Vec<Diagnostic>> {
+        if let Some(production) = &self.production {
+            return production.replay_scalar_wit_interface_v1(descriptor_bytes, digest);
+        }
         if self.manifest.project_profile() != ProjectProfile::ScalarV1 {
             return Err(vec![Diagnostic::io(
                 "SPX-J105",
@@ -429,6 +438,9 @@ impl ProjectRevision {
 
     /// Build Project v1 as one deterministic pathless scalar-Web carrier.
     pub fn build_web_inline(&self, max_bytes: usize) -> Result<ProjectWebBuild, Vec<Diagnostic>> {
+        if let Some(production) = &self.production {
+            return production.build_web_inline(max_bytes);
+        }
         super::source_command::require_portable(self.manifest.project_profile())
             .map_err(|error| vec![error])?;
         if self.manifest.project_profile().is_stdin_stream() {
@@ -517,6 +529,9 @@ impl ProjectRevision {
 
     /// Build one deterministic, pathless, context-bound npm carrier.
     pub fn build_npm_inline(&self, max_bytes: usize) -> Result<ProjectNpmBuild, Vec<Diagnostic>> {
+        if let Some(production) = &self.production {
+            return production.build_npm_inline(max_bytes);
+        }
         if self.manifest.project_profile().is_stdin_stream() {
             return Err(vec![Diagnostic::io(
                 "SPX-W120",

@@ -9,7 +9,8 @@ import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parent
-sys.path.insert(0, str(ROOT))
+if "bundle_loader" not in sys.modules:
+    sys.path.insert(0, str(ROOT))
 # Load the bundled modules from this isolated directory before any other path.
 import verify_contracts as verifier  # noqa: E402
 import regression  # noqa: E402
@@ -18,30 +19,35 @@ import compiler_reads  # noqa: E402
 from regression import require  # noqa: E402
 
 
-def checked_identities(compiler):
-    """Join independent inventory and live executable reads before use."""
-    # The reader must inherit CompilerReads. Opening a separate scope or
+def _inventory_beside(name, work):
+    """Inventory the tools while one other thread does work, then join both."""
+    # The thread must inherit CompilerReads. Opening a separate scope or
     # hashing outside the context would miss comparison with the snapshot.
     result = []
     errors = []
 
-    def read():
+    def run():
         try:
-            result.append(regression.file_digest(compiler))
+            result.append(work())
         except BaseException as error:
             errors.append(error)
 
-    reader = threading.Thread(
-        target=contextvars.copy_context().run, args=(read,), name="live-compiler"
+    thread = threading.Thread(
+        target=contextvars.copy_context().run, args=(run,), name=name
     )
-    reader.start()
+    thread.start()
     try:
         current = tools()
     finally:
-        reader.join()
+        thread.join()
     if errors:
         raise errors[0]
     return current, result[0]
+
+
+def checked_identities(compiler):
+    """Join independent inventory and live executable reads before use."""
+    return _inventory_beside("live-compiler", lambda: regression.file_digest(compiler))
 
 
 def tools():
@@ -52,7 +58,9 @@ def tools():
     result = verifier.tool_ids()
     # Include the dispatcher and every bundled module, even when a branch
     # (such as counterexample replay) is unused in this particular proof.
-    for path in sorted(ROOT.glob("*.py")):
+    # An archive is reread in full here. Loose files support the profiler.
+    bundle = review._bundle
+    for path in sorted(ROOT.glob("*.py")) if bundle is None else bundle.paths():
         result["review"][path.name] = regression.file_digest(path)
     return result
 
@@ -401,14 +409,17 @@ def _verify(
             type(project) is dict and review.encode(project) == binding_bytes,
             "expected canonical project binding",
         )
-    before = tools()
-    require(pinned_tools is None or before == pinned_tools, "session tool drift")
     data = review.read(source, review.MAX_SOURCE)
     if project is not None:
         require(
             project.get("projection") == review.digest(data), "wrong project source"
         )
-    raw, binary = review.compile_snapshot(compiler, data)
+    # The compiler child needs neither Z3 nor the analysis modules. It still
+    # runs right after its own live byte check. Join before using the graph.
+    before, (raw, binary) = _inventory_beside(
+        "graph-snapshot", lambda: review.compile_snapshot(compiler, data)
+    )
+    require(pinned_tools is None or before == pinned_tools, "session tool drift")
     if list_laws:
         require(not record_ranks, "list laws cannot take a record rank")
         from list_laws import analyze
@@ -461,11 +472,7 @@ def _verify(
         )
         if table is not None:
             require(exercise_sampling.read(ROOT) == table, "property draw drift")
-    after, live = (
-        checked_identities(compiler)
-        if pinned_tools is not None
-        else (tools(), regression.file_digest(compiler))
-    )
+    after, live = checked_identities(compiler)
     require(
         before == after
         and live == binary

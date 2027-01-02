@@ -5,8 +5,8 @@
 //! fields of the records that a file imports with `use type`. They decide
 //! which explicit form a spelling such as `rows[i].name` prints; the printed
 //! form needs no other file (`docs/LIST-SYNTAX-V1.md`). In the same way a file
-//! knows which parameters of an imported function are a `str` (`views`), and
-//! which tuple it returns (`shared_tuples`).
+//! knows which parameters of an imported function are a `str` (`views`), which
+//! tuple it returns (`shared_tuples`), and which scalar or record (`results`).
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -39,6 +39,8 @@ pub struct ProjectRecords(
     views::Views,
     /// The tuples that functions of one file show another.
     shared_tuples::SharedTuples,
+    /// The functions whose result one word types.
+    results::Results,
 );
 
 /// The records of other files that one file imports, by their name there.
@@ -49,9 +51,20 @@ pub(super) struct Imported {
     owning: BTreeSet<String>,
     views: views::Views,
     tuples: BTreeMap<String, String>,
+    results: BTreeMap<String, String>,
 }
 
 impl Imported {
+    pub(super) fn has_type_information(&self) -> bool {
+        !self.results.is_empty() || self.words.values().any(|fields| !fields.is_empty())
+    }
+
+    /// The word that types the result of the imported function `name`: a
+    /// scalar, a text, or a record by the name this file gives it.
+    pub(super) fn result(&self, name: &str) -> Option<&str> {
+        self.results.get(name).map(String::as_str)
+    }
+
     /// Whether a value of the imported type `name` owns data.
     pub(super) fn owns(&self, name: &str) -> bool {
         let text = |(_, word): &(&str, &str)| *word == "string";
@@ -184,6 +197,7 @@ impl ProjectRecords {
         let mut texts = views::Views::new();
         let mut wanted = BTreeSet::new();
         let mut files = shared_tuples::Files::default();
+        let mut results = results::Results::new();
         for source in sources {
             let Ok(tokens) = crate::lexer::lex(source, "") else {
                 continue;
@@ -201,9 +215,11 @@ impl ProjectRecords {
             for (_, id, open) in declared(&tokens) {
                 records.insert(id.to_owned(), fields(&tokens, open, &names));
             }
+            results::declared(&tokens, &names, &mut results);
         }
-        views::bundled(&wanted, &mut texts);
-        Self(records, owners::owning(&mentions), texts, files.shared())
+        views::bundled(&wanted, &mut texts, &mut results);
+        let owning = owners::owning(&mentions);
+        Self(records, owning, texts, files.shared(), results)
     }
 
     /// Lets `program` import the tuple records that another file declares.
@@ -250,24 +266,29 @@ impl ProjectRecords {
             if let Some(tuple) = self.3.result(id) {
                 imported.tuples.insert(name.to_owned(), tuple.clone());
             }
+            if let Some(result) = self.4.get(id).and_then(here) {
+                imported.results.insert(name.to_owned(), result);
+            }
         }
         imported
     }
 }
 
+/// The type `word` spells. One that names neither a scalar, a text nor a known
+/// record says nothing.
+fn named(word: &str, names: &BTreeMap<&str, &str>) -> Option<Named> {
+    let id = names.get(word).map(|id| (*id).to_owned());
+    let known = id.is_some()
+        || matches!(word, "string" | "Bytes")
+        || super::casts::scalar_word(word).is_some();
+    known.then(|| Named {
+        word: word.to_owned(),
+        id,
+    })
+}
+
 fn fields(tokens: &[Token], open: usize, names: &BTreeMap<&str, &str>) -> Vec<(String, FieldType)> {
-    // A word that names neither a scalar, a text nor a known record says
-    // nothing.
-    let named = |word: &str| {
-        let id = names.get(word).map(|id| (*id).to_owned());
-        let known = id.is_some()
-            || matches!(word, "string" | "Bytes")
-            || super::casts::scalar_word(word).is_some();
-        known.then(|| Named {
-            word: word.to_owned(),
-            id,
-        })
-    };
+    let named = |word: &str| named(word, names);
     let mut fields = Vec::new();
     let mut depth = 0usize;
     for index in open..tokens.len() {
@@ -305,6 +326,7 @@ fn fields(tokens: &[Token], open: usize, names: &BTreeMap<&str, &str>) -> Vec<(S
 }
 
 mod owners;
+mod results;
 mod shared_tuples;
 mod views;
 

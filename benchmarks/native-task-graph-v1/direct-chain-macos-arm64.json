@@ -1,0 +1,162 @@
+{
+  "current": {
+    "compiler_sha256": "f802c8d2298d37987e50dee4fdeb37e974b6df408e7c5738d1e20adf939df717",
+    "complete": true,
+    "deep_repetitions": 50000,
+    "host": {
+      "clang": "Apple clang version 21.0.0 (clang-2100.1.1.101)",
+      "cpu_count": 11,
+      "load_average": [
+        2.62353515625,
+        2.84375,
+        2.53369140625
+      ],
+      "load_average_after": [
+        2.4931640625,
+        2.81298828125,
+        2.5244140625
+      ],
+      "machine": "arm64",
+      "platform": "macOS-26.5.1-arm64-arm-64bit-Mach-O",
+      "python": "3.13.13"
+    },
+    "iterations": 1,
+    "rounds": 3,
+    "schema": "semaprax.native-task-graph.v2",
+    "scope": "fresh process including startup, output and exit; no speed claim",
+    "shapes": {
+      "deep": {
+        "arms": {
+          "direct": {
+            "flags": [
+              "-std=c11",
+              "-O2",
+              "-pthread",
+              "-DSPX_TASK_WORKERS=4"
+            ],
+            "instrumented": {
+              "max_active": 0,
+              "max_ready": 0,
+              "pthread_create_attempts": 0,
+              "pthread_workers_started": 0,
+              "queue_samples": 0
+            },
+            "samples": [
+              {
+                "cpu_ns": 8566000,
+                "peak_rss_bytes": 1392640,
+                "position": 1,
+                "round": 0,
+                "wall_ns": 9741500
+              },
+              {
+                "cpu_ns": 10846000,
+                "peak_rss_bytes": 1392640,
+                "position": 0,
+                "round": 1,
+                "wall_ns": 12316000
+              },
+              {
+                "cpu_ns": 7905000,
+                "peak_rss_bytes": 1392640,
+                "position": 1,
+                "round": 2,
+                "wall_ns": 8867083
+              }
+            ],
+            "workers": 4
+          },
+          "sequential": {
+            "flags": [
+              "-std=c11",
+              "-O2",
+              "-pthread"
+            ],
+            "samples": [
+              {
+                "cpu_ns": 12650000,
+                "peak_rss_bytes": 1392640,
+                "position": 0,
+                "round": 0,
+                "wall_ns": 14552833
+              },
+              {
+                "cpu_ns": 9627000,
+                "peak_rss_bytes": 1392640,
+                "position": 1,
+                "round": 1,
+                "wall_ns": 10975542
+              },
+              {
+                "cpu_ns": 8505000,
+                "peak_rss_bytes": 1392640,
+                "position": 0,
+                "round": 2,
+                "wall_ns": 9615667
+              }
+            ],
+            "workers": null
+          }
+        },
+        "expected": 561885,
+        "route": "source_order",
+        "sources": {
+          "sequential": {
+            "c_sha256": "63f838ecc100d69384a3fd647f43599f32c7f21a1a19a687018be77b2eec8620",
+            "source_sha256": "3231f079f6acb2f722092963f38ee4379d80ecc82dcf599c8300d39cba8b8464"
+          },
+          "tasks": {
+            "c_sha256": "55d1d030aeeb15782962c57612cf899185afed8baf6122a5e76a485e8bb79178",
+            "source_sha256": "2a467909348620c66ba8ce04205ca563cfef7cbce8ab81093bf5c6d718a5026f"
+          }
+        }
+      }
+    }
+  },
+  "emitter_sha256": "eff008a2c88114f54b383fd99bfb34897514dc4ee29c51d715f0012b163ca935",
+  "note": "Prior queue samples ran first. Each arm ran once before timing three fresh processes. Local measurements only.",
+  "prior": {
+    "c_sha256": "dc82f813ddbdc2579cad43aa8f6c77bfcf396b2c8642d6900f42cf8f5a9fb50b",
+    "compiler_sha256": "797f92cce2a1072a85048c70c85ea7848eec2a807ccdfb02fcec28e20145f7f3",
+    "expected": 561885,
+    "flags": [
+      "-std=c11",
+      "-O2",
+      "-pthread",
+      "-DSPX_TASK_WORKERS=4"
+    ],
+    "iterations": 1,
+    "platform": "macOS-26.5.1-arm64-arm-64bit-Mach-O",
+    "repetitions": 50000,
+    "revision": "20f48be54183a6a3568dc4ca73851bd92e2eb716",
+    "route": "queued",
+    "samples": [
+      {
+        "cpu_ns": 32304000,
+        "exit": 0,
+        "peak_rss_bytes": 1392640,
+        "stderr": "",
+        "stdout": "561885\n",
+        "wall_ns": 33627625
+      },
+      {
+        "cpu_ns": 28514000,
+        "exit": 0,
+        "peak_rss_bytes": 1392640,
+        "stderr": "",
+        "stdout": "561885\n",
+        "wall_ns": 29907291
+      },
+      {
+        "cpu_ns": 27687000,
+        "exit": 0,
+        "peak_rss_bytes": 1392640,
+        "stderr": "",
+        "stdout": "561885\n",
+        "wall_ns": 28744833
+      }
+    ],
+    "source_sha256": "2a467909348620c66ba8ce04205ca563cfef7cbce8ab81093bf5c6d718a5026f"
+  },
+  "schema": "semaprax.native-chain-comparison.v1"
+}

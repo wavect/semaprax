@@ -136,6 +136,25 @@ pub(crate) fn candidate_names<'a>(
         )
 }
 
+/// The targets one invocation can enter. A captured callable has exactly the
+/// targets that reach its capture; any other operand has its whole signature.
+pub(crate) fn invocation_candidates(
+    program: &ResolvedProgram,
+    callable: &ResolvedExpr,
+) -> Result<Vec<String>, Diagnostic> {
+    if let Some(root) = super::closure::composed::captured_root(program, callable) {
+        return Ok(super::closure::composed::capture_targets(program)?
+            .remove(root)
+            .into_iter()
+            .flatten()
+            .map(|target| target.as_str().to_owned())
+            .collect());
+    }
+    Ok(candidate_names(program, &callable.ty)
+        .map(std::borrow::Cow::into_owned)
+        .collect())
+}
+
 pub fn requires_function_values(program: &ResolvedProgram) -> bool {
     program
         .functions
@@ -227,6 +246,7 @@ pub(crate) fn error(message: &str) -> Diagnostic {
     Diagnostic::io("SPX-H006", message)
 }
 
+mod recursive;
 pub(crate) mod resolve;
 
 pub(crate) static INVOKE_ID: std::sync::LazyLock<DeclarationId> = std::sync::LazyLock::new(|| {
@@ -264,6 +284,7 @@ pub(crate) struct CallInventory<'a> {
     program: &'a ResolvedProgram,
     named: Vec<&'a ResolvedFunction>,
     closures: Vec<(&'a ResolvedType, ResolvedFunction)>,
+    captured: super::closure::composed::CaptureTargets,
 }
 
 impl<'a> CallInventory<'a> {
@@ -283,6 +304,7 @@ impl<'a> CallInventory<'a> {
             program,
             named,
             closures,
+            captured: super::closure::composed::capture_targets(program)?,
         })
     }
 
@@ -321,6 +343,17 @@ impl<'a> CallInventory<'a> {
                 }
             }
             ResolvedExprKind::Invoke { callable, .. } => {
+                if let ResolvedExprKind::Place(place) = &callable.kind {
+                    if let Some(captured) = self.captured.get(&place.root) {
+                        targets.extend(
+                            captured
+                                .iter()
+                                .cloned()
+                                .map(FunctionExecutionId::Monomorphic),
+                        );
+                        return;
+                    }
+                }
                 let named = self
                     .named
                     .iter()
@@ -377,11 +410,19 @@ pub(crate) fn validate_program(program: &ResolvedProgram) -> Result<(), Diagnost
         .filter(|(execution, function)| {
             by_value.contains(execution) || function_uses_value(function)
         })
-        .map(|(execution, _)| execution)
         .collect::<Vec<_>>();
-    for root in &checked {
+    for (root, function) in &checked {
         let mut visited = BTreeSet::new();
-        let mut pending = edges[root].iter().collect::<Vec<_>>();
+        // A proved self call drops only its own edge. Every longer way back to
+        // the function, also through a callback target, is still a cycle.
+        let own_edge = edges[root].contains(root)
+            && !by_value.contains(root)
+            && matches!(root, FunctionExecutionId::Monomorphic(_))
+            && recursive::admits(function);
+        let mut pending = edges[root]
+            .iter()
+            .filter(|next| !own_edge || *next != root)
+            .collect::<Vec<_>>();
         while let Some(next) = pending.pop() {
             if next == root {
                 return Err(error(

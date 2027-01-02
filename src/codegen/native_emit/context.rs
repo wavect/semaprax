@@ -37,6 +37,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             output_profile: emission.output_profile,
             owned_str_views: emission.owned_str_views,
             semantic_metered: false,
+            program_metered: false,
             self_tail: BTreeSet::new(),
             owned_strings: track_strings.then(owned_strings::OwnedStrings::default),
             try_target_enabled: false,

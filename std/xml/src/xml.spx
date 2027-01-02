@@ -1,0 +1,1793 @@
+module std.xml;
+
+// Bounded XML 1.0 reading over bytes the caller supplies. Nothing here opens a
+// path, a URL or an external entity. Fault codes: 0 none, 1 malformed UTF-8 or
+// forbidden character, 2 limit exceeded, 3 not well formed, 4 document type
+// declaration, 5 undeclared entity, 6 namespace error, 7 unsupported version or
+// encoding, 8 no such node or attribute.
+// Internal functions return an offset or a size, or a negated fault code.
+// The limits of one parse. Each may be lowered from `default_limits`; a larger
+// value is refused with fault 2. The root element has depth 1. `text` counts
+// the decoded bytes of all text nodes together.
+@id("std.xml.limits")
+record Limits {
+    @id("std.xml.limits.bytes")
+    bytes: i64,
+    @id("std.xml.limits.depth")
+    depth: i64,
+    @id("std.xml.limits.nodes")
+    nodes: i64,
+    @id("std.xml.limits.text")
+    text: i64,
+}
+
+// The node table of one document. Read it with the functions below: `position`
+// is the node count or, from 16777216, a fault code. `data` holds 21-byte rows
+// of seven little-endian fields. Row 0 holds the document length. Row `n + 1`
+// holds for node `n` the kind, parent + 1, the first node after its subtree,
+// start, end, size and namespace + 1. A scan uses the same record with its own
+// layout, described at `scan_default_limits`.
+@id("std.xml.tree")
+record Tree {
+    @id("std.xml.tree.data")
+    data: Bytes,
+    @id("std.xml.tree.position")
+    position: usize,
+}
+
+// Decoded bytes, or an empty owner and a nonzero fault.
+@id("std.xml.content")
+record Content {
+    @id("std.xml.content.data")
+    data: Bytes,
+    @id("std.xml.content.fault")
+    fault: i64,
+}
+
+// The limits of one scan. `retained` bounds the document bytes held at a time.
+@id("std.xml.scan-limits")
+record ScanLimits {
+    @id("std.xml.scan-limits.bytes")
+    bytes: i64,
+    @id("std.xml.scan-limits.depth")
+    depth: i64,
+    @id("std.xml.scan-limits.retained")
+    retained: i64,
+}
+
+// A missing byte reads as zero, which no admitted document contains.
+@id("std.xml.internal.word")
+fn word(view: borrow Slice<u8>, offset: i64, width: usize) -> i64
+{
+    if offset < 0 { 0 } else { match byte_read_le(view, usize_from_i64(offset), width) { Option::Some { value } => i64_from_usize(value), Option::None {} => 0, } }
+}
+
+@id("std.xml.internal.length")
+fn length_of(view: borrow Slice<u8>) -> i64
+{
+    i64_from_usize(byte_len(view))
+}
+
+@id("std.xml.internal.is-space")
+fn is_space(byte: i64) -> bool
+{
+    byte == 32 || byte == 9 || byte == 10 || byte == 13
+}
+
+@id("std.xml.internal.skip-space")
+fn skip_space(view: borrow Slice<u8>, start: i64) -> i64
+{
+    let mut at = start;
+    let mut going = true;
+    while going {
+        going = is_space(word(view, at, 1usize));
+        at = if going { at + 1 } else { at };
+        0
+    }
+    at
+}
+
+// The first offset from `start` that holds `needle`, or the view length.
+@id("std.xml.internal.find-word")
+fn find_word(view: borrow Slice<u8>, start: i64, needle: i64, width: usize) -> i64
+{
+    let length = length_of(view);
+    let mut at = start;
+    let mut going = at < length;
+    while going {
+        going = word(view, at, width) != needle;
+        at = if going { at + 1 } else { at };
+        going = going && at < length;
+        0
+    }
+    at
+}
+
+@id("std.xml.internal.utf8-tail")
+fn utf8_tail(byte: i64) -> i64
+{
+    if byte >= 194 && byte <= 223 { 1 } else { if byte >= 224 && byte <= 239 { 2 } else { if byte >= 240 && byte <= 244 { 3 } else { 0 } } }
+}
+
+// Strict UTF-8 restricted to the XML 1.0 character set. The result is -1, the
+// offset of the first refused byte, or the view length when the last scalar is
+// cut off. 48831 and 49087 are the tails of U+FFFE and U+FFFF.
+@id("std.xml.internal.encoding-stop")
+fn encoding_stop(view: borrow Slice<u8>) -> i64
+{
+    let length = length_of(view);
+    let mut at = 0;
+    let mut pending = 0;
+    let mut low = 128;
+    let mut high = 191;
+    let mut valid = true;
+    while at < length && valid {
+        let byte = word(view, at, 1usize);
+        if pending > 0 { valid = byte >= low && byte <= high; pending = pending - 1; low = 128; high = 191; } else { if byte < 128 { valid = byte >= 32 || is_space(byte); } else { let tail = word(view, at + 1, 2usize); pending = utf8_tail(byte); valid = pending > 0 && (byte != 239 || tail != 48831 && tail != 49087); low = if byte == 224 { 160 } else { if byte == 240 { 144 } else { 128 } }; high = if byte == 237 { 159 } else { if byte == 244 { 143 } else { 191 } }; } }
+        at = at + 1;
+        0
+    }
+    if !valid { at - 1 } else { if pending > 0 { length } else { -1 } }
+}
+
+@id("std.xml.internal.encoding-fault")
+fn encoding_fault(view: borrow Slice<u8>) -> i64
+{
+    if encoding_stop(view) < 0 { 0 } else { 1 }
+}
+
+@id("std.xml.internal.scalar-width")
+fn scalar_width(value: i64) -> i64
+{
+    if value < 128 { 1 } else { if value < 2048 { 2 } else { if value < 65536 { 3 } else { 4 } } }
+}
+
+@id("std.xml.internal.low-bits")
+fn low_bits(view: borrow Slice<u8>, at: i64) -> i64
+{
+    word(view, at, 1usize) % 64
+}
+
+@id("std.xml.internal.scalar-at")
+fn scalar_at(view: borrow Slice<u8>, at: i64) -> i64
+{
+    let lead = word(view, at, 1usize);
+    if lead < 128 { lead } else { if lead < 224 { (lead - 192) * 64 + low_bits(view, at + 1) } else { if lead < 240 { (lead - 224) * 4096 + low_bits(view, at + 1) * 64 + low_bits(view, at + 2) } else { (lead - 240) * 262144 + low_bits(view, at + 1) * 4096 + low_bits(view, at + 2) * 64 + low_bits(view, at + 3) } } }
+}
+
+// The XML 1.0 fifth edition name ranges above ASCII.
+@id("std.xml.internal.wide-name-start")
+fn wide_name_start(value: i64) -> bool
+{
+    let latin = value >= 192 && value <= 214 || value >= 216 && value <= 246 || value >= 248 && value <= 767;
+    let middle = value >= 880 && value <= 893 || value >= 895 && value <= 8191 || value >= 8204 && value <= 8205 || value >= 8304 && value <= 8591;
+    let upper = value >= 11264 && value <= 12271 || value >= 12289 && value <= 55295 || value >= 63744 && value <= 64975;
+    latin || middle || upper || value >= 65008 && value <= 65533 || value >= 65536 && value <= 983039
+}
+
+@id("std.xml.internal.name-character")
+fn name_character(value: i64, first: bool) -> bool
+{
+    let letter = value >= 97 && value <= 122 || value >= 65 && value <= 90 || value == 95;
+    let later = value >= 48 && value <= 57 || value == 45 || value == 46 || value == 183 || value >= 768 && value <= 879 || value >= 8255 && value <= 8256;
+    letter || !first && later || value > 127 && wide_name_start(value)
+}
+
+// One past a name without a colon, or `start` when none begins there.
+@id("std.xml.internal.simple-name-end")
+fn simple_name_end(view: borrow Slice<u8>, start: i64) -> i64
+{
+    let mut at = start;
+    let mut going = true;
+    while going {
+        let value = scalar_at(view, at);
+        going = name_character(value, at == start);
+        at = if going { at + scalar_width(value) } else { at };
+        0
+    }
+    at
+}
+
+// One past `name` or `prefix:name`, or `start` when none begins there.
+@id("std.xml.internal.name-end")
+fn name_end(view: borrow Slice<u8>, start: i64) -> i64
+{
+    let first = simple_name_end(view, start);
+    let qualified = first > start && word(view, first, 1usize) == 58;
+    let second = if qualified { simple_name_end(view, first + 1) } else { first };
+    if qualified && second == first + 1 { start } else { second }
+}
+
+// Where the local part of the name in `start..end` begins.
+@id("std.xml.internal.local-start")
+fn local_start(view: borrow Slice<u8>, start: i64, end: i64) -> i64
+{
+    let first = simple_name_end(view, start);
+    if first < end && word(view, first, 1usize) == 58 { first + 1 } else { start }
+}
+
+@id("std.xml.internal.prefix-end")
+fn prefix_end(view: borrow Slice<u8>, start: i64, end: i64) -> i64
+{
+    let begin = local_start(view, start, end);
+    if begin > start { begin - 1 } else { start }
+}
+
+@id("std.xml.internal.same-range")
+fn same_range(view: borrow Slice<u8>, left: i64, left_end: i64, right: i64, right_end: i64) -> bool
+{
+    let size = left_end - left;
+    let mut index = 0;
+    let mut same = size == right_end - right;
+    while index < size && same {
+        same = word(view, left + index, 1usize) == word(view, right + index, 1usize);
+        index = index + 1;
+        0
+    }
+    same
+}
+
+@id("std.xml.internal.digit-value")
+fn digit_value(byte: i64) -> i64
+{
+    if byte >= 48 && byte <= 57 { byte - 48 } else { if byte >= 65 && byte <= 70 { byte - 55 } else { if byte >= 97 && byte <= 102 { byte - 87 } else { -1 } } }
+}
+
+@id("std.xml.internal.is-character")
+fn is_character(value: i64) -> bool
+{
+    is_space(value) || value >= 32 && value <= 55295 || value >= 57344 && value <= 65533 || value >= 65536 && value <= 1114111
+}
+
+// Both reference readers return the next offset times 2097152 plus the scalar
+// value, or a negated fault code.
+@id("std.xml.internal.character-reference")
+fn character_reference(view: borrow Slice<u8>, at: i64) -> i64
+{
+    let hexadecimal = word(view, at + 2, 1usize) == 120;
+    let base = if hexadecimal { 16 } else { 10 };
+    let begin = if hexadecimal { at + 3 } else { at + 2 };
+    let mut cursor = begin;
+    let mut value = 0;
+    let mut going = true;
+    while going {
+        let digit = digit_value(word(view, cursor, 1usize));
+        going = digit >= 0 && digit < base;
+        value = if going { i64_min(value * base + digit, 1114112) } else { value };
+        cursor = if going { cursor + 1 } else { cursor };
+        0
+    }
+    if cursor > begin && word(view, cursor, 1usize) == 59 && is_character(value) { (cursor + 1) * 2097152 + value } else { -3 }
+}
+
+// The constants are `lt;`, `gt;`, `amp;`, `quot` and `apos` as little-endian
+// words. Any other entity would need a declaration, and those are refused.
+@id("std.xml.internal.entity-reference")
+fn entity_reference(view: borrow Slice<u8>, at: i64) -> i64
+{
+    let three = word(view, at + 1, 3usize);
+    let four = word(view, at + 1, 4usize);
+    let closed = word(view, at + 5, 1usize) == 59;
+    let short = if three == 3896428 { 60 } else { if three == 3896423 { 62 } else { 0 } };
+    let long = if four == 1953461617 && closed { 34 } else { if four == 1936683105 && closed { 39 } else { 0 } };
+    let end = simple_name_end(view, at + 1);
+    let unknown = if end > at + 1 && word(view, end, 1usize) == 59 { -5 } else { -3 };
+    if short > 0 { (at + 4) * 2097152 + short } else { if four == 997223777 { (at + 5) * 2097152 + 38 } else { if long > 0 { (at + 6) * 2097152 + long } else { unknown } } }
+}
+
+@id("std.xml.internal.reference")
+fn reference(view: borrow Slice<u8>, at: i64) -> i64
+{
+    if word(view, at + 1, 1usize) == 35 { character_reference(view, at) } else { entity_reference(view, at) }
+}
+
+// One decoding step at `at`. Mode 0 is text, 1 is verbatim CDATA and 2 is an
+// attribute value. The result is the next offset times 4194304 plus one output
+// byte, or plus 2097152 and a scalar value for a reference; a negated fault code
+// refuses. Line ends become one line feed, or one space in an attribute.
+@id("std.xml.internal.piece")
+fn piece(view: borrow Slice<u8>, at: i64, mode: i64) -> i64
+{
+    let byte = word(view, at, 1usize);
+    let pair = byte == 13 && word(view, at + 1, 1usize) == 10;
+    let next = if pair { at + 2 } else { at + 1 };
+    let plain = if mode == 2 && is_space(byte) { 32 } else { if byte == 13 { 10 } else { byte } };
+    let refused = mode == 2 && byte == 60 || mode == 0 && word(view, at, 3usize) == 4087133;
+    let named = if byte == 38 && mode != 1 { reference(view, at) } else { 0 };
+    if refused { -3 } else { if named < 0 { named } else { if named > 0 { named / 2097152 * 4194304 + 2097152 + named % 2097152 } else { next * 4194304 + plain } } }
+}
+
+@id("std.xml.internal.piece-width")
+fn piece_width(value: i64) -> i64
+{
+    if value < 2097152 { 1 } else { scalar_width(value - 2097152) }
+}
+
+@id("std.xml.internal.decoded-size")
+fn decoded_size(view: borrow Slice<u8>, start: i64, end: i64, mode: i64) -> i64
+{
+    let mut at = start;
+    let mut size = 0;
+    while at < end && size >= 0 {
+        let step = piece(view, at, mode);
+        size = if step < 0 { step } else { size + piece_width(step % 4194304) };
+        at = step / 4194304;
+        0
+    }
+    size
+}
+
+// Byte `index` of the UTF-8 form of a scalar that takes `width` bytes.
+@id("std.xml.internal.scalar-byte")
+fn scalar_byte(value: i64, width: i64, index: i64) -> i64
+{
+    let part = i64_ushr(value, (width - 1 - index) * 6);
+    let lead = if width == 2 { 192 } else { if width == 3 { 224 } else { 240 } };
+    if width == 1 { value } else { if index == 0 { lead + part } else { 128 + part % 64 } }
+}
+
+// A cursor is an offset times four plus the byte index within one reference.
+// The result is the next cursor times 256 plus one decoded byte, or a negated
+// fault code.
+@id("std.xml.internal.decode-step")
+fn decode_step(view: borrow Slice<u8>, cursor: i64, mode: i64) -> i64
+{
+    let index = cursor % 4;
+    let step = piece(view, cursor / 4, mode);
+    let value = i64_max(step, 0) % 4194304;
+    let width = piece_width(value);
+    let byte = if value < 2097152 { value } else { scalar_byte(value - 2097152, width, index) };
+    let next = if index + 1 < width { cursor + 1 } else { step / 4194304 * 4 };
+    if step < 0 { step } else { next * 256 + byte }
+}
+
+// Compare the decoded bytes of `start..end` with `expected`.
+@id("std.xml.internal.range-is")
+fn range_is(view: borrow Slice<u8>, start: i64, end: i64, mode: i64, expected: borrow Slice<u8>) -> bool
+{
+    let length = length_of(expected);
+    let stop = end * 4;
+    let mut cursor = start * 4;
+    let mut index = 0;
+    let mut same = true;
+    while cursor < stop && same {
+        let step = decode_step(view, cursor, mode);
+        same = step >= 0 && index < length && step % 256 == word(expected, index, 1usize);
+        cursor = step / 256;
+        index = index + 1;
+        0
+    }
+    same && index == length
+}
+
+// The offset of the closing quote, or zero.
+@id("std.xml.internal.quote-end")
+fn quote_end(view: borrow Slice<u8>, quote: i64) -> i64
+{
+    let end = find_word(view, quote + 1, word(view, quote, 1usize), 1usize);
+    if end < length_of(view) { end } else { 0 }
+}
+
+// Compare two quoted values after decoding.
+@id("std.xml.internal.same-value")
+fn same_value(view: borrow Slice<u8>, left: i64, right: i64) -> bool
+{
+    let left_stop = quote_end(view, left) * 4;
+    let right_stop = quote_end(view, right) * 4;
+    let mut left_cursor = (left + 1) * 4;
+    let mut right_cursor = (right + 1) * 4;
+    let mut same = true;
+    while left_cursor < left_stop && right_cursor < right_stop && same {
+        let left_step = decode_step(view, left_cursor, 2);
+        let right_step = decode_step(view, right_cursor, 2);
+        same = left_step >= 0 && right_step >= 0 && left_step % 256 == right_step % 256;
+        left_cursor = left_step / 256;
+        right_cursor = right_step / 256;
+        0
+    }
+    same && left_cursor >= left_stop && right_cursor >= right_stop
+}
+
+// The opening quote of the attribute whose name begins at `start`, or zero.
+@id("std.xml.internal.attribute-quote")
+fn attribute_quote(view: borrow Slice<u8>, start: i64) -> i64
+{
+    let end = name_end(view, start);
+    let equals = skip_space(view, end);
+    let quote = skip_space(view, equals + 1);
+    let byte = word(view, quote, 1usize);
+    if end > start && word(view, equals, 1usize) == 61 && (byte == 34 || byte == 39) { quote } else { 0 }
+}
+
+// The name offset of the attribute after `after`, or -1 at the end of the tag.
+@id("std.xml.internal.attribute-from")
+fn attribute_from(view: borrow Slice<u8>, after: i64) -> i64
+{
+    let start = skip_space(view, after);
+    let byte = word(view, start, 1usize);
+    if byte == 0 || byte == 47 || byte == 62 { -1 } else { start }
+}
+
+@id("std.xml.internal.attribute-after")
+fn attribute_after(view: borrow Slice<u8>, start: i64) -> i64
+{
+    let quote = attribute_quote(view, start);
+    let end = if quote == 0 { 0 } else { quote_end(view, quote) };
+    attribute_from(view, if end == 0 { length_of(view) } else { end + 1 })
+}
+
+// 0 for an ordinary attribute, 1 for `xmlns` and 2 for `xmlns:prefix`.
+// 1852599672 is `xmln`.
+@id("std.xml.internal.attribute-role")
+fn attribute_role(view: borrow Slice<u8>, start: i64) -> i64
+{
+    let end = simple_name_end(view, start);
+    let reserved = end == start + 5 && word(view, start, 4usize) == 1852599672 && word(view, start + 4, 1usize) == 115;
+    if reserved { if word(view, end, 1usize) == 58 { 2 } else { 1 } } else { 0 }
+}
+
+// One past the start tag whose name ends at `after`. Checks the syntax and the
+// references of every attribute and admits 64 of them.
+@id("std.xml.internal.tag-end")
+fn tag_end(view: borrow Slice<u8>, after: i64) -> i64
+{
+    let mut at = after;
+    let mut count = 0;
+    let mut fault = 0;
+    let mut going = true;
+    while going && fault == 0 {
+        let start = skip_space(view, at);
+        let byte = word(view, start, 1usize);
+        going = byte != 47 && byte != 62;
+        let quote = if going { attribute_quote(view, start) } else { 0 };
+        let end = if quote == 0 { 0 } else { quote_end(view, quote) };
+        let size = if end == 0 { -3 } else { decoded_size(view, quote + 1, end, 2) };
+        count = if going { count + 1 } else { count };
+        fault = if !going { 0 } else { if start == at { -3 } else { if size < 0 { size } else { if count > 64 { -2 } else { 0 } } } };
+        at = if going { end + 1 } else { start };
+        0
+    }
+    let empty = word(view, at, 2usize) == 15919;
+    if fault < 0 { fault } else { if empty { at + 2 } else { if word(view, at, 1usize) == 62 { at + 1 } else { -3 } } }
+}
+
+@id("std.xml.internal.comment-end")
+fn comment_end(view: borrow Slice<u8>, at: i64) -> i64
+{
+    let end = find_word(view, at + 4, 11565, 2usize);
+    if word(view, end + 2, 1usize) == 62 { end + 3 } else { -3 }
+}
+
+// 7105912 is `xml`, which is reserved in every letter case.
+@id("std.xml.internal.instruction-end")
+fn instruction_end(view: borrow Slice<u8>, at: i64) -> i64
+{
+    let begin = at + 2;
+    let end = simple_name_end(view, begin);
+    let reserved = end == begin + 3 && i64_bit_or(word(view, begin, 3usize), 2105376) == 7105912;
+    let stop = find_word(view, end, 15935, 2usize);
+    let spaced = stop == end || is_space(word(view, end, 1usize));
+    if end == begin || reserved || !spaced || stop >= length_of(view) { -3 } else { stop + 2 }
+}
+
+// 0 text, 1 start tag, 2 end tag, 3 comment, 4 processing instruction, 5 CDATA
+// section, 6 document type declaration and 7 any other declaration.
+@id("std.xml.internal.markup")
+fn markup(view: borrow Slice<u8>, at: i64) -> i64
+{
+    let second = word(view, at + 1, 1usize);
+    let comment = word(view, at, 4usize) == 757932348;
+    let section = word(view, at + 2, 4usize) == 1094992731 && word(view, at + 6, 3usize) == 5980500;
+    let doctype = word(view, at + 2, 4usize) == 1413697348 && word(view, at + 6, 3usize) == 4542553;
+    let declared = if comment { 3 } else { if section { 5 } else { if doctype { 6 } else { 7 } } };
+    if word(view, at, 1usize) != 60 { 0 } else { if second == 47 { 2 } else { if second == 63 { 4 } else { if second == 33 { declared } else { 1 } } } }
+}
+
+@id("std.xml.internal.text-extent")
+fn text_extent(view: borrow Slice<u8>, at: i64, inside: bool) -> i64
+{
+    let end = find_word(view, at, 60, 1usize);
+    if inside || skip_space(view, at) >= end { end } else { -3 }
+}
+
+@id("std.xml.internal.section-end")
+fn section_end(view: borrow Slice<u8>, at: i64, inside: bool) -> i64
+{
+    let end = find_word(view, at + 9, 4087133, 3usize);
+    if inside && end < length_of(view) { end + 3 } else { -3 }
+}
+
+@id("std.xml.internal.start-tag-end")
+fn start_tag_end(view: borrow Slice<u8>, at: i64) -> i64
+{
+    let end = name_end(view, at + 1);
+    if end == at + 1 { -3 } else { tag_end(view, end) }
+}
+
+@id("std.xml.internal.end-tag-end")
+fn end_tag_end(view: borrow Slice<u8>, at: i64) -> i64
+{
+    let end = skip_space(view, name_end(view, at + 2));
+    if word(view, end, 1usize) == 62 { end + 1 } else { -3 }
+}
+
+// One past the construct at `at`.
+@id("std.xml.internal.extent")
+fn extent(view: borrow Slice<u8>, at: i64, shape: i64, inside: bool) -> i64
+{
+    match shape { 0 => text_extent(view, at, inside), 1 => start_tag_end(view, at), 2 => end_tag_end(view, at), 3 => comment_end(view, at), 4 => instruction_end(view, at), 5 => section_end(view, at, inside), 6 => -4, _ => -3, }
+}
+
+// The name length of a start tag, the decoded size of text, or zero.
+@id("std.xml.internal.measure")
+fn measure(view: borrow Slice<u8>, at: i64, stop: i64, shape: i64, inside: bool) -> i64
+{
+    if stop < 0 { stop } else { if shape == 1 { name_end(view, at + 1) - at - 1 } else { if shape == 0 && inside { decoded_size(view, at, stop, 0) } else { if shape == 5 { decoded_size(view, at + 9, stop - 3, 1) } else { 0 } } } }
+}
+
+// The quote of the pseudo-attribute `name` after `after`, or zero.
+@id("std.xml.internal.setting")
+fn setting(view: borrow Slice<u8>, after: i64, name: borrow Slice<u8>) -> i64
+{
+    let start = skip_space(view, after);
+    let end = simple_name_end(view, start);
+    if start > after && range_is(view, start, end, 1, name) { attribute_quote(view, start) } else { 0 }
+}
+
+@id("std.xml.internal.setting-end")
+fn setting_end(view: borrow Slice<u8>, quote: i64, after: i64) -> i64
+{
+    if quote == 0 { after } else { quote_end(view, quote) + 1 }
+}
+
+@id("std.xml.internal.standalone-valid")
+fn standalone_valid(view: borrow Slice<u8>, quote: i64, end: i64) -> bool
+{
+    let yes = word(view, quote + 1, 3usize) == 7562617 && end == quote + 5;
+    let no = word(view, quote + 1, 2usize) == 28526 && end == quote + 4;
+    quote == 0 || yes || no
+}
+
+// The XML declaration whose `<?xml` ends at `after`. 3157553 is `1.0`, 6714485
+// is `utf` and 14381 is `-8`.
+@id("std.xml.internal.declaration-end")
+fn declaration_end(view: borrow Slice<u8>, after: i64) -> i64
+{
+    let version_text = str"version";
+    let encoding_text = str"encoding";
+    let standalone_text = str"standalone";
+    let version = setting(view, after, str_as_bytes(version_text));
+    let version_end = setting_end(view, version, after);
+    let encoding = setting(view, version_end, str_as_bytes(encoding_text));
+    let encoding_end = setting_end(view, encoding, version_end);
+    let standalone = setting(view, encoding_end, str_as_bytes(standalone_text));
+    let standalone_end = setting_end(view, standalone, encoding_end);
+    let close = skip_space(view, standalone_end);
+    let formed = version > 0 && version_end > 1 && encoding_end > 1 && standalone_valid(view, standalone, standalone_end) && word(view, close, 2usize) == 15935;
+    let first = word(view, version + 1, 3usize) == 3157553 && version_end == version + 5;
+    let unicode = i64_bit_or(word(view, encoding + 1, 3usize), 2105376) == 6714485 && word(view, encoding + 4, 2usize) == 14381 && encoding_end == encoding + 7;
+    if !formed { -3 } else { if first && (encoding == 0 || unicode) { close + 2 } else { -7 } }
+}
+
+// 1836597052 is `<?xm`.
+@id("std.xml.internal.is-declaration")
+fn is_declaration(view: borrow Slice<u8>, start: i64) -> bool
+{
+    word(view, start, 4usize) == 1836597052 && word(view, start + 4, 1usize) == 108 && is_space(word(view, start + 5, 1usize))
+}
+
+// Skip a byte order mark (12565487) and an XML declaration.
+@id("std.xml.internal.prolog")
+fn prolog(view: borrow Slice<u8>) -> i64
+{
+    let start = if word(view, 0, 3usize) == 12565487 { 3 } else { 0 };
+    if is_declaration(view, start) { declaration_end(view, start + 5) } else { start }
+}
+
+@id("std.xml.internal.position")
+fn position_of(tree: borrow Tree) -> usize
+{
+    tree.position
+}
+
+@id("std.xml.internal.mark")
+fn mark(tree: own Tree, value: usize) -> Tree
+{
+    match own tree { Tree { data, position } => Tree { data: data, position: value }, }
+}
+
+@id("std.xml.internal.load")
+fn load(tree: borrow Tree, offset: i64) -> i64
+{
+    match borrow tree { Tree { data, position } => word(bytes_as_slice(data), offset, 3usize), }
+}
+
+@id("std.xml.internal.store")
+fn store(tree: own Tree, offset: i64, value: i64) -> Tree
+{
+    match own tree { Tree { data, position } => { let mut next = data; next = bytes_set(next, usize_from_i64(offset), u8_from_i64(value % 256)); next = bytes_set(next, usize_from_i64(offset + 1), u8_from_i64(value / 256 % 256)); next = bytes_set(next, usize_from_i64(offset + 2), u8_from_i64(value / 65536)); Tree { data: next, position: position } }, }
+}
+
+// The number of nodes, or zero for a refused document.
+@id("std.xml.node-count")
+fn node_count(tree: borrow Tree) -> i64
+{
+    let position = position_of(tree);
+    if position >= 16777216usize { 0 } else { i64_from_usize(position) }
+}
+
+// Zero when the document was admitted.
+@id("std.xml.parse-fault")
+fn parse_fault(tree: borrow Tree) -> i64
+{
+    let position = position_of(tree);
+    if position >= 16777216usize { i64_from_usize(position - 16777216usize) } else { 0 }
+}
+
+// One stored field, or -1 for a node outside the tree.
+@id("std.xml.internal.node-field")
+fn node_field(tree: borrow Tree, node: i64, slot: i64) -> i64
+{
+    if node >= 0 && node < node_count(tree) { load(tree, (node + 1) * 21 + slot) } else { -1 }
+}
+
+@id("std.xml.internal.append")
+fn append(tree: own Tree, kind: i64, parent: i64, start: i64, end: i64, size: i64) -> Tree
+{
+    let count = node_count(tree);
+    let row = (count + 1) * 21;
+    let first = store(tree, row, kind);
+    let second = store(first, row + 3, parent + 1);
+    let third = store(second, row + 6, count + 1);
+    let fourth = store(third, row + 9, start);
+    let fifth = store(fourth, row + 12, end);
+    let sixth = store(fifth, row + 15, size);
+    mark(sixth, usize_from_i64(count + 1))
+}
+
+@id("std.xml.internal.declares")
+fn declares(view: borrow Slice<u8>, at: i64, prefix: i64, end: i64) -> bool
+{
+    let role = attribute_role(view, at);
+    if role == 2 { same_range(view, at + 6, name_end(view, at), prefix, end) } else { role == 1 && prefix == end }
+}
+
+// The declaration of a prefix in the tag whose name ends at `after`: its opening
+// quote, zero for `xmlns=""`, or -1 when this tag has none.
+@id("std.xml.internal.declared-here")
+fn declared_here(view: borrow Slice<u8>, after: i64, prefix: i64, end: i64) -> i64
+{
+    let mut at = attribute_from(view, after);
+    let mut found = -1;
+    while at >= 0 && found < 0 {
+        if declares(view, at, prefix, end) { found = attribute_quote(view, at); }
+        at = attribute_after(view, at);
+        0
+    }
+    if found > 0 && quote_end(view, found) == found + 1 { 0 } else { found }
+}
+
+// Whether the resolved namespace of `node` also belongs to this prefix.
+@id("std.xml.internal.shares-prefix")
+fn shares_prefix(tree: borrow Tree, view: borrow Slice<u8>, node: i64, prefix: i64, end: i64) -> bool
+{
+    let start = node_field(tree, node, 9);
+    let known = node_field(tree, node, 18) > 0;
+    known && same_range(view, start, prefix_end(view, start, start + node_field(tree, node, 15)), prefix, end)
+}
+
+// The namespace of the prefix in `prefix..end` as seen from `node`: 0 none, 1
+// the built-in `xml` namespace, the opening quote of its declaration, or -1 for
+// an undeclared prefix.
+@id("std.xml.internal.resolve")
+fn resolve(tree: borrow Tree, view: borrow Slice<u8>, node: i64, prefix: i64, end: i64) -> i64
+{
+    let built_in = end - prefix == 3 && word(view, prefix, 3usize) == 7105912;
+    let mut at = node;
+    let mut found = if built_in { 1 } else { -1 };
+    while at >= 0 && found < 0 {
+        let inherited = shares_prefix(tree, view, at, prefix, end);
+        let after = node_field(tree, at, 9) + node_field(tree, at, 15);
+        found = if inherited { node_field(tree, at, 18) - 1 } else { declared_here(view, after, prefix, end) };
+        at = node_field(tree, at, 3) - 1;
+        0
+    }
+    if found < 0 && prefix == end { 0 } else { found }
+}
+
+@id("std.xml.internal.element-space")
+fn element_space(tree: borrow Tree, view: borrow Slice<u8>, node: i64) -> i64
+{
+    let start = node_field(tree, node, 9);
+    resolve(tree, view, node, start, prefix_end(view, start, start + node_field(tree, node, 15)))
+}
+
+// An attribute without a prefix has no namespace.
+@id("std.xml.internal.attribute-space")
+fn attribute_space(tree: borrow Tree, view: borrow Slice<u8>, node: i64, at: i64) -> i64
+{
+    let end = prefix_end(view, at, name_end(view, at));
+    if end > at { resolve(tree, view, node, at, end) } else { 0 }
+}
+
+@id("std.xml.internal.is-xml-space")
+fn is_xml_space(expected: borrow Slice<u8>) -> bool
+{
+    let uri_text = str"http://www.w3.org/XML/1998/namespace";
+    range_is(str_as_bytes(uri_text), 0, 36, 1, expected)
+}
+
+@id("std.xml.internal.value-is")
+fn value_is(view: borrow Slice<u8>, quote: i64, expected: borrow Slice<u8>) -> bool
+{
+    range_is(view, quote + 1, quote_end(view, quote), 2, expected)
+}
+
+@id("std.xml.internal.space-is")
+fn space_is(view: borrow Slice<u8>, space: i64, expected: borrow Slice<u8>) -> bool
+{
+    if space > 1 { value_is(view, space, expected) } else { if space == 1 { is_xml_space(expected) } else { space == 0 && byte_len(expected) == 0usize } }
+}
+
+// Only `xml` may name its own namespace, `xmlns` may not be declared at all and
+// a prefix may not be undeclared.
+@id("std.xml.internal.declaration-fault")
+fn declaration_fault(view: borrow Slice<u8>, at: i64, role: i64) -> i64
+{
+    let xml_text = str"http://www.w3.org/XML/1998/namespace";
+    let xmlns_text = str"http://www.w3.org/2000/xmlns/";
+    let end = name_end(view, at);
+    let quote = attribute_quote(view, at);
+    let names_xml = role == 2 && end == at + 9 && word(view, at + 6, 3usize) == 7105912;
+    let names_xmlns = role == 2 && attribute_role(view, at + 6) == 1;
+    let binds_xml = value_is(view, quote, str_as_bytes(xml_text));
+    let binds_xmlns = value_is(view, quote, str_as_bytes(xmlns_text));
+    let empty = role == 2 && quote_end(view, quote) == quote + 1;
+    if names_xmlns || binds_xmlns || empty || names_xml != binds_xml { 6 } else { 0 }
+}
+
+@id("std.xml.internal.same-space")
+fn same_space(view: borrow Slice<u8>, left: i64, right: i64) -> bool
+{
+    left == right || left > 1 && right > 1 && same_value(view, left, right)
+}
+
+// Compare one attribute with every earlier one of its tag. Eight attributes may
+// share a local name under different prefixes.
+@id("std.xml.internal.duplicate-fault")
+fn duplicate_fault(tree: borrow Tree, view: borrow Slice<u8>, node: i64, at: i64, space: i64) -> i64
+{
+    let end = name_end(view, at);
+    let begin = local_start(view, at, end);
+    let qualified = begin > at && attribute_role(view, at) == 0;
+    let mut other = attribute_from(view, node_field(tree, node, 9) + node_field(tree, node, 15));
+    let mut alike = 0;
+    let mut fault = 0;
+    while other < at && fault == 0 {
+        let other_end = name_end(view, other);
+        let other_begin = local_start(view, other, other_end);
+        let twin = qualified && other_begin > other && attribute_role(view, other) == 0 && same_range(view, other_begin, other_end, begin, end);
+        if same_range(view, other, other_end, at, end) { fault = 3; }
+        if twin && fault == 0 { let other_space = attribute_space(tree, view, node, other); alike = alike + 1; fault = if alike > 7 { 2 } else { if same_space(view, space, other_space) { 6 } else { 0 } }; }
+        other = attribute_after(view, other);
+        0
+    }
+    fault
+}
+
+@id("std.xml.internal.attribute-fault")
+fn attribute_fault(tree: borrow Tree, view: borrow Slice<u8>, node: i64, at: i64) -> i64
+{
+    let role = attribute_role(view, at);
+    let space = if role == 0 { attribute_space(tree, view, node, at) } else { 0 };
+    let fault = if role > 0 { declaration_fault(view, at, role) } else { if space < 0 { 6 } else { 0 } };
+    if fault != 0 { fault } else { duplicate_fault(tree, view, node, at, space) }
+}
+
+@id("std.xml.internal.attributes-fault")
+fn attributes_fault(tree: borrow Tree, view: borrow Slice<u8>, node: i64) -> i64
+{
+    let mut at = attribute_from(view, node_field(tree, node, 9) + node_field(tree, node, 15));
+    let mut fault = if node_field(tree, node, 18) == 0 { 6 } else { 0 };
+    while at >= 0 && fault == 0 {
+        fault = attribute_fault(tree, view, node, at);
+        at = attribute_after(view, at);
+        0
+    }
+    fault
+}
+
+@id("std.xml.internal.closes")
+fn closes(tree: borrow Tree, view: borrow Slice<u8>, node: i64, at: i64) -> bool
+{
+    let start = node_field(tree, node, 9);
+    node >= 0 && same_range(view, at + 2, name_end(view, at + 2), start, start + node_field(tree, node, 15))
+}
+
+// Read every construct once, left to right. The first fault ends the scan.
+@id("std.xml.internal.scan")
+fn scan(table: own Tree, view: borrow Slice<u8>, depths: i64, nodes: i64, characters: i64) -> Tree
+{
+    let length = length_of(view);
+    let begin = prolog(view);
+    let mut next = store(table, 0, length);
+    let mut at = i64_max(begin, 0);
+    let mut fault = i64_max(0 - begin, 0);
+    let mut open = -1;
+    let mut depth = 0;
+    let mut total = 0;
+    while at < length && fault == 0 {
+        let shape = markup(view, at);
+        let inside = open >= 0;
+        let stop = extent(view, at, shape, inside);
+        let size = measure(view, at, stop, shape, inside);
+        let count = node_count(next);
+        let textual = inside && (shape == 0 || shape == 5);
+        total = if textual { total + i64_max(size, 0) } else { total };
+        let second = shape == 1 && !inside && count > 0;
+        let over = (shape == 1 || textual) && count >= nodes || shape == 1 && depth >= depths || total > characters;
+        fault = if size < 0 { 0 - size } else { if second { 3 } else { if over { 2 } else { 0 } } };
+        if fault == 0 && shape == 0 && textual { next = append(next, 2, open, at, stop, size); }
+        if fault == 0 && shape == 5 { next = append(next, 3, open, at + 9, stop - 3, size); }
+        if fault == 0 && shape == 1 { next = append(next, 1, open, at + 1, stop, size); let space = element_space(next, view, count); next = store(next, (count + 1) * 21 + 18, space + 1); fault = attributes_fault(next, view, count); if word(view, stop - 2, 1usize) != 47 { open = count; depth = depth + 1; } }
+        if fault == 0 && shape == 2 { let matched = closes(next, view, open, at); let outer = node_field(next, open, 3) - 1; if matched { next = store(next, (open + 1) * 21 + 6, count); open = outer; depth = depth - 1; } else { fault = 3; } }
+        at = if stop > at { stop } else { length };
+        0
+    }
+    if fault == 0 && (open >= 0 || node_count(next) == 0) { fault = 3; }
+    if fault == 0 { next } else { mark(next, 16777216usize + usize_from_i64(fault)) }
+}
+
+// The largest limits this package admits.
+@id("std.xml.default-limits")
+fn default_limits() -> Limits
+{
+    Limits { bytes: 65536, depth: 64, nodes: 4096, text: 65536 }
+}
+
+@id("std.xml.internal.admission")
+fn admission(document: borrow Slice<u8>, limits: Limits) -> i64
+{
+    let raised = limits.bytes > 65536 || limits.depth > 64 || limits.nodes > 4096 || limits.text > 65536;
+    if raised || limits.nodes < 0 || length_of(document) > limits.bytes { 2 } else { encoding_fault(document) }
+}
+
+// Every node starts or ends at a `<`, so twice their number bounds the table.
+@id("std.xml.internal.node-room")
+fn node_room(view: borrow Slice<u8>, nodes: i64) -> i64
+{
+    let length = length_of(view);
+    let mut at = find_word(view, 0, 60, 1usize);
+    let mut room = 0;
+    while at < length && room < nodes {
+        room = room + 2;
+        at = find_word(view, at + 1, 60, 1usize);
+        0
+    }
+    i64_min(room, nodes)
+}
+
+@id("std.xml.internal.build")
+fn build(table: own Tree, document: borrow Slice<u8>, limits: Limits, refusal: i64) -> Tree
+{
+    if refusal == 0 { scan(table, document, limits.depth, limits.nodes, limits.text) } else { mark(table, 16777216usize + usize_from_i64(refusal)) }
+}
+
+// Validate the whole document and index its nodes in document order. A refused
+// document gives an empty tree; `parse_fault` has the reason. The tree holds
+// offsets only, so later calls need the same document bytes again.
+@id("std.xml.parse")
+fn parse(document: borrow Slice<u8>, limits: Limits) -> Tree
+{
+    let refusal = admission(document, limits);
+    let room = if refusal == 0 { node_room(document, limits.nodes) } else { 0 };
+    let storage = bytes_zeroed_bounded(usize_from_i64((room + 1) * 21), 86037usize);
+    build(Tree { data: storage, position: 0usize }, document, limits, refusal)
+}
+
+// 1 for an element, 2 for text or a CDATA section, 0 for no such node.
+@id("std.xml.node-kind")
+fn node_kind(tree: borrow Tree, node: i64) -> i64
+    ensures result >= 0 && result <= 2
+{
+    i64_min(i64_max(node_field(tree, node, 0), 0), 2)
+}
+
+// Each navigation function gives a node index or -1.
+@id("std.xml.parent")
+fn node_parent(tree: borrow Tree, node: i64) -> i64
+{
+    i64_max(node_field(tree, node, 3) - 1, -1)
+}
+
+@id("std.xml.first-child")
+fn first_child(tree: borrow Tree, node: i64) -> i64
+{
+    if node >= 0 && node < node_count(tree) && node + 1 < node_field(tree, node, 6) { node + 1 } else { -1 }
+}
+
+@id("std.xml.next-sibling")
+fn next_sibling(tree: borrow Tree, node: i64) -> i64
+{
+    let next = node_field(tree, node, 6);
+    if next >= 0 && next < node_field(tree, node_parent(tree, node), 6) { next } else { -1 }
+}
+
+// The name offset of an element, or -1 for another node or document.
+@id("std.xml.internal.element-start")
+fn element_start(document: borrow Slice<u8>, tree: borrow Tree, node: i64) -> i64
+{
+    if node_field(tree, node, 0) == 1 && load(tree, 0) == length_of(document) { node_field(tree, node, 9) } else { -1 }
+}
+
+@id("std.xml.internal.element-after")
+fn element_after(document: borrow Slice<u8>, tree: borrow Tree, node: i64) -> i64
+{
+    let start = element_start(document, tree, node);
+    if start < 0 { -1 } else { start + node_field(tree, node, 15) }
+}
+
+// Whether `node` is an element with this expanded name. An empty `space` means
+// no namespace.
+@id("std.xml.element-is")
+fn element_is(document: borrow Slice<u8>, tree: borrow Tree, node: i64, space: borrow Slice<u8>, local: borrow Slice<u8>) -> bool
+{
+    let start = element_start(document, tree, node);
+    let end = element_after(document, tree, node);
+    start >= 0 && range_is(document, local_start(document, start, end), end, 1, local) && space_is(document, node_field(tree, node, 18) - 1, space)
+}
+
+@id("std.xml.internal.seek")
+fn seek(document: borrow Slice<u8>, tree: borrow Tree, first: i64, stop: i64, space: borrow Slice<u8>, local: borrow Slice<u8>) -> i64
+{
+    let mut at = first;
+    let mut found = -1;
+    while at < stop && found < 0 {
+        found = if element_is(document, tree, at, space, local) { at } else { -1 };
+        at = i64_max(node_field(tree, at, 6), at + 1);
+        0
+    }
+    found
+}
+
+// The first child element with this expanded name, or -1.
+@id("std.xml.find-child")
+fn find_child(document: borrow Slice<u8>, tree: borrow Tree, parent: i64, space: borrow Slice<u8>, local: borrow Slice<u8>) -> i64
+{
+    if parent >= 0 && parent < node_count(tree) { seek(document, tree, parent + 1, node_field(tree, parent, 6), space, local) } else { -1 }
+}
+
+// The next sibling element with this expanded name, or -1.
+@id("std.xml.find-next")
+fn find_next(document: borrow Slice<u8>, tree: borrow Tree, node: i64, space: borrow Slice<u8>, local: borrow Slice<u8>) -> i64
+{
+    seek(document, tree, node_field(tree, node, 6), node_field(tree, node_parent(tree, node), 6), space, local)
+}
+
+// Attributes are numbered in document order without namespace declarations.
+@id("std.xml.attribute-count")
+fn attribute_count(document: borrow Slice<u8>, tree: borrow Tree, node: i64) -> i64
+{
+    let after = element_after(document, tree, node);
+    let mut at = if after < 0 { -1 } else { attribute_from(document, after) };
+    let mut count = 0;
+    while at >= 0 {
+        count = if attribute_role(document, at) == 0 { count + 1 } else { count };
+        at = attribute_after(document, at);
+        0
+    }
+    count
+}
+
+@id("std.xml.internal.attribute-at")
+fn attribute_at(document: borrow Slice<u8>, tree: borrow Tree, node: i64, index: i64) -> i64
+{
+    let after = element_after(document, tree, node);
+    let mut at = if after < 0 || index < 0 { -1 } else { attribute_from(document, after) };
+    let mut left = index;
+    let mut found = -1;
+    while at >= 0 && found < 0 {
+        let ordinary = attribute_role(document, at) == 0;
+        found = if ordinary && left == 0 { at } else { -1 };
+        left = if ordinary { left - 1 } else { left };
+        at = attribute_after(document, at);
+        0
+    }
+    found
+}
+
+@id("std.xml.internal.attribute-is")
+fn attribute_is(document: borrow Slice<u8>, tree: borrow Tree, node: i64, at: i64, space: borrow Slice<u8>, local: borrow Slice<u8>) -> bool
+{
+    let end = name_end(document, at);
+    range_is(document, local_start(document, at, end), end, 1, local) && space_is(document, attribute_space(tree, document, node, at), space)
+}
+
+// The index of the attribute with this expanded name, or -1. An attribute
+// without a prefix matches only an empty `space`.
+@id("std.xml.attribute-named")
+fn attribute_named(document: borrow Slice<u8>, tree: borrow Tree, node: i64, space: borrow Slice<u8>, local: borrow Slice<u8>) -> i64
+{
+    let after = element_after(document, tree, node);
+    let mut at = if after < 0 { -1 } else { attribute_from(document, after) };
+    let mut index = 0;
+    let mut found = -1;
+    while at >= 0 && found < 0 {
+        let ordinary = attribute_role(document, at) == 0;
+        found = if ordinary && attribute_is(document, tree, node, at, space, local) { index } else { -1 };
+        index = if ordinary { index + 1 } else { index };
+        at = attribute_after(document, at);
+        0
+    }
+    found
+}
+
+// Compare a decoded attribute value without allocating.
+@id("std.xml.attribute-value-is")
+fn attribute_value_is(document: borrow Slice<u8>, tree: borrow Tree, node: i64, index: i64, expected: borrow Slice<u8>) -> bool
+{
+    let at = attribute_at(document, tree, node, index);
+    at >= 0 && value_is(document, attribute_quote(document, at), expected)
+}
+
+// The decoded size of a text node, or -1.
+@id("std.xml.text-size")
+fn text_size(tree: borrow Tree, node: i64) -> i64
+{
+    if node_kind(tree, node) == 2 { node_field(tree, node, 15) } else { -1 }
+}
+
+// The start of a text node, or -1 for another node or document.
+@id("std.xml.internal.text-start")
+fn text_start(document: borrow Slice<u8>, tree: borrow Tree, node: i64) -> i64
+{
+    if node_kind(tree, node) == 2 && load(tree, 0) == length_of(document) { node_field(tree, node, 9) } else { -1 }
+}
+
+// Compare a decoded text node without allocating.
+@id("std.xml.text-is")
+fn text_is(document: borrow Slice<u8>, tree: borrow Tree, node: i64, expected: borrow Slice<u8>) -> bool
+{
+    let start = text_start(document, tree, node);
+    start >= 0 && range_is(document, start, node_field(tree, node, 12), node_field(tree, node, 0) - 2, expected)
+}
+
+@id("std.xml.internal.emit")
+fn emit(output: own Tree, value: i64) -> Tree
+{
+    match own output { Tree { data, position } => { let mut next = data; next = bytes_set(next, position, u8_from_i64(value)); Tree { data: next, position: position + 1usize } }, }
+}
+
+@id("std.xml.internal.fill")
+fn fill(output: own Tree, view: borrow Slice<u8>, start: i64, end: i64, mode: i64) -> Tree
+{
+    let stop = end * 4;
+    let mut next = output;
+    let mut cursor = start * 4;
+    while cursor < stop {
+        let step = decode_step(view, cursor, mode);
+        next = emit(next, step % 256);
+        cursor = step / 256;
+        0
+    }
+    next
+}
+
+// Decode `start..end` into a fresh owner of exactly the decoded size, which is
+// measured first. A negative start is fault 8 and an empty owner.
+@id("std.xml.internal.extract")
+fn extract(view: borrow Slice<u8>, start: i64, end: i64, mode: i64) -> Content
+{
+    let size = if start < 0 { -8 } else { decoded_size(view, start, end, mode) };
+    let stop = if size < 0 { start } else { end };
+    let fault = if size < 0 { 8 } else { 0 };
+    let storage = bytes_zeroed_bounded(usize_from_i64(i64_max(size, 0)), 65536usize);
+    let output = fill(Tree { data: storage, position: 0usize }, view, start, stop, mode);
+    match own output { Tree { data, position } => Content { data: data, fault: fault }, }
+}
+
+// The decoded bytes of a text node. Adjacent text and CDATA stay separate nodes.
+@id("std.xml.read-text")
+fn read_text(document: borrow Slice<u8>, tree: borrow Tree, node: i64) -> Content
+{
+    extract(document, text_start(document, tree, node), node_field(tree, node, 12), node_field(tree, node, 0) - 2)
+}
+
+@id("std.xml.read-attribute")
+fn read_attribute(document: borrow Slice<u8>, tree: borrow Tree, node: i64, index: i64) -> Content
+{
+    let at = attribute_at(document, tree, node, index);
+    let quote = if at < 0 { -2 } else { attribute_quote(document, at) };
+    extract(document, quote + 1, if quote < 0 { 0 } else { quote_end(document, quote) }, 2)
+}
+
+@id("std.xml.element-local")
+fn element_local(document: borrow Slice<u8>, tree: borrow Tree, node: i64) -> Content
+{
+    let start = element_start(document, tree, node);
+    let end = element_after(document, tree, node);
+    extract(document, if start < 0 { -1 } else { local_start(document, start, end) }, end, 1)
+}
+
+@id("std.xml.attribute-local")
+fn attribute_local(document: borrow Slice<u8>, tree: borrow Tree, node: i64, index: i64) -> Content
+{
+    let at = attribute_at(document, tree, node, index);
+    let end = if at < 0 { -1 } else { name_end(document, at) };
+    extract(document, if at < 0 { -1 } else { local_start(document, at, end) }, end, 1)
+}
+
+@id("std.xml.internal.xml-space")
+fn xml_space() -> Content
+{
+    let uri_text = str"http://www.w3.org/XML/1998/namespace";
+    extract(str_as_bytes(uri_text), 0, 36, 1)
+}
+
+@id("std.xml.internal.read-space")
+fn read_space(document: borrow Slice<u8>, space: i64) -> Content
+{
+    let start = if space > 1 { space + 1 } else { space };
+    let end = if space > 1 { quote_end(document, space) } else { space };
+    if space == 1 { xml_space() } else { extract(document, start, end, 2) }
+}
+
+// The namespace name of an element; empty bytes without a fault mean none.
+@id("std.xml.element-namespace")
+fn element_namespace(document: borrow Slice<u8>, tree: borrow Tree, node: i64) -> Content
+{
+    let start = element_start(document, tree, node);
+    read_space(document, if start < 0 { -1 } else { node_field(tree, node, 18) - 1 })
+}
+
+@id("std.xml.attribute-namespace")
+fn attribute_namespace(document: borrow Slice<u8>, tree: borrow Tree, node: i64, index: i64) -> Content
+{
+    let at = attribute_at(document, tree, node, index);
+    read_space(document, if at < 0 { -1 } else { attribute_space(tree, document, node, at) })
+}
+
+// Incremental scanning. A scan is a `Tree` whose row 0 holds 1 at offset 3; a
+// parsed tree holds 0 there, so neither is accepted in place of the other. Its
+// rows are the open elements only, and `position` is their number. Bytes from
+// 1428 are the window: the start tags of the open elements, then the selected
+// element if any, then the construct being read. Three spare bytes end it. The
+// namespace, attribute and nesting rules above read that window as a document.
+// Fields: 6 status, 9 fault, 12 bytes accepted, 15 window end, 18 start of the
+// current construct, 1365 chunk bytes taken, 1368 chunk length, 1371 state of
+// `next_state`, 1374 depth and 1377 start of the selected element, 1380 largest
+// window end, 1383 whether a root was seen, 1386 depth limit, 1389 byte limit,
+// 1398 selected elements, 1401 whether a declaration may follow, 1404 window
+// limit and 1407 fault offset. Status 5 is internal and means running.
+// The result here is the largest scan limits this package admits.
+@id("std.xml.scan-default-limits")
+fn scan_default_limits() -> ScanLimits
+{
+    ScanLimits { bytes: 16777215, depth: 64, retained: 65536 }
+}
+
+@id("std.xml.internal.refuse")
+fn refuse(tree: own Tree, fault: i64, offset: i64) -> Tree
+{
+    let first = store(tree, 6, 4);
+    let second = store(first, 9, fault);
+    store(second, 1407, offset)
+}
+
+// Empty the window down to `end` and expect a new construct there.
+@id("std.xml.internal.rewind")
+fn rewind(tree: own Tree, end: i64) -> Tree
+{
+    let first = store(tree, 15, end);
+    let second = store(first, 18, end);
+    store(second, 1371, 0)
+}
+
+@id("std.xml.internal.scan-start")
+fn scan_start(tree: own Tree, limits: ScanLimits, room: i64) -> Tree
+{
+    let first = store(tree, 3, 1);
+    let second = rewind(first, 1428);
+    let third = store(second, 1380, 1428);
+    let fourth = store(third, 1386, limits.depth);
+    let fifth = store(fourth, 1389, limits.bytes);
+    let sixth = store(fifth, 1401, 1);
+    store(sixth, 1404, 1428 + room)
+}
+
+@id("std.xml.internal.scan-ready")
+fn scan_ready(tree: own Tree, limits: ScanLimits, room: i64, refused: bool) -> Tree
+{
+    if refused { refuse(store(tree, 3, 1), 2, 0) } else { scan_start(tree, limits, room) }
+}
+
+// Begin a scan. All storage is allocated here. Limits outside zero to
+// `scan_default_limits` give a refused scan with fault 2.
+@id("std.xml.scan-open")
+fn scan_open(limits: ScanLimits) -> Tree
+{
+    let high = limits.bytes > 16777215 || limits.depth > 64 || limits.retained > 65536;
+    let refused = high || limits.bytes < 0 || limits.depth < 0 || limits.retained < 0;
+    let room = if refused { 0 } else { limits.retained };
+    let storage = bytes_zeroed_bounded(usize_from_i64(room + 1431), 66967usize);
+    scan_ready(Tree { data: storage, position: 0usize }, limits, room, refused)
+}
+
+// 0 needs the next chunk, 1 an element is selected, 2 the whole document was
+// validated, 3 stopped on request without judging the rest, 4 refused.
+@id("std.xml.scan-status")
+fn scan_status(scan: borrow Tree) -> i64
+{
+    if load(scan, 3) == 1 { load(scan, 6) } else { 4 }
+}
+
+// Zero unless the status is 4. Fault 8 is a call out of order.
+@id("std.xml.scan-fault")
+fn scan_fault(scan: borrow Tree) -> i64
+{
+    if load(scan, 3) == 1 { load(scan, 9) } else { 8 }
+}
+
+// The document bytes accepted so far.
+@id("std.xml.scan-visited")
+fn scan_visited(scan: borrow Tree) -> i64
+{
+    if load(scan, 3) == 1 { load(scan, 12) } else { 0 }
+}
+
+// The document offset of the fault, or the number of bytes accepted.
+@id("std.xml.scan-offset")
+fn scan_offset(scan: borrow Tree) -> i64
+{
+    if scan_status(scan) == 4 { load(scan, 1407) } else { scan_visited(scan) }
+}
+
+// The number of elements selected so far.
+@id("std.xml.scan-matches")
+fn scan_matches(scan: borrow Tree) -> i64
+{
+    if load(scan, 3) == 1 { load(scan, 1398) } else { 0 }
+}
+
+// The most document bytes held at one time.
+@id("std.xml.scan-retained")
+fn scan_retained(scan: borrow Tree) -> i64
+{
+    if load(scan, 3) == 1 { i64_max(load(scan, 1380) - 1428, 0) } else { 0 }
+}
+
+// The state after `<`. 3 is a tag outside quotes, 6 an end tag, 7 a processing
+// instruction and 9 a declaration.
+@id("std.xml.internal.tag-state")
+fn tag_state(byte: i64) -> i64
+{
+    match byte { 34 => 4, 39 => 5, 62 => 99, _ => 3, }
+}
+
+@id("std.xml.internal.opened-state")
+fn opened_state(byte: i64) -> i64
+{
+    match byte { 47 => 6, 63 => 7, 33 => 9, _ => tag_state(byte), }
+}
+
+// States 21 to 26 expect `CDATA[` and 31 to 36 expect `OCTYPE`.
+@id("std.xml.internal.keyword-state")
+fn keyword_state(state: i64, byte: i64) -> i64
+{
+    let expected = match state { 21 => 67, 22 => 68, 23 => 65, 24 => 84, 25 => 65, 26 => 91, 31 => 79, 32 => 67, 33 => 84, 34 => 89, 35 => 80, _ => 69, };
+    let next = if state == 26 { 14 } else { if state == 36 { 99 } else { state + 1 } };
+    if byte == expected { next } else { 99 }
+}
+
+// Find where a construct ends without judging it. 0 is before a construct, 1
+// text, 4 and 5 quoted values, 11 a comment and 14 a CDATA section. 98 ends the
+// construct before this byte and 99 after it.
+@id("std.xml.internal.next-state")
+fn next_state(state: i64, byte: i64) -> i64
+{
+    let close = byte == 62;
+    match state { 0 => if byte == 60 { 2 } else { 1 }, 1 => if byte == 60 { 98 } else { 1 }, 2 => opened_state(byte), 3 => tag_state(byte), 4 => if byte == 34 { 3 } else { 4 }, 5 => if byte == 39 { 3 } else { 5 }, 6 => if close { 99 } else { 6 }, 7 => if byte == 63 { 8 } else { 7 }, 8 => if close { 99 } else { if byte == 63 { 8 } else { 7 } }, 9 => match byte { 45 => 10, 91 => 21, 68 => 31, _ => 99, }, 10 => if byte == 45 { 11 } else { 99 }, 11 => if byte == 45 { 12 } else { 11 }, 12 => if byte == 45 { 13 } else { 11 }, 13 => 99, 14 => if byte == 93 { 15 } else { 14 }, 15 => if byte == 93 { 16 } else { 14 }, 16 => if close { 99 } else { if byte == 93 { 16 } else { 14 } }, _ => keyword_state(state, byte), }
+}
+
+// Read on from `start` to the end of the construct or the chunk, and at most one
+// byte past `limit`. The result is the next chunk offset times 128 plus a state.
+@id("std.xml.internal.segment")
+fn segment(chunk: borrow Slice<u8>, start: i64, limit: i64, state: i64) -> i64
+{
+    let length = length_of(chunk);
+    let mut at = start;
+    let mut current = state;
+    while at < length && at <= limit && current < 98 {
+        let byte = word(chunk, at, 1usize);
+        current = next_state(current, byte);
+        at = if current == 98 { at } else { at + 1 };
+        0
+    }
+    at * 128 + current
+}
+
+@id("std.xml.internal.put")
+fn put(tree: own Tree, offset: i64, value: i64) -> Tree
+{
+    match own tree { Tree { data, position } => { let mut next = data; next = bytes_set(next, usize_from_i64(offset), u8_from_i64(value)); Tree { data: next, position: position } }, }
+}
+
+@id("std.xml.internal.take")
+fn take(tree: own Tree, chunk: borrow Slice<u8>, start: i64, end: i64, state: i64) -> Tree
+{
+    let filled = load(tree, 15);
+    let reached = filled + end - start;
+    let visited = load(tree, 12) + end - start;
+    let peak = i64_max(load(tree, 1380), reached);
+    let mut next = store(tree, 1365, end);
+    let mut at = start;
+    while at < end {
+        let byte = word(chunk, at, 1usize);
+        let target = filled + at - start;
+        next = put(next, target, byte);
+        at = at + 1;
+        0
+    }
+    let window = store(next, 15, reached);
+    let cursor = store(window, 12, visited);
+    let progress = store(cursor, 1371, state);
+    store(progress, 1380, peak)
+}
+
+// Move the next part of the chunk into the window, within both byte limits.
+@id("std.xml.internal.absorb")
+fn absorb(tree: own Tree, chunk: borrow Slice<u8>) -> Tree
+{
+    let start = load(tree, 1365);
+    let visited = load(tree, 12);
+    let room = i64_min(load(tree, 1404) - load(tree, 15), load(tree, 1389) - visited);
+    let reached = segment(chunk, start, start + room, load(tree, 1371));
+    let end = reached / 128;
+    if end - start > room { refuse(tree, 2, visited + room) } else { take(tree, chunk, start, end, reached % 128) }
+}
+
+@id("std.xml.internal.text-begin")
+fn text_begin(view: borrow Slice<u8>, at: i64, fresh: bool) -> i64
+{
+    if fresh && word(view, at, 3usize) == 12565487 { at + 3 } else { at }
+}
+
+// The size `measure` gives for the one construct in `at..`, or a negated fault.
+@id("std.xml.internal.inspect")
+fn inspect(view: borrow Slice<u8>, at: i64, inside: bool, fresh: bool) -> i64
+{
+    let begin = text_begin(view, at, fresh);
+    let shape = markup(view, at);
+    let declared = fresh && is_declaration(view, at);
+    let stop = if declared { declaration_end(view, at + 5) } else { extent(view, begin, shape, inside) };
+    let size = if declared { i64_min(stop, 0) } else { measure(view, begin, stop, shape, inside) };
+    if size < 0 { size } else { if stop == length_of(view) { size } else { -3 } }
+}
+
+@id("std.xml.internal.encoding-from")
+fn encoding_from(view: borrow Slice<u8>, at: i64) -> i64
+{
+    let construct = byte_range(view, usize_from_i64(at), byte_len(view));
+    encoding_stop(construct)
+}
+
+@id("std.xml.internal.examine")
+fn examine(tree: borrow Tree) -> i64
+{
+    let at = load(tree, 18);
+    let end = usize_from_i64(load(tree, 15));
+    let inside = node_count(tree) > 0;
+    let fresh = load(tree, 1401) == 1;
+    match borrow tree { Tree { data, position } => { let whole = bytes_as_slice(data); let view = byte_range(whole, 0usize, end); if encoding_from(view, at) < 0 { inspect(view, at, inside, fresh) } else { -1 } }, }
+}
+
+@id("std.xml.internal.pending-shape")
+fn pending_shape(tree: borrow Tree) -> i64
+{
+    let at = load(tree, 18);
+    let end = usize_from_i64(load(tree, 15));
+    match borrow tree { Tree { data, position } => { let whole = bytes_as_slice(data); let view = byte_range(whole, 0usize, end); markup(view, at) }, }
+}
+
+// The first piece in `start..end` that does not decode, or `end`.
+@id("std.xml.internal.piece-stop")
+fn piece_stop(view: borrow Slice<u8>, start: i64, end: i64, mode: i64) -> i64
+{
+    let mut at = start;
+    let mut going = at < end;
+    while going {
+        let step = piece(view, at, mode);
+        at = if step < 0 { at } else { step / 4194304 };
+        going = step >= 0 && at < end;
+        0
+    }
+    at
+}
+
+// The place `tag_end` refuses: a reference or character in a value, or the start
+// of an attribute that is malformed, unseparated or one too many.
+@id("std.xml.internal.tag-stop")
+fn tag_stop(view: borrow Slice<u8>, after: i64) -> i64
+{
+    let mut at = after;
+    let mut found = after;
+    let mut count = 0;
+    let mut going = true;
+    while going {
+        let start = skip_space(view, at);
+        let quote = attribute_quote(view, start);
+        let close = if quote == 0 { 0 } else { quote_end(view, quote) };
+        let stop = if close == 0 { 0 } else { piece_stop(view, quote + 1, close, 2) };
+        going = close > 0 && start > at && stop == close && count < 64;
+        found = if stop == close { start } else { stop };
+        at = close + 1;
+        count = count + 1;
+        0
+    }
+    found
+}
+
+@id("std.xml.internal.fault-place")
+fn fault_place(view: borrow Slice<u8>, at: i64, inside: bool, fresh: bool) -> i64
+{
+    let bad = encoding_from(view, at);
+    let shape = markup(view, at);
+    let begin = text_begin(view, at, fresh);
+    let text = if inside { piece_stop(view, begin, length_of(view), 0) } else { skip_space(view, begin) };
+    let tag = tag_stop(view, name_end(view, at + 1));
+    if bad >= 0 { at + bad } else { match shape { 0 => text, 1 => tag, _ => at, } }
+}
+
+// The document offset of a window offset in the current construct.
+@id("std.xml.internal.document-offset")
+fn document_offset(tree: borrow Tree, place: i64) -> i64
+{
+    load(tree, 12) - load(tree, 15) + place
+}
+
+@id("std.xml.internal.pending-place")
+fn pending_place(tree: borrow Tree) -> i64
+{
+    let at = load(tree, 18);
+    let end = usize_from_i64(load(tree, 15));
+    let inside = node_count(tree) > 0;
+    let fresh = load(tree, 1401) == 1;
+    match borrow tree { Tree { data, position } => { let whole = bytes_as_slice(data); let view = byte_range(whole, 0usize, end); fault_place(view, at, inside, fresh) }, }
+}
+
+@id("std.xml.internal.pending-closes")
+fn pending_closes(tree: borrow Tree) -> bool
+{
+    let at = load(tree, 18);
+    let end = usize_from_i64(load(tree, 15));
+    let node = node_count(tree) - 1;
+    match borrow tree { Tree { data, position } => { let whole = bytes_as_slice(data); let view = byte_range(whole, 0usize, end); closes(tree, view, node, at) }, }
+}
+
+@id("std.xml.internal.pending-space")
+fn pending_space(tree: borrow Tree, node: i64) -> i64
+{
+    let end = usize_from_i64(load(tree, 15));
+    match borrow tree { Tree { data, position } => { let whole = bytes_as_slice(data); let view = byte_range(whole, 0usize, end); element_space(tree, view, node) }, }
+}
+
+@id("std.xml.internal.pending-attributes")
+fn pending_attributes(tree: borrow Tree, node: i64) -> i64
+{
+    let end = usize_from_i64(load(tree, 15));
+    match borrow tree { Tree { data, position } => { let whole = bytes_as_slice(data); let view = byte_range(whole, 0usize, end); attributes_fault(tree, view, node) }, }
+}
+
+// The name that `attributes_fault` refuses: the element's own or an attribute's.
+@id("std.xml.internal.attributes-stop")
+fn attributes_stop(tree: borrow Tree, view: borrow Slice<u8>, node: i64) -> i64
+{
+    let start = node_field(tree, node, 9);
+    let mut at = if node_field(tree, node, 18) == 0 { -1 } else { attribute_from(view, start + node_field(tree, node, 15)) };
+    let mut found = start;
+    while at >= 0 {
+        let fault = attribute_fault(tree, view, node, at);
+        found = at;
+        at = if fault == 0 { attribute_after(view, at) } else { -1 };
+        0
+    }
+    found
+}
+
+@id("std.xml.internal.pending-attribute-place")
+fn pending_attribute_place(tree: borrow Tree, node: i64) -> i64
+{
+    let end = usize_from_i64(load(tree, 15));
+    match borrow tree { Tree { data, position } => { let whole = bytes_as_slice(data); let view = byte_range(whole, 0usize, end); attributes_stop(tree, view, node) }, }
+}
+
+@id("std.xml.internal.pending-matches")
+fn pending_matches(tree: borrow Tree, node: i64, space: borrow Slice<u8>, local: borrow Slice<u8>) -> bool
+{
+    let end = usize_from_i64(load(tree, 15));
+    let start = node_field(tree, node, 9);
+    let after = start + node_field(tree, node, 15);
+    let named = node_field(tree, node, 18) - 1;
+    match borrow tree { Tree { data, position } => { let whole = bytes_as_slice(data); let view = byte_range(whole, 0usize, end); range_is(view, local_start(view, start, after), after, 1, local) && space_is(view, named, space) }, }
+}
+
+// An element is complete. A selected one stays until the next call; any other
+// leaves the window unless a selected ancestor needs its bytes.
+@id("std.xml.internal.finish-element")
+fn finish_element(tree: own Tree) -> Tree
+{
+    let depth = node_count(tree);
+    let selected = load(tree, 1374) == depth;
+    let found = load(tree, 1398);
+    let keep = load(tree, 1377) > 0;
+    let end = if keep { load(tree, 15) } else { node_field(tree, depth - 1, 9) - 1 };
+    let left = if selected { depth } else { depth - 1 };
+    let first = mark(tree, usize_from_i64(left));
+    let second = rewind(first, end);
+    let third = store(second, 6, if selected { 1 } else { 5 });
+    store(third, 1398, if selected { found + 1 } else { found })
+}
+
+@id("std.xml.internal.enter-element")
+fn enter_element(tree: own Tree, node: i64, chosen: bool) -> Tree
+{
+    let at = load(tree, 18);
+    let end = load(tree, 15);
+    let empty = load(tree, end - 2) % 256 == 47;
+    let depth = if chosen { node + 1 } else { load(tree, 1374) };
+    let start = if chosen { at } else { load(tree, 1377) };
+    let first = store(tree, 1374, depth);
+    let second = store(first, 1377, start);
+    if empty { finish_element(second) } else { rewind(second, end) }
+}
+
+@id("std.xml.internal.open-element")
+fn open_element(tree: own Tree, size: i64, space: borrow Slice<u8>, local: borrow Slice<u8>) -> Tree
+{
+    let node = node_count(tree);
+    let at = load(tree, 18);
+    let end = load(tree, 15);
+    let slot = (node + 1) * 21 + 18;
+    let first = store(tree, 1383, 1);
+    let second = store(first, slot, 0);
+    let third = append(second, 1, node - 1, at + 1, end, size);
+    let named = pending_space(third, node);
+    let fourth = store(third, slot, named + 1);
+    let fault = pending_attributes(fourth, node);
+    let place = if fault == 0 { at } else { pending_attribute_place(fourth, node) };
+    let offset = document_offset(fourth, place);
+    let chosen = fault == 0 && load(fourth, 1377) == 0 && pending_matches(fourth, node, space, local);
+    if fault == 0 { enter_element(fourth, node, chosen) } else { refuse(fourth, fault, offset) }
+}
+
+// Text, CDATA, a comment or an instruction was read. Only a selection keeps it.
+@id("std.xml.internal.pass-over")
+fn pass_over(tree: own Tree) -> Tree
+{
+    let keep = load(tree, 1377) > 0;
+    let end = if keep { load(tree, 15) } else { load(tree, 18) };
+    rewind(tree, end)
+}
+
+@id("std.xml.internal.nesting-fault")
+fn nesting_fault(tree: borrow Tree, shape: i64) -> i64
+{
+    let depth = node_count(tree);
+    let second = shape == 1 && depth == 0 && load(tree, 1383) == 1;
+    let crossed = shape == 2 && !pending_closes(tree);
+    if second || crossed { 3 } else { if shape == 1 && depth >= load(tree, 1386) { 2 } else { 0 } }
+}
+
+@id("std.xml.internal.admit")
+fn admit(tree: own Tree, shape: i64, size: i64, space: borrow Slice<u8>, local: borrow Slice<u8>) -> Tree
+{
+    let at = load(tree, 18);
+    let only_mark = load(tree, 1401) == 1 && load(tree, at) == 12565487 && load(tree, 15) == at + 3;
+    let next = store(tree, 1401, if only_mark { 1 } else { 0 });
+    if shape == 1 { open_element(next, size, space, local) } else { if shape == 2 { finish_element(next) } else { pass_over(next) } }
+}
+
+// Judge the complete construct at the end of the window.
+@id("std.xml.internal.judge")
+fn judge(tree: own Tree, space: borrow Slice<u8>, local: borrow Slice<u8>) -> Tree
+{
+    let size = examine(tree);
+    let shape = pending_shape(tree);
+    let fault = if size < 0 { 0 - size } else { nesting_fault(tree, shape) };
+    let place = if size < 0 { pending_place(tree) } else { load(tree, 18) };
+    let offset = document_offset(tree, place);
+    if fault == 0 { admit(tree, shape, size, space, local) } else { refuse(tree, fault, offset) }
+}
+
+// Judge a construct that has ended, or ask for the next chunk.
+@id("std.xml.internal.settle")
+fn settle(tree: own Tree, space: borrow Slice<u8>, local: borrow Slice<u8>) -> Tree
+{
+    let running = load(tree, 6) == 5;
+    let ended = load(tree, 1371) >= 98;
+    if running && ended { judge(tree, space, local) } else { if running { store(tree, 6, 0) } else { tree } }
+}
+
+// Forget the selected element, which the caller has seen.
+@id("std.xml.internal.release")
+fn release(tree: own Tree) -> Tree
+{
+    let depth = node_count(tree);
+    let start = load(tree, 1377);
+    let first = mark(tree, usize_from_i64(depth - 1));
+    let second = store(first, 1374, 0);
+    let third = store(second, 1377, 0);
+    let fourth = rewind(third, start);
+    store(fourth, 6, 5)
+}
+
+@id("std.xml.internal.accept-chunk")
+fn accept_chunk(tree: own Tree, length: i64) -> Tree
+{
+    let first = store(tree, 1365, 0);
+    let second = store(first, 1368, length);
+    store(second, 6, 5)
+}
+
+@id("std.xml.internal.resume")
+fn resume(tree: own Tree, length: i64) -> Tree
+{
+    let status = scan_status(tree);
+    let visited = scan_visited(tree);
+    let same = load(tree, 1368) == length;
+    if status > 1 { tree } else { if status == 1 { if same { release(tree) } else { refuse(tree, 8, visited) } } else { if length > 16777215 { refuse(tree, 2, visited) } else { accept_chunk(tree, length) } } }
+}
+
+// Read on until an element with this expanded name is complete or the chunk is
+// used up. After status 1 pass the same chunk again; after status 0 pass the
+// next one. An element inside a selected element is not selected itself. A
+// finished or refused scan is returned unchanged.
+@id("std.xml.scan-next")
+fn scan_next(scan: own Tree, chunk: borrow Slice<u8>, space: borrow Slice<u8>, local: borrow Slice<u8>) -> Tree
+{
+    let length = length_of(chunk);
+    let mut next = resume(scan, length);
+    let mut going = scan_status(next) == 5;
+    while going {
+        next = absorb(next, chunk);
+        next = settle(next, space, local);
+        going = load(next, 6) == 5;
+        0
+    }
+    next
+}
+
+// Text has no closing mark, so the end of the input ends it.
+@id("std.xml.internal.last-text")
+fn last_text(tree: own Tree) -> Tree
+{
+    let none_text = str"";
+    let none = str_as_bytes(none_text);
+    let waiting = scan_status(tree) == 0 && load(tree, 1371) == 1;
+    if waiting { judge(store(tree, 6, 5), none, none) } else { tree }
+}
+
+// Declare the end of the input. Status 2 means the whole document is valid; an
+// incomplete document is fault 3 at its length.
+@id("std.xml.scan-finish")
+fn scan_finish(scan: own Tree) -> Tree
+{
+    let next = last_text(scan);
+    let status = scan_status(next);
+    let visited = scan_visited(next);
+    let whole = node_count(next) == 0 && load(next, 1371) == 0 && load(next, 1383) == 1;
+    if status == 1 { refuse(next, 8, visited) } else { if status == 0 || status == 5 { if whole { store(next, 6, 2) } else { refuse(next, 3, visited) } } else { next } }
+}
+
+// End the scan here. Status 3 says nothing about the bytes after
+// `scan_visited`. A selected element stays readable.
+@id("std.xml.scan-stop")
+fn scan_stop(scan: own Tree) -> Tree
+{
+    let status = scan_status(scan);
+    let depth = if status == 1 { load(scan, 1374) } else { 0 };
+    if status > 1 { scan } else { store(store(scan, 1374, depth), 6, 3) }
+}
+
+// Whether a complete selected element is in the window.
+@id("std.xml.internal.holds-element")
+fn holds_element(scan: borrow Tree) -> bool
+{
+    let status = scan_status(scan);
+    status == 1 || status == 3 && load(scan, 1374) > 0
+}
+
+@id("std.xml.internal.selected-attribute")
+fn selected_attribute(tree: borrow Tree, view: borrow Slice<u8>, node: i64, space: borrow Slice<u8>, local: borrow Slice<u8>, expected: borrow Slice<u8>) -> bool
+{
+    let mut at = attribute_from(view, node_field(tree, node, 9) + node_field(tree, node, 15));
+    let mut found = -1;
+    while at >= 0 && found < 0 {
+        found = if attribute_role(view, at) == 0 && attribute_is(view, tree, node, at, space, local) { at } else { -1 };
+        at = attribute_after(view, at);
+        0
+    }
+    found >= 0 && value_is(view, attribute_quote(view, found), expected)
+}
+
+// Whether the selected element has this attribute with this decoded value. It
+// does not allocate, so a loop over the matches can call it.
+@id("std.xml.scan-attribute-is")
+fn scan_attribute_is(scan: borrow Tree, space: borrow Slice<u8>, local: borrow Slice<u8>, expected: borrow Slice<u8>) -> bool
+{
+    let held = holds_element(scan);
+    let end = if held { usize_from_i64(load(scan, 15)) } else { 0usize };
+    let node = node_count(scan) - 1;
+    match borrow scan { Tree { data, position } => { let whole = bytes_as_slice(data); let view = byte_range(whole, 0usize, end); held && selected_attribute(scan, view, node, space, local, expected) }, }
+}
+
+// The selected element as a document of its own: the start tags of its
+// ancestors, its source bytes, and end tags for the ancestors. -1 without one.
+@id("std.xml.scan-element-size")
+fn scan_element_size(scan: borrow Tree) -> i64
+{
+    let held = holds_element(scan);
+    let mut node = if held { node_count(scan) - 2 } else { -1 };
+    let mut size = if held { load(scan, 15) - 1428 } else { -1 };
+    while node >= 0 {
+        size = size + node_field(scan, node, 15) + 3;
+        node = node - 1;
+        0
+    }
+    size
+}
+
+// Byte `index` of the end tags that follow the window.
+@id("std.xml.internal.closing-byte")
+fn closing_byte(scan: borrow Tree, index: i64) -> i64
+{
+    let mut node = node_count(scan) - 2;
+    let mut left = index;
+    let mut going = true;
+    while going {
+        let size = node_field(scan, node, 15) + 3;
+        going = node > 0 && left >= size;
+        left = if going { left - size } else { left };
+        node = if going { node - 1 } else { node };
+        0
+    }
+    let length = node_field(scan, node, 15);
+    let name = load(scan, node_field(scan, node, 9) + i64_max(left - 2, 0)) % 256;
+    if left == 0 { 60 } else { if left == 1 { 47 } else { if left == length + 2 { 62 } else { name } } }
+}
+
+// One byte of that document, or -1 outside it.
+@id("std.xml.scan-element-byte")
+fn scan_element_byte(scan: borrow Tree, index: i64) -> i64
+{
+    let inside = index >= 0 && index < scan_element_size(scan);
+    let held = load(scan, 15) - 1428;
+    if !inside { -1 } else { if index < held { load(scan, 1428 + index) % 256 } else { closing_byte(scan, index - held) } }
+}
+
+@id("std.xml.internal.copy-element")
+fn copy_element(output: own Tree, scan: borrow Tree, size: i64) -> Tree
+{
+    let mut next = output;
+    let mut index = 0;
+    while index < size {
+        let byte = scan_element_byte(scan, index);
+        next = emit(next, byte);
+        index = index + 1;
+        0
+    }
+    next
+}
+
+// That document in a fresh owner, ready for `parse`. Fault 8 means that no
+// element is selected and fault 2 that it is larger than `parse` admits.
+@id("std.xml.scan-element")
+fn scan_element(scan: borrow Tree) -> Content
+{
+    let size = scan_element_size(scan);
+    let fault = if size < 0 { 8 } else { if size > 65536 { 2 } else { 0 } };
+    let length = if fault == 0 { size } else { 0 };
+    let storage = bytes_zeroed_bounded(usize_from_i64(length), 65536usize);
+    let output = copy_element(Tree { data: storage, position: 0usize }, scan, length);
+    match own output { Tree { data, position } => Content { data: data, fault: fault }, }
+}

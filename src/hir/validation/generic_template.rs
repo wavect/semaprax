@@ -333,6 +333,10 @@ fn admits_ordinary_record_result(
                 &program.declarations,
             ));
     copy || owns
+        || crate::hir::owned_record_subtree::independent_match_result(
+            &program.declarations,
+            expression,
+        )
 }
 
 fn validate_record_match_result(

@@ -54,7 +54,7 @@ pub(in crate::workspace_graph) fn default_expr(
                 }],
             }
         }
-        ty if crate::prelude::ast_copy_outcome(ty) => {
+        ty if outcome_has_default(ty, allow_owned) => {
             let (name, arguments, case, payload) = copy_outcome_constructor(ty);
             owner.reserve(copy_outcome_bytes(arguments, payload))?;
             copy_outcome_default(name, arguments, case, payload, &mut |text| owner.text(text))?
@@ -168,4 +168,5 @@ pub(in crate::workspace_graph) fn default_expr(
 
 use super::{
     collection_constructor, copy_outcome_bytes, copy_outcome_constructor, copy_outcome_default,
+    outcome_has_default,
 };

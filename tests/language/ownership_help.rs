@@ -68,3 +68,74 @@ fn a_vector_parameter_without_a_mode_is_borrowed_when_only_read() {
     let found = errors(source);
     assert!(found.is_empty(), "{found:?}");
 }
+
+fn loan_source(body: &str) -> String {
+    format!(
+        r#"module own.loans;
+@id("own.pair")
+record Pair {{ @id("own.left") left: string, @id("own.right") right: string, }}
+@id("own.take")
+fn take(s: string) -> i64 {{ string_len(s) }}
+@id("app.main")
+fn main() -> i64 {{
+    {body}
+}}
+"#
+    )
+}
+
+#[test]
+fn consuming_calls_and_local_moves_point_to_the_live_borrower() {
+    for transfer in ["let n = take(s);", "let other = s;"] {
+        let source = loan_source(&format!(
+            "let s = \"abc\";\n    let live = string_as_str(s);\n    {transfer}\n    str_len_bytes(live)"
+        ));
+        let found = errors(&source);
+        let refusal = found
+            .iter()
+            .find(|row| row.code == "SPX-T265")
+            .unwrap_or_else(|| panic!("{transfer}: {found:?}"));
+        let related = refusal.shown_related().collect::<Vec<_>>();
+        assert_eq!(related.len(), 1, "{transfer}: {related:?}");
+        // SourceLoanId uses the binding name, not the initializer or its owner.
+        let start = source.find("live").unwrap();
+        let span = related[0].span;
+        assert_eq!((span.start, span.end), (start, start + "live".len()));
+        let mut json = String::new();
+        refusal.write_json_row(&mut json).unwrap();
+        let row: serde_json::Value = serde_json::from_str(&json).unwrap();
+        assert_eq!(row["related"][0]["line"], 9);
+        assert_eq!(row["related"][0]["column"], 9);
+    }
+}
+
+#[test]
+fn the_earliest_live_loan_wins_even_when_another_name_sorts_first() {
+    let source = loan_source(
+        r#"let s = "abc";
+    let dead = string_as_str(s);
+    let used = str_len_bytes(dead);
+    let zulu = string_as_str(s);
+    let alpha = string_as_str(s);
+    let n = take(s);
+    used + n + str_len_bytes(zulu) + str_len_bytes(alpha)"#,
+    );
+    let found = errors(&source);
+    let refusal = found
+        .iter()
+        .find(|row| row.code == "SPX-T265")
+        .unwrap_or_else(|| panic!("{found:?}"));
+    let site = refusal.shown_related().next().unwrap().span;
+    assert_eq!(&source[site.start..site.end], "zulu");
+}
+
+#[test]
+fn disjoint_fields_and_moves_after_last_use_do_not_conflict() {
+    for body in [
+        "let pair = Pair { left: \"a\", right: \"b\" };\n    let view = string_as_str(pair.left);\n    let n = take(pair.right);\n    n + str_len_bytes(view)",
+        "let s = \"abc\";\n    let view = string_as_str(s);\n    let n = str_len_bytes(view);\n    n + take(s)",
+    ] {
+        let found = errors(&loan_source(body));
+        assert!(found.is_empty(), "{body}: {found:?}");
+    }
+}

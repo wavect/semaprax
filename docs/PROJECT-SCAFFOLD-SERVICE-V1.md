@@ -85,18 +85,21 @@ host configuration boundary explicit:
   `src/project/scaffold/service_config.rs` independently decodes this v1 wire
   under a 16 KiB pre-parse bound, exact closed objects, canonical sorted JSON,
   bounded reference/origin grammar, and paired mode rules: fixture mode admits
-  only null/fixture selections, while host mode requires the named snapshot
-  store, native modern-TLS HTTP, one named telemetry profile, HTTPS origins, and nonempty host-owned secret
-  references. `sqlite`, `postgresql`, and non-null `dsn_secret_ref` values
-  refuse with stable configuration diagnostics; snapshot mode uses the
-  operator-held state directory and never treats a DSN as a path. JSON Schema
+  only null/fixture selections, while host mode requires the `snapshot` or
+  `sqlite` store, native modern-TLS HTTP, one named telemetry profile, HTTPS origins, and nonempty host-owned secret
+  references. `postgresql` and non-null `dsn_secret_ref` values
+  refuse with stable configuration diagnostics; both stores use the
+  operator-held state directory and never treat a DSN as a path. Selecting
+  `sqlite` grants nothing by itself: the operator names the database when
+  starting the [service host](REFERENCE-SERVICE-HOST-V1.md#sqlite-state). JSON Schema
   guidance is therefore not the compiler's sole check.
 - `service-host-adapter-request.json` is the compiler-rendered canonical
   handoff for the fixture configuration. It is bounded to 16 KiB and declares
   no capabilities. From a valid host configuration the same decoder renders a
   separate request naming exactly three capabilities — native TLS serve,
   host-secret resolve, and telemetry emit — plus only
-  bounded origins and secret references. A separate closed request-v1 decoder
+  bounded origins and secret references. A `sqlite` configuration names a
+  fourth, `semaprax.service.database.sqlite.v1`, and carries no database name. A separate closed request-v1 decoder
   replays those bytes for host consumption and retains the telemetry origin as
   an intent only. The admitted host telemetry profiles are the closed
   `semaprax-json-events` envelope (`semaprax.json-event.v1`) on `/v1/events`
@@ -158,11 +161,11 @@ selection, empty fixture capability request, and absence of endpoints and
 secret values. Descriptor replay binds all three configuration/adapter files
 byte-for-byte with the other generated assets.
 The decoder's own hostile corpus rejects unknown members, mode/adapter drift,
-explicit `sqlite`/`postgresql` labels, unsupported telemetry labels,
+the explicit `postgresql` label, unsupported telemetry labels,
 credential-shaped DSNs, insecure
 origins, noncanonical encoding, and max-plus-one input before the fixture can
 enter scaffold derivation. The independent request decoder retains the same
-SQL-label refusals and only the three named telemetry profiles, so a
+PostgreSQL refusal and only the three named telemetry profiles, so a
 hand-authored request cannot bypass configuration admission.
 The independent host-request decoder separately rejects unknown, duplicate,
 reordered-capability, noncanonical, and max-plus-one request bytes. Its

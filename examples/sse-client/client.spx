@@ -1,0 +1,24 @@
+module sse.client;
+
+permit { network.connect, network.read, network.tls, network.write, process.stdout.write }
+
+// The host grants one request. A connection alone never sends its body.
+@id("sse.client.run")
+fn run() -> bool
+{
+    let host = [108u8, 111u8, 99u8, 97u8, 108u8, 104u8, 111u8, 115u8, 116u8];
+    let start = [1u8];
+    let handle = net_tls_connect(array_as_slice(host), 443);
+    let sent = net_send(handle, array_as_slice(start));
+    let event = net_recv(handle, 65536);
+    let view = bytes_as_slice(event);
+    let written = stdout_append(view);
+    let closed = net_close(handle);
+    sent == 1usize && written > 0usize && closed == 0usize
+}
+
+@id("sse.client.main")
+fn main() -> i64
+{
+    0
+}

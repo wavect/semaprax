@@ -6,6 +6,7 @@
 // node server.mjs --init-account --data EMPTY_DIR < account.json
 // node server.mjs --check-https --https-origin https://app.example --tls-cert CHAIN.pem --tls-key KEY.pem
 // node server.mjs --https-origin https://app.example --tls-cert CHAIN.pem --tls-key KEY.pem [--host H] [--data DIR]
+// node --import ./identity-host.mjs server.mjs ...   (required to serve an app with verified:<name> routes)
 // node server.mjs --self-test [--data DIR]   (verify the whole app against its schema; exit 0/1)
 // node server.mjs --self-test-offline       (verify pure schema/runtime behavior without IO)
 // With accounts, --setup admits unauthenticated requests as an unrestricted setup user while no account
@@ -26,15 +27,27 @@ import * as rt from "./runtime.js";
 import { acceptOrigin, security, createTickets, hashPw, verifyPassword, preparePassword } from "./security.mjs";
 import { openSharedStore, sharedTables, loadState, stateSchema, liveConstraintErrors, recoverySnapshot, migrateSnapshot, MigrationError, jsonMemberCount } from "./state.mjs";
 
-const { entities, enums, app } = S, ACCOUNT = S.account ?? null;
 const here = path.dirname(fileURLToPath(import.meta.url));
+// schema.js is public. An application with a projected entity keeps its
+// stored fields, policies and action bodies in model.mjs, which is never
+// served. Everything below runs on that model. S describes only the wire.
+const RESTRICTED = S.entities.some((ent) => ent.projected);
+function projectionMismatch() {
+  console.error("asset projection mismatch; verify and redeploy the complete site");
+  process.exit(2);
+}
+if (!RESTRICTED && fs.lstatSync(path.join(here, "model.mjs"), { throwIfNoEntry: false })) projectionMismatch();
+const M = RESTRICTED ? await import("./model.mjs").catch(projectionMismatch) : S;
+const { app } = S;
+const { entities, enums } = M, ACCOUNT = M.account ?? null;
+const PUBLIC = new Map(S.entities.map((ent) => [ent.path, ent]));
 const opt = { port: "8080", host: "127.0.0.1", data: "./data" };
 const tlsFlags = ["https-origin", "tls-key", "tls-cert"];
-const flags = new Set(["shared-sqlite", "init-shared", "self-test", "self-test-offline", "setup", "migrate", "render-dashboard", "revalidate-assets", "pin-assets", "cache-pinned-assets", "init-account", "check-https", "self-service-password", "require-row-guards", "require-create-ticket", "require-session-pin", "clear-on-hide", "require-projection", "for-migration"]);
+const flags = new Set(["shared-sqlite", "init-shared", "self-test", "self-test-offline", "setup", "migrate", "render-dashboard", "revalidate-assets", "pin-assets", "offline-shell", "cache-pinned-assets", "init-account", "check-https", "self-service-password", "require-row-guards", "require-create-ticket", "require-session-pin", "clear-on-hide", "require-projection", "verified-routes-only", "for-migration", "allow-uploads", "live-updates"]);
 const migrationOptions = ["plan-migration", "migrate-from", "expect-migration-sha256", "expect-plan"];
 const optionsSeen = new Set();
 function usage() {
-  console.error("usage: node server.mjs [--host H] [--data DIR] [--shared-sqlite] [--migrate] [--render-dashboard] [--pin-assets] [--revalidate-assets | --cache-pinned-assets] [--self-service-password] [--require-row-guards] [--require-create-ticket] [--require-session-pin] [--clear-on-hide] [--require-projection] [--port N [--setup] | --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE] | --check-https --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE | --data DIR --backup-to NEW_DIR [--for-migration] | --plan-migration BACKUP_DIR --expect-migration-sha256 HEX | --migrate-from BACKUP_DIR --expect-migration-sha256 HEX --expect-plan HEX --data NEW_DIR | --restore-from BACKUP_DIR --expect-sha256 HEX --data NEW_DIR | --init-account [--shared-sqlite] --data EMPTY_DIR | --init-shared --shared-sqlite --data EMPTY_DIR | --self-test [--data DIR] | --self-test-offline");
+  console.error("usage: node server.mjs [--host H] [--data DIR] [--shared-sqlite] [--migrate] [--render-dashboard] [--pin-assets] [--offline-shell] [--revalidate-assets | --cache-pinned-assets] [--self-service-password] [--require-row-guards] [--require-create-ticket] [--require-session-pin] [--clear-on-hide] [--require-projection] [--verified-routes-only] [--allow-uploads] [--live-updates] [--port N [--setup] | --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE] | --check-https --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE | --data DIR --backup-to NEW_DIR [--for-migration] | --plan-migration BACKUP_DIR --expect-migration-sha256 HEX | --migrate-from BACKUP_DIR --expect-migration-sha256 HEX --expect-plan HEX --data NEW_DIR | --restore-from BACKUP_DIR --expect-sha256 HEX --data NEW_DIR | --init-account [--shared-sqlite] --data EMPTY_DIR | --init-shared --shared-sqlite --data EMPTY_DIR | --self-test [--data DIR] | --self-test-offline");
   process.exit(2);
 }
 for (let i = 2; i < process.argv.length; i++) {
@@ -50,6 +63,11 @@ for (let i = 2; i < process.argv.length; i++) {
 const SELF = optionsSeen.has("self-test"), SELF_OFFLINE = optionsSeen.has("self-test-offline");
 const SETUP = optionsSeen.has("setup"), MIGRATE = optionsSeen.has("migrate");
 const RENDER_DASHBOARD = optionsSeen.has("render-dashboard");
+const OFFLINE_SHELL = optionsSeen.has("offline-shell");
+if (OFFLINE_SHELL && (!optionsSeen.has("pin-assets") ||
+    ["setup", "init-account", "render-dashboard", "migrate", "self-test", "self-test-offline",
+      "init-shared", "check-https", "backup-to", "restore-from", "for-migration", "expect-sha256",
+      ...migrationOptions].some(name => optionsSeen.has(name)))) usage();
 const REVALIDATE_ASSETS = optionsSeen.has("revalidate-assets");
 const CACHE_PINNED_ASSETS = optionsSeen.has("cache-pinned-assets");
 if (CACHE_PINNED_ASSETS && (!optionsSeen.has("pin-assets") || REVALIDATE_ASSETS)) usage();
@@ -60,16 +78,96 @@ const SELF_PASSWORD = optionsSeen.has("self-service-password");
 const REQUIRE_SESSION_PIN = optionsSeen.has("require-session-pin");
 const CLEAR_ON_HIDE = optionsSeen.has("clear-on-hide");
 const REQUIRE_PROJECTION = optionsSeen.has("require-projection");
+const VERIFIED_ONLY = optionsSeen.has("verified-routes-only");
+if (VERIFIED_ONLY && [...optionsSeen].some((name) => ![
+  "verified-routes-only", "host", "port", "data", "shared-sqlite", "https-origin",
+  "tls-key", "tls-cert", "require-projection", "require-row-guards",
+].includes(name))) usage();
+// A declared field grants nothing. The operator separately allows storage.
+const ALLOW_UPLOADS = optionsSeen.has("allow-uploads");
+const uploadFields = (ent) => ent.fields.filter((f) => f.type === "upload");
+const HAS_UPLOADS = entities.some((ent) => uploadFields(ent).length);
+if (ALLOW_UPLOADS && !HAS_UPLOADS) usage();
+const { isMultipart, readUpload, STORED_LIMIT } = HAS_UPLOADS ? await import("./uploads.mjs") : {};
+if (HAS_UPLOADS && (SELF || SELF_OFFLINE)) {
+  console.error("self-test cannot synthesize uploads; test this application with its own files");
+  process.exit(2);
+}
+// A route with access verified:<name> takes its caller from the verifier
+// that the operator preloaded under that name, never from a session.
+const verifierOf = (route) => route.access.startsWith("verified:") ? route.access.slice(9) : null;
+const VERIFIERS = new Set(entities.flatMap((ent) => (ent.routes || []).map(verifierOf)).filter((name) => name !== null));
+if (VERIFIERS.size && (!ACCOUNT || ![...VERIFIERS].every((name) => /^[a-z][a-z0-9_]{0,31}$/.test(name)))) projectionMismatch();
+if (VERIFIED_ONLY && !VERIFIERS.size) {
+  console.error("--verified-routes-only requires at least one verified route");
+  process.exit(2);
+}
+if (REQUIRE_ROW_GUARDS && entities.some(({ routes }) => routes?.some((post) =>
+  post.method === "POST" && verifierOf(post) &&
+  !routes.some((get) => get.method === "GET" && get.access === post.access)))) {
+  console.error("verified actions with --require-row-guards need a GET with the same verifier on the same entity");
+  process.exit(2);
+}
+if (VERIFIERS.size && SETUP) {
+  console.error("--setup cannot serve verified routes; create the first account with --init-account");
+  process.exit(2);
+}
+if (VERIFIERS.size && SELF) {
+  console.error("self-test cannot supply a trusted verifier; test this application with its own identity host");
+  process.exit(2);
+}
 if ((SELF_PASSWORD || REQUIRE_SESSION_PIN || CLEAR_ON_HIDE) && !ACCOUNT) usage();
 const CHECK_HTTPS = optionsSeen.has("check-https");
 if (CHECK_HTTPS && (optionsSeen.size !== 1 + tlsFlags.length || !tlsFlags.every(name => optionsSeen.has(name)))) usage();
 const SHARED = optionsSeen.has("shared-sqlite");
 const EMPTY = optionsSeen.has("init-shared");
 const INIT = optionsSeen.has("init-account") || EMPTY;
+// A declared feed is served only when the operator also allows it. Another
+// process sharing the database would commit changes this feed cannot see.
+const HAS_LIVE = entities.some((ent) => ent.live);
+const { createLive } = HAS_LIVE ? await import("./live.mjs") : {};
+const LIVE_UPDATES = optionsSeen.has("live-updates");
+if (LIVE_UPDATES && (SHARED || !ACCOUNT || !HAS_LIVE)) usage();
+let live = null;
 if (EMPTY && (!SHARED || ACCOUNT || optionsSeen.size !== 3)) usage();
 if (SHARED && ((!optionsSeen.has("data") && !optionsSeen.has("plan-migration")) || SELF || SELF_OFFLINE || MIGRATE || CHECK_HTTPS)) usage();
 const sha = (s) => crypto.createHash("sha256").update(s).digest("hex");
 const STATIC = new Set(["index.html", "app.js", "style.css", "schema.js", "runtime.js"]);
+// Before any storage command, self-test or listener, bind the private model
+// to the public schema. No flag can skip this for a restricted application.
+let verified = null;
+if (RESTRICTED) {
+  try {
+    checkModel();
+    verified = pinAssets();
+  } catch { projectionMismatch(); }
+}
+// The compiler refuses these shapes. Refuse them here too, because each
+// would reach a response path that has no projection.
+function checkModel() {
+  const require = (ok) => { if (!ok) throw new Error(); };
+  const text = JSON.stringify;
+  require(M.sourceDigest === S.sourceDigest && !Object.hasOwn(M, "projectionDigest"));
+  require(M.app.module === app.module && ACCOUNT && typeof ACCOUNT.allowed === "function");
+  require(ACCOUNT.entity === S.account?.entity && ACCOUNT.login === S.account.login);
+  require(entities.length === S.entities.length);
+  entities.forEach((ent, i) => {
+    const shown = S.entities[i];
+    require(ent.path === shown.path && ent.name === shown.name && !!ent.projected === !!shown.projected);
+    if (!ent.projected) return require(text(ent.fields) === text(shown.fields));
+    const routes = ent.routes || [];
+    require(ent.path !== ACCOUNT.entity && typeof ent.view === "function" && typeof ent.canRead?.test === "function");
+    require(routes.some((r) => r.method === "GET" && r.access === "projected"));
+    require(routes.every((r) => r.method === "GET" ? r.access === "projected" : r.access === "signed-in"));
+    require(!ent.actions?.length || typeof ent.canWrite?.test === "function");
+    require(!ent.live && !ent.dashboard && !ent.computed?.length && !ent.rollups?.length && !uploadFields(ent).length);
+    require(entities.every((other) => !other.fields.some((f) => f.ref === ent.path) &&
+      !(other.rollups || []).some((u) => u.child === ent.path)));
+    require(shown.fields.length && shown.fields.every((f) => f.type === "string" || f.type === "bool"));
+    require(shown.label === "id" || shown.fields.some((f) => f.name === shown.label));
+    require(!shown.live && !shown.dashboard && !shown.computed?.length && !shown.rollups?.length);
+  });
+}
 if (SHARED && [...migrationOptions, "backup-to", "for-migration", "restore-from", "expect-sha256"].some(key => optionsSeen.has(key))) {
   try {
     const report = await sharedOperation();
@@ -146,11 +244,13 @@ if (SELF_OFFLINE && optionsSeen.size !== 1) usage();
 if (SELF && [...optionsSeen].some((name) => !["self-test", "data"].includes(name))) usage();
 const secure = tlsFlags.some((name) => optionsSeen.has(name));
 if (secure && (SETUP || optionsSeen.has("port") || !tlsFlags.every((name) => optionsSeen.has(name)))) usage();
-if (SETUP || (SHARED && !INIT && !secure)) {
+if (SETUP || ((SHARED || VERIFIERS.size || OFFLINE_SHELL) && !INIT && !secure)) {
   // Never resolve a name for the unrestricted listener.
   if (opt.host === "localhost") opt.host = "127.0.0.1";
   if (opt.host !== "127.0.0.1" && opt.host !== "::1") {
-    console.error(SETUP ? "--setup requires a loopback host (127.0.0.1, ::1 or localhost)" : "shared HTTP requires a loopback host");
+    console.error(SETUP ? "--setup requires a loopback host (127.0.0.1, ::1 or localhost)" :
+      OFFLINE_SHELL ? "--offline-shell over HTTP requires a loopback host" :
+      SHARED ? "shared HTTP requires a loopback host" : "verified routes over HTTP require a loopback host");
     usage();
   }
   if (!/^[0-9]+$/.test(opt.port) || Number(opt.port) > 65535) usage();
@@ -190,7 +290,7 @@ function pinAssets() {
   item(S.sourceDigest);
   item(text.slice(end + 1, -footer.length));
   const files = new Map([["schema.js", schema]]);
-  for (const name of ["runtime.js", "server.mjs", "security.mjs", "state.mjs", "index.html", "app.js", "style.css"]) {
+  for (const name of ["runtime.js", "server.mjs", "security.mjs", "state.mjs", "index.html", "app.js", "style.css", ...(HAS_UPLOADS ? ["uploads.mjs"] : []), ...(HAS_LIVE ? ["live.mjs"] : []), ...(RESTRICTED ? ["model.mjs"] : [])]) {
     const bytes = read(name);
     item(name);
     item(bytes);
@@ -214,16 +314,122 @@ function pinAssets() {
   return { hex, files };
 }
 let pinned;
-if (optionsSeen.has("pin-assets") || SHARED) {
+if (optionsSeen.has("pin-assets") || SHARED || VERIFIERS.size) {
   try {
-    const checked = pinAssets();
+    const checked = verified ?? pinAssets();
     if (optionsSeen.has("pin-assets")) pinned = checked;
   }
-  catch {
-    console.error("asset projection mismatch; verify and redeploy the complete site");
-    process.exit(2);
-  }
+  catch { projectionMismatch(); }
 }
+// The generated worker contains only this closed function and a digest
+// inventory. In particular it never imports the server or copies its model.
+function offlineWorker(version, inventory) {
+  const name = "semaprax-offline-v1-" + version;
+  const home = "/offline/";
+  const origin = self.location.origin;
+  const allowed = new Map(inventory.map(item => [origin + item.path, item]));
+  const asset = async (item, response) => {
+    if (!response || response.status !== 200 || response.redirected ||
+        response.headers.get("content-type") !== item.type || !response.body) {
+      throw new Error("offline asset unavailable");
+    }
+    const reader = response.body.getReader(), data = new Uint8Array(item.size);
+    let at = 0;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (value.length > data.length - at) {
+        await reader.cancel();
+        throw new Error("oversized offline asset");
+      }
+      data.set(value, at);
+      at += value.length;
+    }
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
+    const hex = Array.from(digest, b => b.toString(16).padStart(2, "0")).join("");
+    if (at !== data.length || hex !== item.sha) throw new Error("offline deployment changed");
+    // Discard transport metadata and any cookies or proxy-specific headers.
+    // Reconstruct the same locked-down response even on cache reads.
+    return new Response(data, { headers: {
+      "content-type": item.type, "cache-control": "no-store", "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+      "x-frame-options": "DENY", "referrer-policy": "no-referrer",
+    } });
+  };
+  self.addEventListener("install", event => event.waitUntil((async () => {
+    // No installation writes until all five public files agree. Another
+    // generation has a different name and survives any failed installation.
+    const files = [];
+    for (const [url, item] of allowed) {
+      const reply = await fetch(url, { credentials: "omit", redirect: "error", cache: "no-store",
+        mode: "same-origin", signal: AbortSignal.timeout(15000) });
+      files.push([url, await asset(item, reply)]);
+    }
+    const existed = await caches.has(name);
+    try {
+      const cache = await caches.open(name);
+      for (const [url, reply] of files) await cache.put(url, reply);
+    } catch (error) {
+      if (!existed) await caches.delete(name);
+      throw error;
+    }
+  })()));
+  // Use the ordinary waiting phase. Existing pages retain their worker
+  // until they close, so removal of the prior generation is safe here.
+  self.addEventListener("activate", event => event.waitUntil((async () => {
+    for (const key of await caches.keys()) {
+      if (key !== name && /^semaprax-offline-v1-[0-9a-f]{64}$/.test(key)) await caches.delete(key);
+    }
+  })()));
+  self.addEventListener("fetch", event => {
+    const req = event.request, item = allowed.get(req.url);
+    if (!item || req.method !== "GET" || (item.path === home) !== (req.mode === "navigate") ||
+        [...req.headers.keys()].some(k => k === "range" || k === "authorization" || k.startsWith("if-"))) return;
+    event.respondWith((async () => {
+      if (item.path === home) {
+        // HTTP errors, including 403, 404 and 5xx, are authoritative.
+        try { return await fetch(req); } catch { /* disconnected */ }
+      }
+      const saved = await caches.match(req.url, { cacheName: name });
+      if (!saved) return item.path === home ? Response.error() : fetch(req);
+      return asset(item, saved);
+    })());
+  });
+}
+
+function offlineSnapshot({ hex, files }) {
+  const index = files.get("index.html").toString("utf8");
+  if (!index.includes("</body>")) projectionMismatch();
+  const html = Buffer.from(index.replace("</body>", '<aside id="spx-offline"></aside></body>'));
+  const entry = (path, type, bytes) => ({ path, type, size: bytes.length, sha: sha(bytes) });
+  const inventory = [entry("/offline/", "text/html; charset=utf-8", html)];
+  for (const name of ["app.js", "runtime.js", "schema.js", "style.css"]) {
+    const type = name.endsWith(".css") ? "text/css" : "text/javascript";
+    inventory.push(entry("/assets/" + hex + "/" + name, type + "; charset=utf-8", files.get(name)));
+  }
+  const manifest = JSON.stringify(inventory);
+  const worker = Buffer.from("(" + offlineWorker.toString() + ")(" + JSON.stringify(sha(manifest)) + "," + manifest + ");\n");
+  return { html, worker };
+}
+const offline = OFFLINE_SHELL ? offlineSnapshot(pinned) : null;
+
+// The operator's trusted module installs its verifier before this file
+// loads. Read it once, before any listener or data directory is opened.
+// Its projection must name the deployment whose files were just checked.
+function identityHost() {
+  try {
+    const host = globalThis[Symbol.for("semaprax.web.identity.v1")];
+    if (host === undefined && !VERIFIERS.size) return null;
+    const { projection, names, resolve } = host;
+    if (VERIFIERS.size && Object.isFrozen(host) && Object.isFrozen(names) && Object.keys(host).sort().join() === "names,projection,resolve" &&
+        projection === S.projectionDigest && typeof resolve === "function" && Array.isArray(names) &&
+        names.length === VERIFIERS.size && new Set(names).size === names.length &&
+        names.every((name) => VERIFIERS.has(name))) return (name, token) => Reflect.apply(resolve, host, [name, token]);
+  } catch { /* never print a host error, which could carry configuration */ }
+  console.error("identity host mismatch; preload one frozen host for this projection and exactly its verified route names");
+  process.exit(2);
+}
+const resolveIdentity = INIT || CHECK_HTTPS ? null : identityHost();
 const LIMIT = 1 << 20;
 // Set up the listener before opening the data directory. An invalid TLS
 // configuration must never mutate state or start an HTTP fallback.
@@ -546,9 +752,12 @@ function writeAtomic(file, text, directory = dir) {
 
 // state.json is the publication boundary, including all required audit facts.
 // Legacy files remain readable mirrors; a restart repairs them from this snapshot.
-if (!SHARED && fs.existsSync(stateFile)) {
+const log = []; let seq = 1;
+const hasSnapshot = !SHARED && fs.existsSync(stateFile);
+if (hasSnapshot) {
   const state = JSON.parse(decodeStorage(fs.readFileSync(stateFile)));
   if (state.version !== 1 || ![state.db, state.auth, state.audit].every((v) => typeof v === "string")) throw new Error("corrupt state snapshot");
+  loadAudit(state.audit); // refuse invalid counters before repairing any mirrors
   writeAtomic(dbFile, state.db); writeAtomic(authFile, state.auth); writeAtomic(auditFile, state.audit);
 }
 
@@ -616,17 +825,28 @@ function authText() {
 }
 const saveAuth = () => persistState();
 // audit.jsonl: ordered audit mirror; state.json binds it to the row/auth publication.
-const log = []; let seq = 1;
 function loadAudit(bytes) {
   if (bytes === undefined && !fs.existsSync(auditFile)) return;
   const text = bytes ?? decodeStorage(fs.readFileSync(auditFile));
-  if (text && !text.endsWith("\n")) fs.appendFileSync(auditFile, "\n"); // a torn last line stays unparsed
   for (const line of text.split("\n")) {
-    let o; try { o = rt.parseJSON(line); } catch { continue; }
+    let o;
+    try { o = rt.parseJSON(line); } catch {
+      // Keep tolerating a torn suffix, but never silently discard the
+      // invalid counter tokens emitted by older poisoned writers.
+      const bad = /^\{"seq":([^,]*),/.exec(line);
+      if (bad && !/^[1-9]\d*$/.test(bad[1])) throw new Error("invalid audit sequence");
+      continue;
+    }
     const num = (v) => String(v && v.source !== undefined ? v.source : v);
-    log.push({ p: o.entity, id: BigInt(num(o.id)), line });
-    seq = Math.max(seq, Number(num(o.seq)) + 1);
+    // Sequences are canonical positive integer tokens. Check the original
+    // spelling too, before a rounded value can advance the shared counter.
+    const raw = rt.isJSONNumber(o?.seq) ? num(o.seq) : "", n = Number(raw);
+    if (!Number.isSafeInteger(n) || n < 1 || String(n) !== raw)
+      throw new Error("invalid audit sequence");
+    log.push({ p: o.entity, id: BigInt(num(o.id)), seq: n, line });
+    seq = Math.max(seq, n + 1);
   }
+  if (bytes === undefined && text && !text.endsWith("\n")) fs.appendFileSync(auditFile, "\n");
 }
 // Capture an authoritative generation before authorization and after
 // every asynchronous request step. No database lock spans a body or KDF.
@@ -651,10 +871,14 @@ function currentStore(res) {
   try { refreshShared(); storageReady = true; return true; }
   catch { storageReady = false; fail(res, 503, "shared storage unavailable"); return false; }
 }
-if (!SHARED) { load(); loadAuth(); loadAudit(); }
+if (!SHARED) { load(); loadAuth(); if (!hasSnapshot) loadAudit(); }
 else if (!INIT) {
   try { refreshShared(); }
   catch { console.error("invalid shared application state"); process.exit(1); }
+}
+if (VERIFIED_ONLY && ![...auth.pw.keys()].some((id) => /^[1-9]\d{0,18}$/.test(id) && accT.rows.has(BigInt(id)))) {
+  console.error("--verified-routes-only requires an initialized account store; use --init-account first");
+  process.exit(2);
 }
 let setupOpen = !SHARED && SETUP && auth.pw.size === 0;
 // Only startup validation or a complete publication establishes readiness.
@@ -672,7 +896,50 @@ const fail = (res, code, msg) => send(res, code, JSON.stringify({ error: msg }))
 const verrs = (res, errors) => send(res, 400, JSON.stringify({ errors }));
 const children = (p) => ({ ent: tables.get(p).ent, rows: tables.get(p).rows.values() });
 const encode = (t, row) => rt.toJSON(t.ent, row, { computed: true });
-const out = (t, row) => encode(t, rt.withRollups(t.ent, row, children));
+const out = (t, row) => sealed(t) ? encode({ ent: PUBLIC.get(t.ent.path) }, project(t, row))
+  : encode(t, rt.withRollups(t.ent, row, children));
+
+// ---- projected entities: only {id, ...view(row)} ever leaves the server ----
+// A sealed table holds stored rows. A published one is a per-request copy
+// holding the rows this caller may read, already reduced to the public view.
+const sealed = (t) => t.ent.projected === true && !t.published;
+class Unprojectable extends Error {}
+// Copy the declared public fields alone and check each type. A view that
+// traps has no partial result. Call this only for a row the caller may read.
+function project(t, row) {
+  const wire = Object.assign(Object.create(null), { id: row.id });
+  let view;
+  try { view = t.ent.view(row); } catch { throw new Unprojectable(); }
+  for (const f of PUBLIC.get(t.ent.path).fields) {
+    const [value, error] = rt.decodeValue(f, {}, view?.[f.name]);
+    if (error) throw new Unprojectable();
+    wire[f.name] = value;
+  }
+  return wire;
+}
+// Search, filters, sorting, counts and CSV run on this copy, so they
+// cannot test or order by a field that the view leaves out.
+function published(t, c) {
+  const rows = new Map();
+  for (const [id, row] of t.rows) if (canR(c, t, row)) rows.set(id, project(t, row));
+  return { ent: PUBLIC.get(t.ent.path), rows, published: true };
+}
+// The complete generic API of a projected entity. Writes exist only as
+// declared actions. History, links and create tickets do not exist here.
+function projectedRead(req, res, t, c, parts) {
+  if (!c.u) return fail(res, 401, "sign in required");
+  const [, key] = parts, detail = parts.length === 2 && /^[1-9]\d{0,18}$/.test(key);
+  if (parts.length > 2 || (parts.length === 2 && !detail && key !== "page" && key !== "window"))
+    return fail(res, 404, "not found");
+  if (req.method !== "GET") return send(res, 405, '{"error":"method not allowed"}', undefined, { allow: "GET" });
+  if (detail) {
+    const row = t.rows.get(BigInt(key));
+    if (!row || !canR(c, t, row)) return fail(res, 404, `${t.ent.name} ${key} not found`);
+    return send(res, 200, out(t, row), undefined, { "X-Semaprax-Row": rowTag(t, row) });
+  }
+  const rows = published(t, c);
+  return key === "page" ? page(req, res, rows, c) : key === "window" ? listWindow(req, res, rows, c) : list(req, res, rows, c);
+}
 function readBody(req, res) {
   return new Promise((resolve) => {
     const chunks = []; let size = 0, done = false;
@@ -689,6 +956,33 @@ function readBody(req, res) {
     });
     req.on("error", () => { if (!done) { done = true; resolve(null); } });
   });
+}
+
+// A refused upload may still be arriving. Answer once, then drop the socket.
+function refuseUpload(req, res, { status, message }) {
+  send(res, status, JSON.stringify({ error: message }), undefined, { connection: "close", ...(status === 503 && { "retry-after": "1" }) });
+  res.once("finish", () => req.destroy());
+}
+function storedUploadBytes(skip) {
+  let total = 0;
+  for (const { ent, rows } of tables.values()) for (const f of uploadFields(ent))
+    for (const row of rows.values()) if (row !== skip) total += row[f.name].size;
+  return total;
+}
+// Client JSON can only repeat the stored descriptor. Contents come from a
+// file part of this request or from the row being replaced.
+function withUploads(ent, input, old, files) {
+  const fields = uploadFields(ent), refused = [];
+  if (!fields.length) return { input, refused };
+  input = Object.assign(Object.create(null), input);
+  for (const f of fields) {
+    const supplied = input[f.name], file = files?.get(f.name), kept = old?.[f.name];
+    if (supplied !== undefined && (file || !kept || !rt.sameValue(rt.decodeValue(f, enums, supplied)[0], kept)))
+      refused.push({ field: f.name, message: "must be sent as a file part" });
+    delete input[f.name];
+    if (file ?? kept) input[f.name] = file ?? kept;
+  }
+  return { input, refused };
 }
 
 // ---- accounts, sessions, permissions ----
@@ -724,9 +1018,55 @@ function matchesSession(req, c) {
   return !!ACCOUNT && typeof value === "string" && /^[0-9a-f]{64}$/.test(value) &&
     crypto.timingSafeEqual(Buffer.from(value, "hex"), Buffer.from(binding(req, c), "hex"));
 }
-const canR = (c, t, r) => c.free || !t.ent.canRead || pass(t.ent.canRead, r, c.u);
-const canW = (c, t, r) => c.free || !t.ent.canWrite || pass(t.ent.canWrite, r, c.u);
-const canNew = (c, t) => rt.canNew(c, t);
+// The caller of a verified route, or undefined after answering. Resolve
+// again after every await: keys, claims and accounts can change meanwhile.
+// The caller holds only what the local account row and row policies permit.
+// Never log or return the token, a claim or a verifier's own error.
+const unverified = (res) => void send(res, 401, '{"error":"verified identity required"}', undefined, { "www-authenticate": "Bearer" });
+function verifiedCaller(req, res, name) {
+  const supplied = req.headersDistinct.authorization;
+  const token = supplied?.length === 1 && /^Bearer ([A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+)$/.exec(supplied[0])?.[1];
+  // A browser credential beside the token makes the caller ambiguous.
+  if (!token || token.length > 1536 ||
+      ["cookie", "x-csrf-token", sessionHeader].some((header) => req.headers[header] !== undefined)) return unverified(res);
+  let id = null, login;
+  try {
+    const identity = resolveIdentity(name, token);
+    if (identity instanceof Promise) {
+      identity.catch(() => {});
+      throw new Error();
+    }
+    if (identity === null) return unverified(res);
+    const { account } = identity;
+    ({ login } = identity);
+    if (typeof account === "string" && typeof login === "string") id = queryId(account);
+    if (id === null) throw new Error();
+  } catch { return void fail(res, 503, "identity verification unavailable"); }
+  const u = accT.rows.get(id);
+  if (!u || u[ACCOUNT.login] !== login || !allowed(u)) return unverified(res);
+  return { u, free: false };
+}
+// An app with verified routes refuses a token anywhere else, so it can
+// never accompany a session. Other apps keep ignoring this header.
+const strayToken = (req) => VERIFIERS.size > 0 && req.headers.authorization !== undefined;
+// Setup authority and a missing policy never open a projected entity.
+const member = (c, policy, r) => !!c.u && !c.free && !!policy && pass(policy, r, c.u);
+const canR = (c, t, r) => t.published ? true : sealed(t) ? member(c, t.ent.canRead, r)
+  : c.free || !t.ent.canRead || pass(t.ent.canRead, r, c.u);
+const canW = (c, t, r) => t.ent.projected ? sealed(t) && member(c, t.ent.canWrite, r)
+  : c.free || !t.ent.canWrite || pass(t.ent.canWrite, r, c.u);
+// A declared deletion policy only narrows write authority. It needs a
+// signed-in account, so setup cannot bypass it and a malformed one denies.
+const canD = (c, t, r) => canW(c, t, r) &&
+  (!Object.hasOwn(t.ent, "canDelete") || member(c, t.ent.canDelete, r));
+const canNew = (c, t) => !t.ent.projected && rt.canNew(c, t);
+// The audit log stores projected changes for the operator but never returns
+// them, nor entries of a former entity whose status is no longer known.
+const auditable = (entry) => {
+  if (!RESTRICTED) return true;
+  const t = tables.get(entry.p);
+  return !!t && !t.ent.projected;
+};
 // GET /api/audit: allowed without accounts, in setup mode, or when canWrite of the account entity passes for (u, u).
 const canAudit = (c) => c.free || !accT.ent.canWrite || pass(accT.ent.canWrite, c.u, c.u);
 const passwordBusy = res => send(res, 503, '{"error":"password service busy"}', undefined, { "retry-after": "1" });
@@ -830,6 +1170,7 @@ async function session(req, res) {
     if (!c) return fail(res, 401, "sign in required");
     const headers = { [sessionHeader]: binding(req, c) };
     if (!c.setup) headers["x-semaprax-session-remaining-ms"] = String(c.remaining);
+    if (live) headers["x-semaprax-live"] = live.cursor(liveScope(req, c));
     return send(res, 200, c.setup ? '{"setup":true}' : out(accT, c.u), undefined, headers);
   }
   if (m === "DELETE") {
@@ -881,9 +1222,13 @@ async function session(req, res) {
 }
 
 // ---- validation, audit, csv ----
-function validate(t, input, old, c) {
+function validate(t, input, old, c, files) {
   if (input === null || typeof input !== "object" || Array.isArray(input)) return { errors: [{ field: "", message: "body must be a JSON object" }] };
+  const checked = withUploads(t.ent, input, old, files);
+  input = checked.input;
   const { row, errors, bad } = rt.decodeRow(t.ent, enums, input);
+  errors.push(...checked.refused);
+  const unavailable = [];
   for (const f of t.ent.fields) {
     // The shared decoder deliberately accepts decimal strings for browser
     // form controls. At the HTTP boundary, number fields require JSON number
@@ -892,11 +1237,20 @@ function validate(t, input, old, c) {
       errors.push({ field: f.name, message: f.type === "float" ? "must be a finite JSON number" : "must be a numeric signed 64-bit integer" });
       delete row[f.name]; bad.add(f.name);
     }
-    if (f.type === "ref" && !bad.has(f.name) && !(tables.get(f.ref) && tables.get(f.ref).rows.has(row[f.name])))
-      errors.push({ field: f.name, message: `${f.name} must reference an existing ${f.ref} row (id ${row[f.name]} not found)` });
+    if (f.type === "ref" && !bad.has(f.name)) {
+      const target = tables.get(f.ref), linked = target?.rows.get(row[f.name]);
+      if (!linked || !canR(c, target, linked))
+        unavailable.push({ field: f.name, message: "reference unavailable" });
+    }
   }
   errors.push(...rt.evalRules(t.ent, row, bad));
   if (old) row.id = old.id;
+  // No key collision or cross-row rule may distinguish a hidden reference
+  // from a missing one. A well-formed forbidden proposal still receives 403.
+  if (unavailable.length) {
+    const forbidden = !errors.length && !canW(c, t, row);
+    return { row, errors: errors.concat(unavailable), forbidden };
+  }
   errors.push(...rt.keyErrors(rt.keysOf(t.ent, ACCOUNT), row, t.rows, bad));
   errors.push(...rt.stepErrors(t.ent, enums, row, old, bad));
   let pw = null;
@@ -907,11 +1261,15 @@ function validate(t, input, old, c) {
   }
   return { row, errors, pw };
 }
-function referrer(t, id) {
+function referrer(c, t, id) {
   for (const o of tables.values())
     for (const f of o.ent.fields)
       if (f.type === "ref" && f.ref === t.ent.path)
-        for (const r of o.rows.values()) if (r[f.name] === id && !(o === t && r.id === id)) return `cannot delete ${t.ent.name} ${id}: referenced by ${o.ent.name} ${r.id} (field ${f.name})`;
+        for (const r of o.rows.values()) {
+          if (r[f.name] !== id || (o === t && r.id === id)) continue;
+          if (sealed(o) || !canR(c, o, r)) return "cannot delete: row is referenced";
+          return `cannot delete ${t.ent.name} ${id}: referenced by ${o.ent.name} ${r.id} (field ${f.name})`;
+        }
   return null;
 }
 function persistState() {
@@ -950,14 +1308,30 @@ function persistState() {
     syncPublication(stateFile);
     storageReady = true;
   } catch (e) { e.committed = committed; throw e; }
-  finally { stages.discard(); }
+  finally {
+    stages.discard();
+    // Any outcome may have ended a session. Streams check again, later.
+    live?.wake();
+  }
 }
 // A failure before publication restores memory. A post-pivot failure is explicit
 // committed uncertainty: restart replays the snapshot, with exactly one audit fact.
-function commit(res, undo, entry, ticketConflict) {
+function commit(res, undo, { old, ...entry }, ticketConflict) {
+  // The previous entry can use the last safe integer. Roll back the
+  // provisional mutation before publishing anything beyond that point.
+  if (!Number.isSafeInteger(seq)) {
+    undo();
+    fail(res, 503, "audit sequence exhausted");
+    return false;
+  }
   log.push(entry); seq++;
-  try { persistState(); return true; }
-  catch (e) {
+  try {
+    persistState();
+    live?.publish(entry.p, entry.id, old);
+    return true;
+  } catch (e) {
+    // Readers already see a committed row, even if its mirrors failed.
+    if (e.committed) live?.publish(entry.p, entry.id, old);
     if (!e.committed) {
       log.pop(); seq--; undo();
       if (e.conflict && ticketConflict) ticketConflict();
@@ -968,22 +1342,99 @@ function commit(res, undo, entry, ticketConflict) {
     return false;
   }
 }
+// History records what was stored, never the contents of an upload.
+const auditText = (f, v) => f.type === "upload" ? JSON.stringify(rt.uploadText(v)) : rt.encValue(f, v);
 function audit(c, t, id, action, old, now, pwSet) {
   const ch = [];
   for (const f of t.ent.fields) {
-    const a = old ? rt.encValue(f, old[f.name]) : "null", b = now ? rt.encValue(f, now[f.name]) : "null";
+    const a = old ? auditText(f, old[f.name]) : "null", b = now ? auditText(f, now[f.name]) : "null";
     if (a !== b) ch.push(`${JSON.stringify(f.name)}:[${a},${b}]`);
   }
   if (pwSet) ch.push('"password":[null,"changed"]');
   const line = `{"seq":${seq},"at":${JSON.stringify(new Date().toISOString())},"by":${c.u ? c.u.id : "null"},"entity":${JSON.stringify(t.ent.path)},"id":${id},"action":"${action}","changes":{${ch.join(",")}}}`;
-  return { p: t.ent.path, id, line };
+  return { p: t.ent.path, id, seq, line, old };
+}
+
+// ---- row history under a row policy ----
+// The inverse of auditText for the current schema, or undefined. Numbers
+// must be JSON numbers. An upload label yields a descriptor without bytes.
+function auditValue(f, v) {
+  if (f.type === "upload") {
+    const label = typeof v === "string" && /^(.*) \((0|[1-9]\d{0,6}) bytes, sha256 ([0-9a-f]{64})\)$/s.exec(v);
+    if (!label) return undefined;
+    v = { name: label[1], size: Number(label[2]), sha256: label[3] };
+  } else if (["int", "float", "ref"].includes(f.type) && !rt.isJSONNumber(v)) return undefined;
+  return rt.decodeValue(f, enums, v)[0];
+}
+// Apply one audit entry to the reconstructed row. False means the entry is
+// malformed, does not follow from that row, or has another schema's shape.
+function replayEntry(t, fields, state, entry, first) {
+  const event = rt.parseJSON(entry.line), { at, by, changes } = event;
+  const digits = (v) => rt.isJSONNumber(v) ? String(v.source ?? v) : "";
+  if (changes === null || typeof changes !== "object" || Array.isArray(changes) || rt.isJSONNumber(changes) ||
+      !["seq", "at", "by", "entity", "id", "action", "changes"].every((key) => Object.hasOwn(event, key)) ||
+      // Equal counts also rule out duplicate and unknown members.
+      jsonMemberCount(entry.line) !== 7 + Object.keys(changes).length ||
+      !Number.isSafeInteger(entry.seq) || entry.seq < 1 || digits(event.seq) !== String(entry.seq) ||
+      digits(event.id) !== String(entry.id) || event.entity !== entry.p ||
+      (by !== null && (!/^[1-9]\d{0,18}$/.test(digits(by)) || BigInt(digits(by)) > 9223372036854775807n)) ||
+      typeof at !== "string" || !Number.isFinite(Date.parse(at)) || new Date(at).toISOString() !== at ||
+      event.action !== (first ? "create" : "update")) return false;
+  for (const [name, pair] of Object.entries(changes)) {
+    if (!Array.isArray(pair) || pair.length !== 2) return false;
+    if (t === accT && name === "password") {
+      // The fixed marker for a password change. It is not row state.
+      if (pair[0] !== null || pair[1] !== "changed") return false;
+      continue;
+    }
+    const f = fields.get(name), after = f && auditValue(f, pair[1]);
+    if (after === undefined) return false;
+    if (first) {
+      if (pair[0] !== null) return false;
+    } else {
+      const before = auditValue(f, pair[0]);
+      if (before === undefined) return false;
+      const text = auditText(f, before);
+      if (text !== auditText(f, state[name]) || text === auditText(f, after)) return false;
+    }
+    state[name] = after;
+  }
+  return t.ent.fields.every((f) => Object.hasOwn(state, f.name));
+}
+// The entries after the last state this caller may not read, in one pass
+// over the log. Both sides of an edit must be readable, so a handover stays
+// hidden. Return nothing unless the entries rebuild exactly the current row.
+function readableHistory(c, t, cur) {
+  const fields = new Map(t.ent.fields.map((f) => [f.name, f]));
+  const state = Object.assign(Object.create(null), { id: cur.id });
+  let shown = [], previous = null, readable = true;
+  for (const entry of log) {
+    const own = entry.p === t.ent.path && entry.id === cur.id, first = previous === null;
+    if (first && !own) continue;
+    // Any sequence gap since creation could be a lost handover of this row.
+    if (!first && entry.seq !== previous + 1) return [];
+    previous = entry.seq;
+    if (!own) continue;
+    if (!replayEntry(t, fields, state, entry, first)) return [];
+    const now = canR(c, t, state);
+    if (readable && now) shown.push(entry.line);
+    else shown = [];
+    readable = now;
+  }
+  return previous !== null && t.ent.fields.every((f) => auditText(f, state[f.name]) === auditText(f, cur[f.name])) ? shown : [];
+}
+// Only a policy that reads the row can change its answer between entries.
+// Setup, role policies and entities without a policy keep the whole history.
+function rowHistory(c, t, cur) {
+  if (!c.free && t.ent.canRead && t.ent.canRead.row !== false) return readableHistory(c, t, cur);
+  return log.filter((e) => e.p === t.ent.path && e.id === cur.id).map((e) => e.line);
 }
 // A leading = + - @ tab or CR would run as a spreadsheet formula; prefix it.
 const csvCell = (s) => {
   if (/^[=+\-@\t\r]/.test(s) && !/^-?\d+(\.\d+)?([eE][-+]?\d+)?$/.test(s)) s = "'" + s;
   return /[",\r\n]/.test(s) ? '"' + s.replaceAll('"', '""') + '"' : s;
 };
-const csvText = (f, v) => (v !== null && typeof v === "object" ? "error:" + v.error : f.type === "bool" ? (v ? "true" : "false") : String(v));
+const csvText = (f, v) => (f.type === "upload" ? rt.uploadText(v) : v !== null && typeof v === "object" ? "error:" + v.error : f.type === "bool" ? (v ? "true" : "false") : String(v));
 function csv(t, rows) {
   const cs = t.ent.computed || [], lines = [["id", ...[...t.ent.fields, ...cs].map((f) => f.name)].map(csvCell).join(",")];
   for (const r of rows) {
@@ -1025,6 +1476,7 @@ function queryPairs(url) {
 }
 
 function labelPair(t, row) {
+  if (sealed(t)) { row = project(t, row); t = { ent: PUBLIC.get(t.ent.path) }; }
   const field = t.ent.label, label = field === "id" ? "#" + row.id : row[field];
   // Only the checked i64 id enters the JSON directly.
   return '{"id":' + row.id + ',"label":' + JSON.stringify(label) + '}';
@@ -1055,6 +1507,7 @@ function labels(req, res, c) {
 function reverseLinks(res, parent, id, c, limit) {
   const groups = [];
   for (const [path, t] of tables) {
+    if (sealed(t)) continue; // even the field name would be private
     const fields = t.ent.fields.filter((f) => f.type === "ref" && f.ref === parent.ent.path)
       .map((f) => ({ name: f.name, total: 0, labels: [] }));
     if (!fields.length) continue;
@@ -1285,13 +1738,23 @@ function page(req, res, t, c) {
   return send(res, 200, '{"rows":[' + rows.map((r) => encode(t, r)).join(",") + '],"next_after":' + next + "}");
 }
 
-const rowTag = (t, row) => sha(rt.rowMatchInput(t.ent, row));
+// A projected row's digest covers only what its reader received. A digest of
+// the stored row would let that reader test guesses about hidden fields.
+const rowTag = (t, row) => sha(sealed(t)
+  ? rt.rowMatchInput(PUBLIC.get(t.ent.path), project(t, row)) : rt.rowMatchInput(t.ent, row));
+
+// A verified GET exposes only the view. Bind its opaque guard to the
+// caller and deployment so hidden values cannot be guessed offline.
+const verifiedTag = (t, row, name, actor) => crypto.createHmac("sha256", sessionSecret)
+  .update(JSON.stringify(["semaprax.webapp.verified-row.v1", S.projectionDigest, name,
+    String(actor), t.ent.path, String(row.id), rowTag(t, row)])).digest("hex");
 
 // This precondition grants no access. Check it only against a
 // readable, writable row, after the last await preceding the mutation.
-function rowChanged(req, res, t, cur, required = false) {
+function rowChanged(req, res, t, cur, required = false, verifier = null, actor = null) {
   const match = req.headers["x-semaprax-if-row"];
-  if (match === undefined ? !required : match === rowTag(t, cur)) return false;
+  if (match === undefined ? !required : match === (verifier
+    ? verifiedTag(t, cur, verifier, actor) : rowTag(t, cur))) return false;
   fail(res, 412, "This row changed. Reload to review the latest values before trying again.");
   return true;
 }
@@ -1318,9 +1781,12 @@ function actionInputs(fields, text) {
   return errors.length ? null : row;
 }
 
-async function api(req, res, parts, c) {
+// Only declaredRoute supplies `routed`, after matching a checked POST path.
+async function api(req, res, parts, c, routed = null) {
   const t = tables.get(parts[0]);
   if (!t) return fail(res, 404, "unknown entity");
+  const hidden = sealed(t);
+  if (hidden && !routed) return projectedRead(req, res, t, c, parts);
   if (parts.length === 2 && parts[1] === "page") return page(req, res, t, c);
   if (parts.length === 2 && parts[1] === "window") return listWindow(req, res, t, c);
   // The /once path is distinct so an old deployment cannot treat a
@@ -1334,10 +1800,14 @@ async function api(req, res, parts, c) {
   // route an unknown action through the ordinary update or delete handlers.
   // A distinct path prevents an older server from accepting a guarded
   // request as an unconditional action if it ignores the row header.
-  const guarded = parts.length === 5 && parts[4] === "guarded";
+  // Every server with declared routes honors the header on a declared path.
+  // Such an application has no automatic action path, guarded or not.
+  const guarded = routed ? req.headers["x-semaprax-if-row"] !== undefined : parts.length === 5 && parts[4] === "guarded";
   const action = (parts.length === 4 || guarded) && parts[2] === "actions" && t !== accT &&
-    req.url === "/api/" + parts.join("/") && t.ent.actions?.find((a) => a.name === parts[3]);
-  if ((parts.length > 3 && !action) || (parts.length === 3 && !hist && !links) || (hasId && !/^[1-9]\d{0,18}$/.test(parts[1]))) return fail(res, 404, "not found");
+    (routed || (!ROUTES.length && req.url === "/api/" + parts.join("/"))) && t.ent.actions?.find((a) => a.name === parts[3]);
+  const download = parts.length === 4 && parts[2] === "uploads" && req.url === "/api/" + parts.join("/") &&
+    uploadFields(t.ent).find((f) => f.name === parts[3]);
+  if ((parts.length > 3 && !action && !download) || (parts.length === 3 && !hist && !links) || (hasId && !/^[1-9]\d{0,18}$/.test(parts[1]))) return fail(res, 404, "not found");
   const id = hasId ? BigInt(parts[1]) : null;
   let linkLimit;
   if (links) {
@@ -1365,24 +1835,33 @@ async function api(req, res, parts, c) {
     }
     if (ticket !== undefined && !tickets.valid(ticket, t.ent.path, csrf)) return rejectTicket();
   } else {
-    if (action ? m !== "POST" : m !== "GET" && (hist || links || (m !== "PUT" && m !== "DELETE"))) return fail(res, 405, "method not allowed");
+    if (action ? m !== "POST" : m !== "GET" && (hist || links || download || (m !== "PUT" && m !== "DELETE"))) return fail(res, 405, "method not allowed");
     if (!cur) return fail(res, 404, `${t.ent.name} ${id} not found`);
     if (links) return reverseLinks(res, t, id, c, linkLimit);
-    if (hist) return send(res, 200, "[" + log.filter((e) => e.p === t.ent.path && e.id === id).map((e) => e.line).join(",") + "]");
+    if (download) {
+      // Never render client bytes in this origin or trust a claimed type.
+      const { name, bytes } = cur[download.name];
+      const encoded = encodeURIComponent(name).replace(/['()*]/g, (ch) => "%" + ch.charCodeAt(0).toString(16).toUpperCase());
+      return send(res, 200, bytes, "application/octet-stream", { "content-length": bytes.length,
+        "content-security-policy": "sandbox; default-src 'none'", "content-disposition": `attachment; filename*=UTF-8''${encoded}` });
+    }
+    if (hist) return send(res, 200, "[" + rowHistory(c, t, cur).join(",") + "]");
     if (m === "GET") return send(res, 200, out(t, cur), undefined, { "X-Semaprax-Row": rowTag(t, cur) });
-    if (!canW(c, t, cur)) return fail(res, 403, `not allowed to ${m === "DELETE" ? "delete" : "update"} this ${t.ent.name}`);
-    // Decide only after read and write authority. A header cannot turn an
+    if (!(m === "DELETE" ? canD : canW)(c, t, cur)) return fail(res, 403, `not allowed to ${m === "DELETE" ? "delete" : "update"} this ${t.ent.name}`);
+    // Decide only after read, write and deletion authority. A header cannot turn an
     // ordinary action URL into a guarded one. Keep the final digest check
     // after any asynchronous body read or credential work.
     if (REQUIRE_ROW_GUARDS && !guarded && (action || req.headers["x-semaprax-if-row"] === undefined))
-      return fail(res, 428, action ? "Use the guarded action path with X-Semaprax-If-Row." :
+      return fail(res, 428, action && !routed ? "Use the guarded action path with X-Semaprax-If-Row." :
         "Read the current row and supply X-Semaprax-If-Row.");
     if (m === "DELETE") {
       if (rowChanged(req, res, t, cur)) return;
       const constraints = liveConstraintErrors(tables, { path: t.ent.path, id, row: null });
       if (constraints.length) return verrs(res, constraints);
-      const why = referrer(t, id);
+      const why = referrer(c, t, id);
       if (why) return fail(res, 409, why);
+      // A delete followed by reinsertion would change iteration order.
+      if (!Number.isSafeInteger(seq)) return fail(res, 503, "audit sequence exhausted");
       const key = String(id), pw = t === accT ? auth.pw.get(key) : undefined;
       const restore = t === accT ? revokeSessions(key) : null;
       t.rows.delete(id);
@@ -1396,7 +1875,18 @@ async function api(req, res, parts, c) {
     }
   }
   const actor = c.u?.id;
-  const text = await readBody(req, res);
+  // Applications without upload fields never leave the JSON path.
+  const declared = action ? [] : uploadFields(t.ent);
+  let text, files;
+  if (declared.length && isMultipart(req.headers["content-type"])) {
+    if (!ALLOW_UPLOADS) return refuseUpload(req, res, { status: 403, message: "uploads require --allow-uploads" });
+    // An upload is always one ticketed create or one guarded replacement.
+    if (!hasId && ticket === undefined) return refuseUpload(req, res, { status: 428, message: "Supply X-Semaprax-Create-Ticket." });
+    if (hasId && req.headers["x-semaprax-if-row"] === undefined) return refuseUpload(req, res, { status: 428, message: "Read the current row and supply X-Semaprax-If-Row." });
+    const body = await readUpload(req, new Map(declared.map((f) => [f.name, Number(f.max)])), (error) => refuseUpload(req, res, error));
+    if (!body) return;
+    ({ text, files } = body);
+  } else text = await readBody(req, res);
   if (text === null || !currentStore(res)) return;
   let input;
   if (!action) {
@@ -1404,15 +1894,22 @@ async function api(req, res, parts, c) {
   }
   // Check before spending a password slot and again after any asynchronous
   // work. The last proposal and its publication must stay synchronous.
+  // Rule text, field names and even the kind of failure can describe a
+  // hidden field. A projected entity gives one answer for all of them.
+  const unavailable = () => fail(res, 400, "action unavailable");
   function propose() {
-    const c = who(req);
-    if (!c || !matchesSession(req, c) || actor !== c.u?.id) return fail(res, 401, "sign in required");
+    const verifier = routed && verifierOf(routed);
+    const c = verifier ? verifiedCaller(req, res, verifier) : who(req);
+    if (verifier) {
+      if (!c) return;
+      if (actor !== c.u.id) return unverified(res);
+    } else if (!c || !matchesSession(req, c) || actor !== c.u?.id) return fail(res, 401, "sign in required");
     const cur = hasId ? t.rows.get(id) : null;
     if (!hasId && !canNew(c, t)) return fail(res, 403, `not allowed to create ${t.ent.name}`);
     if (!hasId && ticket !== undefined && !tickets.valid(ticket, t.ent.path, csrf)) return rejectTicket();
     if (hasId && (!cur || !canR(c, t, cur))) return fail(res, 404, `${t.ent.name} ${id} not found`);
     if (hasId && !canW(c, t, cur)) return fail(res, 403, `not allowed to update this ${t.ent.name}`);
-    if ((m === "PUT" || guarded) && rowChanged(req, res, t, cur, guarded)) return;
+    if ((m === "PUT" || guarded) && rowChanged(req, res, t, cur, guarded, verifier, actor)) return;
     if (action) {
       let args;
       if (action.inputs?.length) {
@@ -1423,12 +1920,16 @@ async function api(req, res, parts, c) {
       // exact i64 tokens, keeping the same proposal size and validation rules.
       try {
         const proposed = rt.toJSON(t.ent, action.apply(cur, args));
-        if (Buffer.byteLength(proposed) > LIMIT) return fail(res, 413, "action result exceeds 1 MiB");
+        if (Buffer.byteLength(proposed) > LIMIT) return hidden ? unavailable() : fail(res, 413, "action result exceeds 1 MiB");
         input = rt.parseJSON(proposed);
-      } catch { return fail(res, 400, "action unavailable"); }
+      } catch { return unavailable(); }
     }
-    const { row, errors, pw } = validate(t, input, cur, c);
+    const { row, errors, pw, forbidden } = validate(t, input, cur, c, files);
+    if (hidden && (forbidden || errors.length)) return unavailable();
+    if (forbidden) return fail(res, 403, `not allowed to ${hasId ? "update" : "create"} this ${t.ent.name}`);
     if (errors.length) return verrs(res, errors);
+    if (files?.size && storedUploadBytes(cur) + declared.reduce((sum, f) => sum + row[f.name].size, 0) > STORED_LIMIT)
+      return fail(res, 507, "stored uploads exceed 16 MiB");
     // Compare decoded scalar values against the live row after reading the
     // body. Only a declared action can supply a replacement for a locked field.
     if (!action) {
@@ -1441,6 +1942,12 @@ async function api(req, res, parts, c) {
     if (!hasId && t.next > 9223372036854775807n) return fail(res, 507, "entity id space exhausted");
     row.id = hasId ? id : t.next;
     const constraints = liveConstraintErrors(tables, { path: t.ent.path, id: row.id, row });
+    if (hidden) {
+      // The reply is the projected result, so settle before committing that
+      // this caller may read the new row and that its view evaluates.
+      if (constraints.length || !canW(c, t, row) || !canR(c, t, row)) return unavailable();
+      try { project(t, row); } catch { return unavailable(); }
+    }
     if (constraints.length) return verrs(res, constraints);
     if (!canW(c, t, row)) return fail(res, 403, `not allowed to ${hasId ? "update" : "create"} this ${t.ent.name}`);
     return { c, cur, row, pw };
@@ -1489,7 +1996,7 @@ async function api(req, res, parts, c) {
 // One read-policy pass per entity, in stored order. In particular a later
 // negative value must not cancel an earlier checked sum overflow.
 function dashboardTile(t, c) {
-  const { dashboard, fields } = t.ent;
+  const { dashboard, fields } = sealed(t) ? PUBLIC.get(t.ent.path) : t.ent;
   if (!dashboard) {
     const names = fields.filter((f) => f.type === "enum");
     const counts = Object.fromEntries(names.map((f) =>
@@ -1555,19 +2062,43 @@ function dashboardPage(template, c) {
   return Buffer.from(html);
 }
 
-async function route(req, res, p) {
-  // Check deployment preconditions before issuing a CSRF seed,
-  // accepting credentials or dispatching an action. Node joins duplicate
-  // custom headers with a comma, which cannot match the generated digest.
+// Permissions depend only on a row and the caller's account row. Binding
+// both the session and that account's values makes a role change end a
+// stream, and makes its old cursors unusable, before another row is sent.
+const liveScope = (req, c) => binding(req, c) + (c.u ? ":" + rowTag(accT, c.u) : ":setup");
+function openLive(req, res, c) {
+  if (req.url !== "/api/~live" || !entities.some((ent) => ent.live)) return fail(res, 404, "not found");
+  if (req.method !== "GET") return send(res, 405, "", undefined, { allow: "GET" });
+  if (!live) return fail(res, 403, "live updates require --live-updates");
+  // A stream outlives its request, so the displayed session is mandatory.
+  if (!c.u || req.headers[sessionHeader] === undefined) return fail(res, 401, "sign in required");
+  if (live.open(req, res, { c, scope: liveScope(req, c) }))
+    return send(res, 503, '{"error":"too many live streams"}', undefined, { "retry-after": "5" });
+}
+if (LIVE_UPDATES && !INIT) live = createLive({
+  tables, canRead: canR, encode: out,
+  access(req) {
+    const c = who(req);
+    return c?.u && matchesSession(req, c) ? { c, scope: liveScope(req, c) } : null;
+  },
+});
+
+// Check deployment preconditions before issuing a CSRF seed,
+// accepting credentials or dispatching an action. Node joins duplicate
+// custom headers with a comma, which cannot match the generated digest.
+function currentDeployment(req, res, readiness = false) {
   const source = req.headers["x-semaprax-source"];
   const projection = req.headers["x-semaprax-projection"];
+  if ((source === undefined || source === S.sourceDigest) &&
+      (projection === undefined ? !REQUIRE_PROJECTION || readiness : projection === S.projectionDigest)) return true;
+  send(res, 412, JSON.stringify({ error: "Application changed. Reload this page." }),
+    undefined, { "x-semaprax-source-mismatch": "1" });
+  return false;
+}
+
+async function route(req, res, p) {
   const readiness = p.length === 1 && p[0] === "~ready";
-  if ((source !== undefined && source !== S.sourceDigest) ||
-      (projection !== undefined && projection !== S.projectionDigest) ||
-      (REQUIRE_PROJECTION && !readiness && projection === undefined)) {
-    return send(res, 412, JSON.stringify({ error: "Application changed. Reload this page." }),
-      undefined, { "x-semaprax-source-mismatch": "1" });
-  }
+  if (!currentDeployment(req, res, readiness)) return;
   if (REQUIRE_CREATE_TICKET && req.method === "GET") res.setHeader("X-Semaprax-Require-Create-Ticket", "1");
   if (REQUIRE_ROW_GUARDS && req.method === "GET") res.setHeader("X-Semaprax-Require-Row", "1");
   if (readiness) {
@@ -1580,7 +2111,7 @@ async function route(req, res, p) {
     const csrf = protection.issue(req);
     const entity = req.headers["x-semaprax-create-for"];
     if (entity !== undefined) {
-      if (!tables.has(entity)) return fail(res, 400, "Invalid create entity.");
+      if (!tables.has(entity) || tables.get(entity).ent.projected) return fail(res, 400, "Invalid create entity.");
       try { res.setHeader(ticketHeader, tickets.issue(entity, csrf.token)); }
       catch { return fail(res, 503, "create tickets unavailable"); }
     }
@@ -1590,7 +2121,7 @@ async function route(req, res, p) {
     const once = p.length === 2 && p[1] === "once";
     const allowed = (req.method === "POST" && (p.length === 1 || once)) ||
       (req.method === "GET" && once);
-    if (!allowed || !tables.has(p[0]) || req.url !== "/api/" + p.join("/"))
+    if (!allowed || !tables.has(p[0]) || tables.get(p[0]).ent.projected || req.url !== "/api/" + p.join("/"))
       return fail(res, 400, "Create ticket requires a create or its status check.");
   }
   if (ACCOUNT && p.length === 2 && p[0] === "session" && p[1] === "password") return changePassword(req, res);
@@ -1600,6 +2131,10 @@ async function route(req, res, p) {
   if (!c) return fail(res, 401, "sign in required");
   if (!["GET", "HEAD"].includes(req.method) && !protection.valid(req)) return fail(res, 403, "invalid CSRF token");
   if (!matchesSession(req, c)) return fail(res, 401, "sign in required");
+  if (p.length === 1 && p[0] === "~live") return openLive(req, res, c);
+  // Every GET below reads synchronously. Following this position cannot
+  // miss a change committed after the response was built.
+  if (live && req.method === "GET") res.setHeader("X-Semaprax-Live", live.cursor(liveScope(req, c)));
   if (p.length === 1 && p[0] === "~labels") {
     if (req.method !== "GET") return fail(res, 405, "method not allowed");
     return labels(req, res, c);
@@ -1611,7 +2146,7 @@ async function route(req, res, p) {
   if (p.length === 1 && p[0] === "audit" && !tables.has("audit")) {
     if (req.method !== "GET") return fail(res, 405, "method not allowed");
     if (!canAudit(c)) return fail(res, 403, "not allowed to read the audit log");
-    return send(res, 200, "[" + log.map((e) => e.line).join(",") + "]");
+    return send(res, 200, "[" + log.filter(auditable).map((e) => e.line).join(",") + "]");
   }
   return api(req, res, p, c);
 }
@@ -1692,6 +2227,8 @@ function shutdown() {
     console.error("server shutdown timed out");
     process.exit(1);
   }, 10000);
+  // Open streams would otherwise hold the listener until the timeout.
+  live?.close();
   // A hostname lookup can still be pending. In that case the listening
   // callback closes the server, or listenError reports the startup failure.
   if (server.listening) closeListener();
@@ -1764,7 +2301,81 @@ function matchesAsset(field, tag, weak) {
   return found;
 }
 
+// Checked WebRoute declarations. Literal segments start with a letter and
+// an ID with a digit, so one URL can match only one path template.
+const ROUTES = entities.flatMap((ent) => (ent.routes || [])
+  .filter((route) => !VERIFIED_ONLY || verifierOf(route))
+  .map((route) => ({ ent, route, segments: route.path.split("/") })));
+// Match the raw request target. A query, trailing slash, encoded spelling or
+// noncanonical ID is not an alias of a declared path.
+function declaredRoutes(url) {
+  const supplied = url.split("/");
+  let id = null;
+  const matches = ROUTES.filter(({ segments }) => segments.length === supplied.length &&
+    segments.every((segment, i) => {
+      if (segment !== "{id}") return segment === supplied[i];
+      if (!/^[1-9]\d{0,18}$/.test(supplied[i]) || BigInt(supplied[i]) > 9223372036854775807n) return false;
+      id = supplied[i];
+      return true;
+    }));
+  return matches.length ? { matches, id } : null;
+}
+async function declaredRoute(req, res, { matches, id }) {
+  if (!currentDeployment(req, res)) return;
+  const found = matches.find(({ route }) => route.method === req.method);
+  if (!found) return send(res, 405, '{"error":"method not allowed"}', undefined,
+    { allow: [...new Set(matches.map(({ route }) => route.method))].sort().join(", ") });
+  const { ent, route } = found, read = route.method === "GET", verifier = verifierOf(route);
+  if (!verifier && strayToken(req)) return unverified(res);
+  if (!currentStore(res)) return;
+  if (req.headers[ticketHeader] !== undefined)
+    return fail(res, 400, "Create ticket requires a create or its status check.");
+  // A public read never consults a session. Its row policy sees no caller,
+  // even in setup mode or when the request carries a valid cookie.
+  let c = { u: null, free: false };
+  if (verifier) {
+    c = verifiedCaller(req, res, verifier);
+    if (!c) return;
+  } else if (!read || route.access !== "public") {
+    c = who(req);
+    // Setup authority has no account and cannot stand in for a signed-in caller.
+    if (!c?.u) return fail(res, 401, "sign in required");
+    if (!read && !protection.valid(req)) return fail(res, 403, "invalid CSRF token");
+    if (!matchesSession(req, c)) return fail(res, 401, "sign in required");
+  }
+  if (!read) return api(req, res, [ent.path, id, "actions", route.action], c, route);
+  const t = tables.get(ent.path), row = t.rows.get(BigInt(id));
+  if (!row || !canR(c, t, row)) return fail(res, 404, `${ent.name} ${id} not found`);
+  // The body is only the view. A row digest also covers undisclosed fields.
+  let body;
+  try {
+    if (ent.projected) {
+      const { id: _, ...view } = project(t, row);
+      body = JSON.stringify(view);
+    } else body = JSON.stringify(ent.view(row));
+  } catch { return fail(res, 500, "view unavailable"); }
+  // A verified caller cannot use the detail GET for its row guard. Give it
+  // the digest only where its own action route already returns the full row.
+  const guard = verifier && !ent.projected && canW(c, t, row) &&
+    ent.routes.some((other) => other.method === "POST" && other.access === route.access);
+  return send(res, 200, body, undefined, guard ? { "X-Semaprax-Row": verifiedTag(t, row, verifier, c.u.id) } : {});
+}
+
 async function dispatch(req, res) {
+  const declared = declaredRoutes(req.url);
+  if (declared) return declaredRoute(req, res, declared);
+  if (VERIFIED_ONLY) {
+    if (req.url === "/api/~ready") return route(req, res, ["~ready"]);
+    return fail(res, 404, "not found");
+  }
+  if (strayToken(req)) return unverified(res);
+  if (offline && (req.method === "GET" || req.method === "HEAD") &&
+      (req.url === "/offline/" || req.url === "/offline/worker.js")) {
+    const page = req.url === "/offline/";
+    const data = page ? offline.html : offline.worker;
+    return send(res, 200, req.method === "HEAD" ? "" : data,
+      TYPES[page ? ".html" : ".js"], { "content-length": data.length });
+  }
   let parts;
   try { parts = new URL(req.url, "http://x").pathname.split("/").filter(Boolean).map(decodeURIComponent); } catch { return fail(res, 404, "not found"); }
   if (parts[0] === "api") return route(req, res, parts.slice(1));
@@ -1818,7 +2429,7 @@ async function dispatch(req, res) {
 server.on("request", async (req, res) => {
   responses++;
   res.once("close", () => { responses--; checkDrain(); });
-  if ((secure || SETUP || SHARED) && (!origin || !acceptOrigin(req, res, origin))) return fail(res, 403, "invalid request origin");
+  if ((secure || SETUP || SHARED || OFFLINE_SHELL) && (!origin || !acceptOrigin(req, res, origin))) return fail(res, 403, "invalid request origin");
   // An existing connection can pipeline another request after server.close().
   if (drainTimer) {
     res.setHeader("Connection", "close");
@@ -1826,7 +2437,10 @@ server.on("request", async (req, res) => {
   }
   handlers++;
   try { await dispatch(req, res); }
-  catch (e) { console.error(e); if (!res.headersSent) fail(res, 500, "internal error"); }
+  catch (e) {
+    if (e instanceof Unprojectable && !res.headersSent) fail(res, 500, "view unavailable");
+    else { console.error(e); if (!res.headersSent) fail(res, 500, "internal error"); }
+  }
   finally { handlers--; checkDrain(); }
 });
 const listenError = (error) => {
@@ -1844,7 +2458,7 @@ server.once("error", listenError);
 server.listen(Number(opt.port), opt.host, () => {
   server.off("error", listenError);
   if (drainTimer) return closeListener();
-  if (SETUP || (SHARED && !secure)) {
+  if (SETUP || ((SHARED || OFFLINE_SHELL) && !secure)) {
     const { address, port } = server.address();
     const host = address === "::1" ? "[::1]" : address;
     origin = new URL(`http://${host}:${port}`);
@@ -1969,6 +2583,9 @@ function offlineSelfTest() {
 
 // ---- --self-test: run the real server as a child on port 0, drive it from the schema alone ----
 async function selfTest() {
+  // Setup requests cannot reach a projected entity. Check that refusal, and
+  // leave its views and actions to a test with real accounts.
+  const entities = M.entities.filter((e) => !e.projected), restricted = M.entities.filter((e) => e.projected);
   const given = optionsSeen.has("data");
   if (given && fs.existsSync(opt.data) && fs.readdirSync(opt.data).length) { console.error(`self-test: refusing non-empty data dir ${opt.data}`); return 1; }
   const dir = given ? path.resolve(opt.data) : fs.mkdtempSync(path.join(os.tmpdir(), "selftest-"));
@@ -2013,6 +2630,7 @@ async function selfTest() {
   const byPath = new Map(entities.map((e) => [e.path, e]));
   const PW = "self-test-password", withPw = (body) => body.slice(0, -1) + `,"password":${JSON.stringify(PW)}}`;
   const pass = (p, r, u) => { try { return p.test(r, u) === true; } catch { return false; } };
+  const restrictsDelete = (ent) => Object.hasOwn(ent, "canDelete");
   const allowRule = { text: "account may sign in", test: (r) => pass({ test: ACCOUNT.allowed }, r) };
   // dependency order: refs first
   const order = [], seen = new Set();
@@ -2031,6 +2649,10 @@ async function selfTest() {
   try {
     base = await start();
     const refs = {}, made = [];
+    for (const ent of restricted) for (const [method, body] of [["GET", undefined], ["POST", "{}"]]) {
+      const r = await call(method, ent.path, body);
+      check(ent.name, "projected", `401 for ${method} in setup mode`, `${r.status} ${r.text}`, r.status === 401);
+    }
     for (const ent of order) {
       const n = ent.name, s0 = isAcc(ent) ? rt.synthesizeRow(ent, enums, refs, 20000, { extra: [allowRule] }) : {};
       const s = s0.row ? s0 : rt.synthesizeRow(ent, enums, refs);
@@ -2123,9 +2745,11 @@ async function selfTest() {
         const tg = made.find((m) => m.ent.path === f.ref);
         if (tg && !tried.has(f.ref)) {
           tried.add(f.ref);
-          const r = await call("DELETE", `${f.ref}/${tg.id}`);
-          check(tg.ent.name, "409", "409 while referenced", `${r.status} ${r.text}`, r.status === 409);
-          note("reference", `DELETE ${tg.ent.name} #${tg.id} ${r.status} (${ent.name}.${f.name})`);
+          // A deletion policy answers before the reference check.
+          const r = await call("DELETE", `${f.ref}/${tg.id}`), guarded = restrictsDelete(tg.ent);
+          if (guarded) check(tg.ent.name, "delete policy", "403 in setup mode while referenced", `${r.status} ${r.text}`, r.status === 403);
+          else check(tg.ent.name, "409", "409 while referenced", `${r.status} ${r.text}`, r.status === 409);
+          if (!guarded) note("reference", `DELETE ${tg.ent.name} #${tg.id} ${r.status} (${ent.name}.${f.name})`);
         }
         const r = await call("POST", ent.path, rt.toJSON(ent, { ...row, [f.name]: 999999n }));
         if (r.status === 400) note("refmiss", `missing ${ent.name}.${f.name} ${r.status}`);
@@ -2221,6 +2845,13 @@ async function selfTest() {
             }
             if (!read) note("permRead", `${role} list ${m.ent.name} hides #${m.id}`);
             else if (!write && r.status === 403) note("permWrite", `${role} PUT ${m.ent.name} #${m.id} 403`);
+            // Send only deletions that must be refused. Later accounts and
+            // the teardown still need every row.
+            if (restrictsDelete(m.ent) && !(read && write && pass(m.ent.canDelete, mr, u))) {
+              r = await call("DELETE", `${m.ent.path}/${m.id}`, undefined, ck);
+              const refused = read ? 403 : 404;
+              check(m.ent.name, "delete policy", `${what}: DELETE ${refused}`, `${r.status} ${r.text}`, r.status === refused);
+            }
           }
           r = await call("DELETE", "session", undefined, ck);
           check(n, "auth", "204 sign-out", `${r.status} ${r.text}`, r.status === 204);
@@ -2230,9 +2861,25 @@ async function selfTest() {
         }
         await stop(); fixtureAuth(JSON.stringify({ version: 1, passwords: {}, sessions: {} })); base = await start(); // back to setup mode for the deletes
       }
-      for (const { ent, id } of [...[...ownRows].reverse(), ...[...extra].reverse(), ...[...made].reverse()]) {
+      // Setup cannot bypass a deletion policy. Each row it retains also keeps
+      // the rows it references, directly or through another retained row.
+      const kept = [];
+      for (const m of [...[...ownRows].reverse(), ...[...extra].reverse(), ...[...made].reverse()]) {
+        const { ent, id } = m, guarded = restrictsDelete(ent);
+        const held = kept.some((k) => k.ent.fields.some((f) => f.type === "ref" && f.ref === ent.path && k.row[f.name] === id));
+        const want = guarded ? 403 : held ? 409 : 204;
+        const saved = async () => {
+          const shown = await call("GET", `${ent.path}/${id}`), history = await call("GET", `${ent.path}/${id}/history`);
+          return shown.status === 200 && history.status === 200 ? shown.text + "\n" + history.text : null;
+        };
+        const before = want === 204 ? null : await saved();
         const r = await call("DELETE", `${ent.path}/${id}`);
-        check(ent.name, "delete", "204", `${r.status} ${r.text}`, r.status === 204);
+        check(ent.name, guarded ? "delete policy" : "delete", String(want), `${r.status} ${r.text}`, r.status === want);
+        if (want !== 204) {
+          kept.push(m);
+          const after = await saved();
+          check(ent.name, "delete refused", "unchanged row and history", after ?? "missing row or history", before !== null && after === before);
+        }
         if (ent.path === cr.path && id === cr.id0) cr.txt = cr.txt.replace("DELETE @", `DELETE ${r.status}`);
       }
     }
@@ -2247,7 +2894,7 @@ async function selfTest() {
     (ACCOUNT ? `, accounts (${roles} roles)` : "") + ` (create, read, list, update, validate, 404, key, workflow, audit, csv, rollup, 409, persist${ACCOUNT ? ", auth, permissions" : ""}, delete)`);
   const lines = [], put = (k, v) => { if (v) lines.push(`${k}: ${v}`); };
   put("crud", cr.txt); put("validate", ev.get("validate")); put("rule", ev.get("rule")); put("key", ev.get("key")); put("workflow", ev.get("workflow"));
-  put("rollup", ev.get("rollup")); put("reference", ev.get("reference") && ev.get("reference") + (ev.get("refmiss") ? ", " + ev.get("refmiss") : "")); put("audit", ev.get("audit"));
+  put("rollup", ev.get("rollup")); put("reference", [ev.get("reference"), ev.get("refmiss")].filter(Boolean).join(", ")); put("audit", ev.get("audit"));
   put("csv", ev.get("csv")); put("persist", persisted && `${persisted} rows identical after restart`);
   if (ACCOUNT) {
     put("auth", authNote.join(", "));
@@ -2262,6 +2909,7 @@ async function selfTest() {
       put(`  ${role} on unowned rows`, `hidden: ${names(t.unowned.hidden)}; denied writes: ${names(t.unowned.denied)}; writes: ${names(t.unowned.writes)}`);
     }
   }
+  put("projected", restricted.length && `${restricted.map((e) => e.name).join(" ")} refused setup requests; views and actions not exercised`);
   put("cleanup", `${stopped ? "test server stopped, no process left running" : "test server STILL RUNNING"}, ${given ? "data kept in --data dir" : cleaned ? "temporary data removed" : "temporary data NOT removed"}`);
   if (lines.length) console.log(lines.join("\n"));
   if (warns.length) console.log(warns.join("\n"));

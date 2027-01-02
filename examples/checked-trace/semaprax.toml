@@ -1,0 +1,8 @@
+schema = "semaprax.project.v8"
+name = "checked-trace"
+version = "0.1.0"
+profile = "owned-data-api.v1"
+entry = "checked_trace.policy"
+sources = ["src/policy.spx", "src/tests.spx"]
+web_exports = ["trace.event", "trace.finish", "trace.header", "trace.order", "trace.publish", "trace.start"]
+tests = ["checked_trace.tests"]

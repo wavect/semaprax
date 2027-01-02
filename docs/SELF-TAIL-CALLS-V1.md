@@ -31,6 +31,9 @@ The call must be the function's whole result: the final value of the body, of an
 `1 + f(n - 1)` is not a tail call. Neither is mutual recursion. These, and
 every function outside the profile, keep the 256-frame limit. The failure names
 the two alternatives: tail position or a [`while` loop](WHILE-LOOPS-V1.md).
+`semaprax check <file|project> --lint --frames`
+[lists the self calls that keep a frame](LINT-V1.md#self-calls-that-keep-a-frame)
+and the reason for each before a deep input fails.
 
 ## Meaning
 
@@ -41,7 +44,8 @@ the two alternatives: tail position or a [`while` loop](WHILE-LOOPS-V1.md).
   still stops an endless recursion. Native C11 and Core Wasm have no step budget:
   an endless self tail call runs forever there, like an endless `while`.
 - Metered Agent stages charge one unit for every call.
-- An interpreter trace reports the restarted call at the same depth.
+- An interpreter trace reports the restarted call at the same depth. A
+  [call trace](INTERPRETER-V1.md#call-trace) marks it as `tail_call`.
 - Canonical source and the semantic graph keep the authored call.
 
 ## Functions with a large frame
@@ -78,7 +82,8 @@ without room there ends with the same `semaprax.runtime.v1` code 1.
 
 ## Implementation
 
-`hir::self_tail::sites` alone decides which calls qualify. After call-depth
+`hir::self_tail::sites` alone decides which calls qualify. The advice reads the
+same classification through `retained_self_calls`. After call-depth
 admission, the interpreter's `call_frame_inner`, the native emitter and both Core
 Wasm emitters mark a restart point. A qualifying call assigns the parameters and
 jumps there. A failed `requires` therefore keeps its own clause and status, which

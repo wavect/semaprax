@@ -412,6 +412,13 @@ impl<'a> Module<'a> {
         if !entry.persistent {
             hover.push_str("\n\nNo persistent `@id`.");
         }
+        if let Some(exports) = file.program.exports.as_deref() {
+            if exports.exposes(&entry.id) {
+                hover.push_str("\n\nPublic in the package exports.");
+            } else if !matches!(entry.kind, "method" | "implementation") {
+                hover.push_str("\n\nPrivate to this package: other packages cannot import it.");
+            }
+        }
         Target {
             location: Some(file.at(entry.location.start, entry.location.end)),
             hover,

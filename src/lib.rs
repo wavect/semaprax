@@ -96,6 +96,7 @@ pub mod audit_capsule;
     reason = "REF-24 (#543) inventoried pre-existing findings in this module; fix forward, never extend"
 )]
 pub mod authentication;
+pub mod backend_blockers;
 pub(crate) mod bounded_output;
 pub(crate) mod box_ops;
 pub(crate) mod build_refusal;
@@ -169,6 +170,7 @@ pub mod conformance;
 mod construction_fusion;
 pub mod cxx_shim;
 pub mod declared_inputs;
+pub mod depth_site;
 pub mod diagnostic;
 #[doc(hidden)]
 pub mod digest_hex;
@@ -205,6 +207,7 @@ pub mod graph;
     reason = "REF-24 (#543) inventoried pre-existing findings in this module; fix forward, never extend"
 )]
 pub mod hir;
+pub mod inline_views;
 pub mod hosted_interpreter;
 #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
 pub mod https_client;
@@ -329,6 +332,7 @@ pub mod package_build_v2;
 ))]
 pub mod package_cache_host;
 pub mod package_compatibility;
+mod package_interface;
 pub mod package_lock;
 pub mod package_lock_v2;
 pub mod package_lock_v3;
@@ -415,6 +419,7 @@ pub mod public_generic_surface;
 pub mod public_generic_type;
 pub mod quality_route;
 pub mod query;
+pub(crate) mod random_ops;
 pub(crate) mod recursive_variants;
 pub mod region_report;
 #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
@@ -472,6 +477,7 @@ pub mod semantic_service_transport;
 )]
 pub mod semantic_task_context;
 pub mod semantic_trace;
+pub mod shared_state;
 pub mod simd_report;
 pub mod source_command;
 pub mod source_grants;

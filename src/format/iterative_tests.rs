@@ -46,6 +46,85 @@ fn measured_render_records_each_subtree_once() {
     );
 }
 
+/// The tail of `main`, with the lets of its first inner block marked as tasks.
+fn marked_tail(source: &str) -> (crate::ast::Program, Expr) {
+    fn mark(value: &mut Expr) {
+        match &mut value.kind {
+            ExprKind::Block { statements, tail } if statements.is_empty() => mark(tail),
+            ExprKind::Block { statements, .. } => {
+                for statement in statements {
+                    let Statement::Let { syntax, .. } = statement else {
+                        unreachable!()
+                    };
+                    *syntax = crate::ast::LetSyntax::Task;
+                }
+            }
+            ExprKind::If { condition, .. } => mark(condition),
+            ExprKind::Binary { left, .. } => mark(left),
+            _ => panic!("unexpected fixture expression"),
+        }
+    }
+    let mut program = crate::parse(source, Path::new("format-tasks.spx")).unwrap();
+    let body = &mut program
+        .functions
+        .iter_mut()
+        .find(|function| function.name == "main")
+        .unwrap()
+        .body;
+    mark(body);
+    let ExprKind::Block { tail, .. } = &body.kind else {
+        unreachable!()
+    };
+    let tail = tail.as_ref().clone();
+    (program, tail)
+}
+
+#[test]
+fn task_scope_keeps_its_words_and_braces() {
+    const F: &str = "module t; fn f(x:i64)->i64 { x } ";
+    let scope = "tasks { let a = f(1); let b = f(a); join b }";
+    let (program, tail) = marked_tail(&format!(
+        "{F}fn main()->i64 {{ {{ let a = f(1); let b = f(a); b }} }}"
+    ));
+    assert_eq!(expr(&tail, 0), scope);
+    assert_eq!(
+        rendered_expr_lengths(&tail, 0)[&(&tail as *const Expr as usize, 0)],
+        scope.len()
+    );
+    let canonical = crate::format::canonical(&program);
+    assert!(
+        canonical.contains(&format!("{{\n    {scope}\n}}\n")),
+        "{canonical}"
+    );
+    // Main's block, the scope, a call and its argument.
+    let mut bounded = String::new();
+    write_canonical_with_scratch(
+        &program,
+        &mut bounded,
+        private_scratch_capacity(4, 1, 1).unwrap(),
+    );
+    assert_eq!(bounded, canonical);
+
+    // A `{` after a name opens the branch of an `if`.
+    let (_, tail) = marked_tail(&format!(
+        "{F}fn main()->i64 {{ if {{ let a = f(1); let b = f(a); b }} > 0 {{ 1 }} else {{ 2 }} }}"
+    ));
+    assert_eq!(
+        expr(&tail, 0),
+        format!("if ({scope} > 0) {{ 1 }} else {{ 2 }}")
+    );
+}
+
+#[test]
+fn incomplete_task_marker_prints_an_ordinary_block() {
+    for block in ["{ let a = 1; a }", "{ let a = f(1); a + 1 }"] {
+        let (_, tail) = marked_tail(&format!(
+            "module t; fn f(x:i64)->i64 {{ x }} fn main()->i64 {{ {block} }}"
+        ));
+        assert_eq!(expr(&tail, 0), block);
+    }
+}
+
 #[test]
 fn unsafe_statement_in_inline_block_stays_parseable() {
     // The grammar terminates an unsafe boundary statement at its block;

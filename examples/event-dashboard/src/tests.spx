@@ -1,0 +1,22 @@
+module event_dashboard.tests;
+use function @id("dashboard.accept") from event_dashboard.app as accept;
+use function @id("dashboard.cursor") from event_dashboard.app as cursor;
+use function @id("dashboard.score") from event_dashboard.app as score;
+use function @id("dashboard.select") from event_dashboard.app as select;
+use function @id("dashboard.stop") from event_dashboard.app as stop;
+
+@id("event_dashboard.tests.main")
+fn main() -> i64
+{
+    let all = [1u8, 1u8, 1u8];
+    let peers = [1u8, 0u8, 1u8];
+    let idle = [0u8, 0u8, 0u8];
+    let rotation = select(array_as_slice(all), 0) == 0 && select(array_as_slice(all), cursor(0)) == 1 && select(array_as_slice(all), cursor(1)) == 2 && cursor(2) == 0;
+    let skipping = select(array_as_slice(peers), 1) == 2 && select(array_as_slice(peers), 0) == 0 && select(array_as_slice(idle), 1) == -1;
+    let open_sources = accept(7, 1, 65) == 7 && accept(7, 1, -1) == 5 && accept(4, 2, -1) == 0;
+    let refused = accept(5, 1, 65) == -1 && accept(7, 3, 65) == -1 && accept(7, 0, 256) == -1;
+    let ordered = score(0, 0, 113) == 115 && score(115, 1, -1) == 116293 && score(score(0, 0, 65), 1, 66) != score(score(0, 1, 66), 0, 65) && score(-1, 0, 65) == -1;
+    let running = stop(7, 1, 113, 1, 2) == 0 && stop(7, 1, 65, 2, 2) == 3;
+    let stopped = stop(7, 0, 113, 2, 2) == 1 && stop(0, 2, -1, 2, 2) == 2;
+    if rotation && skipping && open_sources && refused && ordered && running && stopped { 0 } else { 1 }
+}

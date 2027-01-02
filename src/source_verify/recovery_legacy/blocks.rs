@@ -3,8 +3,8 @@ use crate::diagnostic::Diagnostic;
 use crate::source_verify::binding::{Availability, Binding};
 use crate::source_verify::diagnostics::{error, is_scalar_source_type};
 use crate::source_verify::loans::{
-    activate_local_loan, has_active_overlapping_loan, local_borrow_origin,
-    mark_value_sources_moved, release_dead_local_loans,
+    activate_local_loan, local_borrow_origin, mark_value_sources_moved, overlapping_loan,
+    release_dead_local_loans,
 };
 use crate::source_verify::IterativeVerifier;
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -228,7 +228,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         (
                             binding.mutable,
                             binding.ty.clone(),
-                            has_active_overlapping_loan(binding, &assigned_projections),
+                            overlapping_loan(binding, &assigned_projections),
                         )
                     });
                 if target.is_none() {
@@ -239,14 +239,17 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         *name_span,
                     ));
                 }
-                if let Some((mutable, binding_ty, has_active_loans)) = target {
-                    if has_active_loans {
-                        self.diagnostics.push(error(
-                            self.program,
-                            "SPX-T265",
-                            "assignment would replace storage held by a lexical byte view",
-                            *name_span,
-                        ));
+                if let Some((mutable, binding_ty, active_loan)) = target {
+                    if let Some(location) = active_loan {
+                        self.diagnostics.push(
+                            error(
+                                self.program,
+                                "SPX-T265",
+                                "assignment would replace storage held by a lexical byte view",
+                                *name_span,
+                            )
+                            .with_related(location),
+                        );
                     }
                     match field {
                         Some(field) => {

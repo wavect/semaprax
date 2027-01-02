@@ -13,9 +13,11 @@ target or generated backend and changes no source.
 ## Command
 
 ```sh
-semaprax properties <file> [--max-cases N] [--max-functions N] [--max-bytes N] [--seed N] [--strict] [--brief]
+semaprax properties <file> [--max-cases N] [--max-functions N] [--max-bytes N] [--seed N] [--case-timeout-ms N] [--strict] [--brief]
 ```
 
+- `--case-timeout-ms`: a [wall-time limit](TEST-CASE-TIMEOUT-V1.md) for each
+  function or `--instance`. Exceeding it fails the run without `--strict` too.
 - `--max-cases` (default 64, maximum 4096): candidate input tuples generated
   per analyzed function.
 - `--max-functions` (default 64, maximum 1024): functions processed in
@@ -109,6 +111,74 @@ report. Invalid requests, unreadable receipts and reports over 64 KiB
 exit 2. The [focused regression](../scripts/test-property-instances.py)
 takes absolute `SPX` and `TMPDIR` environment variables.
 
+## Scripted filesystem properties
+
+Use this opt-in profile when a generated input decides whether to perform
+file operations. It runs one explicitly identified function in a checked
+single-file program on the interpreter. The ordinary bulk profile continues
+to defer functions with effects.
+
+```sh
+semaprax properties demo.spx --fixtures request.json --strict > report.json
+semaprax properties demo.spx --fixtures request.json --verify report.json
+```
+
+For example, the [executable fixture](../scripts/test-property-fixtures.py)
+calls `demo.run` with both Boolean values. One path skips file access.
+The other creates `out` with byte 65 and reads it back.
+
+```json
+{
+  "schema": "semaprax.property-fixtures.v1",
+  "function": "demo.run",
+  "seed": 42,
+  "cases": 8,
+  "max_steps": 20000,
+  "script": [
+    {"op": "write", "path": "out", "bytes": [65]},
+    {"op": "read", "path": "out", "bytes": [65]}
+  ]
+}
+```
+
+The function takes one by-value `i64` or `bool`, returns `bool`, and declares
+`fs.read`, `fs.write` or both. The file must fit the hosted filesystem v1
+interpreter profile. A generic function, a different effect or a file with
+`decreases` clauses is unsupported. Native C and Wasm do not run this profile.
+
+Each sample, reduction candidate and confirming replay starts at the beginning
+of the script with fresh in-memory state. A run can consume any prefix,
+including zero steps. A read receives the given bytes. A create-new write
+must match the path and bytes exactly. Later reads must agree with it.
+A different operation or answer reports `unexpected_operation`. An operation
+after the last step reports `script_exhausted`. Neither can pass. The
+script grants no access to the machine's files. Reports include the complete
+request, so keep secrets out of the input.
+
+A request is at most 64 KiB, with up to 32 ordered operations, 256 bytes per
+relative path, 16 KiB per answer and 32 KiB of answers in total. Unknown
+or repeated fields are invalid. The seed is an unsigned 64-bit integer.
+Choose 1 to 64 samples and 1 to 1,000,000 interpreter steps per attempt.
+The precondition check and the function share that allowance. Sampling and
+up to 256 reduction probes share one million steps. A final confirmation
+has its own per-attempt limit. Wall-clock timeouts are unavailable here.
+
+The `semaprax.property-fixtures-report.v1` receipt records the original
+source and request digests, revision, inputs, limits, outcomes and observed
+operations. A false result or execution failure starts reduction. Each
+successful reduction preserves the failure kind and status. A local minimum
+is relative to the tested simplifications. Inspect `failure.reduction` for
+a budget stop and `failure.replay` for the confirmed input. An exhausted
+step budget or an entirely filtered sample is incomplete. Passing samples
+establish only the observed cases.
+
+`--verify` regenerates the report from source and request and compares every
+byte, including the final newline. It never interprets report contents as
+instructions. A mismatch exits 1 with no report. `--strict` exits 1 after
+printing any non-passing report. Invalid inputs and reports over 1 MiB exit 2.
+Run the focused regression with absolute `SPX` and `TMPDIR` environment
+variables and `python3 -B scripts/test-property-fixtures.py`.
+
 ## Admission and evaluation model
 
 The bulk command admits a function only when it is monomorphic, declares no effects, has
@@ -138,7 +208,11 @@ named escapes, and `\u{10ffff}` for `char`; finite literals
 the analogous `f64` set; `true`, `false` for `bool`),
 and later cases draw full-range samples from independent splitmix64 streams
 seeded by mixing `(base seed, authored function index,
-parameter position)`. Sampled floats are constructed from exact 24-bit
+parameter position)`. A sampled `char` is the scalar at the drawn index of the
+1,112,064 Unicode scalars in ascending order, so every scalar from `\u{0}`
+through `\u{10ffff}` has one index and no surrogate has any. The index is a
+64-bit draw modulo that count, which is near uniform and not exactly uniform,
+and 53 drawn characters of a default run reach few of them. Sampled floats are constructed from exact 24-bit
 (`f32`) and 53-bit (`f64`) magnitudes scaled by a power of two, so every
 generated float is finite by construction.
 
@@ -218,6 +292,16 @@ position. The case budget may cut this sequence short. Even a completed
 sample does not establish a proof. To visit every combination of boolean
 and optional boolean fields, use [guided search](PROPERTY-GUIDED-V1.md)
 with a large enough case budget.
+
+The same sampled route admits `Result` and local variants with constructible
+scalar, optional, and record payloads under the same sixteen-node and
+eight-scalar-slot bounds. Recursive variant construction is unrolled to at
+most three variant levels; a recursive edge at that boundary is omitted, and
+an uninhabited or otherwise unsupported construction defers. Constructor selectors cycle in declaration order with mixed-radix
+digits for nested cases. A small budget can stop before the full cycle.
+The reported sample is a typed source constructor. Reduction changes one
+component at a time and retains only a replay of the same failed clause.
+A completed sample is not an exhaustive proof.
 
 See [mixed fields](../benchmarks/cross-language-v1/ailang/record_fields.md)
 for a failure that requires an empty title together with a missing count.
@@ -304,7 +388,14 @@ for a loop. `--strict` fails such a report.
 
 A [`law`](FILE-LAWS-V1.md) states a fact over several calls, such as
 `add(a, b) == add(b, a)`. It is sampled like a function, and the text of its
-`ensures` clause is the proposition.
+`ensures` clause is the proposition. After the seeded cases a law also takes
+[inputs at its constants](FILE-LAWS-V1.md#sampling) for `i64`, `i32`, `u8` and
+`usize` parameters. Its entry then has `boundary_cases`, `boundary_held` and,
+when one of them stopped at run time, `boundary_runtime_failures`. Such a stop
+adds its reason to `runtime_reasons` and is judged by `--strict` like a seeded
+one, while `runtime_failures` and the summary count seeded cases only. An
+input there that `requires` rejects is not counted. These inputs test the law
+at the literals of the source and prove nothing about other values.
 
 ## Output
 
@@ -334,7 +425,8 @@ distinguishable without relying on any platform's decimal formatting.
 `stable_id` and `outcome`. Deferred entries include their reason. Analyzed
 entries include the integer `ensures` count, `cases_attempted`,
 `discharged_cases`, `filtered_cases`, `runtime_failures`, and
-`runtime_reasons`, plus `boundary_cases` and `boundary_held` when present.
+`runtime_reasons`, plus `boundary_cases`, `boundary_held` and
+`boundary_runtime_failures` when present.
 A counterexample, when present, is the exact full-report `counterexample`
 object. Names, signatures, requires, clause lists and measure detail are not
 included.

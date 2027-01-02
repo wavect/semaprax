@@ -166,3 +166,15 @@ or manifest-only operation. The final JSON flag requires check mode.
 [Canonical Comments v1](CANONICAL-COMMENTS-V1.md#read-only-edit-preview)
 defines the response, byte offsets and outcomes. The short overview still
 shows the common human form.
+
+`fmt --readable` adds the [readable layout](CANONICAL-COMMENTS-V1.md#readable-layout)
+for a source or a project. Its `--print` form never writes, and
+`--print --json` prints one document for all selected sources.
+`check --readable` is the [read-only check](CANONICAL-COMMENTS-V1.md#check-the-readable-layout)
+of a project in that layout.
+
+## Text growth advice
+
+`check <file|project> --lint --prepends [--json]` lists possible repeated
+copies of a growing text. [Lint v1](LINT-V1.md#repeated-text-prepends)
+defines the routes, findings and limits of this optional advice.

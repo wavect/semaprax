@@ -21,6 +21,26 @@ record Output {
     data: Bytes,
 }
 
+@id("std.process.completion")
+variant Completion {
+    @id("std.process.completion.expired")
+    Expired,
+    @id("std.process.completion.success")
+    Success,
+    @id("std.process.completion.nonzero")
+    Nonzero {
+        @id("std.process.completion.nonzero.code")
+        code: usize,
+    },
+    @id("std.process.completion.signalled")
+    Signalled {
+        @id("std.process.completion.signalled.number")
+        number: usize,
+    },
+    @id("std.process.completion.invalid")
+    Invalid,
+}
+
 @id("std.process.byte-usize")
 fn byte_usize(value: u8) -> usize
 {
@@ -115,6 +135,24 @@ fn run(tool: usize, argv: own Argv, stdin: own Reader, timeout_ms: usize, stdout
     requires match borrow stdin { Reader { data, position } => position <= byte_len(bytes_as_slice(data)), }
 {
     match own argv { Argv { data: argv_data, count: _, length } => match own stdin { Reader { data: stdin_data, position } => { let all = bytes_as_slice(stdin_data); let input = byte_range(all, position, byte_len(all)); let input_length = byte_len(input); Output { data: process_run(tool, bytes_as_slice(argv_data), length, input, input_length, timeout_ms, stdout_max, stderr_max) } }, }, }
+}
+
+@id("std.process.run-checked")
+fn run_checked(tool: usize, argv: own Argv, stdin: own Reader, timeout_ms: usize, stdout_max: usize, stderr_max: usize) -> Output
+    uses { process.execute }
+    requires timeout_ms >= 1usize && timeout_ms <= 30000usize
+    requires stdout_max <= 65504usize && stderr_max <= 65504usize && stdout_max <= 65504usize - stderr_max
+    requires match borrow argv { Argv { data, count, length } => count <= 16usize && length >= 4usize && length <= byte_len(bytes_as_slice(data)), }
+    requires match borrow stdin { Reader { data, position } => position <= byte_len(bytes_as_slice(data)), }
+{
+    match own argv { Argv { data: argv_data, count: _, length } => match own stdin { Reader { data: stdin_data, position } => { let all = bytes_as_slice(stdin_data); let input = byte_range(all, position, byte_len(all)); let input_length = byte_len(input); Output { data: process_run_checked(tool, bytes_as_slice(argv_data), length, input, input_length, timeout_ms, stdout_max, stderr_max) } }, }, }
+}
+
+@id("std.process.classify")
+fn classify(output: borrow Output) -> Completion
+{
+    let empty = match borrow output { Output { data } => byte_len(bytes_as_slice(data)) == 0usize, };
+    if empty { Completion::Expired {} } else { if !valid(output) { Completion::Invalid {} } else { if termination_kind(output) == 1usize { Completion::Signalled { number: termination_code(output) } } else { if termination_code(output) == 0usize { Completion::Success {} } else { Completion::Nonzero { code: termination_code(output) } } } } }
 }
 
 @id("std.process.header-byte")

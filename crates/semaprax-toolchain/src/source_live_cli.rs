@@ -2,10 +2,12 @@
 //!
 //! The compiler owns the checked driver and source journal. This module only
 //! supplies host-selected files, an exclusive latest-store lease, a stable
-//! clock, and the one fixed free OpenCode provider.
+//! clock, and explicit provider selection.
 
 mod candidate_test;
 mod checkpoint;
+#[cfg(unix)]
+mod local;
 mod offline_repair_cli;
 mod options;
 mod repair;
@@ -56,6 +58,13 @@ pub fn run(arguments: &[String]) -> Result<String, (String, u8)> {
         }
         Some((verb, rest)) if verb == "repair" => repair::run(rest),
         Some((verb, rest)) if verb == "repair-tested" => run_repair_tested(rest),
+        #[cfg(unix)]
+        Some((verb, rest))
+            if matches!(verb.as_str(), "run" | "resume")
+                && rest.get(2).is_some_and(|flag| flag == "--local-model") =>
+        {
+            run::execute_local(rest, verb == "run")
+        }
         _ => options::Command::parse(arguments).and_then(run::execute),
     };
     result.map_err(|error| (error.reason, error.code))

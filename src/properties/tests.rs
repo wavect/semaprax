@@ -60,6 +60,33 @@ fn lattice_covers_boundaries_before_sampling() {
     );
 }
 
+/// #4243: the fixed characters come first and draw nothing, and the draws
+/// after them replay, are scalars and reach above the old ceiling U+10F7FF.
+#[test]
+fn characters_keep_fixed_inputs_and_replay_through_the_last_scalars() {
+    let mut state = parameter_stream_seed(DEFAULT_SEED, 0, 0);
+    let start = state;
+    for (index, fixed) in CHAR_LATTICE.iter().enumerate() {
+        let value = input_value(InputKind::Char, &mut state, index);
+        assert_eq!(value, Value::Char(*fixed));
+    }
+    assert_eq!(state, start);
+    let mut replay = start;
+    let mut highest = 0;
+    for index in CHAR_LATTICE.len()..CHAR_LATTICE.len() + 65_536 {
+        let value = input_value(InputKind::Char, &mut state, index);
+        assert_eq!(value, input_value(InputKind::Char, &mut replay, index));
+        let Value::Char(scalar) = value else {
+            panic!("{value:?}");
+        };
+        assert!(char::from_u32(scalar).is_some(), "{scalar:#x}");
+        highest = highest.max(scalar);
+    }
+    // 2048 of 1112064 scalars lie there: 65536 draws miss them all with
+    // probability below 1e-52, and this seed is fixed.
+    assert!(highest > 0x10_F7FF, "{highest:#x}");
+}
+
 #[test]
 fn parse_errors_surface_as_diagnostics() {
     let path = write_temp("this is not semaprax");
@@ -93,7 +120,7 @@ fn drift_after_parse_fails_closed() {
         current.push('\n');
         std::fs::write(canonical, current)
     };
-    let outcome = generate_with_hook(&path, &PropertyTestOptions::default(), &mut mutate);
+    let outcome = generate_with_hook(&path, &PropertyTestOptions::default(), None, &mut mutate);
     assert!(outcome.is_err(), "drift after parse must reject the report");
 }
 
@@ -101,7 +128,7 @@ fn drift_after_parse_fails_closed() {
 fn clean_hooks_preserve_success() {
     let path = write_temp(VALID_SOURCE);
     let mut noop = |_phase, _canonical: &Path| Ok(());
-    let outcome = generate_with_hook(&path, &PropertyTestOptions::default(), &mut noop);
+    let outcome = generate_with_hook(&path, &PropertyTestOptions::default(), None, &mut noop);
     let report = outcome.expect("clean hooks must not interfere");
     assert!(report.contains(SCHEMA));
 }

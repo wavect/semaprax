@@ -6,7 +6,11 @@ fn invalid(message: &str) -> u8 {
     2
 }
 
-pub(super) fn run(path: &Path, args: &[String]) -> Result<(), u8> {
+pub(super) fn run(
+    path: &Path,
+    args: &[String],
+    budget: Option<&semaprax::declared_inputs::CaseBudget>,
+) -> Result<(), u8> {
     let mut args = args.iter().map(String::as_str);
     let mut requests = Vec::new();
     let mut options = properties::PropertyTestOptions::default();
@@ -54,11 +58,17 @@ pub(super) fn run(path: &Path, args: &[String]) -> Result<(), u8> {
         return Err(invalid("expected at least one instance"));
     }
     let previous = verify.map(|p| guided::expected(p, invalid)).transpose()?;
-    let output = properties::sample_instances(path, &requests, options.max_cases, options.seed)
-        .map_err(|errors| {
-            report_all(&errors, false);
-            2
-        })?;
+    let output = properties::sample_instances_within(
+        path,
+        &requests,
+        options.max_cases,
+        options.seed,
+        budget,
+    )
+    .map_err(|errors| {
+        report_all(&errors, false);
+        2
+    })?;
     if output.len() >= 64 * 1024 || output.contains('\n') {
         return Err(invalid("invalid or oversized report"));
     }
@@ -68,6 +78,29 @@ pub(super) fn run(path: &Path, args: &[String]) -> Result<(), u8> {
         .get("status")
         .and_then(serde_json::Value::as_str)
         .ok_or_else(|| invalid("report has no status"))?;
+    // Before the receipt: a run without a result is no mismatch.
+    if let Some(totals) = value.get("totals") {
+        println!("{output}");
+        for row in value["instances"].as_array().into_iter().flatten() {
+            let words = match row["status"].as_str() {
+                Some("timed_out") => "timed out",
+                Some("not_run") => "not run",
+                _ => continue,
+            };
+            eprintln!("{words} {} {}", row["template"], row["type_arguments"]);
+        }
+        eprintln!(
+            "properties --instance: {} passed, {} failed, {} incomplete, {} timed out, {} not run of {} instances, each limited to {} ms",
+            totals["passed"],
+            totals["failed"],
+            totals["incomplete"],
+            totals["timed_out"],
+            totals["not_run"],
+            totals["instances"],
+            value["case_timeout_ms"]
+        );
+        return Err(1);
+    }
     if let Some(bytes) = previous {
         if bytes.strip_suffix(b"\n") != Some(output.as_bytes()) {
             eprintln!("properties --instance: receipt mismatch");

@@ -198,6 +198,12 @@ impl ProjectProfile {
                 | Self::StdinStreamNestedOutcomeCommandIoV1
         )
     }
+    /// Profiles whose manifest may list exact local package subjects in
+    /// `[dependency-sources]`. This selects no Rust crate, test package or
+    /// capability; each of those keeps its own check.
+    pub(crate) const fn admits_dependency_sources(self) -> bool {
+        matches!(self, Self::ScalarV1 | Self::StdinStreamOwnedDataCommandIoV1)
+    }
     pub(crate) const fn is_filesystem(self) -> bool {
         matches!(
             self,

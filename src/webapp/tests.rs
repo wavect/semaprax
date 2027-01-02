@@ -1047,6 +1047,8 @@ mod creation_policy;
 mod dashboard;
 mod defaults;
 mod forms;
+mod live;
 mod sg_regressions;
 mod tables;
+mod uploads;
 mod views;

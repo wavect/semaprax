@@ -24,20 +24,30 @@ const REQUIRE_ENV: &str = "SEMAPRAX_REQUIRE_INTERPRETER_BACKEND_PARITY";
 
 const MEANING_PATH: &str = "examples/meaning.spx";
 
+#[path = "interpreter_v1/admission_explanation.rs"]
+mod admission_explanation;
 #[path = "interpreter_v1/binding_slots.rs"]
 mod binding_slots;
+#[path = "interpreter_v1/call_trace.rs"]
+mod call_trace;
 #[path = "interpreter_v1/copy_records.rs"]
 mod copy_records;
+#[path = "interpreter_v1/external_identity.rs"]
+mod external_identity;
 #[path = "interpreter_v1/failure_site.rs"]
 mod failure_site;
 #[path = "interpreter_v1/provided_text.rs"]
 mod provided_text;
+#[path = "interpreter_v1/provider_mode.rs"]
+mod provider_mode;
 #[path = "support/report.rs"]
 mod report_support;
 #[path = "interpreter_v1/retained_call.rs"]
 mod retained_call;
 #[path = "interpreter_v1/runtime_faults.rs"]
 mod runtime_faults;
+#[path = "interpreter_v1/secret_broker.rs"]
+mod secret_broker;
 #[path = "interpreter_v1/step_profile.rs"]
 mod step_profile;
 #[path = "support/temp_dir.rs"]

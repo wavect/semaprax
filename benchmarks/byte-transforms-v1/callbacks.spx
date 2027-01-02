@@ -1,0 +1,23 @@
+module transform;
+
+@id("transform.upper")
+fn upper(index: usize, byte: u8) -> u8
+{
+    let place = i64_from_usize(index);
+    let wide = i64_from_u8(byte);
+    if place % 2 == 0 && wide >= 97 && wide <= 122 { u8_from_i64(wide - 32) } else { byte }
+}
+
+@id("transform.stamp")
+fn stamp(index: usize, byte: u8) -> u8
+{
+    u8_from_i64((i64_from_usize(index) + i64_from_u8(byte)) % 256)
+}
+
+@id("transform.main")
+fn main() -> i64
+{
+    let raised = upper(0usize, 97u8);
+    let stamped = stamp(3usize, 4u8);
+    i64_from_u8(raised) - 65 + i64_from_u8(stamped) + 35
+}

@@ -22,20 +22,27 @@ const PAGE_EFFECTS: &str = "the web package of a program has its output, argumen
 
 /// `check` after the ordinary link gave `errors`.
 pub(super) fn check(manifest: &Path, errors: Vec<Diagnostic>, json: bool) -> Result<(), u8> {
-    let linked =
-        ProjectProgram::after_refusal(manifest, errors).map_err(|errors| report(&errors, json))?;
-    report_all(linked.warnings(), json);
-    // `verified` alone would read as if no clause were known false.
-    let refuted = lint::file_refutations(&linked.program().path, linked.text(), linked.whole());
-    report_all(&linked.locate(refuted), json);
+    let (linked, refuted) = ProjectProgram::with_after_refusal(manifest, errors, |linked| {
+        let refuted = lint::joined_refutations(&linked);
+        Ok((linked, refuted))
+    })
+    .map_err(|errors| report(&errors, json))?;
+    publish_diagnostics(linked.warnings(), json).map_err(lost_report)?;
+    publish_diagnostics(&refuted, json).map_err(lost_report)?;
     if json {
-        println!(
+        publish_line(format_args!(
             "{{\"status\":\"verified\",\"name\":{},\"revision\":{}}}",
             semaprax::diagnostic::quote_json(linked.name()),
             semaprax::diagnostic::quote_json(linked.revision())
-        );
+        ))
+        .map_err(lost_report)?;
     } else {
-        println!("verified project {} ({})", linked.name(), linked.revision());
+        publish_line(format_args!(
+            "verified project {} ({})",
+            linked.name(),
+            linked.revision()
+        ))
+        .map_err(lost_report)?;
     }
     Ok(())
 }
@@ -270,7 +277,8 @@ pub(in super::super) fn build_native_after_refusal(
 ) -> Result<(), u8> {
     let refused = |error: Diagnostic| report(&[error], options.json);
     let linked = joined(manifest, errors).map_err(|errors| report(&errors, options.json))?;
-    let c_source = native_source(linked.program())
+    clock::unsupported(linked.program(), options.json)?;
+    let c_source = or_what_main_reaches(linked.program(), verified_native::native_source_of)
         .map(|c_source| linked.authored_c(&c_source))
         .map_err(|error| report(&linked.locate(vec![error]), options.json))?;
     let output = with_native_executable_suffix(options.output.clone().unwrap_or_else(|| {
@@ -288,7 +296,7 @@ pub(in super::super) fn build_native_after_refusal(
         .map_err(refused)?;
     let destination =
         cli::build::SourceNativeOutput::prepare_for("project", &output).map_err(refused)?;
-    publish_native_source(&c_source, destination, options.json)?;
+    publish_native_source(&c_source, destination, options.json, false)?;
     if let Some(parent) = &mut parent {
         parent.retain().map_err(refused)?;
     }
@@ -311,6 +319,7 @@ pub(in super::super) fn build_web_after_refusal(
 ) -> Result<(), u8> {
     let refused = |error: Diagnostic| report(&[error], options.json);
     let linked = joined(manifest, errors).map_err(|errors| report(&errors, options.json))?;
+    clock::unsupported(linked.program(), options.json)?;
     let output = options
         .output
         .clone()
@@ -353,7 +362,7 @@ fn explain_web(mut error: Diagnostic, exports: bool) -> Diagnostic {
     if !exports || !effect && error.code != "SPX-W115" {
         return error;
     }
-    let page = "a function under `web` and what it calls take no effects and no texts; with \
+    let page = "keep functions under `web` and their helpers pure. Build text locally and pass only scalars. With \
          only the identity of `main` there, the web package runs the whole program";
     let help = match error.help.take() {
         Some(help) if !effect => format!("{help}; {page}"),

@@ -20,8 +20,10 @@
 //! with texts has the number of its case, the scalars of every case and one
 //! text (`error_case`, `error_bad_code`, `error_text`).
 //!
-//! An arm may not leave with an owning record (`SPX-T258`), so an arm that
-//! leaves is an `if` before the statement, and so is `?`. The same holds for
+//! An arm may not yield an owning record either (`SPX-T258`): where one does,
+//! the `match` on the flag is the `if` on it (`record_arms::flag_branches`).
+//! An arm that leaves is an `if` before the statement, and so is `?`. A
+//! discarded `match` with nothing in its other arm is that `if` alone. The same holds for
 //! `Some(v) => v, None => { return Err(…); }` on an `Option` of a scalar in a
 //! function that returns such a record.
 //!
@@ -58,7 +60,10 @@ fn bound(program: &mut Program, visit: &mut dyn FnMut(&mut String, bool)) {
                 if let Statement::Let { syntax, name, .. } = statement {
                     visit(
                         name,
-                        !matches!(syntax, LetSyntax::Authored | LetSyntax::ScopedPair(_)),
+                        !matches!(
+                            syntax,
+                            LetSyntax::Authored | LetSyntax::ScopedPair(_) | LetSyntax::Task
+                        ),
                     );
                 }
             }

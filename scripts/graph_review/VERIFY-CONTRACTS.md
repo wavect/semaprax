@@ -18,7 +18,8 @@ It does not issue a whole-module verdict.
 
 Choose an absolute, trusted Python executable with `z3-solver==5.5.0.0`
 as `PYTHON` and an existing, private directory as `TMPDIR`. Keep both
-stable for the duration of a run. From the repository root, run these
+stable for the duration of a run. On macOS arm64 the compiler can
+[install the solver from a pinned wheel](../../docs/SOLVER-SETUP.md). From the repository root, run these
 commands separately.
 
 ```sh
@@ -360,6 +361,10 @@ traps and tool errors separately. Neither target runs as part of this option.
 See the [focused controls](test_contract_exercise.py) for exact replay,
 narrow and empty domains, coverage limits and an injected discrepancy.
 
+An exercise samples the functions of one module. To find integer, floating-point, text or collection
+operations whose encoding has no concrete test, use the
+[operation coverage check](OPERATION_COVERAGE.md).
+
 ### Verify a locked dependency
 
 To check a consumer and its actual provider bodies, run these commands
@@ -451,6 +456,47 @@ that omission with `argument_omitted` or `arguments_omitted`. Structured
 values count as encoded JSON. An empty failure list alone proves nothing.
 Use the verdict and scope. Choose only one of `--explain` and `--full`.
 
+### Verify independent files together
+
+```sh
+semaprax verify --contracts --batch a.spx b.spx --full \
+  --solver "$PYTHON" --scratch "$SCRATCH" --timeout-ms 300000 > batch.json
+```
+
+Pass 2 to 64 standalone files in order before the flags. Each file has its
+own graph, assumptions, solver queries and checked counterexample replay.
+Two files can declare the same stable ID. A path repeated through a hard link
+or symbolic link is refused. Use separate invocations for Projects, sessions,
+other projections, specialized proof modes or runtime exercises.
+
+The dedicated worker verifies one module at a time. Each gets a fresh Z3
+context so earlier queries cannot influence model selection. The first
+inventory loads the pinned Z3Py 5.5.0.0 wheel. Between modules the worker
+temporarily replaces its private default-context reference and restores it
+even on error. This relies on a single proof thread and the pinned binding.
+It never resets native solver memory. A deadline can still interrupt a proof.
+
+The worker shares initialization and pinned tool reads. It checks the input
+inventory before analysis, compares each receipt with its pinned source and
+tools, then checks the inventory and tool identities again before returning.
+Keep the inputs unchanged for the whole call. This detects drift at the
+checks and does not lock the files. Each input is limited to 1 MiB and the
+total to 8 MiB. The complete result must fit in 4 MiB. One wall deadline
+covers the worker, 120 seconds by default and at most 300 seconds.
+
+`semaprax.contract-batch.v1` contains an ordered `modules` array. Each entry
+pairs the SHA-256 digest of the absolute UTF-8 path with its full
+`semaprax.contract-verification.v1` receipt. The batch has no authority and
+proves no runtime resource limits. Exit 3 means at least one refutation,
+4 means at least one incomplete result with no refutation, and 0 means all
+files were proved within their reported scopes. Check individual receipts
+even on exit 3. Refusal, deadline or detected drift gives exit 2 without a
+partial report.
+
+Repeat the command with `--replay batch.json` and omit output redirection.
+Replay recomputes every proof and requires byte equality. Moving or
+reordering files invalidates the batch even when their contents match.
+
 ### Recheck edits to one file
 
 For an editor, start one process with `--session --full` and keep its pipes
@@ -502,8 +548,24 @@ error plus a byte to detect excess on each pipe. A deadline or output limit
 violation exits 2 with no verdict. On Unix the compiler terminates its own
 verifier process group on these failures. Other hosts terminate the direct
 child only. A trusted solver must keep descendants in the group and remove
-its own temporary files. The compiler removes its staged modules and
+its own temporary files. The compiler removes its staged files and
 refuses to publish a verdict if unexpected files prevent scratch cleanup.
+
+The embedded modules are staged as a single `verifier.bundle`, not as loose
+Python files. The [loader](bundle_loader.py) checks its SHA-256 against the
+digest supplied by the compiler and imports only those bytes from memory.
+Every tool inventory rereads the whole archive and compares its bytes with
+the authenticated copy. Receipts still list each module's own digest. An
+archive over 8 MiB is refused.
+
+For independent-file batches the first inventory copies up to 48 MiB of
+the loaded solver library into a temporary file in private scratch space
+while hashing it. Budget this disk space in addition to the compiler copy.
+Each later inventory validates the loaded path and compares a newly opened
+stream against the saved bytes in blocks of at most 512 KiB. Short reads,
+unequal bytes or extra bytes on either side stop the check. Larger
+libraries use streaming SHA-256 every time. Neither the file
+metadata nor a previous proof can satisfy a later check.
 
 For executables up to 320 MiB, a background reader snapshots the compiler
 while the verifier loads its tools. A standalone check holds the bytes in
@@ -516,14 +578,20 @@ Each live check, including the first, compares the reopened executable byte
 for byte through EOF. Read or write failures stop the check. Larger binaries
 use streaming SHA-256 on every read. No verdict survives the invocation.
 
-In a session, the initial and final live compiler reads overlap independent
-tool inventory work. The reader inherits the active comparison scope and
-joins before the worker accepts a request or sends a response. The
-separate live check immediately before each graph still runs in order.
+The compiler creates the graph while the main thread loads Z3 and inventories
+the tools. The live compiler check still runs immediately before each graph,
+and analysis starts only after both threads finish and the tools match the
+session. The final live compiler read also overlaps the second inventory.
+If a complete, well-formed first request is already waiting, that proof's own
+checks pin the tools. A partial request does not defer the initial pin.
+Otherwise the worker pins them before it waits for a request. The bounded
+child deadline kills and reaps the direct child; it is not a process-tree
+supervisor for programs that spawn descendants.
 On macOS the worker hashes the staged copy in blocks up to 2 MiB,
 requiring its full expected length and immediate EOF.
 
-See the [overlapping checks](../../benchmarks/cross-language-v1/ailang/contract-overlap.md)
+See the [first proof scheduling](../../benchmarks/cross-language-v1/ailang/contract-first-proof.md),
+the [overlapping checks](../../benchmarks/cross-language-v1/ailang/contract-overlap.md)
 and [earlier startup measurements](../../benchmarks/cross-language-v1/ailang/contract-startup.md)
 for the memory and latency tradeoff and an optional setup step for a trusted
 solver environment.
@@ -574,10 +642,19 @@ and quantified v15 modules with no permits. The literal suffix profile
 also accepts a v77 graph with the checked helper described below. Character
 access uses a v69 graph. The checker requires persistent explicit function and record IDs,
 one to eight fields of type `bool`, `i64` or `string` (optionally wrapped in
-`Option`), a scalar `bool` or `i64` result, and at least one postcondition
-per selected function. Acyclic functions may also return a canonical
-two- through four-field tuple of `bool` and `i64` when their single
-argument is one of these scalars or such a tuple. Use immutable locals, field reads, direct record
+`Option`), a scalar `bool` or `i64` result or an
+[`Option` or string result](#prove-an-option-or-string-result), and at least one
+postcondition per selected function. Acyclic functions may also return a canonical
+two- through four-field tuple of `bool`, `i64`, `i32`, `u8`, `usize`, `char`, `f32` and `f64` when their single
+argument is an admitted scalar or such a tuple. Tuple `char` fields are modeled
+as Unicode scalar integers from U+0000 through U+10FFFF, excluding surrogates;
+their equality and ordering use scalar values. This character model is not
+combined with byte-level text operations. Concrete tuple witnesses use canonical
+`\u{...}` character literals and independently checked field identities. Tuple `i32`, `u8` and 64-bit `usize` values retain their exact machine bounds, and checked
+addition, subtraction and multiplication select the original arithmetic fault.
+Tuple uniqueness with these additional types and conversions between types
+remain unsupported and give no proof. See [float tuple fields](#float-tuple-fields)
+for IEEE semantics and limits. Use immutable locals, field reads, direct record
 bindings, exhaustive unguarded option cases, conditionals, logical operators
 and scalar comparisons. Arithmetic supports signed `+`, `-` and `*`.
 Use `string_len`, `string_starts_with(text, literal)`, and equality or
@@ -588,6 +665,65 @@ It admits scalar-field record constructors. Direct recursion and explicitly rank
 groups of Copy record functions use the induction profiles below. Other recursive calls, user calls
 inside clauses and helpers lacking a postcondition are refused.
 Unrecognized shapes, extra proof options and unsupported calls fail closed.
+
+### Float tuple fields
+
+Tuple `f32` and `f64` fields are IEEE-754 values, never real numbers. An input
+ranges over every bit pattern. The model covers literals, negation, `+`, `-`,
+`*`, `/` rounded to nearest even, and all six comparisons. `+0.0 == -0.0` holds
+and NaN differs from itself, so `ensures result.0 == t.0` is refuted by NaN
+unless a precondition excludes it. Proof rows carry `float_model`.
+
+Receipts store a float as tagged bits, for example `f64:8000000000000000`
+for negative zero, or as `f64:nan`. The language leaves NaN sign and payload
+unspecified, so NaN is one class and a payload in a receipt is refused. The
+exercise helper tests the sign of a zero through its reciprocal and tests NaN by
+self-inequality. Other values use `==`, which is exact for them. The
+[backend audit](../verification_audit/exercise_tuple_check.py) decodes the bits
+and checks these comparisons with separate code.
+
+These cases remain incomplete: a scalar `f32` or `f64` parameter with a tuple
+result, a scalar float result, calls such as `f64_abs`, conversions, and float
+fields in ordinary records. A float tuple with a `bool` or `i64` result can be
+proved, but its exercise reports `unsupported_float_scalar_result`. Float
+queries use `float_rlimit`. Arithmetic that exceeds it or the one-second solver
+timeout reports `solver_unknown`. Reduction leaves float fields unchanged.
+
+The [float regression](test_tuple_float_contracts.py) covers both zeros, NaN,
+a wrong order, a lost zero sign and forged receipts.
+
+### Prove an Option or string result
+
+An acyclic function of one flat record may return `Option<i64>`,
+`Option<bool>`, `string` or `Option<string>`. The body can project a field
+or construct the result in a conditional or an `Option` match. State what the
+caller may observe with `match result` for a Copy payload and
+`match borrow result` for text.
+
+```semaprax
+@id("m.label") fn label(f: Flag) -> Option<string>
+    ensures match borrow result { Some(t) => f.flag && t == "é", None => !f.flag, }
+{ if f.flag { Some("é") } else { None } }
+```
+
+The proof tracks the tag apart from the payload, so `None` and `Some("")`
+differ. Text results always use the `utf8_bytes` model. A matching length or
+prefix does not establish equality, and `"zz"` cannot stand in for `"é"`.
+`owned_result` records the result type, whether it has a tag and its payload
+type. A proof covers the written postconditions only.
+
+With `--exercise`, a checked helper calls the original function once and
+compares the returned tag and bytes. `expected` holds
+`{"case":"core.option.none"}`, `{"case":"core.option.some","value":...}` or
+`{"text":...}`. Read `exact_result_match` for the outcome. On a difference,
+`result_mismatch` is `tag` or `payload`.
+
+An encountered result exceeding 256 bytes makes the exercise incomplete with
+`unsupported_result_text`, even if shorter cases were selected. Recursive functions,
+scalar parameters, `Result`, other payload types, direct comparison
+of two `Option` values, uniqueness and the separate native and Wasm exercise
+audit are unsupported for these results. See the
+[focused regression](test_record_results.py).
 
 ### Prove a recursive countdown on a record
 
@@ -743,7 +879,7 @@ set -- verify --contracts "$demo/app/semaprax.toml" --list-laws --solver "$PYTHO
 "$SPX" "$@" --replay "$demo/laws.json"
 ```
 
-For a manifest the checker requires a current [joined program lock](../../docs/PROJECT-PROGRAM-V1.md#program-instances-v1).
+For a manifest the checker requires a current [joined program lock](../../docs/PROJECT-PROGRAM-V1.md#program-instances-v2).
 It checks the entry graph against its canonical single-module projection
 and matches map and filter instances and callback targets against the
 joined entry inventory. Test-only targets stay outside the proof. Source,
@@ -776,6 +912,10 @@ A skipped map append violates length. A second filter append can instead
 exhaust capacity. Unrecognized loops, computed callback bindings and solver
 uncertainty yield incomplete results. Other functions, unrelated contracts,
 available memory and execution fuel are outside the claim.
+
+For the position of every element after `values.reverse()`, use the separate
+[vector reversal checker](VECTOR-REVERSE-LAW.md). For the position returned by a
+predicate search, use the [first-match checker](FIRST-MATCH-LAW.md).
 
 ### Verify map lookups and updates
 
@@ -987,14 +1127,17 @@ push, the original checked functions, the trace and the selected status.
 
 The [text-list checker](text_list_contracts.py) admits one pure, explicitly
 identified function with a borrowed `Vec<string>` parameter, a boolean
-expression body and a postcondition. The first requirement must bound
-`names.len()` by a literal at most eight. Each permitted length gets
-symbolic elements. Later requirements restrict the domain. The optional
+expression body and a postcondition. When the first requirement bounds
+`names.len()` by a literal at most eight, each permitted length gets
+symbolic elements as described here. Without such a bound the policy must be
+[element-local](#prove-an-element-policy-at-every-length).
+Later requirements restrict the domain. The optional
 entry point follows the same constant rule as the integer list checker.
 Direct `forall` and `exists` clauses can use element syntax or a literal
 `usize` start through the list length, exclusive. Terms include list length,
-checked index reads, equality, literal prefixes, short-circuit booleans and
-portable index arithmetic. The same guards protect reads in the body.
+checked index reads, equality, literal prefixes, literal containment,
+negation, short-circuit booleans and portable index arithmetic. The same
+guards protect reads in the body.
 For example, the right side of
 `names.len() > 0usize && str_starts_with(vec_str_at(names, 0usize), str"pkg-")`
 only runs on nonempty lists. Remove the guard and an empty input
@@ -1007,10 +1150,107 @@ distinct fresh continuations outside longer matching prefixes suffice to
 preserve every equality and inequality in one input. These representatives
 are valid UTF-8 and can be replayed directly. Input words have no additional
 proof length cap. The profile admits 32 distinct nonempty literals of at
-most 255 bytes each, leaving one byte for a fresh continuation. It does
-not infer byte lengths or model general substring search. Unsupported
-operations, excluded domains with no admissible input, budget exhaustion
-and solver uncertainty yield `incomplete`. See the [focused regressions](test_text_list_contracts.py).
+most 255 bytes each, leaving one byte for a fresh continuation. Containment
+needles count toward the same limits. The checker does not infer byte lengths.
+
+`str_contains(word, str"..")` takes a literal needle. For example,
+`forall word in names: !str_contains(word, str"..")` rejects any two
+consecutive dots. That is a substring policy. It also rejects `a..b`, and it
+does not normalize paths, decode escapes or resolve links.
+
+Nonempty needles split each class by the exact set of needles a word
+contains. A finite automaton tracks the longest literal prefix, the longest
+partial needle at the end of the word and the needles already found.
+Overlapping matches are therefore retained. Characters absent from every
+literal and needle move it identically, so one fresh character stands for all
+of them, including those outside the Basic Multilingual Plane. Breadth-first
+search visits every reachable state, hence every class of a word of any
+length. Appending a fresh character keeps a word in its class and makes it
+differ from every literal. Eight such characters supply eight distinct words
+per class, enough for every equality pattern in a list of at most eight.
+Matching Unicode scalar values agrees with UTF-8 byte search because a valid
+needle can only match at a character boundary. Every word contains the empty
+needle. The report names this model `utf8_literal_substring_prefix_equality`.
+
+The search stops at 128 classes or 131,072 transitions. It also stops if a
+representative exceeds 255 bytes, for example when two long needles must
+both occur. These limits give `incomplete`, never a proof over the classes
+found so far. A needle that is not a literal is unsupported even when the list
+is empty. Other unsupported operations, excluded domains with no admissible
+input and solver uncertainty also yield `incomplete`. See the
+[focused regressions](test_text_list_contracts.py).
+
+#### Prove an element policy at every length
+
+A package path list needs no artificial length guard. This policy is proved
+for every representable list, from empty through 1,048,576 strings, which is
+the [vector limit](../../src/vec_ops.rs) on every engine.
+
+```semaprax
+module example.paths;
+@id("example.safe")
+fn safe(names: borrow Vec<string>) -> bool
+    requires forall word in names: str_starts_with(word, str"pkg-") && !str_contains(word, str".")
+    ensures forall word in names: !str_contains(word, str"..")
+{ true }
+@id("app.main")
+fn main() -> i64 ensures result == 0 { 0 }
+```
+
+The [element checker](text_list_elements.py) runs when no leading literal
+bound of at most eight is present. It admits two kinds of clause.
+
+- A length clause combines comparisons between `names.len()` and `usize`
+  literals with boolean operators. Guarantees may also read `result`. The
+  body has the same form without `result`, so it cannot inspect elements.
+- An element clause is a direct `forall` over the whole list. Its predicate
+  combines equality, literal prefixes and literal containment with boolean
+  operators. It may read only the current element. The one other admitted
+  read is `vec_str_at(names, names.len())`, which faults in every list.
+
+The checker authenticates the generated loop before using its predicate. The
+loop starts at zero, stops at the list length, advances by one and passes the
+same list each time. The proof then has two parts.
+
+- **Empty case.** The loop exits before evaluating any predicate.
+- **Step.** At index `k` below the length, the earlier element clauses hold for
+  `names[k]`. The solver shows for one arbitrary word that they imply the
+  current predicate without a fault. The loop advances to `k + 1`. For a
+  requirement the step shows only that evaluation cannot fault. Its truth is
+  then assumed.
+
+The step is valid at every `k` because the admitted predicate mentions neither
+the index as a value nor another element. The loop guard keeps the current
+read in bounds. Length clauses never restrict a word and element clauses never
+restrict a nonzero length, so the two domains can be solved separately. The
+word classes are the same as above.
+
+A word that breaks the step refutes the policy at any admitted nonempty
+length. The checker builds a list of the least admitted length. If some
+word passes the clause, it fills the list with that word and puts the failing
+one last. Adding `requires names.len() > 8usize` to a false policy therefore
+reports index 8 of nine elements. The interpreter must reproduce the clause,
+the status and every preceding event. A replay holds at most 24 elements and
+64 events. Exceeding either gives `unsupported text list replay budget`, not a
+verdict. This budget does not restrict proofs.
+
+Both text-list routes give the same reason if the replay wrapper exceeds its
+source or graph size limit, or if the interpreter runs out of fuel, call depth
+or trace space. The partial trace must match the source, revision and function,
+and its events must be a prefix of the expected ones. Any disagreement, a
+changed tool or a process timeout refuses the report with exit 2.
+
+Comparisons between elements, other indices, a nonzero start, `exists` and
+predicates on the index are `incomplete`, even where a short list would
+satisfy them. Use a leading bound of at most eight for those. A domain with no
+list is `empty_domain`. If only the empty list is admitted, the result is
+`empty_element_domain`, even when every guarantee concerns the length. For
+example, contradictory element requirements would otherwise prove
+`names.len() == 0usize`. An explicit zero-length requirement is treated alike.
+The receipt records the method, the length limit, the admitted reads and the
+replay budget under `scope`, and the empty case and step for each clause.
+Allocation, fuel and other resource limits remain unproved. See the
+[element regressions](test_text_list_elements.py).
 
 ### Record inputs and text fields
 
@@ -1782,7 +2022,9 @@ For an inconclusive postcondition in the acyclic scalar word profile,
 the checker first tries the known domain input for a concrete failure.
 If still undecided, it retries the complete query once with direct SMT.
 The new solver gets the same time and resource limits. A counterexample
-still requires replay. A second unknown blocks later guarantees. The
+still requires replay. After a second unknown it can [evaluate bounded
+inputs](CALL_PROOF.md#evaluate-inputs-after-an-unknown). If that is also
+inconclusive, later guarantees stay blocked. The
 [request reducer](../../examples/request-web/README.md) checks an earlier
 guarantee before exposing a wrong cancellation at the next clause.
 

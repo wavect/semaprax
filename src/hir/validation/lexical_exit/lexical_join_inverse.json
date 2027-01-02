@@ -5,8 +5,8 @@
     {
       "source": "src/hir/validation.rs",
       "current": {
-        "length": 408848,
-        "sha256": "2a37b7b3fda185dafe590bd5eb48c44974e41de950e7b69bb40c955ba9fbce11"
+        "length": 413944,
+        "sha256": "994265b4eccb8de1c7db4c5fde457ff9fa32f96d3cef3f010dc11089e395add7"
       },
       "before": {
         "length": 402658,

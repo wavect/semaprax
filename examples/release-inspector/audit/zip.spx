@@ -1,0 +1,194 @@
+module release_audit.zip;
+use type @id("std.zip.entry") from std.zip as Entry;
+use type @id("std.zip.stream") from std.zip as Stream;
+use function @id("std.zip.entry-at") from std.zip as entry_at;
+use function @id("std.zip.entry-count") from std.zip as entry_count;
+use function @id("std.zip.inspect") from std.zip as inspect;
+use function @id("std.zip.stream-fault") from std.zip as stream_fault;
+use function @id("std.zip.stream-next") from std.zip as stream_next;
+use function @id("std.zip.stream-open") from std.zip as stream_open;
+use function @id("std.zip.stream-status") from std.zip as stream_status;
+
+// Checks every member of a small ZIP archive and publishes none of its bytes.
+// Results: -8 malformed, unsupported or unsafe, -9 empty or above a limit.
+@id("release_audit.zip.refusal")
+fn refusal(fault: usize) -> i64
+{
+    if fault == 0usize { 0 } else { if fault == 2usize { -9 } else { -8 } }
+}
+
+// `std.zip` already refuses absolute, backslash and dot-segment names. A colon
+// anywhere could still name a drive or an alternate stream.
+@id("release_audit.zip.colon_free")
+fn colon_free(name: borrow Slice<u8>) -> bool
+{
+    let length = byte_len(name);
+    let mut index = 0usize;
+    let mut valid = true;
+    while valid && index < length {
+        let code = match byte_get(name, index) { Option::Some { value: byte } => i64_from_u8(byte), Option::None {} => 58, };
+        valid = code != 58;
+        index = index + 1usize;
+        0
+    }
+    valid
+}
+
+// The declared decoded size of one member, or a refusal.
+@id("release_audit.zip.declared_size")
+fn declared_size(archive: borrow Slice<u8>, index: usize) -> i64
+{
+    let item = entry_at(archive, index);
+    let name = byte_range(archive, item.name_start, item.name_start + item.name_length);
+    if item.fault != 0usize { refusal(item.fault) } else { if colon_free(name) { i64_from_usize(item.size) } else { -8 } }
+}
+
+// Checks every name and the total declared size before anything is decoded.
+@id("release_audit.zip.plan")
+fn plan(archive: borrow Slice<u8>, count: usize) -> i64
+{
+    let mut index = 0usize;
+    let mut total = 0;
+    let mut fault = 0;
+    while index < count && fault == 0 {
+        let size = declared_size(archive, index);
+        total = total + size;
+        fault = if size < 0 { size } else { if total > 65536 { -9 } else { 0 } };
+        index = index + 1usize;
+        0
+    }
+    fault
+}
+
+@id("release_audit.zip.byte_at")
+fn byte_at(archive: borrow Slice<u8>, offset: usize) -> i64
+{
+    match byte_get(archive, offset) { Option::Some { value: byte } => i64_from_u8(byte), Option::None {} => -1, }
+}
+
+// Whether the child name is the parent name, a slash and more. A directory
+// parent never matches: its own slash is inside the compared length, and
+// `std.zip` refuses a second slash after it.
+@id("release_audit.zip.file_above")
+fn file_above(archive: borrow Slice<u8>, parent: usize, parent_length: usize, child: usize, child_length: usize) -> bool
+{
+    let mut same = parent_length < child_length && byte_at(archive, child + parent_length) == 47;
+    let mut index = 0usize;
+    while same && index < parent_length {
+        same = byte_at(archive, parent + index) == byte_at(archive, child + index);
+        index = index + 1usize;
+        0
+    }
+    same
+}
+
+// Whether the member at `index` and the name at `start` use one path both as a
+// regular file and as a directory.
+@id("release_audit.zip.pair_clash")
+fn pair_clash(archive: borrow Slice<u8>, index: usize, start: usize, length: usize) -> bool
+{
+    let item = entry_at(archive, index);
+    file_above(archive, item.name_start, item.name_length, start, length) || file_above(archive, start, length, item.name_start, item.name_length)
+}
+
+@id("release_audit.zip.clash_before")
+fn clash_before(archive: borrow Slice<u8>, index: usize) -> bool
+{
+    let item = entry_at(archive, index);
+    let start = item.name_start;
+    let length = item.name_length;
+    let mut other = 0usize;
+    let mut clash = false;
+    while other < index && !clash {
+        clash = pair_clash(archive, other, start, length);
+        other = other + 1usize;
+        0
+    }
+    clash
+}
+
+// Refuses a regular file `a` beside `a/b` in either order. `std.zip` already
+// refuses equal names and `a` beside `a/`. At most 120 pairs for 16 members.
+@id("release_audit.zip.paths")
+fn paths(archive: borrow Slice<u8>, count: usize) -> i64
+{
+    let mut index = 1usize;
+    let mut clash = false;
+    while index < count && !clash {
+        clash = clash_before(archive, index);
+        index = index + 1usize;
+        0
+    }
+    if clash { -8 } else { 0 }
+}
+
+// Decodes one member to its end. Only status 2 means that the compressed
+// extent, the decoded size and the CRC all matched. The cursor is the only
+// allocation and ends with this call.
+@id("release_audit.zip.member_fault")
+fn member_fault(archive: borrow Slice<u8>, index: usize) -> i64
+{
+    let mut cursor = stream_open(archive, index, 65536);
+    let mut open = stream_status(cursor) <= 1;
+    while open {
+        cursor = stream_next(cursor, archive, 32768);
+        open = stream_status(cursor) <= 1;
+        0
+    }
+    if stream_status(cursor) == 2 { 0 } else { if stream_fault(cursor) == 2 { -9 } else { -8 } }
+}
+
+// Keeps the first refusal and skips the slots past the last member.
+@id("release_audit.zip.member_after")
+fn member_after(before: i64, archive: borrow Slice<u8>, index: usize, count: usize) -> i64
+{
+    if before != 0 || index >= count { before } else { member_fault(archive, index) }
+}
+
+// One call for each admitted slot, because an allocating call cannot repeat in
+// a loop. `std.zip.read` counts as three allocations, so 16 reads would pass the
+// limit of 32 for one path; a cursor counts as one.
+@id("release_audit.zip.members")
+fn members(archive: borrow Slice<u8>, count: usize) -> i64
+{
+    let m0 = member_after(0, archive, 0usize, count);
+    let m1 = member_after(m0, archive, 1usize, count);
+    let m2 = member_after(m1, archive, 2usize, count);
+    let m3 = member_after(m2, archive, 3usize, count);
+    let m4 = member_after(m3, archive, 4usize, count);
+    let m5 = member_after(m4, archive, 5usize, count);
+    let m6 = member_after(m5, archive, 6usize, count);
+    let m7 = member_after(m6, archive, 7usize, count);
+    let m8 = member_after(m7, archive, 8usize, count);
+    let m9 = member_after(m8, archive, 9usize, count);
+    let m10 = member_after(m9, archive, 10usize, count);
+    let m11 = member_after(m10, archive, 11usize, count);
+    let m12 = member_after(m11, archive, 12usize, count);
+    let m13 = member_after(m12, archive, 13usize, count);
+    let m14 = member_after(m13, archive, 14usize, count);
+    member_after(m14, archive, 15usize, count)
+}
+
+// The whole directory, including its local headers and duplicate names.
+@id("release_audit.zip.directory")
+fn directory(archive: borrow Slice<u8>) -> i64
+{
+    if byte_len(archive) > 65536usize { -9 } else { refusal(inspect(archive)) }
+}
+
+// The member count of an archive of 1 to 16 members whose contents all match
+// their sizes and CRCs, or -8 or -9. The directory comes first, then all names
+// and declared sizes, then file and directory clashes, then each member in
+// directory order.
+@id("release_audit.zip.count")
+fn checked_count(archive: borrow Slice<u8>) -> i64
+    ensures result == -8 || result == -9 || result >= 1 && result <= 16
+{
+    let listed = directory(archive);
+    let count = if listed == 0 { entry_count(archive) } else { 0usize };
+    let bounded = count >= 1usize && count <= 16usize;
+    let planned = if listed != 0 { listed } else { if bounded { plan(archive, count) } else { -9 } };
+    let named = if planned == 0 { paths(archive, count) } else { planned };
+    let checked = if named == 0 { members(archive, count) } else { named };
+    if checked == 0 { i64_from_usize(count) } else { checked }
+}

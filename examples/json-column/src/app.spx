@@ -1,0 +1,35 @@
+module column.app;
+use type @id("column.result") from column.core as Column;
+use function @id("column.decode") from column.core as decode;
+
+@id("column.app.measurements")
+fn measurements() -> bool
+{
+    let outcome = decode(str" [1.5, -2, 3e4] ", 64usize, 3usize);
+    outcome.status == 0 && outcome.offset == 16 && vec_len<f64>(outcome.data) == 3usize && vec_get<f64>(outcome.data, 0usize) == 1.5 && vec_get<f64>(outcome.data, 1usize) == -2.0 && vec_get<f64>(outcome.data, 2usize) == 30000.0
+}
+
+@id("column.app.rounding")
+fn rounding() -> bool
+{
+    let outcome = decode(str"[9007199254740993,-0,5e-324,1e-500]", 64usize, 4usize);
+    let z = vec_get<f64>(outcome.data, 1usize);
+    let tiny = vec_get<f64>(outcome.data, 2usize);
+    outcome.status == 0 && vec_get<f64>(outcome.data, 0usize) == 9007199254740992.0 && z == 0.0 && 1.0 / z < 0.0 && tiny > 0.0 && tiny / 2.0 == 0.0 && vec_get<f64>(outcome.data, 3usize) == 0.0
+}
+
+@id("column.app.refused")
+fn refused(text: borrow str, elements: usize, code: i64, pos: i64) -> bool
+{
+    let outcome = decode(text, 64usize, elements);
+    outcome.status == code && outcome.offset == pos && vec_len<f64>(outcome.data) == 0usize
+}
+
+@id("column.app.main")
+fn main() -> i64
+{
+    let empty = decode(str"[]", 2usize, 0usize);
+    let limited = decode(str"[1]", 2usize, 1usize);
+    let integers = decode(str"[0,41,999999999999999,1000000000000000]", 64usize, 4usize);
+    if integers.status != 0 || vec_get<f64>(integers.data, 1usize) != 41.0 || vec_get<f64>(integers.data, 2usize) != 999999999999999.0 || vec_get<f64>(integers.data, 3usize) != 1000000000000000.0 { 9 } else { if !measurements() { 1 } else { if !rounding() { 2 } else { if empty.status != 0 || empty.offset != 2 || vec_len<f64>(empty.data) != 0usize { 3 } else { if limited.status != 1 || limited.offset != 2 || vec_len<f64>(limited.data) != 0usize { 4 } else { if !refused(str"[1,2]", 1usize, 3, 3) || !refused(str"[0,1e309]", 2usize, 4, 3) { 5 } else { if !refused(str"[0,1e+]", 3usize, 2, 6) || !refused(str"[01]", 3usize, 2, 2) || !refused(str"[1.]", 3usize, 2, 3) { 6 } else { if !refused(str"[0,π]", 3usize, 2, 3) || !refused(str"[[1]]", 3usize, 2, 1) || !refused(str"[null]", 3usize, 2, 1) { 7 } else { if !refused(str"[1,]", 3usize, 2, 3) || !refused(str"[2]x", 3usize, 2, 3) || !refused(str"[1", 3usize, 2, 2) { 8 } else { 0 } } } } } } } } }
+}

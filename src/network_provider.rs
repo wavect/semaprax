@@ -21,21 +21,38 @@
 
 pub mod deadline;
 mod fixture;
+#[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+pub mod public;
+#[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+pub mod redirect;
 pub mod resolver;
+pub mod session;
+#[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+pub mod sse;
 #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
 mod tcp;
+#[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+pub mod websocket;
 
 pub use deadline::{
-    DeadlinePolicy, MonotonicClock, ScriptedClock, SystemClock, DEFAULT_OPERATION_DEADLINE,
-    MAX_OPERATION_DEADLINE,
+    Deadline, DeadlinePolicy, MonotonicClock, ScriptedClock, SystemClock,
+    DEFAULT_OPERATION_DEADLINE, MAX_OPERATION_DEADLINE,
 };
 pub use fixture::{FixtureNetworkProvider, FIXTURE_SCHEMA_V3, MAX_NETWORK_FIXTURE_BYTES};
 pub use resolver::{NameResolver, ResolveFailure, ScriptedResolver, SystemResolver};
+/// Bounded pulls of one granted binary HTTPS body.
+#[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+pub use sse::body as https_body;
 #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
 pub use tcp::{
     client_tls_config_trusting, server_tls_config_from_der, ClientTlsConfigFailure,
     ServerTlsConfigFailure, TcpNetworkProvider,
 };
+#[cfg(all(
+    feature = "unstable-native-host-internal",
+    not(any(target_arch = "wasm32", target_arch = "wasm64"))
+))]
+pub use tcp::{PeerInterrupt, PendingPeer};
 
 use crate::model_budget_policy::classification::AttemptOutcomeClass;
 use crate::network_io_ops;
@@ -252,9 +269,54 @@ impl ProviderListener {
 ///
 /// [`settle`]: NetworkProvider::settle
 pub trait NetworkProvider {
+    /// Start the one deadline that every stream operation of an invocation
+    /// shares until [`NetworkProvider::settle`], and return it to the
+    /// evaluator. The provider must bound its own blocking calls by it.
+    ///
+    /// The default is `None`: the provider has no invocation deadline. A
+    /// command with stream permits refuses such a provider before the program
+    /// runs. HTTPS-only requests keep their own per-request limits.
+    fn start_invocation(&mut self) -> Option<Deadline> {
+        None
+    }
+
+    /// Whether every HTTPS answer is replayed from a recorded exchange that
+    /// the host supplied, with no live transport behind it. Only such a
+    /// provider satisfies `network.http.recorded`. It grants nothing, and a
+    /// wrapper answers for the transport it forwards to.
+    fn is_recorded_fixture(&self) -> bool {
+        false
+    }
+
     /// Fetch one HTTPS URL and return a bounded, canonical HTTP/1.1-shaped
     /// response that can be consumed by `std.http`.
     fn https_get(&mut self, _url: &str, _max: usize) -> Result<Vec<u8>, HttpFailure> {
+        Err(HttpFailure::AuthorityDenied)
+    }
+
+    /// GET under a caller-selected redirect policy: follow at most `follow`
+    /// redirects, then return (`observe`) or refuse the next one. The provider
+    /// authorizes every destination and returns redacted metadata, never a URL.
+    fn https_get_redirect(
+        &mut self,
+        _url: &str,
+        _follow: usize,
+        _observe: bool,
+        _max: usize,
+    ) -> Result<Vec<u8>, HttpFailure> {
+        Err(HttpFailure::AuthorityDenied)
+    }
+
+    /// GET restricted to public destinations. Implementations must pin a
+    /// freshly checked address for every hop, or refuse before dispatch.
+    /// Never fall back to the ordinary redirect client.
+    fn https_get_public(
+        &mut self,
+        _url: &str,
+        _follow: usize,
+        _observe: bool,
+        _max: usize,
+    ) -> Result<Vec<u8>, HttpFailure> {
         Err(HttpFailure::AuthorityDenied)
     }
 
@@ -283,6 +345,17 @@ pub trait NetworkProvider {
 
     /// Bind a TCP listening socket to an explicitly admitted local address.
     fn listen(&mut self, _host: &str, _port: u16) -> Result<ProviderListener, NetworkFailure> {
+        Err(NetworkFailure::AuthorityDenied)
+    }
+
+    /// Wait up to `timeout_ms` milliseconds for a peer that
+    /// [`NetworkProvider::accept`] would return at once. `Readable` reports
+    /// one; `Timeout` reports none. It hands out no connection.
+    fn wait_listener(
+        &mut self,
+        _listener: ProviderListener,
+        _timeout_ms: u32,
+    ) -> Result<WaitState, NetworkFailure> {
         Err(NetworkFailure::AuthorityDenied)
     }
 
@@ -349,6 +422,13 @@ pub trait NetworkProvider {
 pub struct DeniedNetworkProvider;
 
 impl NetworkProvider for DeniedNetworkProvider {
+    /// Nothing here ever waits, so the deadline never passes and the program
+    /// always observes `AUTHORITY_DENIED`.
+    fn start_invocation(&mut self) -> Option<Deadline> {
+        let clock = std::sync::Arc::new(ScriptedClock::new());
+        Some(DeadlinePolicy::with_clock(DEFAULT_OPERATION_DEADLINE, clock).start())
+    }
+
     fn connect(&mut self, _host: &str, _port: u16) -> Result<ProviderConnection, NetworkFailure> {
         Err(NetworkFailure::AuthorityDenied)
     }

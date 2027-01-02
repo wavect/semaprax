@@ -1,4 +1,18 @@
 module std.list.tests;
+use type @id("std.list.expansion") from std.list as Expansion;
+use function @id("std.list.expand") from std.list as expand;
+use function @id("std.list.sample_bounded") from std.list as sample_bounded;
+use function @id("std.list.flat_map") from std.list as flat_map;
+use function @id("std.list.take_flat_map") from std.list as take_flat_map;
+use function @id("std.list.sample_table_valid") from std.list as sample_table_valid;
+use function @id("std.list.sample_knots_valid") from std.list as sample_knots_valid;
+use function @id("std.list.sample_threshold") from std.list as sample_threshold;
+use function @id("std.list.sample_bin") from std.list as sample_bin;
+use function @id("std.list.sample_interpolate") from std.list as sample_interpolate;
+use function @id("std.list.sample_integrate") from std.list as sample_integrate;
+use function @id("std.list.sample_interpolate_many") from std.list as sample_interpolate_many;
+use type @id("std.list.fold-stop-result") from std.list as FoldStopResult;
+use function @id("std.list.fold_until") from std.list as fold_until;
 use function @id("std.list.map") from std.list as transform;
 use function @id("std.list.filter") from std.list as filter;
 use function @id("std.list.fold") from std.list as fold;
@@ -44,9 +58,38 @@ fn append_flag(total: i64, value: bool) -> i64
     total * 10 + if value { 1 } else { 0 }
 }
 
+@id("std.list.tests.stop_at_one")
+fn stop_at_one(total: i64) -> bool
+{
+    total == 1
+}
+
+@id("std.list.tests.stop_at_twelve")
+fn stop_at_twelve(total: i64) -> bool
+{
+    total == 12
+}
+
+@id("std.list.tests.never_stop")
+fn never_stop(total: i64) -> bool
+{
+    false
+}
+
+@id("std.list.tests.checked_digit")
+fn checked_digit(total: i64, value: i64) -> i64
+{
+    total * 10 + value + 0 / (3 - value)
+}
+
 @id("std.list.tests.main")
 fn main() -> i64
 {
+    let stop_empty: FoldStopResult = fold_until(range(0, 0), 9, checked_digit, stop_at_one);
+    let stop_first: FoldStopResult = fold_until(range(1, 4), 0, checked_digit, stop_at_one);
+    let stop_late: FoldStopResult = fold_until(range(1, 4), 0, checked_digit, stop_at_twelve);
+    let stop_full: FoldStopResult = fold_until(range(1, 3), 0, checked_digit, never_stop);
+    let stopped_correctly = stop_empty.total == 9 && !stop_empty.stopped && stop_first.total == 1 && stop_first.stopped && stop_late.total == 12 && stop_late.stopped && stop_full.total == 12 && !stop_full.stopped;
     let numbers = range(-2, 3);
     let transformed = take_map(numbers, 2usize, increment);
     let initial = take_while(numbers, even);
@@ -73,5 +116,92 @@ fn main() -> i64
     let inferred_count = accumulate(classify(range(0, 5), even), 0, count_true);
     let flag_order = accumulate<bool, i64>(classify<i64, bool>(range(0, 5), even), 3, append_flag);
     let no_flags = accumulate(classify(range(2, 2), even), 7, count_true);
-    if bounded && selected && ordered == 246 && empty == 8 && reversed == 9 && signed == -2099 && top == 9223372036854775806 && direct_empty == 8 && direct_reversed == 9 && direct_signed == -2099 && direct_order == 3123 && direct_top == 9223372036854775806 && explicit_count == 13 && inferred_count == 3 && flag_order == 310101 && no_flags == 7 { 0 } else { 1 }
+    if helper_cases() && group_cases() && calibration() == 0 && stopped_correctly && bounded && selected && ordered == 246 && empty == 8 && reversed == 9 && signed == -2099 && top == 9223372036854775806 && direct_empty == 8 && direct_reversed == 9 && direct_signed == -2099 && direct_order == 3123 && direct_top == 9223372036854775806 && explicit_count == 13 && inferred_count == 3 && flag_order == 310101 && no_flags == 7 { 0 } else { 1 }
+}
+
+// A downstream calibration consumer validates once and keeps both vectors.
+@id("std.list.tests.calibration")
+fn calibration() -> i64
+{
+    let xs = vec_of<f64>(0.0, 2.0, 5.0);
+    let ys = vec_of<f64>(-2.0, 2.0, 8.0);
+    let duplicate = vec_of<f64>(0.0, 0.0);
+    let one = vec_of<f64>(4.0);
+    let zero = vec_of<f64>(0.0);
+    let descending = vec_of<f64>(2.0, 1.0);
+    let nan_values = vec_of<f64>(0.0 / 0.0);
+    let infinite = vec_of<f64>(1.0 / 0.0);
+    let empty = vec_with_capacity<f64>(0usize);
+    let bad_values = !sample_knots_valid(empty) && !sample_knots_valid(descending) && !sample_table_valid(one, nan_values) && !sample_knots_valid(infinite);
+    let invalid = bad_values && !sample_knots_valid(duplicate) && !sample_table_valid(xs, one);
+    let other = vec_of<f64>(0.0, 3.0);
+    let large = vec_of<f64>(-1000000000000000000000000.0, 1000000000000000000000000.0);
+    let small = vec_of<f64>(0.0, 1.0);
+    let fraction = sample_interpolate(other, small, 1.0);
+    let cancelled = sample_integrate(other, large) == 0.0 && sample_interpolate(other, large, 1.5) == 0.0;
+    let valid = sample_table_valid(xs, ys) && sample_table_valid(one, zero) && sample_table_valid(other, large);
+    let queries = vec_of<f64>(5.0, 0.0, 1.0, 3.5);
+    let outcome = sample_interpolate_many(xs, ys, queries);
+    let batch = vec_get<f64>(outcome, 0usize) == 8.0 && vec_get<f64>(outcome, 1usize) == -2.0 && vec_get<f64>(outcome, 2usize) == 0.0 && vec_get<f64>(outcome, 3usize) == 5.0;
+    let points = batch && sample_interpolate(xs, ys, 0.0) == -2.0 && sample_interpolate(xs, ys, 1.0) == 0.0 && sample_interpolate(xs, ys, 5.0) == 8.0;
+    let bins = sample_threshold(xs, -1.0) == 0usize && sample_threshold(xs, 2.0) == 2usize && sample_bin(xs, 2.0) == 1usize && sample_bin(xs, 5.0) == 1usize;
+    let area = sample_integrate(xs, ys) == 15.0 && sample_integrate(one, zero) == 0.0 && sample_interpolate(one, zero, 4.0) == 0.0;
+    let unchanged = vec_get<f64>(xs, 1usize) == 2.0 && vec_get<f64>(ys, 0usize) == -2.0;
+    if valid && invalid && points && bins && area && unchanged && cancelled && fraction == 0.3333333333333333 { 0 } else { 2 }
+}
+
+@id("std.list.tests.group_width")
+fn group_width(value: i64, remaining: usize) -> i64
+{
+    if value == -99 { 1 / (value + 99) } else { value }
+}
+
+@id("std.list.tests.group_item")
+fn group_item(value: i64, index: usize) -> i64
+{
+    if value > 100 { i64_from_usize(index) } else { value * 10 + i64_from_usize(index) }
+}
+
+// Call the two shared helpers directly, not only through their wrappers.
+@id("std.list.tests.helper_cases")
+fn helper_cases() -> bool
+{
+    let ends = sample_bounded(-1000000000000000000000000000000.0) && sample_bounded(1000000000000000000000000000000.0);
+    let outside = sample_bounded(-1000000000000001000000000000000.0) || sample_bounded(1000000000000001000000000000000.0);
+    let special = sample_bounded(0.0 / 0.0) || sample_bounded(1.0 / 0.0) || sample_bounded(-1.0 / 0.0);
+    let source = vec_of<i64>(1, 0, 2, 0);
+    let whole = expand(source, 3usize, false, group_width, group_item);
+    let prefix = expand(source, 2usize, true, group_width, group_item);
+    let refused = expand(source, 2usize, false, group_width, group_item);
+    let complete = whole.status == 0 && whole.visited == 4usize && whole.emitted == 3usize && vec_len<i64>(whole.values) == 3usize && vec_get<i64>(whole.values, 0usize) == 10 && vec_get<i64>(whole.values, 1usize) == 20 && vec_get<i64>(whole.values, 2usize) == 21;
+    let clipped = prefix.status == 1 && prefix.visited == 3usize && prefix.emitted == 2usize && vec_len<i64>(prefix.values) == 2usize && vec_get<i64>(prefix.values, 0usize) == 10 && vec_get<i64>(prefix.values, 1usize) == 20;
+    let exhausted = refused.status == 2 && refused.visited == 3usize && refused.emitted == 1usize && vec_len<i64>(refused.values) == 0usize;
+    ends && !outside && !special && complete && clipped && exhausted
+}
+
+@id("std.list.tests.group_cases")
+fn group_cases() -> bool
+{
+    let groups = vec_of<i64>(0, 2, 0, 3, -99);
+    let zero = take_flat_map(groups, 0usize, group_width, group_item);
+    let within = take_flat_map(groups, 4usize, group_width, group_item);
+    let exact = take_flat_map(groups, 5usize, group_width, group_item);
+    let huge = vec_of<i64>(9223372036854775807, -99);
+    let preview = take_flat_map(huge, 2usize, group_width, group_item);
+    let denied = flat_map(huge, 2usize, group_width, group_item);
+    let bad = take_flat_map(huge, 1048577usize, group_width, group_item);
+    let short = vec_of<i64>(1, 0, 2, 0);
+    let all = flat_map(short, 3usize, group_width, group_item);
+    let early = take_flat_map(short, 4usize, group_width, group_item);
+    let exhausted = flat_map(short, 2usize, group_width, group_item);
+    let broken = vec_of<i64>(2, -17, -99);
+    let fault = take_flat_map(broken, 4usize, group_width, group_item);
+    let empty = zero.status == 1 && zero.visited == 0usize && zero.emitted == 0usize && vec_len<i64>(zero.values) == 0usize;
+    let entries = within.status == 1 && within.visited == 4usize && within.emitted == 4usize && vec_len<i64>(within.values) == 4usize && vec_get<i64>(within.values, 0usize) == 20 && vec_get<i64>(within.values, 1usize) == 21 && vec_get<i64>(within.values, 2usize) == 30 && vec_get<i64>(within.values, 3usize) == 31;
+    let last = exact.status == 1 && exact.visited == 4usize && exact.emitted == 5usize && vec_get<i64>(exact.values, 4usize) == 32;
+    let clipped = preview.status == 1 && preview.visited == 1usize && preview.emitted == 2usize && vec_get<i64>(preview.values, 1usize) == 1;
+    let refused = denied.status == 2 && denied.visited == 1usize && denied.emitted == 0usize && vec_len<i64>(denied.values) == 0usize && bad.status == 3 && bad.visited == 0usize;
+    let done = all.status == 0 && all.visited == 4usize && all.emitted == 3usize && vec_get<i64>(all.values, 2usize) == 21 && early.status == 0 && early.visited == 4usize && early.emitted == 3usize;
+    let failed = exhausted.status == 2 && exhausted.emitted == 1usize && vec_len<i64>(exhausted.values) == 0usize && fault.status == -17 && fault.visited == 2usize && fault.emitted == 2usize && vec_len<i64>(fault.values) == 0usize;
+    empty && entries && last && clipped && refused && done && failed && vec_get<i64>(groups, 4usize) == -99
 }

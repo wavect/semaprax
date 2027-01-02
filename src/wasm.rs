@@ -100,6 +100,7 @@ pub(crate) use aggregate::semantic_work::{
     SEMANTIC_FUEL_STATUS,
 };
 pub(crate) use vec_ops::program_uses_vec;
+pub(crate) use web_import_inventory::names as import_names;
 mod box_ops;
 pub(crate) use box_ops::program_uses_box;
 #[cfg(any(test, feature = "unstable-wit-component-harness"))]
@@ -1211,6 +1212,16 @@ fn emit_for_runtime(
     if static_utf8 && has_public_profile {
         return Err(crate::build_refusal::no_fixed_text(program));
     }
+    // A scalar signature can hide an owned text accumulator. Use the same
+    // shadow-stack cleanup and bounded byte arena as other Web text bodies.
+    // The legacy core String imports have no implementation in this loader.
+    if !scalar_exports.is_empty() && program.functions.iter().any(scalar_exports::builds_text) {
+        return aggregate::emit_scalar_exports_with_static_text(
+            program,
+            scalar_exports,
+            static_utf8,
+        );
+    }
     if hir::closure::requires_runtime_closures(program) {
         if !text_exports.is_empty() {
             return Err(Diagnostic::io(
@@ -1263,6 +1274,14 @@ fn emit_for_runtime(
         return Err(Diagnostic::io(
             "SPX-W115",
             "Public Scalar Export Profile v1 does not admit owned-resource adapters",
+        ));
+    }
+    // A resource adapter does not reset the live-frame counter at its entry, so
+    // it could not expire the site of an earlier refusal either.
+    if crate::depth_site::active() && !owned_plans.is_empty() {
+        return Err(Diagnostic::io(
+            "SPX-W115",
+            "call-depth sites do not admit owned-resource adapters",
         ));
     }
     // Owned strings lower through dedicated host imports; they are admitted
@@ -1790,7 +1809,7 @@ fn emit_scalar_module(
         let mut globals = crate::bounded_output::CappedVec::new();
         write_u32(
             &mut globals,
-            u32::from(!text_exports.is_empty()) * 3 + scalar_call_admission::GLOBAL_COUNT,
+            u32::from(!text_exports.is_empty()) * 3 + scalar_call_admission::global_count(),
         );
         if !text_exports.is_empty() {
             // Mutable exact invocation status.
@@ -1803,7 +1822,7 @@ fn emit_scalar_module(
             write_i32(&mut globals, text_exports::SCRATCH_CAPACITY as i32);
             globals.push(0x0b);
         }
-        scalar_call_admission::append_global(&mut globals);
+        scalar_call_admission::append_globals(&mut globals);
         section(&mut module, 6, globals);
     }
 
@@ -1821,7 +1840,8 @@ fn emit_scalar_module(
         legacy_export_count
             + scalar_exports.len() as u32
             + text_exports.len() as u32
-            + if text_exports.is_empty() { 0 } else { 4 },
+            + if text_exports.is_empty() { 0 } else { 4 }
+            + scalar_call_admission::site_count(),
     );
     let adapter_base = import_count + executable_functions.len() as u32;
     // `main` (#293 P2-2) and the first scalar export share this slot: only
@@ -1865,6 +1885,7 @@ fn emit_scalar_module(
             write_u32(&mut exports, text_export_base + ordinal as u32);
         }
     }
+    scalar_call_admission::append_site_export(&mut exports, depth_global_index);
     section(&mut module, 7, exports);
 
     let mut code = crate::bounded_output::CappedVec::new();
@@ -1903,12 +1924,14 @@ fn emit_scalar_module(
             text_intrinsics,
             prints,
         };
-        for contract in &function.requires {
-            collect_locals(contract, function.params.len() as u32, &mut layout)?;
-        }
-        collect_locals(&function.body, function.params.len() as u32, &mut layout)?;
-        for contract in &function.ensures {
-            collect_locals(contract, function.params.len() as u32, &mut layout)?;
+        let collected = function
+            .requires
+            .iter()
+            .chain(std::iter::once(&function.body))
+            .chain(&function.ensures)
+            .try_for_each(|root| collect_locals(root, result_local, &mut layout));
+        if crate::backend_blockers::observe(function, collected)?.is_none() {
+            continue;
         }
         if function
             .requires
@@ -1968,23 +1991,25 @@ fn emit_scalar_module(
             || crate::hir::call_units::call_units(&program.declarations, function),
             |prints| prints.units[position],
         );
-        scalar_call_admission::emit_admission(&mut body, depth_global_index, units);
+        let site = crate::depth_site::ordinal(function);
+        scalar_call_admission::emit_admission(&mut body, depth_global_index, units, site);
         let self_tail = hir::self_tail::sites(function);
         if !self_tail.is_empty() {
             body.extend_bytes(&[0x03, 0x40]); // loop: self tail calls restart here
         }
         for contract in &function.requires {
-            emit_expr(
+            let emitted = emit_expr(
                 &mut body,
                 contract,
                 &value_indexes,
                 &function_indexes,
                 &layout,
                 None,
-            )?;
+            );
+            crate::backend_blockers::observe(function, emitted)?;
             emit_contract_guard(&mut body, Some(1));
         }
-        scalar_control::emit_body(
+        let emitted = scalar_control::emit_body(
             &mut body,
             function,
             &value_indexes,
@@ -1992,19 +2017,21 @@ fn emit_scalar_module(
             &layout,
             result_local,
             &self_tail,
-        )?;
+        );
+        crate::backend_blockers::observe(function, emitted)?;
         if !self_tail.is_empty() {
             body.push(0x0b);
         }
         for contract in &function.ensures {
-            emit_expr(
+            let emitted = emit_expr(
                 &mut body,
                 contract,
                 &value_indexes,
                 &function_indexes,
                 &layout,
                 None,
-            )?;
+            );
+            crate::backend_blockers::observe(function, emitted)?;
             emit_contract_guard(&mut body, Some(2));
         }
         // This function's one normal-return path; see `emit_decrement`.
@@ -2015,6 +2042,7 @@ fn emit_scalar_module(
         write_u32(&mut code, body.len() as u32);
         code.extend_from_slice(&body);
     }
+    crate::backend_blockers::settle()?;
     for plan in &owned_plans {
         let mut body = crate::bounded_output::CappedVec::new();
         plan.emit_body_into(&mut body, SCALAR_IMPORT_COUNT);
@@ -2173,10 +2201,7 @@ pub fn build_web_part(program: &Program, whole: &Program, output: &Path) -> Resu
             .unwrap_or_else(|| Diagnostic::io("SPX-W100", "HIR resolution failed"))
     })?;
     let writes_output = aggregate::text_output::writes(&resolved);
-    if let Some(calls) = writes_output
-        .then(|| print_calls::prepare(&resolved))
-        .flatten()
-    {
+    if let Some(calls) = printed_module(&resolved) {
         let runtime = numeric_conversions::runtime(&calls.program);
         let runtime = live_entries::raise(runtime, &calls.program, false);
         let limit = aggregate::text_output::limit(false);
@@ -2184,43 +2209,14 @@ pub fn build_web_part(program: &Program, whole: &Program, output: &Path) -> Resu
         let page = printing_web::page(browser_html());
         return publish_web(whole, output, &calls.module, runtime, &page, "", "");
     }
-    let owned_plans = owned::plan(&resolved)?;
-    let hosted = aggregate::text_output::web_admits(&resolved);
-    if writes_output && !hosted {
-        return Err(aggregate::text_output::refusal(&resolved).expect("the program writes output"));
-    }
+    let PageModule {
+        owned_plans,
+        rest,
+        wasm_bytes,
+        uses_owned_vec,
+    } = page_module(&resolved)?;
     let needs = aggregate::web_input::Needs::of(&resolved);
-    let reads_input = needs.has_imports();
-    if reads_input && !hosted {
-        return Err(needs.refusal());
-    }
-    let only_text = !writes_output && !reads_input && uses_scalar_strings(&resolved)?;
-    let resources = resolved
-        .types
-        .iter()
-        .any(|item| matches!(item.kind, ResolvedTypeDeclarationKind::Resource { .. }));
-    // A program that the scalar lowering has with its adapters keeps that module.
-    let rest = if resources
-        && (writes_output
-            || reads_input
-            || needs.files
-            || only_text
-            || reads_borrowed_text(&resolved)
-            || needs_aggregate_lowering(&resolved)?)
-    {
-        owned::without_resources(&resolved, &owned_plans)
-    } else {
-        None
-    };
     let lowered = rest.as_ref().unwrap_or(&resolved);
-    let wasm_bytes = if rest.is_some() {
-        aggregate::text_output::emit_web_beside(&resolved, lowered, &owned_plans)?
-    } else if writes_output || reads_input || only_text {
-        aggregate::text_output::emit_web(&resolved)?
-    } else {
-        emit_for_runtime(&resolved, &[], &[], true, None)?
-    };
-    let uses_owned_vec = web_import_inventory::admit(&wasm_bytes, !owned_plans.is_empty())?;
     let joined = rest.is_some() && !owned_plans.is_empty();
     let runtime = web_runtime(
         &resolved,
@@ -2256,6 +2252,104 @@ pub fn build_web_part(program: &Program, whole: &Program, output: &Path) -> Resu
         &runtime_exports,
         &owned_manifest,
     )
+}
+
+/// The module of a program that prints without texts, where it has one.
+fn printed_module(program: &ResolvedProgram) -> Option<print_calls::PrintCalls> {
+    aggregate::text_output::writes(program)
+        .then(|| print_calls::prepare(program))
+        .flatten()
+}
+
+/// The module of any other default Web package, with what its loader needs.
+struct PageModule {
+    owned_plans: Vec<owned::OwnedPlan>,
+    /// The program without its resources, where the module was emitted from that.
+    rest: Option<ResolvedProgram>,
+    wasm_bytes: Vec<u8>,
+    uses_owned_vec: bool,
+}
+
+fn page_module(resolved: &ResolvedProgram) -> Result<PageModule, Diagnostic> {
+    let writes_output = aggregate::text_output::writes(resolved);
+    let owned_plans = owned::plan(resolved)?;
+    let hosted = aggregate::text_output::web_admits(resolved);
+    if writes_output && !hosted {
+        return Err(aggregate::text_output::refusal(resolved).expect("the program writes output"));
+    }
+    let needs = aggregate::web_input::Needs::of(resolved);
+    let reads_input = needs.has_imports();
+    if reads_input && !hosted {
+        return Err(needs.refusal());
+    }
+    let only_text = !writes_output && !reads_input && uses_scalar_strings(resolved)?;
+    let resources = resolved
+        .types
+        .iter()
+        .any(|item| matches!(item.kind, ResolvedTypeDeclarationKind::Resource { .. }));
+    // A program that the scalar lowering has with its adapters keeps that module.
+    let rest = if resources
+        && (writes_output
+            || reads_input
+            || needs.files
+            || only_text
+            || reads_borrowed_text(resolved)
+            || needs_aggregate_lowering(resolved)?)
+    {
+        owned::without_resources(resolved, &owned_plans)
+    } else {
+        None
+    };
+    let wasm_bytes = if let Some(rest) = &rest {
+        aggregate::text_output::emit_web_beside(resolved, rest, &owned_plans)?
+    } else if writes_output || reads_input || only_text {
+        aggregate::text_output::emit_web(resolved)?
+    } else {
+        emit_for_runtime(resolved, &[], &[], true, None)?
+    };
+    let uses_owned_vec = web_import_inventory::admit(&wasm_bytes, !owned_plans.is_empty())?;
+    Ok(PageModule {
+        owned_plans,
+        rest,
+        wasm_bytes,
+        uses_owned_vec,
+    })
+}
+
+/// The module that [`build_web_part`], or with `exports`
+/// [`build_web_part_with_scalar_exports`], would publish. Nothing is written.
+pub(crate) fn web_package_module(
+    program: &Program,
+    exports: &[String],
+) -> Result<Vec<u8>, Diagnostic> {
+    reject_native_rust_imports(program)?;
+    let resolved = hir::resolve(program).map_err(|diagnostics| {
+        diagnostics
+            .into_iter()
+            .find(|item| item.severity.is_error())
+            .unwrap_or_else(|| Diagnostic::io("SPX-W100", "HIR resolution failed"))
+    })?;
+    if !exports.is_empty() {
+        return scalar_export_module(&resolved, exports).map(|(_, bytes)| bytes);
+    }
+    if let Some(calls) = printed_module(&resolved) {
+        return Ok(calls.module);
+    }
+    // The refusals of that attempt do not stop the package.
+    crate::backend_blockers::restart();
+    page_module(&resolved).map(|module| module.wasm_bytes)
+}
+
+fn scalar_export_module(
+    resolved: &ResolvedProgram,
+    export_ids: &[String],
+) -> Result<(Vec<scalar_exports::ScalarExportPlan>, Vec<u8>), Diagnostic> {
+    scalar_exports::prepare(resolved, export_ids)
+        .and_then(|plans| {
+            let bytes = emit_resolved_module_internal(resolved, &plans, &[])?;
+            Ok((plans, bytes))
+        })
+        .map_err(|error| aggregate::text_output::refusal(resolved).unwrap_or(error))
 }
 
 /// The loader text of a default Web module whose imports `web_import_inventory`
@@ -2400,19 +2494,14 @@ pub fn build_web_part_with_scalar_exports(
             .find(|item| item.severity.is_error())
             .unwrap_or_else(|| Diagnostic::io("SPX-W100", "HIR resolution failed"))
     })?;
-    let emitted = scalar_exports::prepare(&resolved, export_ids).and_then(|plans| {
-        let bytes = emit_resolved_module_internal(&resolved, &plans, &[])?;
-        Ok((plans, bytes))
-    });
-    let (plans, wasm_bytes) =
-        emitted.map_err(|error| aggregate::text_output::refusal(&resolved).unwrap_or(error))?;
+    let (plans, wasm_bytes) = scalar_export_module(&resolved, export_ids)?;
     let wasm_sha256 = format!(
         "{:x}",
         crate::digest_hex::LowerHex(Sha256::digest(&wasm_bytes))
     );
     let runtime = scalar_profile_runtime(&wasm_sha256, &resolved);
     let bindings = scalar_bindings(&plans, &wasm_sha256);
-    let declarations = numeric_conversions::declarations(scalar_declarations(&plans), &resolved);
+    let declarations = scalar_declarations(&plans, &resolved);
     let package = "{\"private\":true,\"type\":\"module\",\"exports\":\"./semaprax.bindings.js\",\"types\":\"./semaprax.bindings.d.ts\"}\n";
     let index = scalar_browser_html();
     let manifest_artifacts: [(&str, &[u8]); 5] = [
@@ -3214,7 +3303,7 @@ pub(crate) fn prepare_project_web_with_scalar_exports(
     );
     let runtime = scalar_profile_runtime(&wasm_sha256, program);
     let bindings = scalar_bindings(&plans, &wasm_sha256);
-    let declarations = numeric_conversions::declarations(scalar_declarations(&plans), program);
+    let declarations = scalar_declarations(&plans, program);
     let package = "{\"private\":true,\"type\":\"module\",\"exports\":\"./semaprax.bindings.js\",\"types\":\"./semaprax.bindings.d.ts\"}\n";
     let index = scalar_browser_html();
     let manifest_artifacts: [(&str, &[u8]); 5] = [
@@ -3686,7 +3775,10 @@ export const exportIds = EXPORT_IDS;
     )
 }
 
-fn scalar_declarations(plans: &[scalar_exports::ScalarExportPlan]) -> String {
+fn scalar_declarations(
+    plans: &[scalar_exports::ScalarExportPlan],
+    program: &ResolvedProgram,
+) -> String {
     let properties = plans
         .iter()
         .map(|plan| {
@@ -3705,9 +3797,24 @@ fn scalar_declarations(plans: &[scalar_exports::ScalarExportPlan]) -> String {
         })
         .collect::<Vec<_>>()
         .join("\n");
-    format!(
+    let declarations = format!(
         "export type ScalarStatus = Readonly<{{ schema: \"semaprax.status.v1\"; domain_id: \"semaprax.arithmetic.v1\"; code: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 }}> | Readonly<{{ schema: \"semaprax.status.v1\"; domain_id: \"semaprax.contract.v1\"; code: 1 | 2 }}>;\nexport type ScalarResult<T> = Readonly<{{ ok: true; value: T }}> | Readonly<{{ ok: false; status: ScalarStatus }}>;\nexport interface ScalarFunctions {{\n{properties}\n}}\nexport interface ScalarRuntime {{ readonly functions: Readonly<ScalarFunctions>; call<I extends keyof ScalarFunctions>(id: I, ...args: Parameters<ScalarFunctions[I]>): ReturnType<ScalarFunctions[I]>; }}\nexport declare function instantiateBytes(bytes: ArrayBuffer | ArrayBufferView): Promise<ScalarRuntime>;\nexport declare function instantiate(url?: URL | string): Promise<ScalarRuntime>;\nexport declare const exportIds: readonly (keyof ScalarFunctions)[];\n"
-    )
+    );
+    let text = if program.functions.iter().any(scalar_exports::builds_text)
+        && !aggregate::map_collections::uses(program)
+    {
+        declarations.replace(
+            "export type ScalarStatus =",
+            concat!(
+                "export type ScalarStatus = ",
+                r#"Readonly<{ schema: "semaprax.status.v1"; domain_id: "semaprax.runtime.v1"; code: 1 | 3 }> | "#,
+                r#"Readonly<{ schema: "semaprax.status.v1"; domain_id: "semaprax.allocation.v1"; code: 1 }> |"#,
+            ),
+        )
+    } else {
+        declarations
+    };
+    numeric_conversions::declarations(text, program)
 }
 
 fn scalar_manifest(

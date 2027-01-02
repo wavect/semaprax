@@ -204,7 +204,10 @@ semaprax verify --contracts reverse.spx --solver "$PYTHON" --scratch "$TMPDIR" -
 The proof checks both projections for all admitted inputs. The exercise
 runs concrete examples separately. This profile covers pure unary functions
 in standalone modules with a scalar or tuple input and a tuple result.
-Use two to four `i64` or `bool` elements. The tuple must have its canonical
+Use two to four `i64`, `i32`, `u8`, `usize`, `bool`, `char`, `f32` or `f64`
+elements. Floats follow IEEE-754 comparison, and receipts keep the sign of zero;
+see the [float limits](../scripts/graph_review/VERIFY-CONTRACTS.md#float-tuple-fields).
+A scalar input must be `i64` or `bool`. The tuple must have its canonical
 record and field identities. Recursive tuple results, owned elements and
 result uniqueness checks fall outside this proof profile.
 

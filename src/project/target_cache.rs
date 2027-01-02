@@ -269,6 +269,8 @@ impl ProjectTargetCache {
         // admission invariant at the target boundary without creating a weaker
         // source/HIR/link/profile route.
         revision.check()?;
+        // Test inputs are not part of a target, so they are not in its key.
+        let revision = revision.production_revision();
         let key = ScalarWebKey::derive(revision, max_bytes);
         let retained = self
             .scalar_web
@@ -306,6 +308,7 @@ impl ProjectTargetCache {
         max_bytes: usize,
     ) -> Result<ProjectCTargetBuild> {
         revision.check()?;
+        let revision = revision.production_revision();
         let key = NativeCKey::derive(revision, max_bytes);
         let retained = self
             .native_c
@@ -359,6 +362,7 @@ impl ProjectTargetCache {
         max_bytes: usize,
     ) -> Result<ProjectNpmTargetBuild> {
         revision.check()?;
+        let revision = revision.production_revision();
         let key = NpmKey::derive(revision, max_bytes);
         let retained = self
             .npm

@@ -154,6 +154,14 @@ impl DeclarationIndex {
                     .checked_add(field.name.len().checked_mul(2)?)
             })
             .ok_or_else(fail)?;
+        let bytes = if record.derives_equality {
+            crate::cleanup_plan::replay_btree_node_upper::<DeclarationId, ()>()
+                .and_then(|node| node.checked_add(record.id.as_str().len()))
+                .and_then(|opt_in| opt_in.checked_add(bytes))
+                .ok_or_else(fail)?
+        } else {
+            bytes
+        };
         debit(bytes)?;
         physical.reserve(bytes).map_err(|_| fail())?;
         self.declarations.insert(
@@ -170,6 +178,9 @@ impl DeclarationIndex {
             .insert(record.name.clone(), record.id.clone());
         self.type_parameters.insert(record.id.clone(), Vec::new());
         self.record_fields.insert(record.id.clone(), fields.clone());
+        if record.derives_equality {
+            self.derived_equality.insert(record.id.clone());
+        }
         for (ordinal, field) in fields.iter().enumerate() {
             self.declarations.insert(
                 field.id.clone(),

@@ -1,0 +1,13 @@
+module shop.app;
+use type @id("shop.shape") from shop.core as Shape;
+use function @id("shop.quote.total") from shop.quote as total;
+use function @id("shop.host.wrapped") from shop.host as wrapped;
+
+permit { process.args.read }
+
+@id("shop.main")
+fn main() -> i64
+    uses { process.args.read }
+{
+    total(Shape::Box { width: 2, height: 3 }) + wrapped()
+}

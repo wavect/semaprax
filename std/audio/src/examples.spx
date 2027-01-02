@@ -1,0 +1,66 @@
+module std.audio.examples;
+use type @id("std.audio.content") from std.audio as Content;
+use type @id("std.audio.layout") from std.audio as Layout;
+use function @id("std.audio.pcm-layout") from std.audio as pcm_layout;
+use function @id("std.audio.read-wav") from std.audio as read_wav;
+use function @id("std.audio.write-wav") from std.audio as write_wav;
+
+@id("std.audio.examples.same")
+fn same(left: borrow Slice<u8>, right: borrow Slice<u8>) -> bool
+{
+    let length = byte_len(left);
+    let mut equal = length == byte_len(right);
+    let mut index = 0usize;
+    while index < length && equal {
+        let first = match byte_get(left, index) { Option::Some { value } => value, Option::None {} => 0u8, };
+        let second = match byte_get(right, index) { Option::Some { value } => value, Option::None {} => 1u8, };
+        equal = first == second;
+        index = index + 1usize;
+        0
+    }
+    equal
+}
+
+// Fill 800 little-endian 16-bit samples with a 250 Hz square wave at 8 kHz. The
+// high bytes 16 and 240 give the amplitudes 4096 and -4096.
+@id("std.audio.examples.attention_cue")
+fn attention_cue(output: own Bytes) -> Bytes
+{
+    let mut next = output;
+    let mut sample = 0usize;
+    while sample < 800usize {
+        let high = if sample / 16usize % 2usize == 0usize { 16u8 } else { 240u8 };
+        next = bytes_set(next, sample * 2usize + 1usize, high);
+        sample = sample + 1usize;
+        0
+    }
+    next
+}
+
+// The receiving side trusts only the validated range. It neither plays nor
+// stores the audio; a separately authorized host would do that.
+@id("std.audio.examples.accept_cue")
+fn accept_cue(wav: borrow Slice<u8>, pcm: borrow Slice<u8>) -> i64
+{
+    let layout = read_wav(wav, 800, 1600);
+    if layout.fault == 0 && layout.rate == 8000 && layout.duration_us == 100000 { let samples = byte_range(wav, usize_from_i64(layout.offset), usize_from_i64(layout.offset + layout.length)); if same(samples, pcm) { 0 } else { 1 } } else { 2 }
+}
+
+@id("std.audio.examples.export_cue")
+fn export_cue(pcm: borrow Slice<u8>) -> i64
+{
+    let content = write_wav(pcm, 8000, 1, 16, 800, 1600);
+    match borrow content { Content { data, fault } => if fault == 0 { accept_cue(bytes_as_slice(data), pcm) } else { 3 }, }
+}
+
+// Prepare the 100 ms cue that precedes a spoken instruction, refuse it if it
+// runs longer than half a second, and package it as WAV.
+@id("std.audio.examples.main")
+fn main() -> i64
+{
+    let blank = bytes_zeroed(1600usize);
+    let cue = attention_cue(blank);
+    let pcm = bytes_as_slice(cue);
+    let layout = pcm_layout(pcm, 8000, 1, 16, 800, 1600);
+    if layout.fault == 0 && layout.frames == 800 && layout.duration_us <= 500000 { export_cue(pcm) } else { 4 }
+}

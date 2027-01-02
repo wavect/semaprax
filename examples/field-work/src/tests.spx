@@ -1,0 +1,251 @@
+module fieldwork.tests;
+use function @id("fieldwork.outbox.valid") from fieldwork.domain as outbox_valid;
+use function @id("fieldwork.outbox.pending") from fieldwork.domain as outbox_pending;
+use function @id("fieldwork.outbox.can_capture") from fieldwork.domain as outbox_can_capture;
+use function @id("fieldwork.outbox.capture") from fieldwork.domain as outbox_capture;
+use function @id("fieldwork.outbox.acknowledge") from fieldwork.domain as outbox_acknowledge;
+use function @id("fieldwork.outbox.requeue") from fieldwork.domain as outbox_requeue;
+use function @id("fieldwork.outbox.admit") from fieldwork.domain as outbox_admit;
+use function @id("fieldwork.outbox.advance") from fieldwork.domain as outbox_advance;
+use function @id("fieldwork.entry.valid") from fieldwork.domain as entry_valid;
+use function @id("fieldwork.entry.pack") from fieldwork.domain as entry_pack;
+use function @id("fieldwork.entry.field") from fieldwork.domain as entry_field;
+use function @id("fieldwork.entry.reassign") from fieldwork.domain as entry_reassign;
+use function @id("fieldwork.entry.upgrade") from fieldwork.domain as entry_upgrade;
+use function @id("fieldwork.entry.matches") from fieldwork.domain as entry_matches;
+use function @id("fieldwork.seal.step") from fieldwork.domain as seal_step;
+use function @id("fieldwork.sync.reply") from fieldwork.domain as sync_reply;
+use function @id("fieldwork.sync.lookup") from fieldwork.domain as sync_lookup;
+use function @id("fieldwork.sync.reconcile") from fieldwork.domain as sync_reconcile;
+use function @id("fieldwork.sync.recover") from fieldwork.domain as sync_recover;
+use function @id("fieldwork.sync.preflight") from fieldwork.domain as sync_preflight;
+use function @id("fieldwork.snapshot.valid") from fieldwork.domain as snapshot_valid;
+use function @id("fieldwork.snapshot.refresh") from fieldwork.domain as snapshot_refresh;
+use function @id("fieldwork.snapshot.identity") from fieldwork.domain as snapshot_identity;
+use function @id("fieldwork.snapshot.row") from fieldwork.domain as snapshot_row;
+use function @id("fieldwork.snapshot.can_publish") from fieldwork.domain as snapshot_can_publish;
+use function @id("fieldwork.snapshot.publish") from fieldwork.domain as snapshot_publish;
+use function @id("fieldwork.snapshot.hold") from fieldwork.domain as snapshot_hold;
+use function @id("fieldwork.snapshot.may_capture") from fieldwork.domain as snapshot_may_capture;
+use function @id("fieldwork.may_decide") from fieldwork.domain as may_decide;
+use function @id("fieldwork.may_submit") from fieldwork.domain as may_submit;
+
+@id("fieldwork.tests.queue")
+fn test_queue() -> i64
+{
+    let mut state = 0;
+    let mut captured = 0;
+    while captured < 8 {
+        state = outbox_capture(state);
+        captured = captured + 1;
+        0
+    }
+    let full = outbox_pending(state) == 8 && !outbox_can_capture(state);
+    let drained = outbox_acknowledge(state, 0);
+    if full && outbox_can_capture(drained) && outbox_acknowledge(drained, 0) == drained && outbox_acknowledge(drained, 5) == drained && !outbox_valid(1) { 0 } else { 1 }
+}
+
+@id("fieldwork.tests.conflict")
+fn test_conflict() -> i64
+{
+    let mut state = 0;
+    let mut captured = 0;
+    while captured < 8 {
+        state = outbox_capture(state);
+        captured = captured + 1;
+        0
+    }
+    let conflict = sync_lookup(true, false);
+    let moved = outbox_requeue(state, 0, conflict);
+    let full = outbox_valid(moved) && outbox_pending(moved) == 8 && !outbox_can_capture(moved);
+    let stale = outbox_requeue(moved, 0, conflict) == moved && outbox_acknowledge(moved, 0) == moved;
+    if conflict == 5 && full && stale && outbox_pending(outbox_acknowledge(moved, 1)) == 7 { 0 } else { 1 }
+}
+
+@id("fieldwork.tests.refused_decision")
+fn test_refused_decision() -> i64
+{
+    let refused = sync_recover(400, 200, false, false) == 6;
+    let unproved = sync_recover(0, 200, false, false) == 3 && sync_recover(201, 200, false, false) == 3 && sync_recover(403, 200, false, false) == 3;
+    let replies = sync_recover(400, 0, false, false) == 4 && sync_recover(400, 401, false, false) == 2 && sync_recover(400, 403, false, false) == 3 && sync_recover(400, 503, false, false) == 4;
+    let stored = sync_recover(400, 200, true, true) == 0 && sync_recover(400, 200, true, false) == 5;
+    if refused && unproved && replies && stored { 0 } else { 1 }
+}
+
+@id("fieldwork.tests.refused_defer")
+fn test_refused_defer() -> i64
+{
+    let mut state = 0;
+    let mut captured = 0;
+    while captured < 8 {
+        state = outbox_capture(state);
+        captured = captured + 1;
+        0
+    }
+    let moved = outbox_requeue(state, 0, 6);
+    let full = outbox_valid(moved) && outbox_pending(moved) == 8 && !outbox_can_capture(moved);
+    let order = outbox_requeue(moved, 0, 6) == moved && outbox_requeue(state, 1, 6) == state;
+    if full && order && outbox_pending(outbox_acknowledge(moved, 1)) == 7 { 0 } else { 1 }
+}
+
+@id("fieldwork.tests.refused_reassign")
+fn test_refused_reassign() -> i64
+{
+    let word = entry_pack(7, 42, 2);
+    let changed = entry_reassign(word, 16777215, 6);
+    let fields = entry_field(changed, 0) == 16777215 && entry_field(changed, 1) == 42 && entry_field(changed, 2) == 2;
+    if fields && changed != word && entry_reassign(word, 7, 6) == word { 0 } else { 1 }
+}
+
+@id("fieldwork.tests.entries")
+fn test_entries() -> i64
+{
+    let word = entry_pack(16777215, 16777215, 2);
+    let old = 7 * 16777216 + 42;
+    let upgraded = entry_upgrade(old);
+    if entry_valid(word) && entry_matches(word, 16777215, 16777215, 2) && !entry_valid(old) && entry_matches(upgraded, 7, 42, 0) && entry_upgrade(upgraded) == upgraded && entry_upgrade(0) == 0 { 0 } else { 1 }
+}
+
+@id("fieldwork.tests.sync")
+fn test_sync() -> i64
+{
+    let replies = sync_reply(201) == 0 && sync_reply(400) == 1 && sync_reply(401) == 2 && sync_reply(403) == 3 && sync_reply(0) == 4 && sync_reply(503) == 4;
+    let lookups = sync_lookup(true, true) == 0 && sync_lookup(true, false) == 5 && sync_lookup(false, false) == 3;
+    if replies && lookups && seal_step(1, 5) != seal_step(1, 6) { 0 } else { 1 }
+}
+
+@id("fieldwork.tests.sync_submission")
+fn test_sync_submission() -> i64
+{
+    let success = sync_reply(201) == 0 && sync_reply(200) == 3 && sync_reply(202) == 3 && sync_reply(204) == 3;
+    let retries = sync_reply(0) == 4 && sync_reply(409) == 4 && sync_reply(429) == 4 && sync_reply(500) == 4 && sync_reply(599) == 4;
+    let others = sync_reply(400) == 1 && sync_reply(401) == 2 && sync_reply(404) == 3 && sync_reply(499) == 3;
+    if success && retries && others { 0 } else { 1 }
+}
+
+@id("fieldwork.tests.sync_reconcile")
+fn test_sync_reconcile() -> i64
+{
+    let rows = sync_reconcile(200, true, true) == 0 && sync_reconcile(200, true, false) == 5 && sync_reconcile(200, false, false) == 3;
+    let wrong = sync_reconcile(201, true, true) == 3 && sync_reconcile(201, true, false) == 3 && sync_reconcile(201, false, false) == 3 && sync_reconcile(204, true, true) == 3;
+    let refused = sync_reconcile(400, true, true) == 3 && sync_reconcile(401, true, true) == 2 && sync_reconcile(403, true, true) == 3 && sync_reconcile(499, true, true) == 3;
+    let retries = sync_reconcile(0, true, true) == 4 && sync_reconcile(409, true, true) == 4 && sync_reconcile(429, true, true) == 4 && sync_reconcile(500, true, true) == 4 && sync_reconcile(599, true, true) == 4;
+    if rows && wrong && refused && retries && sync_reconcile(0, false, false) == 4 { 0 } else { 1 }
+}
+
+@id("fieldwork.tests.sync_reconcile_range")
+fn test_sync_reconcile_range() -> i64
+{
+    let mut status = 0;
+    let mut acknowledged = 0;
+    let mut sign_in = 0;
+    let mut review = 0;
+    let mut retry = 0;
+    let mut row_dependent = 0;
+    while status <= 599 {
+        let matching = sync_reconcile(status, true, true);
+        let different = sync_reconcile(status, true, false);
+        let missing = sync_reconcile(status, false, false);
+        if matching == 0 { acknowledged = acknowledged + 1; }
+        if matching == 2 { sign_in = sign_in + 1; }
+        if matching == 3 { review = review + 1; }
+        if matching == 4 { retry = retry + 1; }
+        if matching != different || matching != missing { row_dependent = row_dependent + 1; }
+        status = status + 1;
+        0
+    }
+    if acknowledged == 1 && sign_in == 1 && review == 495 && retry == 103 && row_dependent == 1 { 0 } else { 1 }
+}
+
+@id("fieldwork.tests.sync_preflight")
+fn test_sync_preflight() -> i64
+{
+    let decisions = sync_preflight(200) == 200 && sync_preflight(401) == 401;
+    let retries = sync_preflight(0) == 0 && sync_preflight(409) == 409 && sync_preflight(429) == 429 && sync_preflight(500) == 500 && sync_preflight(503) == 503 && sync_preflight(599) == 599;
+    let refused = sync_preflight(201) == 422 && sync_preflight(204) == 422 && sync_preflight(302) == 422 && sync_preflight(400) == 422 && sync_preflight(403) == 422 && sync_preflight(499) == 422;
+    let actions = sync_reply(sync_preflight(201)) == 3 && sync_reply(sync_preflight(400)) == 3 && sync_reply(sync_preflight(401)) == 2 && sync_reply(sync_preflight(0)) == 4 && sync_reply(sync_preflight(503)) == 4;
+    if decisions && retries && refused && actions { 0 } else { 1 }
+}
+
+@id("fieldwork.tests.sync_preflight_range")
+fn test_sync_preflight_range() -> i64
+{
+    let mut status = 0;
+    let mut proceed = 0;
+    let mut review = 0;
+    let mut retry = 0;
+    let mut acknowledged = 0;
+    while status <= 599 {
+        let decision = sync_preflight(status);
+        let action = sync_reply(decision);
+        if decision == 200 { proceed = proceed + 1; }
+        if decision == 422 { review = review + 1; }
+        if decision == status && action == 4 { retry = retry + 1; }
+        if action == 0 { acknowledged = acknowledged + 1; }
+        status = status + 1;
+        0
+    }
+    if proceed == 1 && review == 495 && retry == 103 && acknowledged == 0 { 0 } else { 1 }
+}
+
+@id("fieldwork.tests.authorization")
+fn test_authorization() -> i64
+{
+    let decisions = may_decide(1, 1, true) && !may_decide(1, 2, true) && !may_decide(1, 1, false) && !may_decide(0, 0, true);
+    let submissions = may_submit(1, 1, 3, 3, true) && !may_submit(1, 2, 3, 3, true) && !may_submit(1, 1, 3, 4, true) && !may_submit(1, 1, 3, 3, false);
+    if decisions && submissions { 0 } else { 1 }
+}
+
+@id("fieldwork.tests.snapshot_state")
+fn test_snapshot_state() -> i64
+{
+    let ready = snapshot_publish(0, 32);
+    let held = snapshot_hold(ready);
+    let states = snapshot_valid(ready, 32) && !snapshot_valid(ready, 33) && !snapshot_valid(0, 1) && !snapshot_valid(3, 0) && !snapshot_can_publish(ready, 33) && !snapshot_can_publish(4294967293, 1);
+    let captures = snapshot_may_capture(ready, 7, 7, 1, 1) && !snapshot_may_capture(ready, 7, 8, 1, 1) && !snapshot_may_capture(ready, 7, 7, 2, 1) && !snapshot_may_capture(held, 7, 7, 1, 1) && !snapshot_may_capture(0, 7, 7, 1, 1);
+    let restored = snapshot_may_capture(snapshot_publish(held, 1), 7, 7, 1, 1);
+    if states && captures && restored { 0 } else { 1 }
+}
+
+@id("fieldwork.tests.snapshot_admission")
+fn test_snapshot_admission() -> i64
+{
+    let replies = snapshot_refresh(5, 5, 200) == 0 && snapshot_refresh(5, 5, 401) == 1 && snapshot_refresh(5, 5, 0) == 2 && snapshot_refresh(5, 5, 503) == 2 && snapshot_refresh(9, 5, 200) == 3 && snapshot_refresh(9, 5, 401) == 3 && snapshot_refresh(5, 5, 404) == 4;
+    let identities = snapshot_identity(3, 1, 8, 3, 1, 3, 1, 8) == 0 && snapshot_identity(4, 1, 8, 3, 1, 3, 1, 8) == 4 && snapshot_identity(3, 2, 8, 3, 1, 3, 1, 8) == 1 && snapshot_identity(3, 1, 0, 0, 0, 3, 1, 8) == 1;
+    let rows = snapshot_row(16777215, 1, 1, 7, 120) && !snapshot_row(16777216, 1, 1, 7, 120) && !snapshot_row(7, 1, 1, 7, 10) && !snapshot_row(8, 2, 1, 7, 10) && !snapshot_row(8, 1, 1, 7, 0) && !snapshot_row(8, 1, 1, 7, 121);
+    if replies && identities && rows { 0 } else { 1 }
+}
+
+@id("fieldwork.tests.outbox_owner")
+fn test_outbox_owner() -> i64
+{
+    let current = outbox_admit(3, 1, 8, 3, 1, 8, 3, 1) == 0 && outbox_admit(3, 2147483647, 8, 3, 1, 8, 3, 1) == 0;
+    let drift = outbox_admit(3, 1, 9, 3, 1, 8, 3, 1) == 3 && outbox_admit(3, 1, 8, 4, 1, 8, 3, 1) == 4 && outbox_admit(3, 1, 8, 3, 2, 8, 3, 1) == 4 && outbox_admit(3, 1, 8, 0, 0, 8, 3, 1) == 2;
+    let invalid = outbox_admit(3, 1, 0, 3, 1, 8, 3, 1) == 2 && outbox_admit(3, 1, 8, 0, 1, 8, 3, 1) == 2 && outbox_admit(3, 1, 8, 3, 0, 8, 3, 1) == 2 && outbox_admit(3, 1, 8, 3, 1, 0, 3, 1) == 2 && outbox_admit(3, 1, 8, 3, 1, 8, 0, 1) == 2 && outbox_admit(3, 1, 8, 3, 1, 8, 3, 0) == 2;
+    if current && drift && invalid { 0 } else { 1 }
+}
+
+@id("fieldwork.tests.outbox_legacy")
+fn test_outbox_legacy() -> i64
+{
+    let trusted = outbox_admit(1, 0, 8, 3, 1, 8, 3, 1) == 1 && outbox_admit(2, 0, 8, 3, 1, 8, 3, 1) == 1;
+    let missing = outbox_admit(1, 0, 8, 0, 0, 8, 3, 1) == 5 && outbox_admit(2, 0, 8, 0, 0, 8, 3, 1) == 5;
+    let drift = outbox_admit(1, 0, 9, 3, 1, 8, 3, 1) == 3 && outbox_admit(2, 0, 8, 4, 1, 8, 3, 1) == 4 && outbox_admit(2, 0, 8, 3, 2, 8, 3, 1) == 4;
+    if trusted && missing && drift { 0 } else { 1 }
+}
+
+@id("fieldwork.tests.outbox_revision")
+fn test_outbox_revision() -> i64
+{
+    let formats = outbox_admit(0, 0, 8, 3, 1, 8, 3, 1) == 2 && outbox_admit(4, 1, 8, 3, 1, 8, 3, 1) == 2;
+    let revisions = outbox_admit(3, 0, 8, 3, 1, 8, 3, 1) == 2 && outbox_admit(3, -1, 8, 3, 1, 8, 3, 1) == 2 && outbox_admit(3, 2147483648, 8, 3, 1, 8, 3, 1) == 2 && outbox_admit(1, 1, 8, 3, 1, 8, 3, 1) == 2 && outbox_admit(2, 1, 8, 3, 1, 8, 3, 1) == 2;
+    let advanced = outbox_advance(0, true) == 1 && outbox_advance(1, true) == 2 && outbox_advance(2147483646, true) == 2147483647;
+    let refused = outbox_advance(0, false) == -1 && outbox_advance(1, false) == -1 && outbox_advance(2147483647, true) == -1 && outbox_advance(-1, true) == -1;
+    if formats && revisions && advanced && refused { 0 } else { 1 }
+}
+
+@id("fieldwork.tests.main")
+fn main() -> i64
+{
+    test_queue() + test_conflict() + test_refused_decision() + test_refused_defer() + test_refused_reassign() + test_entries() + test_sync() + test_sync_submission() + test_sync_reconcile() + test_sync_reconcile_range() + test_sync_preflight() + test_sync_preflight_range() + test_authorization() + test_snapshot_state() + test_snapshot_admission() + test_outbox_owner() + test_outbox_legacy() + test_outbox_revision()
+}

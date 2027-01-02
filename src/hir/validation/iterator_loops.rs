@@ -627,7 +627,7 @@ impl HirValidator<'_> {
                     );
                     let scalar_signature = byte_helper
                         || crate::loop_calls::effects_admitted(&target.effects)
-                        && crate::loop_calls::resolved_result_admitted(&self.program.declarations, &target.return_type)
+                        && crate::loop_calls::resolved_call_result_admitted(&self.program.declarations, &target.effects, &target.return_type)
                         && target.params.iter().zip(args).enumerate().all(|(index, (param, argument))| {
                             crate::loop_calls::resolved_param_admitted(&self.program.declarations, param.ownership, &param.ty)
                                 || crate::loop_calls::resolved_receiver_admitted(&self.program.declarations, target, index)

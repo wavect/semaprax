@@ -31,8 +31,43 @@ const env={
  spx_filesystem_write_new_v1:(pathRoot,pathCarrier,pathLength,dataRoot,dataCarrier,dataLength,pointer)=>{const name=key(pathRoot,pathCarrier,pathLength);if(files.has(name))return 3;files.set(name,prefix(dataRoot,dataCarrier,dataLength));out(pointer,BigInt(dataLength));return 0},
  spx_filesystem_read_v1:(pathRoot,pathCarrier,pathLength,max,pointer)=>{const data=files.get(key(pathRoot,pathCarrier,pathLength));if(!data)return 2;if(data.length>max)return 4;out(pointer,allocate(data));return 0},
 };
+if (scenario === 'discovery') {
+  env.spx_filesystem_list_checked_v3 = (r,c,l,max,p) => {
+    const name=key(r,c,l);
+    if (name !== ['6d','65','64'][calls++] || max !== (name==='64'?2:0)) throw Error('call order');
+    if (name==='6d') {
+      if (faultMode===1) return 6;
+      if (faultMode===2) { out(p,1n); return 8; }
+      if (faultMode===3) return 9;
+      if (faultMode===4) return 2;
+      if (faultMode===5) return 4;
+      return 8;
+    }
+    const data=name==='65'?[]:faultMode===6?[0]:faultMode===7?[97,98,0]:[255,0];
+    out(p,allocate(data));
+    return 0;
+  };
+}
 if(!WebAssembly.validate(wasm))throw Error('invalid wasm');
 const result=await WebAssembly.instantiate(wasm,{env});instance=result.instance;
+if (scenario === 'discovery') {
+  // The bundled command selects the text pool after six command pages.
+  if (memory().length !== 7 * 65536) throw Error('command memory layout');
+  for (const [mode,expected] of [[0,0],[1,6],[2,5],[3,5],[4,2],[5,4],[6,5],[7,4],[0,0]]) {
+    seed();
+    faultMode=mode;
+    const value=instance.exports[symbol]();
+    const status=instance.exports.__spx_filesystem_status_v3.value;
+    if (instance.exports.__spx_stdout_length_v1.value !== 0 ||
+        instance.exports.__spx_stderr_length_v1.value !== 0 ||
+        memory().subarray(131072,393216).some(byte => byte !== 0))
+      throw Error('unexpected command output or dirty staging memory');
+    if (status!==expected || calls!==(mode===0||mode>=6?3:1) || owned.size!==0 ||
+        (expected===0 && (value!==1 || instance.exports.__spx_data_status_v1.value!==0)))
+      throw Error(JSON.stringify({mode,value,status,calls,owned:[...owned]}));
+  }
+} else {
 for(let i=0;i<2;i++){seed();const value=instance.exports[symbol]();if(value!==1||instance.exports.__spx_data_status_v1.value!==0||instance.exports.__spx_filesystem_status_v3.value!==0||calls!==(scenario==='invalid-path'?0:1)||owned.size!==0)throw Error('result '+JSON.stringify({value,data:instance.exports.__spx_data_status_v1.value,fs:instance.exports.__spx_filesystem_status_v3.value,calls,owned:[...owned]}));const expected=scenario==='not-published'||scenario==='invalid-path'?66:65;if(files.get('63')?.[0]!==expected||files.size!==1)throw Error('publication');}
 for(const mode of (scenario==='invalid-path'?[]:[1,2,3,4])){seed();faultMode=mode;instance.exports[symbol]();const status=instance.exports.__spx_filesystem_status_v3.value;if(status!==(mode===3?6:5)||files.get('63')?.[0]!==66||calls!==1)throw Error('invalid callback '+mode+' status '+status)}
+}
 console.log('ok');

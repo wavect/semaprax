@@ -20,6 +20,10 @@ The wrong-precedence control passed the public vectors and returned a
 wrong answer on the hidden vectors. Removing its final newline produced
 `SPX-G170`. Formatting that control still left the hidden failure.
 
+The [guidance calibration tool](calibration/README.md) compares matched
+first attempts on separate calibration and held-out tasks. This historical
+bank lacks the required matched prompt levels and cannot measure savings.
+
 ## Collection
 
 The [prompt](prompt.txt) supplies the callable interface, expression forms

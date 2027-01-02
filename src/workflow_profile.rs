@@ -63,6 +63,10 @@ pub(crate) use enabled::span;
 #[cfg(feature = "unstable-workflow-profiling")]
 pub use enabled::{capture, CaptureBusy, Observation, StageObservation};
 
+/// Phase partition of one single-file native build.
+#[cfg(feature = "unstable-workflow-profiling")]
+pub mod native_build;
+
 /// Fixed-storage comparison census for explicitly instrumented builds.
 #[cfg(feature = "unstable-workflow-profiling")]
 pub mod plan_comparison;

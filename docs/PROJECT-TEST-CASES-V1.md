@@ -419,6 +419,9 @@ with `target`, `passed`, and `tests`; each test has `stable_id`, `name`,
 `fuel_exhausted`, `call_depth_exceeded` or `stopped`), `result`, `failure`,
 `stdout`, `stderr` and the written `files`.
 
+[`--case-timeout-ms N`](TEST-CASE-TIMEOUT-V1.md) gives each interpreted test
+and law a wall-time limit.
+
 The attributes are part of the test's text wherever the compiler shows it. `fmt`
 keeps them and their order. The semantic graph lists
 them in source order under `test_inputs`, with `"authority":"none"`: `tests`
@@ -836,3 +839,66 @@ keeps working, while one that pins whole test-envelope bytes observes the new
   is not a test case: <rule>; … ``, naming the first rule it misses (parameters,
   or a non-`i64` result); the JSON envelope is
   unchanged and no compiler diagnostic is emitted.
+
+## Adjacent scalar examples
+
+Keep small input and expected-result pairs next to a pure function. In a
+standalone file each marker belongs to the function immediately above it.
+An explicit function identity keeps the selector valid across a rename.
+
+```semaprax
+module demo;
+
+@id("demo.increment")
+fn increment(x: i64) -> i64
+{
+    x + 1
+}
+// example: (2) => 3
+// example: (-1) => 0
+
+@id("demo.main")
+fn main() -> i64
+{
+    0
+}
+```
+
+```sh
+semaprax check demo.spx
+semaprax test demo.spx --json
+semaprax test demo.spx --case demo.increment.example2 --json
+semaprax graph --examples demo.spx
+```
+
+Use at most 32 own-line markers per file. Only whitespace may separate
+them from the closing brace or the preceding marker. Supply canonical
+decimal `i64` or `true` and `false` literals matching the by-value scalar
+signature. The function must be monomorphic, effect-free and explicitly
+identified. Use ASCII letters, digits, dot, underscore and hyphen in the
+identity, with no leading hyphen. The ID including the one-based suffix
+`.exampleN` must fit in 128 bytes. Invalid markers report `SPX-P131`.
+Reordering the markers changes their ordinals.
+
+The checker type-checks temporary comparison functions without evaluating
+them. The test runner executes those functions through the ordinary declared
+test engine. It reports one row per executed example with the selector,
+function ID, inputs and expected result. The test result is the comparison
+status, zero for equality. Language failures also fail the example. Select
+one or more exact IDs on the interpreter with `--case` and `--json` or
+`--summary`. Selection excludes unrelated tests and laws. Counts describe
+observed cases only. They establish neither branch coverage nor a proof.
+
+The `semaprax.graph-examples.v1` document contains the original module
+graph, the exact source digest and ordered example metadata. Production
+execution and ordinary graphs use the original program. No test helper
+enters the exported interface or grants capabilities. Project test modules
+retain their separate named-case rules.
+
+The [three-case fixture](../scripts/test-adjacent-examples.py) adds 71 bytes
+and 29 tokens as comments. Equivalent named case declarations cost 287 bytes
+and 100 tokens. The separate test module including imports and its entry
+costs 466 bytes and 147 tokens. These counts exclude shared implementation
+code, project configuration and prompts. Both o200k_base and cl100k_base
+gave the same counts with tiktoken 0.12.0. Use the
+[offline counter](../scripts/count-adjacent-examples.py) with cached tables.

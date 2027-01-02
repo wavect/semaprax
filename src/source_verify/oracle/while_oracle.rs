@@ -354,7 +354,7 @@ pub(in crate::source_verify) fn reject_with_scratch(
                     || crate::loop_calls::ast_omitted_generic_call_admitted(declared.payload())
                     || crate::stdin_stream_ops::ast_forward_signature(declared.payload())
                     || (crate::loop_calls::effects_admitted(&declared.payload().effects)
-                        && crate::loop_calls::ast_result_admitted(program, &declared.payload().return_type)
+                        && crate::loop_calls::ast_call_result_admitted(program, &declared.payload().effects, &declared.payload().return_type)
                         && declared.payload().params.iter().zip(args).all(|(param, argument)| {
                             crate::loop_calls::ast_param_admitted(program, param.mode, &param.ty)
                                 || (param.mode == crate::ast::ParamMode::Borrow

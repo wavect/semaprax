@@ -1,0 +1,20 @@
+schema = "semaprax.manifest.v1"
+
+[package]
+name = "release-audit"
+version = "0.1.0"
+profile = "owned-data-api.v1"
+
+[modules]
+entry = "release_audit.app"
+sources = ["audit/app.spx", "audit/tar.spx", "audit/tests.spx", "audit/zip.spx", "stream/src/manifest.spx", "stream/src/policy.spx", "stream/src/sha256.spx"]
+tests = ["release_audit.tests"]
+
+[exports]
+web = []
+
+[dependencies]
+std.crypto = "=0.1.0"
+std.data.json.scan = "=0.1.0"
+std.tar = "=0.1.0"
+std.zip = "=0.1.0"

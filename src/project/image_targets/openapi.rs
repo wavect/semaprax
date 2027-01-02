@@ -17,6 +17,9 @@ impl ProjectRevision {
     /// bounds and OpenAPI scalar admission also apply. No code is executed and
     /// no file, server, package or publication authority is acquired.
     pub fn build_openapi_inline(&self, max_bytes: usize) -> Result<String, Vec<Diagnostic>> {
+        if let Some(production) = &self.production {
+            return production.build_openapi_inline(max_bytes);
+        }
         if !(1024..=MAX_IMAGE_ARTIFACT_BUILD_BYTES).contains(&max_bytes) {
             return Err(error(
                 "SPX-G291",

@@ -1,38 +1,32 @@
 //! Single-file source checking, build, execution, and diagnostic publication.
-
 use super::*;
-
-#[path = "source_execution/web_refusal.rs"]
-mod web_refusal;
-
-#[path = "source_execution/failure_site.rs"]
-mod failure_site;
-
+#[path = "source_execution/clock.rs"]
+mod clock;
 #[path = "source_execution/contract_detail.rs"]
 pub(crate) mod contract_detail;
-
+#[path = "source_execution/failure_site.rs"]
+mod failure_site;
 #[path = "source_execution/https.rs"]
 mod https;
-
 #[path = "source_execution/native_fault.rs"]
 mod native_fault;
-
+#[path = "source_execution/observed_run.rs"]
+mod observed_run;
 #[path = "source_execution/status_meaning.rs"]
 mod status_meaning;
+#[path = "source_execution/web_refusal.rs"]
+mod web_refusal;
 use status_meaning::{meaning_with, single_file_meaning};
-
 #[path = "source_execution/project_program.rs"]
 pub(super) mod project_program;
 pub(super) use status_meaning::{failure_sentence, status_meaning};
-
 #[path = "source_execution/command_policy.rs"]
 mod command_policy;
-pub(super) use command_policy::{print_case, run_with_policy};
-
+pub(super) use command_policy::{print_case, run_with_policy, SupervisedCommandHook};
 pub(super) fn run_interpret(args: &[String]) -> Result<(), u8> {
     let path = required_path(args, 1)?;
-    if args[0] == "interpret" && failure_site::selected(args) {
-        return failure_site::run(args, &path);
+    if let Some(result) = failure_site::route(args, &path) {
+        return result;
     }
     if let Some(filtered) = contract_trace_options(args)? {
         return run_contract_trace(&filtered, &path);
@@ -52,7 +46,6 @@ pub(super) fn run_interpret(args: &[String]) -> Result<(), u8> {
         Err(1)
     }
 }
-
 fn contract_trace_options(args: &[String]) -> Result<Option<Vec<String>>, u8> {
     let mut filtered = args[..2].to_vec();
     let mut found = false;
@@ -76,15 +69,12 @@ fn contract_trace_options(args: &[String]) -> Result<Option<Vec<String>>, u8> {
     }
     Ok(found.then_some(filtered))
 }
-
 #[cfg(test)]
 mod contract_trace_option_tests {
     use super::contract_trace_options;
-
     fn args(parts: &[&str]) -> Vec<String> {
         parts.iter().map(|s| (*s).to_owned()).collect()
     }
-
     #[test]
     fn contract_trace_flag_never_consumes_an_argument_value() {
         let value = args(&[
@@ -111,7 +101,6 @@ mod contract_trace_option_tests {
         assert!(contract_trace_options(&duplicate).is_err());
     }
 }
-
 pub(super) fn run_contract_trace(args: &[String], path: &Path) -> Result<(), u8> {
     let (function, arguments, options) = interpret_options(args)?;
     if !arguments.is_empty() {
@@ -140,9 +129,20 @@ pub(super) mod diagnostic_pages;
 mod fused_profile;
 #[path = "source_execution/matrix.rs"]
 pub(super) mod matrix;
+#[cfg(feature = "unstable-workflow-profiling")]
+#[path = "source_execution/native_profile.rs"]
+mod native_profile;
 #[path = "source_execution/project_goals.rs"]
 mod project_goals;
-
+#[path = "source_execution/read_report.rs"]
+mod read_report;
+#[path = "source_execution/readable_check.rs"]
+pub(super) mod readable_check;
+#[path = "source_execution/verified_native.rs"]
+mod verified_native;
+pub(super) use read_report::{
+    lost_report, publish_diagnostics, publish_line, report, report_all, report_fixable,
+};
 pub(super) fn checked(path: &Path) -> Result<semaprax::ast::Program, u8> {
     checked_for_output(path, false)
 }
@@ -155,13 +155,7 @@ pub(super) fn checked_with_text(
     path: &Path,
     json: bool,
 ) -> Result<(semaprax::ast::Program, String), u8> {
-    let (program, text) = load_with_text(path).map_err(|errors| report(&errors, json))?;
-    let diagnostics = verify::verify(&program);
-    if diagnostics.iter().any(|item| item.severity.is_error()) {
-        Err(report(&diagnostics, json))
-    } else {
-        Ok((program, text))
-    }
+    verified_native::checked(path, json).map(|(source, text)| (source.into_program(), text))
 }
 
 pub(super) fn load(path: &Path) -> Result<semaprax::ast::Program, Vec<Diagnostic>> {
@@ -185,32 +179,9 @@ pub(super) fn load_checked(
     match parse(&source, path) {
         Ok(program) => Ok((program, source)),
         Err(error) => {
-            report_fixable(&source, path, &[error], json);
+            report_fixable(&source, path, &[error], json).map_err(lost_report)?;
             Err(1)
         }
-    }
-}
-
-/// `report_all`, with an additive `fix` member on each JSON row whose exact
-/// edit was checked. Rows without one keep their original bytes.
-pub(super) fn report_fixable(source: &str, path: &Path, errors: &[Diagnostic], json: bool) {
-    if !json {
-        return report_all(errors, json);
-    }
-    let fixes = cli::editor_buffer::attach::attach(source, path, errors);
-    for (error, fix) in errors.iter().zip(fixes) {
-        let Some(fix) = fix else {
-            report_all(std::slice::from_ref(error), json);
-            continue;
-        };
-        let mut row = String::new();
-        let _ = error.write_json_row(&mut row);
-        row.pop();
-        // As in `report_all`, a closed stream keeps the compiler's status.
-        let _ = std::io::Write::write_all(
-            &mut std::io::stdout().lock(),
-            format!("{row},\"fix\":{fix}}}\n").as_bytes(),
-        );
     }
 }
 
@@ -273,30 +244,44 @@ pub(super) fn build_source(options: &cli::build::BuildOptions, input: &Path) -> 
             .map_err(|errors| report(&errors, options.json))?;
         let destination = cli::build::SourceNativeOutput::prepare(output)
             .map_err(|error| report(&[error], options.json))?;
-        publish_native_source(&c_source, destination, options.json)?;
+        publish_native_source(&c_source, destination, options.json, false)?;
         report_source_build_success(options, "native byte partition executable", output, None);
         return Ok(());
     }
-    let (program, text) = checked_with_text(input, options.json)?;
-    let refused = |error: Diagnostic| report(&in_file(&program, error), options.json);
+    #[cfg(feature = "unstable-workflow-profiling")]
+    let profile = native_profile::begin(&options.target)?;
+    let (source, text) = verified_native::checked(input, options.json)?;
+    let program = source.program();
+    clock::unsupported(program, options.json)?;
+    let refused = |error: Diagnostic| report(&in_file(program, error), options.json);
     match options.target.as_str() {
         "native" => {
             let destination = cli::build::SourceNativeOutput::prepare(output)
                 .map_err(|error| report(&[error], options.json))?;
-            let c_source = native_source(&program).map_err(refused)?;
-            publish_native_source(&c_source, destination, options.json)?;
-            report_source_build_success(options, "native executable", output, None);
+            #[cfg(feature = "unstable-workflow-profiling")]
+            native_profile::lap(native_profile::Phase::Reservation);
+            #[cfg(feature = "unstable-workflow-profiling")]
+            let c_source =
+                native_profile::emission(|| verified_native::native_source(&source, options));
+            #[cfg(not(feature = "unstable-workflow-profiling"))]
+            let c_source = verified_native::native_source(&source, options);
+            let c_source = c_source.map_err(refused)?;
+            publish_native_source(&c_source, destination, options.json, options.dev)?;
+            let product = verified_native::product_name(options.dev);
+            report_source_build_success(options, product, output, None);
+            #[cfg(feature = "unstable-workflow-profiling")]
+            native_profile::finish(profile);
         }
         "web" | "wasm" => {
             // A receipt claims a whole file, so there nothing may be left out.
             match (options.certify, options.exports.is_empty()) {
-                (true, true) => wasm::build_web_through_host(&program, output),
+                (true, true) => wasm::build_web_through_host(program, output),
                 (true, false) => wasm::build_web_with_scalar_exports_through_host(
-                    &program,
+                    program,
                     output,
                     &options.exports,
                 ),
-                (false, _) => web_package(&program, output, &options.exports),
+                (false, _) => web_package(program, output, &options.exports),
             }
             .map_err(refused)?;
             if options.certify {
@@ -310,7 +295,7 @@ pub(super) fn build_source(options: &cli::build::BuildOptions, input: &Path) -> 
                 .function
                 .as_deref()
                 .expect("validated build options");
-            let bundle = codegen::build_native_callable_bundle(&program, function, output)
+            let bundle = codegen::build_native_callable_bundle(program, function, output)
                 .map_err(refused)?;
             if options.json {
                 report_source_build_success(
@@ -343,8 +328,8 @@ fn in_file(program: &semaprax::ast::Program, mut error: Diagnostic) -> Vec<Diagn
 /// The C source of a checked program that `build` publishes. A program that
 /// writes files or reads the environment takes `--allow-write`, `--allow-read`
 /// and `--allow-env` itself.
-fn native_source(program: &semaprax::ast::Program) -> Result<String, Diagnostic> {
-    or_what_main_reaches(program, native_source_of)
+pub(super) fn native_source(program: &semaprax::ast::Program) -> Result<String, Diagnostic> {
+    or_what_main_reaches(program, verified_native::native_source_of)
 }
 
 /// `emit` of `program`, or, where the build refuses it, of `program` without
@@ -380,16 +365,6 @@ fn web_package(
     })
 }
 
-fn native_source_of(program: &semaprax::ast::Program) -> Result<String, Diagnostic> {
-    if semaprax::source_grants::selects(&program.permits) {
-        codegen::emit_c_with_source_grants(program)
-    } else if semaprax::source_command::runs_as_command(&program.permits) {
-        codegen::emit_c_with_source_command(program)
-    } else {
-        codegen::emit_c(program)
-    }
-}
-
 /// Write the Kernel-0 receipt of the module published for `source` beside it.
 fn write_receipt(source: &str, input: &Path, output: &Path) -> Result<(), Vec<Diagnostic>> {
     let failed = |error: std::io::Error| {
@@ -412,6 +387,7 @@ fn publish_native_source(
     c_source: &str,
     mut destination: cli::build::SourceNativeOutput,
     json: bool,
+    dev: bool,
 ) -> Result<(), u8> {
     let leaf = format!("program{}", std::env::consts::EXE_SUFFIX);
     let mut scratch = native_scratch::Scratch::create(&leaf, None).map_err(|error| {
@@ -423,8 +399,12 @@ fn publish_native_source(
             json,
         )
     })?;
-    codegen::compile_native_executable(c_source, scratch.path())
-        .map_err(|error| report(&[error], json))?;
+    let compiled = if dev {
+        codegen::compile_native_dev_executable(c_source, scratch.path())
+    } else {
+        codegen::compile_native_executable(c_source, scratch.path())
+    };
+    compiled.map_err(|error| report(&[error], json))?;
     scratch.seal().map_err(|error| {
         report(
             &[Diagnostic::io(
@@ -434,10 +414,16 @@ fn publish_native_source(
             json,
         )
     })?;
+    #[cfg(feature = "unstable-workflow-profiling")]
+    native_profile::lap(native_profile::Phase::Scratch);
     destination
         .publish(scratch.path())
         .map_err(|error| report(&[error], json))?;
+    #[cfg(feature = "unstable-workflow-profiling")]
+    native_profile::lap(native_profile::Phase::Publication);
     let _ = scratch.cleanup();
+    #[cfg(feature = "unstable-workflow-profiling")]
+    native_profile::lap(native_profile::Phase::Scratch);
     Ok(())
 }
 
@@ -491,8 +477,7 @@ fn compile_native(c_source: &str) -> Result<native_scratch::Scratch, u8> {
     Ok(scratch)
 }
 
-/// Run the selected input. A step profile goes to stderr after the program's
-/// own output, so stdout and the exit status stay those of an ordinary run.
+/// Run the selected input, with the report that [`observed_run`] adds.
 pub(super) fn run_selected_input(options: &cli::execution::ExecutionOptions) -> Result<(), u8> {
     use cli::execution::ExecutionInput;
     let run = || match &options.input {
@@ -507,7 +492,10 @@ pub(super) fn run_selected_input(options: &cli::execution::ExecutionOptions) -> 
         }
         ExecutionInput::Source(path) => run_interpreted_source(path, options),
         ExecutionInput::Project(manifest_path)
-            if options.native || !options.arguments.is_empty() || !options.grants.is_empty() =>
+            if options.native
+                || options.fixed_clock_ms.is_some()
+                || !options.arguments.is_empty()
+                || !options.grants.is_empty() =>
         {
             project_program::run_with_program_options(manifest_path, options)
         }
@@ -515,14 +503,7 @@ pub(super) fn run_selected_input(options: &cli::execution::ExecutionOptions) -> 
             cli::project_runtime::execute_held("run", manifest_path, options)
         }
     };
-    let Some(limit) = options.step_profile else {
-        return run();
-    };
-    let (result, observed) = interpreter::observation::observe(false, run);
-    if let Some(profile) = observed.step_profile(limit) {
-        eprint!("{profile}");
-    }
-    result
+    observed_run::run(options, run)
 }
 
 /// How one run names its program: a single file, or the modules of a Project
@@ -593,6 +574,7 @@ fn run_native_program(
         &interpreter::InterpreterOptions,
     ) -> Result<interpreter::Interpretation, Vec<Diagnostic>>,
 ) -> Result<(), u8> {
+    clock::unsupported(program, false)?;
     let granted = granted_run(&program.permits, grants, false)?;
     let command = granted || semaprax::source_command::selects_single_file(&program.permits);
     if !command && !arguments.is_empty() {
@@ -665,7 +647,8 @@ pub(super) fn run_interpreted_source(
     // Preliminary loading and verification publish through the requested
     // diagnostic mode so that `run --json` never falls back to human text.
     let (program, text) = checked_with_text(path, options.json)?;
-    https::admit(&program, !options.https.hosts.is_empty(), options.json)?;
+    interpreter::observation::bind_source(&text);
+    let program = https::select(program, &options.https, options.json)?;
     let run = ProgramRun {
         subject: "single-file",
         path,
@@ -712,6 +695,8 @@ fn run_interpreted_program(
         interpreter::source_entry::EnvelopeUse,
     ) -> Result<interpreter::Interpretation, Vec<Diagnostic>>,
 ) -> Result<(), u8> {
+    let selected = clock::select(program, options.fixed_clock_ms, options.json)?;
+    let program = selected.as_ref();
     let granted = granted_run(&program.permits, &options.grants, options.json)?;
     // Persistent identities survive renames; default execution follows the
     // verified declaration named main and then forwards its exact identity.
@@ -942,8 +927,16 @@ fn run_source_command(
         semaprax::source_grants::environment(&program.permits, grants).map_err(refuse)?;
     #[cfg(not(unix))]
     let _ = environment;
+    let random = grants
+        .random
+        .map(hosted_interpreter::HostRandom::system)
+        .transpose()
+        .map_err(|reason| refuse(format!("{}{reason}", semaprax::source_grants::REFUSAL)))?
+        .map(std::cell::RefCell::new);
     let stdin = snapshot_stdin(program, &options.arguments)?;
-    let clock_ms = hosted_interpreter::system_time_ms();
+    let clock_ms = options
+        .fixed_clock_ms
+        .or_else(hosted_interpreter::system_time_ms);
     let https = (!options.https.hosts.is_empty())
         .then(|| https::Provider::new(&options.https, options.json))
         .transpose()?
@@ -961,6 +954,7 @@ fn run_source_command(
         #[cfg(unix)]
         if let Some(files) = opened.borrow_mut().as_mut() {
             let directories = files.texts();
+            let mut random = random.as_ref().map(std::cell::RefCell::borrow_mut);
             return hosted_interpreter::execute_granted_source_command(
                 program,
                 entry,
@@ -969,6 +963,7 @@ fn run_source_command(
                 Some(files as &mut dyn semaprax::filesystem_provider::FileProvider),
                 directories,
                 environment.clone(),
+                random.as_deref_mut(),
                 clock_ms,
                 steps,
                 output,
@@ -1010,9 +1005,11 @@ fn run_source_command(
     let hosted = run_streaming(options.json, |output| {
         execute(steps, output).map_err(run.locate)
     })?;
-    // Measuring fuel must never repeat file writes or GET requests.
+    observed_run::end_line(options, &hosted.stderr);
+    // Measuring fuel must never repeat file writes, GET requests or draws of
+    // host randomness, which would also give the second run other values.
     let writes = (program.permits.iter()).any(|permit| permit == "fs.write");
-    let needed = (!writes && https.is_none())
+    let needed = (!writes && https.is_none() && random.is_none())
         .then(|| {
             command_needs(&hosted.evaluation, options.json, |steps| {
                 execute(CommandSteps::Exactly(steps), None)
@@ -1062,8 +1059,20 @@ fn run_source_command(
                 return Err(report(&[Diagnostic::io("SPX-F105", detail)], true));
             }
         };
+        let mode = if options.fixed_clock_ms.is_some() {
+            "pinned_clock"
+        } else if options.https.fixture.is_some() {
+            "recorded_https"
+        } else {
+            ""
+        };
+        let header = if mode.is_empty() {
+            r#""schema":"semaprax.single-file-command.v1""#.to_owned()
+        } else {
+            format!(r#""schema":"semaprax.single-file-command.v2","provider_mode":"{mode}""#)
+        };
         let envelope = format!(
-            "{{\"schema\":\"semaprax.single-file-command.v1\",\"fuel\":{{\"steps_used\":{},\"max_steps\":{}}},\"outcome\":{outcome},\"stdout\":{},\"stderr\":{}}}",
+            "{{{header},\"fuel\":{{\"steps_used\":{},\"max_steps\":{}}},\"outcome\":{outcome},\"stdout\":{},\"stderr\":{}}}",
             hosted.evaluation.steps_used,
             hosted.evaluation.max_steps,
             serde_json::to_string(&hosted.stdout).expect("bytes serialize"),
@@ -1321,32 +1330,6 @@ pub(crate) fn interpretation_text(
             "SPX-F106",
             "interpreter envelope has an unknown outcome",
         )),
-    }
-}
-
-pub(super) fn report(errors: &[Diagnostic], json: bool) -> u8 {
-    report_all(errors, json);
-    1
-}
-
-pub(super) fn report_all(errors: &[Diagnostic], json: bool) {
-    use semaprax::diagnostic::writer::{write_lines, IoWriter};
-    if errors.is_empty() {
-        return;
-    }
-    let shown = web_refusal::explain(errors);
-    let errors = shown.as_ref();
-    if json {
-        let stdout = std::io::stdout();
-        let mut stream = stdout.lock();
-        let mut output = IoWriter::new(&mut stream);
-        let _ = write_lines(&mut output, errors, true);
-    } else {
-        let stderr = std::io::stderr();
-        let mut stream = stderr.lock();
-        let mut output = IoWriter::new(&mut stream);
-        let shown = cli::identity_notes::folded(errors);
-        let _ = write_lines(&mut output, &shown, false);
     }
 }
 

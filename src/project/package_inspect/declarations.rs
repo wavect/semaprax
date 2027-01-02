@@ -10,11 +10,34 @@ fn parse(source: &str) -> Result<(crate::ast::Program, crate::lexer::Comments), 
     crate::parse_with_comments(source, Path::new("semaprax.spx")).map_err(|error| vec![error])
 }
 
-/// The linker's written-identity targets, without source bodies or comments.
-pub(super) fn exports(source: &str) -> Result<Vec<Value>, Vec<Diagnostic>> {
+/// What one package makes public and, beside it, the identities of the rest of
+/// its implementation. Both lists are empty of bodies and comments.
+pub(super) struct Surface {
+    pub exports: Vec<Value>,
+    pub private: Vec<String>,
+}
+
+/// How a package states its public interface. The vendored source of a private
+/// declaration stays readable, so this says nothing about secrecy.
+pub(super) fn interface(source: &str) -> Result<Value, Vec<Diagnostic>> {
+    let (program, _) = parse(source)?;
+    Ok(match program.exports.as_deref() {
+        Some(exports) => json!({
+            "status": "declared", "schema": crate::ast::package_exports::SCHEMA,
+            "functions": exports.functions, "types": exports.types,
+            "protocols": exports.protocols, "effects": exports.effects,
+            "source_readable": true,
+        }),
+        None => json!({"status": "every_written_identity", "source_readable": true}),
+    })
+}
+
+/// The linker's public targets, without source bodies or comments.
+pub(super) fn surface(source: &str) -> Result<Surface, Vec<Diagnostic>> {
     let (program, comments) = parse(source)?;
     let doc = crate::doc::document(&program, &comments);
     let mut result = Vec::new();
+    let mut private = Vec::new();
     for entry in doc.entries {
         if !entry.persistent
             || !matches!(
@@ -22,6 +45,14 @@ pub(super) fn exports(source: &str) -> Result<Vec<Value>, Vec<Diagnostic>> {
                 "function" | "record" | "variant" | "class" | "resource" | "protocol"
             )
         {
+            continue;
+        }
+        if program
+            .exports
+            .as_deref()
+            .is_some_and(|exports| !exports.exposes(&entry.id))
+        {
+            private.push(entry.id);
             continue;
         }
         let facts = |label| {
@@ -41,7 +72,11 @@ pub(super) fn exports(source: &str) -> Result<Vec<Value>, Vec<Diagnostic>> {
         }));
     }
     result.sort_by(|a, b| a["id"].as_str().cmp(&b["id"].as_str()));
-    Ok(result)
+    private.sort();
+    Ok(Surface {
+        exports: result,
+        private,
+    })
 }
 
 /// Direct imports naming a provider module, ordered independently of source order.

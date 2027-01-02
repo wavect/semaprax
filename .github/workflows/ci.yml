@@ -665,6 +665,7 @@ jobs:
           cargo test --locked -p semaprax --test project standard_library::typed_paths -- --nocapture
           cargo test --locked -p semaprax --test project standard_library::formatting -- --nocapture
           cargo test --locked -p semaprax --test project standard_library::byte_spans -- --nocapture
+          cargo test --locked -p semaprax --test project standard_library::array_view -- --nocapture
           cargo test --locked -p semaprax --test project standard_library::base64 -- --nocapture
           cargo test --locked -p semaprax --test project standard_library::toml_cursors -- --nocapture
           cargo test --locked -p semaprax --test project standard_library::env_policy -- --nocapture
@@ -672,7 +673,16 @@ jobs:
           cargo test --locked -p semaprax --test project standard_library::testing -- --nocapture
           cargo test --locked -p semaprax --test project standard_library::json_cursors -- --nocapture
           cargo test --locked -p semaprax --test project standard_library::application_json -- --nocapture
+          cargo test --locked -p semaprax --test project standard_library::audio -- --nocapture
           cargo test --locked -p semaprax --test project standard_library::ndjson -- --nocapture
+          cargo test --locked -p semaprax --test project standard_library::backend_conformance::list_conformance -- --nocapture
+          cargo test --locked -p semaprax --test project standard_library::zip -- --nocapture
+          cargo test --locked -p semaprax --test project standard_library::xml -- --nocapture
+          cargo test --locked -p semaprax --test project standard_library::tar -- --nocapture
+          cargo test --locked -p semaprax --test project standard_library::yaml -- --nocapture
+          cargo test --locked -p semaprax --test project standard_library::regex -- --nocapture
+          GOTOOLCHAIN=local cargo test --locked -p semaprax --test project standard_library::regex::shared_cases_agree_with_go_regexp -- --ignored --exact --nocapture
+          cargo test --locked -p semaprax --test project standard_library::simhash -- --nocapture
           cargo test --locked -p semaprax --test project standard_library::logging -- --nocapture
           cargo test --locked -p semaprax --test project standard_library::committed_catalogs_match_the_sources -- --nocapture
           cargo test --locked -p semaprax --test project standard_library::environment -- --nocapture
@@ -680,6 +690,8 @@ jobs:
           cargo test --locked -p semaprax --test project standard_library::text -- --nocapture
           cargo test --locked -p semaprax --test project standard_library::csv -- --nocapture
           cargo test --locked -p semaprax --test project standard_library::dependency_registry -- --nocapture
+          cargo test --locked -p semaprax --test project standard_library::bigint -- --nocapture
+          cargo test --locked -p semaprax --test project standard_library::owned_byte_outcome_import -- --nocapture
           cargo test --locked -p semaprax --test project standard_library::decimal -- --nocapture
           cargo test --locked -p semaprax --test project standard_library::api_inventory -- --nocapture
           cargo test --locked -p semaprax --test project standard_library::cross_backend_capture -- --nocapture

@@ -563,3 +563,51 @@ contract and grants no source or archive authority. The existing owning ingress
 case retains the v1 routes and refusals and adds v2 reconstruction, version,
 type, range, UTF-8 and authentication controls; their execution remains pending
 the joint focused batch.
+
+## Addition references during refresh
+
+When a changed page is packed, the writer uses the existing V7 positions
+for children of the three V3 roots. The first addition is 519. Every
+later position follows the emitted addition order. Duplicate source names
+invalidate the index. Predecessor paths and the two V8 carrier exceptions
+stay literal. V18 strips the reference wrapper in the compact frame.
+
+The writer preserves the first repeated eligible `src/` path as a literal
+wherever it occurs, so the V27 path stream can encode a back-reference.
+The refresh compares every composed row with the intended row, including
+the order of fragments and every prior pin. A refresh with no source
+changes leaves the page untouched. See [the writer tests](../scripts/test_refresh_source_custody.py).
+
+## V35 compressed transport
+
+The V35 writer abbreviates whole runs of lowercase ASCII letters in the
+grouped V34 string column. The frame before the first vertical tab gives
+the string count by its number of double quotes. The column ends at that
+many closing quotes. Leave the frame, separators and binary trailer intact.
+
+Bytes 128 through 254 select the [fixed ordered dictionary](evidence/finite-source-overlay-v2-20261018/overlay_page_codecs.py)
+starting at zero. Byte 255 escapes exactly one literal byte in 128 through
+255. The reader rejects missing or low escapes, missing delimiters, and
+any reconstruction beyond the declared logical length. Restore the V34
+order after expanding the words. The 262,144-byte wire limit, 524,288-byte
+logical limit and authentication of the complete V20 bytes still apply.
+Earlier schemas retain their own decoding rules.
+
+## V36 and V37 compressed transport
+
+The V36 reader also recognizes prefix bytes 12 through 15 in the grouped
+string column. For a prefix and a following digit in 64 through 255, the
+index in the fixed V36 word table is `(prefix - 12) * 192 + digit - 64`.
+
+V37 keeps these codes and reserves prefixes 16 and 17 for historical labels.
+The writer substitutes a complete matching string before V36 word packing.
+The index is `(prefix - 16) * 192 + digit - 64` in the fixed 360-entry
+[ordered label table](evidence/finite-source-overlay-v2-20261018/overlay_page_codecs.py).
+The [Rust reader](../src/source_reflows_merge/main_e177_overlay_compiled_successor_v19/quoted.rs)
+uses the same order. No dictionary is derived from the checkout at runtime.
+
+Reject missing digits, digits below 64, indices outside the chosen table
+and output beyond the declared logical length. Expand just the counted
+strings. The binary columns and digest trailer stay opaque. Both versions
+retain the V35 size limits and authenticate the complete reconstructed
+V20 bytes. Dictionary entries confer no source identity or authority.

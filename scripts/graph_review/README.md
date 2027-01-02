@@ -62,6 +62,10 @@ domains with an optional trusted Z3 installation. Supply a baseline to check
 both the implementation and contract preservation. Reproduce failures
 through the interpreter and inspect the first affected clause.
 
+[Check integer, floating-point, text and collection contract encodings against execution](OPERATION_COVERAGE.md)
+to find operations without a concrete test row and inputs where the solver
+terms and the program differ.
+
 [Review every declared contract](AGAINST.md) across two module revisions.
 Inspect lost inputs, weaker guarantees, duplicate clauses and ambiguous
 results. [Generate wrong-body controls](BREAK_BODY.md) for a checked scalar

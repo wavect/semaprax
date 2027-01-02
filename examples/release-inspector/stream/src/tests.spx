@@ -1,0 +1,81 @@
+module release_stream.tests;
+use function @id("release_stream.sha.pair_matches") from release_stream.sha256 as pair_matches;
+use function @id("release_stream.fits") from release_stream.sha256 as fits;
+use function @id("release_stream.manifest.artifact") from release_stream.manifest as artifact;
+use function @id("release_stream.manifest.item_size") from release_stream.manifest as item_size;
+use function @id("release_stream.manifest.sums_agree") from release_stream.manifest as sums_agree;
+use function @id("std.crypto.sha256") from std.crypto as sha256;
+use function @id("std.crypto.to_hex") from std.crypto as to_hex;
+
+// SHA-256 of the empty message.
+@id("release_stream.tests.empty")
+fn test_empty() -> i64
+{
+    let message = "";
+    let expected = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
+    if pair_matches(string_as_str(message), string_as_str(message), string_as_str(expected)) { 0 } else { 1 }
+}
+
+// The 56-byte message pads into a second block; the split is inside a word.
+@id("release_stream.tests.split")
+fn test_split() -> i64
+{
+    let first = "abcdbcdecdefdefgefghfghighi";
+    let second = "jhijkijkljklmklmnlmnomnopnopq";
+    let expected = "248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1";
+    if pair_matches(string_as_str(first), string_as_str(second), string_as_str(expected)) { 0 } else { 1 }
+}
+
+@id("release_stream.tests.wrong_digest")
+fn test_wrong_digest() -> i64
+{
+    let first = "ab";
+    let second = "c";
+    let expected = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    let wrong = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ae";
+    if pair_matches(string_as_str(first), string_as_str(second), string_as_str(expected)) && !pair_matches(string_as_str(first), string_as_str(second), string_as_str(wrong)) { 0 } else { 1 }
+}
+
+// The first chunk completes a block and leaves six bytes; the streamed digest
+// must equal the one-shot digest of the same 80 bytes.
+@id("release_stream.tests.one_shot")
+fn test_one_shot() -> i64
+{
+    let first = "0123456789012345678901234567890123456789012345678901234567890123456789";
+    let second = "abcdefghij";
+    let whole = "0123456789012345678901234567890123456789012345678901234567890123456789abcdefghij";
+    let whole_text = string_as_str(whole);
+    let expected = to_hex(sha256(str_as_bytes(whole_text)));
+    if pair_matches(string_as_str(first), string_as_str(second), string_as_str(expected)) { 0 } else { 1 }
+}
+
+@id("release_stream.tests.manifest")
+fn test_manifest() -> i64
+{
+    let manifest = "{\"artifacts\":[{\"name\":\"a.zip\",\"size\":3,\"digest\":\"sha256:ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad\"}]}";
+    let sums = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad  a.zip\n";
+    let wrong = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ae  a.zip\n";
+    let name = "a.zip";
+    let doc_text = string_as_str(manifest);
+    let sums_text = string_as_str(sums);
+    let wrong_text = string_as_str(wrong);
+    let name_text = string_as_str(name);
+    let doc = str_as_bytes(doc_text);
+    let item = artifact(doc, str_as_bytes(name_text));
+    if item_size(doc, item) == 3 && sums_agree(doc, str_as_bytes(sums_text)) && !sums_agree(doc, str_as_bytes(wrong_text)) { 0 } else { 1 }
+}
+
+@id("release_stream.tests.limit")
+fn test_limit() -> i64
+{
+    let text = "abc";
+    let view = string_as_str(text);
+    let chunk = str_as_bytes(view);
+    if fits(5, 2, chunk) && !fits(4, 2, chunk) && !fits(0, 0, chunk) && fits(-1, 9, chunk) { 0 } else { 1 }
+}
+
+@id("release_stream.tests.main")
+fn main() -> i64
+{
+    test_empty() + test_split() + test_wrong_digest() + test_one_shot() + test_manifest() + test_limit()
+}

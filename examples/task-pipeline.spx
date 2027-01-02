@@ -1,0 +1,42 @@
+module pipeline;
+
+@id("pipeline.produce")
+fn produce(input: own Bytes) -> Bytes
+{
+    input
+}
+
+@id("pipeline.transform")
+fn transform(input: own Bytes) -> Bytes
+{
+    let view = bytes_as_slice(input);
+    let length = byte_len(view);
+    let start = if length > 0 { 1usize } else { 0usize };
+    bytes_copy(byte_range(view, start, length))
+}
+
+@id("pipeline.consume")
+fn consume(input: own Bytes) -> i64
+{
+    let view = bytes_as_slice(input);
+    let first = match byte_get(view, 0) {
+        Option::Some { value } => i64_from_u8(value),
+        None => 0,
+    };
+    byte_len(view) + first
+}
+
+@id("pipeline.process")
+fn process(input: own Bytes) -> i64
+{
+    tasks { let a = produce(input); let b = transform(a); let c = consume(b); join c }
+}
+
+@id("pipeline.main")
+fn main() -> i64
+{
+    let data = [4u8, 2u8, 7u8];
+    let outcome = process(bytes_copy(array_as_slice(data)));
+    let empty = process(bytes_zeroed(0));
+    if outcome == 4 && empty == 0 { 42 } else { 1 }
+}

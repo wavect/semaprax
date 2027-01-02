@@ -223,7 +223,10 @@ This tranche adds no host operation, no new effect name, no new ABI, no
   procedure over an opaque one-byte comparison; a production migration
   runner's checksum is a wide cryptographic or CRC digest computed over
   migration content, not modeled here.
-- **Provide a SQLite or PostgreSQL adapter.** Both need a real driver: either
+- **Provide a SQLite or PostgreSQL adapter to `.spx` source.** The separate
+  reference service host has an opt-in
+  [SQLite state adapter](REFERENCE-SERVICE-HOST-V1.md#sqlite-state) for its own
+  fixed tables; it gives source no query interface. Both need a real driver: either
   a from-scratch wire-protocol implementation (SQLite's on-disk file format
   and page format for a "deterministic/local adapter", or PostgreSQL's
   frontend/backend wire protocol for a "PostgreSQL integration adapter"), or

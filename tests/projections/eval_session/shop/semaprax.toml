@@ -1,0 +1,13 @@
+schema = "semaprax.manifest.v1"
+
+[package]
+name = "shop"
+version = "0.1.0"
+
+[modules]
+entry = "shop.app"
+sources = ["src/app.spx", "src/core.spx", "src/host.spx", "src/quote.spx", "src/tests.spx"]
+tests = ["shop.tests"]
+
+[exports]
+web = ["shop.main"]

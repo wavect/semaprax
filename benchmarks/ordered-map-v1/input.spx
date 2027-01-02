@@ -1,0 +1,26 @@
+module bench.ordered_map;
+
+@id("bench.scan")
+fn scan(payload: own Bytes) -> i64
+{
+    let view = bytes_as_slice(payload);
+    let mut weight = 1;
+    let mut total = 0;
+    for byte in view {
+        total = (total * 31 + i64_from_u8(byte) * weight) % 1000003;
+        weight = weight % 7 + 1;
+    }
+    total
+}
+
+@id("bench.sum")
+fn sum(total: i64, item: i64) -> i64
+{
+    total + item
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    0
+}

@@ -47,13 +47,14 @@ pub struct HostedCommandBudget {
 /// Check a hosted command and its budget before acquiring stdin. Uses the same
 /// entry, closure, argument and scope checks as execution. The live invocation
 /// must still validate its complete input snapshot and enforce the budget.
+/// `file_effects` comes from `filesystem_provider::module_effects`.
 pub fn preview_command_budget(
     program: &crate::hir::ResolvedProgram,
     entry_id: &str,
     arguments: &[String],
     max_steps: usize,
     budget: &HostedCommandBudget,
-    file_reads: bool,
+    file_effects: &[&str],
     clock_ms: Option<i64>,
 ) -> Result<(), Vec<crate::diagnostic::Diagnostic>> {
     super::prepare_hosted_command(
@@ -63,7 +64,7 @@ pub fn preview_command_budget(
         &[],
         max_steps,
         Some(budget),
-        file_reads,
+        file_effects,
         clock_ms,
     )
     .map(|_| ())
@@ -127,12 +128,12 @@ pub(crate) fn validate_command_frames(
     // A compiled command takes its time from the host at run time.
     let clock = Some(0);
     let prepared =
-        super::prepare_hosted_command(program, entry_id, &[], &[], 1, Some(budget), false, clock)
+        super::prepare_hosted_command(program, entry_id, &[], &[], 1, Some(budget), &[], clock)
             .map_err(|errors| {
-            errors.into_iter().next().unwrap_or_else(|| {
-                super::option_error("compiled command frame admission failed".to_owned())
-            })
-        })?;
+                errors.into_iter().next().unwrap_or_else(|| {
+                    super::option_error("compiled command frame admission failed".to_owned())
+                })
+            })?;
     // A failed minimum at the function boundary cannot adopt an owned return.
     for id in budget.functions.keys() {
         if !prepared

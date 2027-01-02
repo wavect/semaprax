@@ -21,7 +21,7 @@ impl Resolver<'_, '_> {
                         name_span,
                         mutable,
                         declared: _,
-                        syntax: _,
+                        syntax,
                         value,
                         span,
                     } => {
@@ -56,6 +56,7 @@ impl Resolver<'_, '_> {
                             },
                         );
                         resolved_statements.push(ResolvedStatement::Let {
+                            task: matches!(syntax, crate::ast::LetSyntax::Task),
                             binding,
                             mutable: *mutable,
                             value,

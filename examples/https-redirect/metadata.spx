@@ -1,0 +1,193 @@
+module redirect.metadata;
+
+permit { network.http }
+
+// A checked, source-owned view of the host's redirect projection. Invalid
+// input returns valid=false and empty metadata; no response body is retained.
+@id("redirect.metadata.response")
+record Response {
+    @id("redirect.metadata.response.valid") valid: bool,
+    @id("redirect.metadata.response.status") status: i64,
+    @id("redirect.metadata.response.redirects") redirects: i64,
+    @id("redirect.metadata.response.authorized") authorized: bool,
+    @id("redirect.metadata.response.origin") origin: string,
+}
+
+@id("redirect.metadata.at")
+fn at(data: borrow Slice<u8>, index: usize) -> u8 {
+    match byte_get(data, index) { Option::Some { value } => value, Option::None {} => 0u8, }
+}
+
+@id("redirect.metadata.matches")
+fn matches(data: borrow Slice<u8>, start: usize, expected: borrow Slice<u8>) -> bool {
+    let mut at_index = 0usize;
+    let mut same = start <= byte_len(data) && byte_len(expected) <= byte_len(data) - start;
+    while at_index < byte_len(expected) && same {
+        same = at(data, start + at_index) == at(expected, at_index);
+        at_index = at_index + 1usize;
+        at_index < byte_len(expected) && same
+    }
+    same
+}
+
+@id("redirect.metadata.digit")
+fn digit(value: u8) -> i64 {
+    if value >= 48u8 && value <= 57u8 { i64_from_u8(value) - 48 } else { -1 }
+}
+
+// Strict DNS/IPv4 authority with an optional numeric port. IPv6 literals are
+// deliberately outside this consumer's narrow profile.
+@id("redirect.metadata.authority_ok")
+fn authority_ok(data: borrow Slice<u8>, start: usize, end: usize) -> bool
+    requires start <= end && end <= byte_len(data)
+{
+    let mut index = start;
+    let mut label = 0usize;
+    let mut last_dash = false;
+    let mut in_port = false;
+    let mut port_digits = 0usize;
+    let mut port = 0;
+    let mut valid = start < end;
+    while index < end && valid {
+        let value = at(data, index);
+        if in_port {
+            let number = digit(value);
+            valid = number >= 0 && port_digits < 5usize && (port_digits != 0usize || number != 0);
+            port = if valid { port * 10 + number } else { 0 };
+            port_digits = port_digits + 1usize;
+        } else if value == 58u8 {
+            valid = label > 0usize && !last_dash;
+            in_port = true;
+        } else if value == 46u8 {
+            valid = label > 0usize && !last_dash;
+            label = 0usize;
+            last_dash = false;
+        } else {
+            let alnum = value >= 97u8 && value <= 122u8 || value >= 48u8 && value <= 57u8;
+            valid = (alnum || value == 45u8 && label > 0usize) && label < 63usize;
+            label = label + 1usize;
+            last_dash = value == 45u8;
+        }
+        index = index + 1usize;
+        index < end && valid
+    }
+    valid && label > 0usize && !last_dash && (!in_port || port_digits > 0usize && port >= 1 && port <= 65535)
+}
+
+@id("redirect.metadata.copy_origin")
+fn copy_origin(data: borrow Slice<u8>, start: usize, length: usize) -> string
+    requires length <= 256usize && start <= byte_len(data) && length <= byte_len(data) - start
+{
+    let mut out = bytes_zeroed_bounded(length, 256usize);
+    let mut index = 0usize;
+    while index < length {
+        out = bytes_set(out, index, at(data, start + index));
+        index = index + 1usize;
+        index < length
+    }
+    string_from_utf8(bytes_as_slice(out))
+}
+
+@id("redirect.metadata.parse")
+fn parse(data: borrow Slice<u8>) -> Response {
+    let version = "HTTP/1.";
+    let count_name = "x-semaprax-redirect-count: ";
+    let origin_name = "x-semaprax-destination-origin: ";
+    let auth_name = "x-semaprax-destination-authorized: ";
+    let scheme = "https://";
+    let length = byte_len(data);
+    let mut valid = length <= 65536usize && matches(data, 0usize, str_as_bytes(string_as_str(version))) && digit(at(data, 7usize)) >= 0 && at(data, 8usize) == 32u8;
+    let a = digit(at(data, 9usize));
+    let b = digit(at(data, 10usize));
+    let c = digit(at(data, 11usize));
+    valid = valid && a >= 1 && a <= 5 && b >= 0 && c >= 0 && at(data, 12usize) == 32u8;
+    let status = if valid { a * 100 + b * 10 + c } else { 0 };
+    let mut cursor = 13usize;
+    while cursor < length && cursor < 128usize && at(data, cursor) != 13u8 {
+        valid = valid && at(data, cursor) >= 32u8 && at(data, cursor) <= 126u8;
+        cursor = cursor + 1usize;
+        cursor < length && cursor < 128usize && at(data, cursor) != 13u8
+    }
+    valid = valid && cursor + 2usize <= length && at(data, cursor) == 13u8 && at(data, cursor + 1usize) == 10u8;
+    cursor = if valid { cursor + 2usize } else { 0usize };
+    let count_label = str_as_bytes(string_as_str(count_name));
+    valid = valid && matches(data, cursor, count_label);
+    cursor = if valid { cursor + byte_len(count_label) } else { 0usize };
+    let first = digit(at(data, cursor));
+    let second = digit(at(data, cursor + 1usize));
+    let count = if first == 1 && second == 0 { 10 } else { first };
+    cursor = if first == 1 && second == 0 { cursor + 2usize } else { cursor + 1usize };
+    valid = valid && count >= 0 && count <= 10 && at(data, cursor) == 13u8 && at(data, cursor + 1usize) == 10u8;
+    cursor = if valid { cursor + 2usize } else { 0usize };
+    let origin_label = str_as_bytes(string_as_str(origin_name));
+    valid = valid && matches(data, cursor, origin_label);
+    cursor = if valid { cursor + byte_len(origin_label) } else { 0usize };
+    let start = cursor;
+    valid = valid && matches(data, start, str_as_bytes(string_as_str(scheme)));
+    cursor = if valid { cursor + 8usize } else { 0usize };
+    let host_start = cursor;
+    while cursor < length && cursor - start <= 256usize && at(data, cursor) != 13u8 {
+        valid = valid && at(data, cursor) >= 33u8 && at(data, cursor) <= 126u8;
+        cursor = cursor + 1usize;
+        cursor < length && cursor - start <= 256usize && at(data, cursor) != 13u8
+    }
+    let origin_length = cursor - start;
+    valid = valid && cursor > host_start && origin_length <= 256usize && cursor <= length && authority_ok(data, host_start, cursor) && at(data, cursor) == 13u8 && at(data, cursor + 1usize) == 10u8;
+    cursor = if valid { cursor + 2usize } else { 0usize };
+    let auth_label = str_as_bytes(string_as_str(auth_name));
+    valid = valid && matches(data, cursor, auth_label);
+    cursor = if valid { cursor + byte_len(auth_label) } else { 0usize };
+    let yes = "true\r\n";
+    let no = "false\r\n";
+    let authorized = matches(data, cursor, str_as_bytes(string_as_str(yes)));
+    let denied = matches(data, cursor, str_as_bytes(string_as_str(no)));
+    valid = valid && (authorized || denied);
+    cursor = if valid && authorized { cursor + 6usize } else if valid { cursor + 7usize } else { 0usize };
+    // The host inserts exactly one negotiated version before peer headers.
+    let version_label = "x-semaprax-http-version: ";
+    let label_bytes = str_as_bytes(string_as_str(version_label));
+    valid = valid && matches(data, cursor, label_bytes);
+    cursor = if valid { cursor + byte_len(label_bytes) } else { 0usize };
+    let major = digit(at(data, cursor));
+    let minor = digit(at(data, cursor + 2usize));
+    let dotted = at(data, cursor + 1usize) == 46u8 && ((major == 0 && minor == 9) || (major == 1 && (minor == 0 || minor == 1)));
+    valid = valid && (dotted || major == 2 || major == 3);
+    cursor = if dotted { cursor + 3usize } else { cursor + 1usize };
+    valid = valid && at(data, cursor) == 13u8 && at(data, cursor + 1usize) == 10u8;
+    cursor = if valid { cursor + 2usize } else { 0usize };
+    // Canonical projection has lower-case peer header names and must not
+    // contain any further reserved metadata field.
+    let reserved = "x-semaprax-";
+    let reserved_view = str_as_bytes(string_as_str(reserved));
+    let mut ended = false;
+    while valid && !ended && cursor + 2usize <= length {
+        ended = at(data, cursor) == 13u8 && at(data, cursor + 1usize) == 10u8;
+        if !ended {
+            valid = !matches(data, cursor, reserved_view);
+            let mut colon = false;
+            while valid && cursor < length && at(data, cursor) != 13u8 {
+                let current = at(data, cursor);
+                valid = current >= 32u8 && current <= 126u8 && (colon || current < 65u8 || current > 90u8);
+                colon = colon || current == 58u8;
+                cursor = cursor + 1usize;
+                valid && cursor < length && at(data, cursor) != 13u8
+            }
+            valid = valid && colon && cursor + 2usize <= length && at(data, cursor) == 13u8 && at(data, cursor + 1usize) == 10u8;
+            cursor = if valid { cursor + 2usize } else { 0usize };
+        } else { 0 }
+        valid && !ended && cursor + 2usize <= length
+    }
+    valid = valid && ended;
+    let origin = if valid { copy_origin(data, start, origin_length) } else { "" };
+    Response { valid, status: if valid { status } else { 0 }, redirects: if valid { count } else { 0 }, authorized: valid && authorized, origin }
+}
+
+@id("redirect.metadata.main")
+fn main() -> i64
+    uses { network.http }
+{
+    let url = "https://example.test/data";
+    let wire = https_get_redirect(str_as_bytes(string_as_str(url)), 0usize, true, 4096usize);
+    let response = parse(bytes_as_slice(wire));
+    match own response { Response { valid, status, redirects, authorized, origin } => if valid && status == 302 && redirects == 0 && authorized && origin == "https://example.test" { 0 } else { 1 }, }
+}

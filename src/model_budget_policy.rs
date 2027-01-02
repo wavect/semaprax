@@ -74,6 +74,7 @@ pub mod ledger;
 pub mod limits;
 pub mod live_hook;
 pub mod provider_policy;
+pub mod request_limits;
 pub mod retry;
 
 pub use durable::{DurablePolicyBinding, DurablePolicyBindingRefusal};
@@ -90,6 +91,10 @@ pub use ledger::{
 };
 pub use limits::{intersect, EffectiveModelBudget, ModelBudgetLimits, PolicyRejection};
 pub use provider_policy::{ProviderPolicy, ProviderRefusal, ProviderSlot};
+pub use request_limits::{
+    answer_source_query, ModelLimitGrant, ModelLimitMetadata, ModelLimitQuery, ModelLimitRefusal,
+    ModelRequestLimits, ProviderCeiling, REQUEST_LIMITS_DECLARATIONS,
+};
 pub use retry::{
     AdapterAttemptPlan, AdapterAttemptResult, AdapterFactoryRefusal, FailureClassifier,
     NoDelayBackoff, ProviderAdapterFactory, RetryAttemptEvidence, RetryAttemptJournal,

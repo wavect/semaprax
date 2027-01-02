@@ -111,6 +111,8 @@ impl Evaluator<'_> {
         }
         !self.frame_facts.scalar.given_up
             && self.runs_unwatched()
+            // A form counts its steps in one sum and never reads the clock.
+            && !private_deadline::is_active()
             && !measures::is_active()
             && !(depth == 0 && test_decision::is_active())
             && crate::bounded_output::active_remaining().is_none()

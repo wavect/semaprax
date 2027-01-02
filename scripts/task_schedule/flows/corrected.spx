@@ -1,0 +1,47 @@
+module flow.corrected;
+
+@id("flow.alice")
+session protocol "alice" {
+    states { Init, SentOne, SentTwo, GotOne, GotTwo, Closed, Done, Cancelled }
+    initial Init;
+    terminal Done cleanup {}
+    terminal Cancelled cleanup {}
+    on Init push: send Q_ab_2 -> SentOne;
+    on Init abort: cancel Unit -> Cancelled;
+    on SentOne push: send Q_ab_2 -> SentTwo;
+    on SentOne abort: cancel Unit -> Cancelled;
+    on SentTwo pull: receive Q_ba_2 -> GotOne;
+    on SentTwo abort: cancel Unit -> Cancelled;
+    on GotOne pull: receive Q_ba_2 -> GotTwo;
+    on GotOne abort: cancel Unit -> Cancelled;
+    on GotTwo finish: send Close_ab -> Closed;
+    on GotTwo abort: cancel Unit -> Cancelled;
+    on Closed ended: receive Eof_ba -> Done;
+    on Closed abort: cancel Unit -> Cancelled;
+}
+
+@id("flow.bob")
+session protocol "bob" {
+    states { Init, SentOne, SentTwo, GotOne, GotTwo, Closed, Done, Cancelled }
+    initial Init;
+    terminal Done cleanup {}
+    terminal Cancelled cleanup {}
+    on Init push: send Q_ba_2 -> SentOne;
+    on Init abort: cancel Unit -> Cancelled;
+    on SentOne push: send Q_ba_2 -> SentTwo;
+    on SentOne abort: cancel Unit -> Cancelled;
+    on SentTwo pull: receive Q_ab_2 -> GotOne;
+    on SentTwo abort: cancel Unit -> Cancelled;
+    on GotOne pull: receive Q_ab_2 -> GotTwo;
+    on GotOne abort: cancel Unit -> Cancelled;
+    on GotTwo finish: send Close_ba -> Closed;
+    on GotTwo abort: cancel Unit -> Cancelled;
+    on Closed ended: receive Eof_ab -> Done;
+    on Closed abort: cancel Unit -> Cancelled;
+}
+
+@id("flow.main")
+fn main() -> i64
+{
+    0
+}

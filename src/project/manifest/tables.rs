@@ -16,6 +16,7 @@ mod interfaces;
 mod locations;
 mod policy;
 mod profiles;
+mod test_dependencies;
 use super::{
     PROJECT_SCHEMA_V17, PROJECT_SCHEMA_V18, PROJECT_SCHEMA_V26, PROJECT_SCHEMA_V27,
     PROJECT_SCHEMA_V28, PROJECT_SCHEMA_V29, PROJECT_SCHEMA_V30, PROJECT_SCHEMA_V32,
@@ -75,6 +76,7 @@ use crate::project::profile::{
 };
 use crate::project::profile::{PROJECT_PROFILE_FILESYSTEM_IO_V2, PROJECT_PROFILE_FILESYSTEM_IO_V3};
 pub use policy::DependencyPolicy;
+pub(super) use test_dependencies::TestDependencies;
 
 /// The schema string of the extensible table layout.
 pub const PACKAGE_MANIFEST_SCHEMA: &str = "semaprax.manifest.v1";
@@ -91,7 +93,7 @@ pub const PACKAGE_TARGET_NATIVE64: &str = "native64";
 /// The 32-bit WebAssembly target identity admitted in `[targets] matrix`.
 pub const PACKAGE_TARGET_WASM32: &str = "wasm32";
 /// Tables this toolchain admits, in canonical order.
-pub const PACKAGE_MANIFEST_TABLES: [&str; 11] = [
+pub const PACKAGE_MANIFEST_TABLES: [&str; 13] = [
     "package",
     "modules",
     "exports",
@@ -100,6 +102,8 @@ pub const PACKAGE_MANIFEST_TABLES: [&str; 11] = [
     "dependencies",
     policy::TABLE,
     "dependency-sources",
+    test_dependencies::TABLE,
+    test_dependencies::SOURCES_TABLE,
     "rust-dependencies",
     interfaces::TABLE,
     "targets",
@@ -229,6 +233,7 @@ pub(super) struct TableParts {
     pub(super) dependencies: Vec<PackageDependency>,
     pub(super) dependency_policy: Option<DependencyPolicy>,
     pub(super) dependency_sources: Vec<PackageDependencySource>,
+    pub(super) test_dependencies: TestDependencies,
     pub(super) rust_dependencies: Vec<RustDependency>,
     pub(super) target_matrix: Option<Vec<String>>,
     pub(super) interfaces: Vec<(String, String)>,
@@ -346,12 +351,16 @@ pub(super) fn parse(lines: &[&str], law_layout: bool) -> Result<TableParts, Vec<
             "{LABEL} source-local-future-indexed-rust.v1 does not admit `[dependencies]` or `[dependency-sources]`"
         )));
     }
-    if profile != ProjectProfile::ScalarV1
-        && profile != ProjectProfile::SourceLocalFutureIndexedRustV1
-        && (!dependency_sources.is_empty() || !rust_dependencies.is_empty())
-    {
+    // The indexed Rust profile refused `[dependency-sources]` above.
+    let sources_refused = !dependency_sources.is_empty() && !profile.admits_dependency_sources();
+    let crates_refused = !rust_dependencies.is_empty()
+        && !matches!(
+            profile,
+            ProjectProfile::ScalarV1 | ProjectProfile::SourceLocalFutureIndexedRustV1
+        );
+    if sources_refused || crates_refused {
         return Err(grammar(format!(
-            "{LABEL} `[dependency-sources]` and `[rust-dependencies]` require the scalar profile"
+            "{LABEL} `[dependency-sources]` and `[rust-dependencies]` require the scalar profile; `{PROJECT_PROFILE_STDIN_STREAM_OWNED_DATA_COMMAND_IO_V1}` also admits `[dependency-sources]`"
         )));
     }
     if !dependency_sources.is_empty()
@@ -361,6 +370,15 @@ pub(super) fn parse(lines: &[&str], law_layout: bool) -> Result<TableParts, Vec<
             "{LABEL} project sources may not use the reserved `dependencies/` prefix when `[dependency-sources]` is present"
         )));
     }
+
+    let production = test_dependencies::Production {
+        profile,
+        sources: &sources,
+        dependencies: &dependencies,
+        dependency_sources: &dependency_sources,
+        policy: dependency_policy.is_some(),
+    };
+    let test_dependencies = TestDependencies::parse(&tables, lines, production)?;
 
     let interfaces = optional_table(&tables, interfaces::TABLE)
         .map(interfaces::parse)
@@ -418,6 +436,7 @@ pub(super) fn parse(lines: &[&str], law_layout: bool) -> Result<TableParts, Vec<
         dependencies,
         dependency_policy,
         dependency_sources,
+        test_dependencies,
         rust_dependencies,
         target_matrix,
         interfaces,
@@ -835,7 +854,7 @@ fn parse_dependencies(
     let mut dependencies = Vec::with_capacity(table.entries.len());
     for (name, value) in table.entries {
         let range = parse_dependency(name, value)
-            .map_err(|errors| locations::dependency(lines, name, errors))?;
+            .map_err(|errors| locations::dependency(lines, table.name, name, errors))?;
         dependencies.push(PackageDependency {
             name: name.to_owned(),
             range,
@@ -1112,6 +1131,7 @@ pub(super) fn render(manifest: &ProjectManifest) -> String {
         }
         blocks.push(block);
     }
+    manifest.test_dependencies.render(&mut blocks);
     if !manifest.rust_dependencies.is_empty() {
         let mut block = String::from("[rust-dependencies]\n");
         for dependency in &manifest.rust_dependencies {

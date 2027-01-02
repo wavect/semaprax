@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 
 use super::ProjectProgram;
 use crate::ast::Function;
-use crate::declared_inputs::{self, DeclaredTest};
+use crate::declared_inputs::{self, CaseBudget, DeclaredTest};
 use crate::diagnostic::Diagnostic;
 use crate::properties::{sample_selected_laws, LawSample};
 
@@ -77,15 +77,35 @@ impl ProjectProgram {
         &self,
         selected: &dyn Fn(&str) -> bool,
     ) -> Vec<LawSample> {
-        let own: BTreeSet<&str> = self
-            .law_functions()
+        self.sampled(selected, None)
+    }
+
+    /// The stable identities of the laws of all modules, in sampling order.
+    pub fn law_ids(&self) -> Vec<&str> {
+        self.law_functions()
             .map(|law| law.stable_id.as_str())
-            .collect();
-        sample_selected_laws(&self.joined, &[], &[], &|id| {
-            own.contains(id) && selected(id)
-        })
-        .into_iter()
-        .map(|law| law.respelled(&|text| self.authored(text)))
-        .collect()
+            .collect()
+    }
+
+    /// Sample the `selected` laws, each as one case of `budget`.
+    pub fn sample_laws_within(
+        &self,
+        selected: &dyn Fn(&str) -> bool,
+        budget: &CaseBudget,
+    ) -> Vec<LawSample> {
+        self.sampled(selected, Some(budget))
+    }
+
+    fn sampled(
+        &self,
+        selected: &dyn Fn(&str) -> bool,
+        budget: Option<&CaseBudget>,
+    ) -> Vec<LawSample> {
+        let own: BTreeSet<&str> = self.law_ids().into_iter().collect();
+        let selected = |id: &str| own.contains(id) && selected(id);
+        sample_selected_laws(&self.joined, &[], &[], &selected, budget)
+            .into_iter()
+            .map(|law| law.respelled(&|text| self.authored(text)))
+            .collect()
     }
 }

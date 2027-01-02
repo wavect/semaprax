@@ -29,6 +29,8 @@ mod doc_examples;
 mod edit_scope;
 #[path = "cli_driver/effect_comparison.rs"]
 mod effect_comparison;
+#[path = "cli_driver/eval_session.rs"]
+mod eval_session;
 #[path = "cli_driver/graph_batch.rs"]
 mod graph_batch;
 #[path = "cli_driver/help_dispatch.rs"]
@@ -70,8 +72,7 @@ use source_execution::*;
 #[path = "cli/native_scratch_tests.rs"]
 mod native_scratch_tests;
 /// Explicit private-host hooks supplied only by the unpublished toolchain.
-/// Creates a project and returns the destination as spelled plus the
-/// template it published.
+/// Creates a project; returns the destination as spelled and its template.
 pub type NewProjectHook = fn(&[String]) -> Result<(PathBuf, &'static str), (String, u8)>;
 /// An embedding host's explicit override for cryptographically verifying
 /// bounded offline release material. When absent, the release command uses
@@ -88,9 +89,9 @@ pub type SourceAgentDevHook = fn(
     project::HotReloadPlan,
     &[String],
 ) -> Result<(), (String, u8)>;
-
 #[allow(clippy::type_complexity)]
 pub struct PrivateHost {
+    pub supervise_command: Option<SupervisedCommandHook>,
     pub new_project: NewProjectHook,
     pub source_live: fn(&[String]) -> Result<String, (String, u8)>,
     pub source_agent_dev: Option<SourceAgentDevHook>,
@@ -188,6 +189,7 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
             Ok(())
         }
         CommandId::Check if check_batch::selected(&args[1..]) => check_batch::run(&args[1..]),
+        CommandId::Check if readable_check::selected(&args) => readable_check::run(&args),
         CommandId::Check if sarif::selected(&args) => sarif::run(&args),
         CommandId::Check if matrix::selected(&args) => matrix::run(&args, host.is_some()),
         CommandId::Check if contract_verdict::selected(&args) => contract_verdict::run(&args),
@@ -210,29 +212,29 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
                 .diagnostics
                 .iter()
                 .any(|item| item.severity == Severity::Error);
-            report_fixable(&source, &path, &analysis.diagnostics, json);
+            report_fixable(&source, &path, &analysis.diagnostics, json).map_err(lost_report)?;
             if failed {
                 Err(1)
             } else {
+                declared_tests::examples::checked(&source, &program, &path)
+                    .map_err(|errors| report(&errors, json))?;
                 // `verified` alone would read as if no clause were known false.
                 if let Some(resolved) = &analysis.resolved {
-                    report_all(
-                        &lint::file_refutations(&program.path, &source, resolved),
-                        json,
-                    );
+                    let refuted = lint::file_refutations(&program.path, &source, resolved);
+                    publish_diagnostics(&refuted, json).map_err(lost_report)?;
                 }
-                if json {
-                    println!(
+                let verified = if json {
+                    format!(
                         "{{\"status\":\"verified\",\"path\":{},\"revision\":{}}}",
                         semaprax::diagnostic::quote_json(&path.display().to_string()),
                         semaprax::diagnostic::quote_json(&graph::revision(&program))
-                    );
+                    )
                 } else {
                     let name = path.to_string_lossy();
                     let name = terminal_field(&name);
-                    println!("verified {name} ({})", graph::revision(&program));
-                }
-                Ok(())
+                    format!("verified {name} ({})", graph::revision(&program))
+                };
+                publish_line(verified).map_err(lost_report)
             }
         }
         CommandId::ProjectCandidateGitPublish => {
@@ -356,24 +358,24 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
         }
         CommandId::Graph => {
             if let [flag, project] = &args[1..] {
+                if flag == "--examples" && !project.is_empty() && !project.starts_with('-') {
+                    return declared_tests::examples::graph(Path::new(project));
+                }
                 if flag == "--joined" && !project.is_empty() && !project.starts_with('-') {
                     let output =
                         cli::graph::joined(project).map_err(|errors| report(&errors, false))?;
-                    println!("{output}");
-                    return Ok(());
+                    return publish_line(output).map_err(lost_report);
                 }
             }
             let path = cli::graph::parse(&args[1..])?;
             if let Some(output) =
                 cli::graph::project_output(&path).map_err(|errors| report(&errors, false))?
             {
-                println!("{output}");
-                return Ok(());
+                return publish_line(output).map_err(lost_report);
             }
             let program = checked(&path)?;
             let output = graph::to_json(&program).map_err(|errors| report(&errors, false))?;
-            println!("{output}");
-            Ok(())
+            publish_line(output).map_err(lost_report)
         }
         CommandId::Doc if args.get(1).is_some_and(|s| s == "--diff") => cli::doc::diff(&args[2..]),
         CommandId::Doc | CommandId::JsonCodec => {
@@ -384,6 +386,9 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
         }
         CommandId::Verify if args.get(1).is_some_and(|s| s == "--contract-source") => {
             cli::verify::contracts::source(&args[2..])
+        }
+        CommandId::Verify if cli::verify::contracts::setup::accepts(&args) => {
+            cli::verify::contracts::setup::run(&args[1..])
         }
         CommandId::Verify if args.get(1).is_some_and(|s| s == "--contracts") => {
             cli::verify::contracts::run(&args[2..])
@@ -405,11 +410,13 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
         }
         CommandId::Package => {
             match args.get(1).map(String::as_str) {
-                Some("catalog" | "search" | "install" | "update" | "impact") => {
+                Some("catalog" | "search" | "install" | "update" | "impact" | "command") => {
                     return cli::package::sources(&args[1..])
                 }
+                Some("quality") => return lint::quality::run(&args[2..]),
                 Some("subject") => return supply_chain::package_subject(&args[2..]),
                 Some("inspect") => return cli::package::inspect(&args[2..]),
+                Some("audit") => return cli::package::audit(&args[2..]),
                 Some("instances") => return supply_chain::package_instances(&args[2..]),
                 _ => {}
             }
@@ -767,7 +774,7 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
         CommandId::Run => {
             let options = cli::execution::parse_run(&args[1..])?;
             if let Some(policy) = &options.command_policy {
-                return run_with_policy(&options, policy);
+                return run_with_policy(&options, policy, host);
             }
             run_selected_input(&options)
         }
@@ -1178,6 +1185,7 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
             Ok(())
         }
         CommandId::Properties => run_properties(&args),
+        CommandId::HygienicGen if inline_views_selected(&args) => run_inline_views(&args),
         CommandId::HygienicGen => {
             let path = required_path(&args, 1)?;
             let options = hygienic_options(&args)?;
@@ -1288,6 +1296,7 @@ fn run(args: Vec<String>, host: Option<&PrivateHost>) -> Result<(), u8> {
             println!("{envelope}");
             Ok(())
         }
+        CommandId::Interpret if eval_session::selected(&args) => eval_session::run(&args),
         CommandId::Interpret | CommandId::InterpretStrings => run_interpret(&args),
         CommandId::PluginManifest => {
             let path = required_path(&args, 1)?;

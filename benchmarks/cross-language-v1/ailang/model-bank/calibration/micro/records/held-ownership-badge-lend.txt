@@ -1,0 +1,29 @@
+A badge printer measures the visitor name and afterwards stores it. The store function takes its string argument for good, so name can be given away only once, on the last line. The width function only looks at a borrowed str. Complete the seen binding so the name is merely lent for measuring and main still owns it when store is called.
+
+module held.badge;
+
+@id("badge.width")
+fn width(text: borrow str) -> i64
+{
+    str_len_bytes(text)
+}
+
+@id("badge.store")
+fn store(text: string) -> i64
+{
+    string_len(text) + 1
+}
+
+@id("badge.main")
+fn main() -> i64
+{
+    let code = 42;
+    let name = string_from_i64(code);
+    let seen = @HOLE@;
+    seen + store(name) + code
+}
+
+Options:
+store(name)
+width(string_as_str(name))
+width(code)

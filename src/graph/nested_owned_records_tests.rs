@@ -396,6 +396,33 @@ module test.graph_iterator_nested_update;
 }
 
 #[test]
+fn direct_helper_requires_complete_retained_non_native_functions() {
+    use super::nested_owned::nested_cleanup_graph_schema as select;
+    let source = include_str!("../../scripts/verification_audit/ownership/flat_helper.spx");
+    let ast = crate::check(source, Path::new("flat_helper.spx")).unwrap();
+    let program = crate::hir::resolve(&ast).unwrap();
+    let functions = &program.functions;
+    let detached = functions.clone();
+    assert_eq!(
+        select(Some(&program), functions.iter(), false, false).unwrap(),
+        Some("semaprax.graph.v87")
+    );
+    for refused in [
+        select(None, functions.iter(), false, false),
+        select(Some(&program), detached.iter(), false, false),
+        select(
+            Some(&program),
+            functions.iter().filter(|f| f.id.as_str() != "app.main"),
+            false,
+            false,
+        ),
+        select(Some(&program), functions.iter(), true, false),
+    ] {
+        assert_eq!(refused.unwrap_err().code, "SPX-G410");
+    }
+}
+
+#[test]
 fn iterator_prelude_presence_keeps_legacy_parts_graph_schema() {
     let program =
         destructure_program("module test.iterator_unused; @id(\"app.main\") fn main()->i64{7}");

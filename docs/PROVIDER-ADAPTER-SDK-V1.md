@@ -12,6 +12,18 @@ adapter/conformance boundary this document adds around
 [Model Budget Policy v1](MODEL-BUDGET-POLICY-V1.md), and
 [Model Call Receipt v1](MODEL-CALL-RECEIPT-V1.md).
 
+For a checked request with a screenshot and document, see the
+[media channel example](../examples/media-support/README.md). The host
+grants decoded RGB8 pixels and a range of UTF-8 pages. The checked entry
+chooses the pages and order. The adapter can return only a category and
+priority. Each dispatch reserves its agreed price, including retries.
+A recording requires a fresh grant for replay.
+
+For one spoken utterance, see the [speech channel example](../examples/spoken-instruction/README.md).
+Its independent session accepts up to 1,024 UTF-8 bytes and 65,536 PCM bytes.
+The provider must respect cooperative cancellation. A synchronous host
+cannot force an unresponsive adapter to stop.
+
 Read Live Invocation Contract v1 first for `model.invoke`
 (`src/live_invocation/model_invoke.rs`): `ModelHandler`, `ProposalDecoder`,
 `AuthorizationGate`, `InvocationBudgetHook`, and closed `ModelFailure`. This
@@ -66,6 +78,11 @@ integration implements once, plus the shared suite that checks it.
   terminal `Settled`, or a terminal `Failed { failure: ModelFailure, .. }` —
   reusing `live_invocation::model_invoke::ModelFailure` as the one closed
   error-normalization vocabulary, not a second one.
+- Optional `poll_with_progress` lets the source bridge deliver
+  [provisional status captions](SOURCE-MODEL-OPERATION-V1.md#show-progress-while-a-proposal-is-pending)
+  under a separate display grant. Adapters implementing only `poll`
+  continue to produce ordinary proposal events. The conformance driver
+  and recording wrapper use that ordinary path.
 - `negotiate(caps, required)`: the *only* function that decides whether a
   declared adapter may be dispatched against. It refuses, unconditionally
   and before any call to `start`: an adapter that declares

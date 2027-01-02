@@ -136,6 +136,7 @@ impl Resolver<'_, '_> {
                     id,
                     name: declaration.name.clone(),
                     kind,
+                    derives_equality: declaration.derives_equality(),
                     span: declaration.span,
                 })
             })

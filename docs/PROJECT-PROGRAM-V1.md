@@ -1,8 +1,8 @@
 # Project Program v1
 
-Status: implemented for `check`, `run`, `run --native`, `test`,
+Status: implemented for `check`, [`check --lint`](LINT-V1.md#projects-and-files-with-imports), `run`, `run --native`, `test`,
 `build --target native` and `build --target web`. The gates are `project::program_link::tests` and
-`tests/project.rs::program_main`.
+`tests/project.rs::program_main`. The [joined lint regressions](../tests/cli_check_routing_v1/lint_joined.rs) cover CLI advice and sampled refutations.
 
 Audience: people and agents who write a program in several files, and compiler
 contributors.
@@ -87,6 +87,23 @@ duplicates, reach the subsequent checks in their original order.
   which `std.fs.read` calls, is `SPX-T273`, and `process.execute` is refused at
   the `permit`. `file_read_text` works.
 
+[Returned byte views](INLINE-BYTE-VIEWS-V1.md#import-a-helper) can cross
+a source dependency through an imported `view_` helper. A local alias
+may have any ordinary allowed name. Collisions preserve the provider's
+helper status and the joined graph identifies it by persistent ID.
+The caller holds the actual storage for the lifetime of the result.
+For a [window](INLINE-BYTE-VIEWS-V1.md#return-a-window-at-caller-provided-offsets)
+the signature also names two offsets. A consumer snapshots those values
+at its own call site. The provider report records their argument positions.
+
+A module in the Project can supply an ordinary function to the entry point and
+a byte-view helper exclusively to the tests. The linker verifies the
+complete Project first. When the smaller entry join retains helper
+declarations but no application, it checks that selection for malformed
+declarations and invalid uses, removes those unused helpers and verifies
+the selected program. The full joined graph and revision retain the
+authored helpers. A Project without a single application still fails.
+
 ## Lock and inspect a joined program
 
 In the [bundled pipeline](../benchmarks/cross-language-v1/ailang/pipeline/bundled),
@@ -105,6 +122,16 @@ Projects admitted by the scalar linker retain the original
 wire formats. Only ordinary scalar-profile linker refusals `SPX-G172` and
 `SPX-G174` allow the joined linker to try. All source, type, effect and
 ownership checks still apply.
+
+`lock` and `package instances` acquire their inputs once. After a scalar
+refusal the joined linker takes the same held files, verified coordinates
+and source bytes. All inputs are rechecked before that link, before the lock
+callback and on return. A change between the two links gives `SPX-J102`, and
+the command does not continue with the new files. Reuse ends with the
+command. An existing lock or cursor never replaces verification, so each
+instance page is a new invocation that verifies the inputs and builds both
+checked graphs again. `package inspect`, contract verification, `run` and
+`test` keep their own acquisition.
 
 ### Program Lock v1
 
@@ -144,9 +171,9 @@ the exact entry map and filter bindings to the solver. A test-only binding
 can invalidate a stale lock but receives no entry proof. The result covers
 the selected list laws and does not attest to unrelated program behavior.
 
-### Program Instances v1
+### Program Instances v2
 
-`semaprax.program-instances.v1` identifies the template's source module,
+`semaprax.program-instances.v2` identifies the template's source module,
 path and line. Its `lock_digest` is recomputed from held inputs even when
 there is no lock file. Each row gives the derived instance ID, ordered
 type identity keys, effects and separate `entry` and `test` flags.
@@ -154,12 +181,34 @@ Entry roots include main and Web exports. Test roots include test main,
 cases and laws. These flags describe structural reachability. An untaken
 branch may contribute a call.
 
-`callback_targets` groups exact bindings by root and call context. Each
-binding pairs a zero-based argument position with a persistent target ID.
-The traversal follows directly named functions, immutable local aliases
-and forwarded callback parameters. Computed or unresolved callable flow,
-closures and unsupported intrinsic calls can give `SPX-G227`. A reachable
-function with a compatible type alone supplies no evidence of a binding.
+`callback_targets` groups whole binding vectors by root and call context.
+Each binding has a zero-based `argument`, a `target`, its `target_kind`
+and a `resolution`:
+
+- `exact`: this call context passes only this target if it runs.
+- `possible`: a selection on the way had several targets. Conditions are
+  not evaluated, so `if true` is also a selection.
+- `unknown`: the analysis cannot follow the value. `target` is null and
+  `reason` says why. No compatible function is offered in its place.
+
+The analysis follows named functions, closures, immutable locals, `if`,
+`match`, blocks, early `return`, forwarded parameters and functions that
+return a callable. `producers` lists the calls that returned the value,
+innermost first, with callee and source position. A closure target is the
+revision-scoped identity of its creation site. Captured scalar values are
+not reported. Two uses of one binding stay correlated: passing `chosen`
+twice never mixes its targets. Two separate selections are combined
+freely, also when they test the same condition.
+
+`unresolved` lists reachable invocations without a known target and
+compiler operations that take a callback. `callable_flow` is then `open`
+for that root, and the page may omit instances reached through them.
+A missing row proves absence only when the root is `closed`. Mutable
+callable locals and affine or mutable closures are unresolved. A target
+or instance that disagrees with its checked declaration, and a call that
+the joined inventory does not support, give `SPX-G227`. The list-law
+checker refuses an open entry and accepts only `exact` named callbacks.
+
 `--require` checks the exact template and instance in the entry closure.
 A test-only instance fails that check.
 
@@ -167,11 +216,14 @@ Results are sorted by instance ID. Use `--cursor` with the returned
 `next_cursor`, the same template and the same page size. Cursors bind
 the offset and lock digest. Stale or mismatched cursors give `SPX-G229`.
 Page size is 1 to 128, default 32, with a 1 MiB CLI report ceiling.
-Each traversal allows up to 4,096 states and 131,072 visited expressions.
+Each traversal allows up to 4,096 states and 131,072 visited expressions,
+256 alternatives per value, block or argument vector and 128 nested flow
+steps. Exceeding a bound gives `SPX-G228` without a partial page.
 The inventory supplies no image handles or execution authority.
 
 Focused regressions live in [generic callback dependencies](../tests/project/generic_callback_dependency.rs)
-and [joined instances](../tests/project/joined_instances.rs).
+and [joined instances](../tests/project/joined_instances.rs), including
+[computed callbacks](../tests/project/joined_instances/computed.rs).
 
 ## Tests
 

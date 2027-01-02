@@ -1,0 +1,38 @@
+{
+  "compiler_sha256": "00e7fd1ab573cb0bcd06b72dc5359f524b61a3eb5684e4c80b6652ae63464696",
+  "executable_sha256": "c3f4749be19c4e747ed3103ef15e21fadca37489f0f2ad86d3fcc0aea6507395",
+  "median_ms": {
+    "dense": 6.567,
+    "scalar_dense": 23.64,
+    "scalar_transposed": 23.566,
+    "transposed": 6.583
+  },
+  "platform": "macOS-26.5.1-arm64-arm-64bit-Mach-O",
+  "samples_ms": {
+    "dense": [
+      6.449,
+      6.584,
+      6.567
+    ],
+    "scalar_dense": [
+      23.676,
+      23.493,
+      23.64
+    ],
+    "scalar_transposed": [
+      23.388,
+      23.879,
+      23.566
+    ],
+    "transposed": [
+      6.462,
+      6.736,
+      6.583
+    ]
+  },
+  "source_sha256": {
+    "semaprax.toml": "adffd9bad5564bdb8758fa79ec7227b06c62eeed834acba3f2c46256ec8cf4ec",
+    "src/app.spx": "a01bcd2388ef3f741e0103273bc82e11566726db66ac42f9b2f29fa007c2c0d6",
+    "src/product.spx": "265ab28d35ad7e9d0a4dabdef6d3be183c16379987837cb28930dd284a606490"
+  }
+}

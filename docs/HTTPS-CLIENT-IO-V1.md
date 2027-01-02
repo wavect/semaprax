@@ -18,6 +18,14 @@ non-empty UTF-8 without NUL, at most 2,048 bytes, and use the `https` scheme.
 result: redirects, protocol negotiation, headers, and the complete body must
 fit before the owned result becomes visible.
 
+Source checking and resolved validation charge each GET, POST, redirect GET
+or public GET as one owned byte allocation with a conservative 65,536-byte
+payload, even when the caller requests a smaller response. Inspect
+`portable_indexed_byte_data.capacity_summaries` in the semantic graph for
+the allocation count and payload total. A path containing only these
+allocations admits up to 32 calls. The runtime still enforces the caller's
+smaller limit.
+
 The operation returns deterministic HTTP/1.1-shaped bytes that existing
 `std.http` parsers accept. The `x-semaprax-http-version` header records the
 negotiated version: `0.9`, `1.0`, `1.1`, `2`, or `3`. The response removes
@@ -31,6 +39,9 @@ HTTP/2, follows at most ten redirects, and keeps at most eight idle connections
 per origin. An interpreter without an injected provider cannot perform network I/O.
 
 ## Single-file GET
+
+Pair `network.http` with [`network.http.recorded`](DETERMINISTIC-PROVIDERS-V1.md)
+to require a fixture even when the operator grants the host.
 
 A file with `permit { network.http }` and a zero-argument `main` returning
 `i64` can call `https_get` under an explicit host grant. The function that
@@ -65,6 +76,132 @@ HTTP/1.0 and HTTP/1.1. A failed run is never repeated to measure fuel.
 This route has no POST, stdin, argv, directory or environment
 grants. A native run requires Unix and uses a private duplex channel to the
 invoking CLI. The standalone `build` command supplies no transport.
+
+## Redirect control
+
+Status: implemented for hosted interpretation and interpreted single files.
+Local evidence only.
+
+```semaprax
+https_get_redirect(url: borrow Slice<u8>, follow: usize, observe: bool, max: usize) -> own Bytes
+```
+
+`follow` is the number of redirects the caller accepts. `observe` decides what
+happens to the next one: `true` returns it without contacting its destination,
+`false` fails the call. So `0usize, false` refuses redirects, `0usize, true`
+observes the first, and `3usize, false` follows at most three. Statuses 301,
+302, 303, 307 and 308 are redirects. `https_get` and `https_post` are unchanged.
+
+The result is the canonical response with three more reserved fields:
+
+| Field | Value |
+| --- | --- |
+| `x-semaprax-redirect-count` | redirects followed, not counting an observed one |
+| `x-semaprax-destination-origin` | `https://host[:port]` of the observed destination, or of the server that answered |
+| `x-semaprax-destination-authorized` | whether the host's grants include that origin |
+
+Rust hosts get the same facts as a typed `RedirectResponse` from
+`TcpNetworkProvider::https_get_with_redirect_policy`.
+
+An observed redirect has no peer headers and no body, because both commonly
+repeat the full URL. Other responses lose `location`, `content-location`,
+`refresh` and any peer field starting with `x-semaprax-`. The origin omits
+userinfo, path, query and fragment. It does name the host, so a secret placed in
+a host name is still visible to the program.
+
+The host grants at most eight exact origins and a ceiling of at most ten
+redirects through `set_https_redirect_authority`. Without that grant the call
+is denied, also for a fixture. The single-file CLI uses its `--allow-https`
+hosts and a ceiling of ten. Every destination is authorized before it is
+contacted. Each hop is a new GET without cookies, credentials or `Referer`.
+One deadline covers the whole chain.
+
+URLs are visible ASCII without a backslash or userinfo. The initial URL has no
+fragment; a fragment in `Location` is dropped. Failures use the codes below:
+
+| Code | Redirect cause |
+| ---: | --- |
+| 1 | missing, repeated or malformed `Location`, or one with userinfo |
+| 2 | destination is not HTTPS |
+| 3 | transport failure or the deadline passed |
+| 4 | `follow` above the host ceiling, or the response above `max` |
+| 6 | redirect refused or over the limit, a loop, or an origin without a grant |
+
+These codes can follow a completed request, so they do not prove that no
+request was sent. Redirect hops do not count against the response byte budget.
+A fixture needs one `https` entry per hop, with the normalized URL.
+
+Core Wasm, npm/Web and both native routes refuse the operation with `SPX-B103`
+before emission. `network-run --fixture` has no redirect grant option, so there
+the call fails with code 6. There is no source-level response record, and POST
+has no redirect control.
+
+```sh
+cargo test --locked --lib network_provider::redirect::tests
+cargo test --locked --test useful_data network_io_interpreter::https_get_redirect
+```
+
+## Public destinations
+
+An application can require a public destination at an individual call site.
+
+```semaprax
+https_get_public(url: borrow Slice<u8>, follow: usize, observe: bool, max: usize) -> own Bytes
+```
+
+This operation retains the `network.http` effect and appears in the semantic
+graph as `core.host.https-get-public`. The interpreter uses a separate provider
+method. The default method refuses. A host must still grant each exact origin
+and the redirect ceiling. The [redirect rules](#redirect-control), response
+bounds and redacted metadata apply. An observed destination's
+`x-semaprax-destination-authorized` reports the host's origin grant only.
+Observation makes no DNS request or connection to that destination. A
+subsequent public GET checks its address independently.
+
+At each requested hop the live provider uses the following rules.
+
+1. Authorize the origin, then resolve the hostname under the remaining
+   deadline. IP literals go directly to the same address check.
+2. Reject a mixed answer, more than 64 addresses, a port substitution,
+   IPv6 scope or flow metadata, or any special address. An empty answer or
+   elapsed deadline fails as transport. No alternate answer is retried.
+3. Dial the first approved address in a new single-use client. Keep the
+   original hostname for TLS and HTTP. Use the embedded Mozilla roots.
+   Disable proxies, fallback DNS, automatic redirects, retries and reuse.
+   A same-origin redirect repeats the full check.
+
+The [address table](../src/network_provider/public/address.rs) follows the
+[IANA IPv4](https://www.iana.org/assignments/iana-ipv4-special-registry/iana-ipv4-special-registry.xhtml)
+and [IPv6](https://www.iana.org/assignments/iana-ipv6-special-registry/iana-ipv6-special-registry.xhtml)
+special-purpose registries reviewed on 1 January 2027. IPv4 denies every
+listed special block, including otherwise reachable exceptions, multicast
+and reserved space. IPv6 admits only 2000::/3 outside the special blocks.
+IPv4-mapped IPv6 always fails. Address classification cannot establish the
+physical route, guarantee that a public server is trustworthy, or constrain
+what a remote server does. The platform resolver may outlive a deadline.
+A late answer cannot trigger a request. Registry changes require review.
+
+Policy denial uses `semaprax.http.v1` code 6, distinct from transport code 3.
+A denial on a later hop does not undo earlier requests. When an HTTP operation
+itself fails, the interpreter's fault location names the operation and omits
+its arguments, including inline URLs. Source, graphs and ordinary application
+output can still contain secrets. Keep credentials out of source.
+
+The [offline example](../examples/https-redirect/public.spx) uses a fixture
+with a public literal. Keep the fixture argument to avoid live network access.
+Fixtures refuse names because they have no resolver.
+
+```sh
+semaprax run examples/https-redirect/public.spx --allow-https 8.8.8.8 \
+  --https-fixture examples/https-redirect/public.json
+SPX=/absolute/path/to/semaprax TMPDIR=/absolute/scratch python3 -IB scripts/test-https-public.py
+```
+
+Only the interpreted routes admit this operation. Native and Core Wasm
+adapters refuse before emission with `SPX-B103`. The [instrumented
+tests](../tests/useful_data/network_io_interpreter/public.rs) check changed
+answers, denied and mixed destinations, expired deadlines and the pinned
+address passed to each simulated dial. No live DNS or TLS was exercised.
 
 ## Project fixtures
 
@@ -225,3 +362,54 @@ language/backend task lowering remain open.
 [HTTPS Client I/O v2](HTTPS-CLIENT-IO-V2.md) adds bounded POST with explicit
 destination authorization and fixture v4; it does not change the GET contract
 or promote its local evidence to hosted support.
+
+The standalone source example `examples/https-redirect/metadata.spx` consumes
+this projection into an owned `Response` with `valid`, status, redirect count,
+authorization and origin fields. It accepts a deliberately narrower ASCII
+header profile, validates the bounded reserved fields and header terminator,
+and never exposes response body or peer headers to its caller. The origin is
+validated and copied as a string only after the metadata passes. Its opt-in
+fixture regression is `scripts/test-https-redirect-metadata.py --compiler
+ABSOLUTE_COMPILER --scratch ABSOLUTE_EXISTING_DIRECTORY`.
+
+This consumer does not make arbitrary HTTP payloads secret-free. For a final
+non-redirect response, a peer can echo a query or other secret in its body or
+in a non-reserved header. A caller that publishes the raw response bytes must
+apply its own policy; the origin-only guarantee does not redact those bytes.
+
+## Host-only session core
+
+`network_provider::session::Session` is an opt-in host-side primitive. A
+trusted host explicitly creates one for a canonical HTTPS origin and a nonzero
+lifetime of at most 24 hours, passes a single-hop sender, and can call `logout`.
+Sessions retain at most 16 cookies and 4096 cookie-header bytes in memory.
+Only `Secure; HttpOnly; Path=/` host-only cookies are admitted; unsupported or
+duplicate scope attributes are refused. Requests and redirects stay on the
+same origin. Failed chains do not publish their candidate cookie changes.
+The sender is trusted with credentials and must not log or persist them. The
+session's result contains status and redirect count only, not response headers,
+body, URL, or credentials. Existing HTTP routes remain stateless.
+
+This core is not connected to the SEMAPRAX language or the built-in live or
+fixture transports. It provides no source-level session handle or working
+language session example, and does not by itself grant network authority. Its
+expiry is checked at operations; it cannot erase memory at the instant a session
+expires while idle. The focused host tests are `cargo test --locked --lib
+network_provider::session::tests`.
+
+A checked-source integration is available through the synchronous resumable
+source driver. `examples/https-redirect/session.spx` yields scalar route indices
+and receives `status * 100 + redirect_count`; `-1` explicitly logs out and
+returns zero. The host creates the principal and at most eight same-origin
+`SessionRoute`s, injects a trusted single-hop sender into `SessionHandler`, and
+passes that handler and an explicit `CapabilityPolicy` to
+`run_source_resumable`. Unknown indices, wrong request types, expiry and a
+closed session refuse without exposing host error details. Cancellation and
+denied capabilities stop before dispatch. The source and driver records hold
+only route indices and status/count values, not URLs or cookies.
+
+This is an opt-in Rust-hosted bridge, not an ordinary `run` CLI route, a native
+or Wasm session ABI, or an ambient credential store. The host's injected sender
+is trusted with cookies and must not log or persist them. The integration test
+uses an in-memory deterministic response sender; run its focused harness with
+`cargo test --locked --test useful_data https_session_source`.

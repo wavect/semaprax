@@ -9,7 +9,7 @@ use semaprax::agent_lifecycle::canonical_retained_value_json;
 use semaprax::agent_lifecycle::iterative::driver::{ProposalRequest, ProposalSource};
 use semaprax::diagnostic::{quote_json, Diagnostic};
 use semaprax::live_invocation::{
-    ModelInvocationOutcome, ModelInvocationRequest, ModelInvokeCapability,
+    ModelFailure, ModelInvocationOutcome, ModelInvocationRequest, ModelInvokeCapability,
 };
 
 use super::accounting::{
@@ -27,11 +27,107 @@ mod source_checkpoint;
 
 pub use durable_source::OpenCodeDurableProposalSource;
 
+/// One explicitly selected local model transport. The implementation owns
+/// endpoint admission and wire decoding; this seam carries only the prepared
+/// prompt, the journal-bound response limit, and the closed outcome.
+pub(crate) trait LocalProposalHandler: Send + Sync {
+    fn uncertain(&self) -> bool;
+    fn invoke_local(&mut self, prompt: &str, max_response_bytes: usize) -> ModelInvocationOutcome;
+}
+
+/// The one transport behind a source bridge. A local transport has no OpenCode
+/// receipt, provider category, or cancellation token, and never gains one here.
+enum SourceHandler<'a, R> {
+    OpenCode(&'a mut OpenCodeModelHandler<R>),
+    Local(&'a mut dyn LocalProposalHandler),
+}
+
+impl<R> SourceHandler<'_, R> {
+    fn reborrow(&mut self) -> SourceHandler<'_, R> {
+        match self {
+            Self::OpenCode(handler) => SourceHandler::OpenCode(&mut **handler),
+            Self::Local(handler) => SourceHandler::Local(&mut **handler),
+        }
+    }
+
+    /// Missing local usage stays unknown rather than becoming zero.
+    fn reported_usage(&self) -> Option<super::OpenCodeUsage> {
+        match self {
+            Self::OpenCode(handler) => handler
+                .last_receipt
+                .as_ref()
+                .and_then(|receipt| receipt.usage.clone()),
+            Self::Local(_) => None,
+        }
+    }
+
+    fn provider_failure(&self) -> Option<&super::provider_error::OpenCodeProviderFailure> {
+        match self {
+            Self::OpenCode(handler) => handler.last_provider_failure.as_ref(),
+            Self::Local(_) => None,
+        }
+    }
+
+    /// The shared bridge words its refusals for OpenCode. Name the local route
+    /// instead when OpenCode was never involved; codes and reasons are kept.
+    fn attribute(&self, mut diagnostic: Diagnostic) -> Diagnostic {
+        if matches!(self, Self::Local(_)) {
+            if let Some(rest) = diagnostic.message.strip_prefix("OpenCode ") {
+                diagnostic.message = format!("Local model {rest}").into();
+            }
+        }
+        diagnostic
+    }
+}
+
+impl<R: OpenCodeRunner> SourceHandler<'_, R> {
+    fn cancelled(&self) -> bool {
+        match self {
+            Self::OpenCode(handler) => handler.runner.cancelled(&handler.config),
+            Self::Local(_) => false,
+        }
+    }
+
+    fn invoke_prompt(&mut self, prompt: &str, max_response_bytes: usize) -> ModelInvocationOutcome {
+        match self {
+            Self::OpenCode(handler) => handler.invoke_prompt(prompt, max_response_bytes),
+            Self::Local(handler) => {
+                let outcome = handler.invoke_local(prompt, max_response_bytes);
+                bounded_local_outcome(outcome, max_response_bytes)
+            }
+        }
+    }
+}
+
+/// Holds a local transport to the same response bound as OpenCode: an
+/// oversized answer is malformed, and measurements never exceed the limit.
+fn bounded_local_outcome(
+    outcome: ModelInvocationOutcome,
+    max_response_bytes: usize,
+) -> ModelInvocationOutcome {
+    match outcome {
+        ModelInvocationOutcome::Settled(bytes) if bytes.len() > max_response_bytes => {
+            ModelInvocationOutcome::Failed {
+                failure: ModelFailure::MalformedResponse,
+                attempted_bytes: max_response_bytes,
+            }
+        }
+        ModelInvocationOutcome::Failed {
+            failure,
+            attempted_bytes,
+        } => ModelInvocationOutcome::Failed {
+            failure,
+            attempted_bytes: attempted_bytes.min(max_response_bytes),
+        },
+        settled => settled,
+    }
+}
+
 /// Uses the actual #111 state, observation and feedback values as canonical,
 /// read-only provider context. It holds the explicit model capability; source
 /// text and a model response cannot create that authority.
 pub struct OpenCodeProposalSource<'a, R> {
-    handler: &'a mut OpenCodeModelHandler<R>,
+    handler: SourceHandler<'a, R>,
     capability: &'a ModelInvokeCapability,
     deployment_binding: String,
     grammar: OpenCodeGrammar,
@@ -45,6 +141,25 @@ impl<'a, R> OpenCodeProposalSource<'a, R> {
     #[allow(clippy::result_large_err)]
     pub fn new(
         handler: &'a mut OpenCodeModelHandler<R>,
+        capability: &'a ModelInvokeCapability,
+        deployment_binding: String,
+        grammar: OpenCodeGrammar,
+        max_response_bytes: usize,
+        accounting: OpenCodeSourceAccounting<'a>,
+    ) -> Result<Self, Diagnostic> {
+        Self::from_handler(
+            SourceHandler::OpenCode(handler),
+            capability,
+            deployment_binding,
+            grammar,
+            max_response_bytes,
+            accounting,
+        )
+    }
+
+    #[allow(clippy::result_large_err)]
+    fn from_handler(
+        handler: SourceHandler<'a, R>,
         capability: &'a ModelInvokeCapability,
         deployment_binding: String,
         grammar: OpenCodeGrammar,
@@ -80,10 +195,7 @@ impl<'a, R> OpenCodeProposalSource<'a, R> {
     }
 
     fn reported_usage(&self) -> Option<super::OpenCodeUsage> {
-        self.handler
-            .last_receipt
-            .as_ref()
-            .and_then(|receipt| receipt.usage.clone())
+        self.handler.reported_usage()
     }
 
     fn prepare_request(
@@ -183,7 +295,7 @@ impl<R: OpenCodeRunner> ProposalSource for OpenCodeProposalSource<'_, R> {
         let (prompt, request) = self
             .prepare_request(&context)
             .map_err(|error| vec![*error])?;
-        if self.handler.runner.cancelled(&self.handler.config) {
+        if self.handler.cancelled() {
             return Err(vec![Diagnostic::io(
                 "SPX-I239",
                 "OpenCode source invocation was cancelled before dispatch",
@@ -194,11 +306,7 @@ impl<R: OpenCodeRunner> ProposalSource for OpenCodeProposalSource<'_, R> {
             .map_err(|refusal| vec![accounting_diagnostic(refusal)])?;
         let _capability_reason = self.capability.reason();
         let outcome = self.handler.invoke_prompt(&prompt, self.max_response_bytes);
-        let reported_usage = self
-            .handler
-            .last_receipt
-            .as_ref()
-            .and_then(|receipt| receipt.usage.clone());
+        let reported_usage = self.reported_usage();
         self.accounting
             .finish(&outcome, reported_usage)
             .map_err(|refusal| vec![accounting_diagnostic(refusal)])?;
@@ -212,7 +320,7 @@ impl<R: OpenCodeRunner> ProposalSource for OpenCodeProposalSource<'_, R> {
             ModelInvocationOutcome::Failed {
                 failure,
                 attempted_bytes,
-            } => Err(vec![Diagnostic::io("SPX-I239", format!("OpenCode source transport failed: {}; provider category: {:?}; attempted response bytes: {attempted_bytes}", failure.as_str(), self.handler.last_provider_failure))]),
+            } => Err(vec![Diagnostic::io("SPX-I239", format!("OpenCode source transport failed: {}; provider category: {:?}; attempted response bytes: {attempted_bytes}", failure.as_str(), self.handler.provider_failure()))]),
         }
     }
 }

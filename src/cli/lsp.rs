@@ -426,6 +426,11 @@ impl<W: Write> Server<W> {
             Some(_) => Err("this file exceeds 1 MiB and is not checked"),
             None => Err("the last edit was not a complete text; reopen this file"),
         };
+        // An unavailable provider cannot be checked through its own URI.
+        // Revisit importers now so no advice from the last usable text survives.
+        if text.is_err() {
+            self.stale.extend(self.documents.keys().cloned());
+        }
         let version = document["version"].clone();
         self.documents
             .insert(uri.to_owned(), OpenDocument { version, text });
@@ -596,7 +601,7 @@ impl<W: Write> Server<W> {
     }
 
     fn check_project(&mut self, uri: &str, project: &Project) -> Vec<(String, Vec<Value>)> {
-        let mut errors = project.check(&mut self.checked, MAX_DIAGNOSTICS);
+        let (mut errors, omitted) = project.check(&mut self.checked, MAX_DIAGNOSTICS);
         if self.type_detail {
             project.explain(&mut errors);
         }
@@ -647,6 +652,15 @@ impl<W: Write> Server<W> {
             let other: Vec<_> = other.take(MAX_DIAGNOSTICS).collect();
             if let Some((_, rows)) = reports.iter_mut().find(|(name, _)| name == uri) {
                 rows.extend(other);
+            }
+        }
+        if omitted {
+            // A closed document has no report of its own.
+            let at = reports.iter().position(|(name, _)| name == uri);
+            if let Some((_, rows)) = reports.get_mut(at.unwrap_or(0)) {
+                rows.push(notice(&format!(
+                    "this project has {MAX_DIAGNOSTICS} or more warnings; the rest are not shown"
+                )));
             }
         }
         reports

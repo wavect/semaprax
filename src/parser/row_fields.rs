@@ -215,6 +215,51 @@ impl Parser {
         self.record_field(&record, field)
     }
 
+    /// The record that `value` gives, also a call, a branch or a field of one:
+    /// `solve(a).spread`. Only `noted_scalar` and the notes it reads ask, so no
+    /// other spelling changes for such a value.
+    pub(super) fn printed_record(&self, value: &Expr) -> Option<Type> {
+        let record = match &value.kind {
+            // A note is newer than the declaration it is read before.
+            ExprKind::Var(name) => (self.strings.noted(name, self.cursor))
+                .or_else(|| self.strings.declared(name, self.cursor))?
+                .clone(),
+            ExprKind::Project { base, field, .. } => {
+                self.record_field(&self.printed_record(base)?, field)?
+            }
+            ExprKind::Call {
+                name,
+                type_arguments,
+                ..
+            } if name == GET_NAME || name == crate::vec_ops::CLONE_AT_NAME => {
+                type_arguments.first()?.clone()
+            }
+            ExprKind::Call {
+                name,
+                type_arguments,
+                ..
+            } if type_arguments.is_empty() => {
+                let word = self.known_call(name);
+                let word = word.or_else(|| self.strings.imported.result(name).map(str::to_owned));
+                super::string_plus::word_type(&word?)
+            }
+            ExprKind::Block { tail, .. } => return self.printed_record(tail),
+            ExprKind::If {
+                then_branch,
+                else_branch,
+                ..
+            } => {
+                let then = self.printed_record(then_branch);
+                return then.or_else(|| self.printed_record(else_branch));
+            }
+            ExprKind::Match { arms, .. } => {
+                return arms.iter().find_map(|arm| self.printed_record(&arm.value));
+            }
+            _ => return None,
+        };
+        matches!(&record, Type::Named { arguments, .. } if arguments.is_empty()).then_some(record)
+    }
+
     /// The `Vec<T>` that `value` is, a field of a name whose record declares
     /// it as `Vec` of one word. [`Self::field_type`] knows the fields of one
     /// word only.

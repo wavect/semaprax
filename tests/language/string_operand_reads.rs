@@ -502,6 +502,22 @@ fn find_interval_hoists_only_immutable_outer_operands() {
             .count(),
         1
     );
+    let command = nested.replace(
+        "module scan;",
+        "module scan;\npermit { fs.read, process.args.read, process.stdout.write }",
+    );
+    let ast = parse(&command, Path::new("scan.spx")).unwrap();
+    let resource =
+        semaprax::codegen::emit_hir_c_with_source_resource_command(&hir::resolve(&ast).unwrap())
+            .unwrap();
+    assert!(!resource.contains("find_interval"));
+    assert!(resource.contains("spx_string_find_v1(spx_ctx,"));
+    let network = command.replace("fs.read", "network.http");
+    let ast = parse(&network, Path::new("network.spx")).unwrap();
+    let error =
+        semaprax::codegen::emit_hir_c_with_source_resource_command(&hir::resolve(&ast).unwrap())
+            .unwrap_err();
+    assert_eq!(error.code, "SPX-T273");
     if !command_available("clang") {
         return;
     }

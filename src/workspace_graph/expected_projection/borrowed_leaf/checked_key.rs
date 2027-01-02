@@ -50,6 +50,7 @@ pub(super) fn materialize(view: SyntheticProgramView<'_>) -> Result<Program, Vec
         session_protocols: authored.session_protocols.clone(),
         agents: authored.agents.clone(),
         functions,
+        exports: None,
     })
 }
 
@@ -105,6 +106,7 @@ pub(super) fn materialize_receiving(
         session_protocols: authored.session_protocols.clone(),
         agents: authored.agents.clone(),
         functions,
+        exports: None,
     })
 }
 

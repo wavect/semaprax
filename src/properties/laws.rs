@@ -1,8 +1,12 @@
 //! Laws sampled as tests (`docs/FILE-LAWS-V1.md`).
 
 use super::*;
+use crate::declared_inputs::{CaseBudget, CaseRun};
 use crate::hir::ResolvedProgram;
 use crate::interpreter::property_case::Cases;
+
+const REASON_TIMED_OUT: &str = "wall_time_exceeded";
+const REASON_NOT_RUN: &str = "not_run";
 
 /// What the samples of one law showed. They never prove it: [`Self::prove`]
 /// records a proof that the caller holds.
@@ -23,7 +27,24 @@ pub struct LawSample {
 /// default. `linked` are the programs of a Project that resolve its imports;
 /// the first one that holds a law evaluates its calls into other modules.
 pub fn sample_laws(program: &Program, linked: &[&ResolvedProgram]) -> Vec<LawSample> {
-    sample_selected_laws(program, linked, &[], &|_| true)
+    sample_selected_laws(program, linked, &[], &|_| true, None)
+}
+
+/// The `selected` laws of one file, each as one case of `budget`: all of its
+/// samples and the reduction of a counterexample share one limit.
+pub fn sample_laws_within(
+    program: &Program,
+    selected: &dyn Fn(&str) -> bool,
+    budget: &CaseBudget,
+) -> Vec<LawSample> {
+    sample_selected_laws(program, &[], &[], selected, Some(budget))
+}
+
+impl Analyzer<'_> {
+    /// Whether the steps or the wall time of this analysis are used up.
+    pub(super) fn spent(&self) -> bool {
+        self.steps >= self.limit || crate::interpreter::private_deadline::expired()
+    }
 }
 
 /// `sample_laws` for the laws whose stable identity `selected` accepts.
@@ -33,6 +54,7 @@ pub(crate) fn sample_selected_laws(
     linked: &[&ResolvedProgram],
     measured: &[Program],
     selected: &dyn Fn(&str) -> bool,
+    budget: Option<&CaseBudget>,
 ) -> Vec<LawSample> {
     let options = PropertyTestOptions::default();
     let mut analyzer = Analyzer::new(program);
@@ -54,12 +76,21 @@ pub(crate) fn sample_selected_laws(
         }
         // One law cannot spend the steps of the next.
         analyzer.steps = 0;
-        let entry = match analyzer.analyze_function(index, law, &options) {
-            FunctionOutcome::Analyzed(entry) => {
+        let mut analyze = || analyzer.analyze_function(index, law, &options);
+        let outcome = match budget {
+            Some(budget) => budget.run(analyze),
+            None => CaseRun::Finished(analyze()),
+        };
+        let entry = match outcome {
+            CaseRun::Finished(FunctionOutcome::Analyzed(entry)) => {
                 serde_json::from_str(&entry.json).map_err(|error| error.to_string())
             }
-            FunctionOutcome::Deferred(reason) => Err(reason.to_owned()),
-            FunctionOutcome::Exhausted => Err(REASON_EVALUATION_STEP_BUDGET_EXHAUSTED.to_owned()),
+            CaseRun::Finished(FunctionOutcome::Deferred(reason)) => Err(reason.to_owned()),
+            CaseRun::Finished(FunctionOutcome::Exhausted) => {
+                Err(REASON_EVALUATION_STEP_BUDGET_EXHAUSTED.to_owned())
+            }
+            CaseRun::TimedOut => Err(REASON_TIMED_OUT.to_owned()),
+            CaseRun::NotRun => Err(REASON_NOT_RUN.to_owned()),
         };
         samples.push(LawSample {
             proof: None,
@@ -108,10 +139,39 @@ impl LawSample {
         self.count("boundary_held")
     }
 
+    /// The number of inputs at its constants that stopped at run time (#4241).
+    /// The seeded samples that did are counted apart, in `runtime_failures`.
+    pub fn stopped_at_constants(&self) -> u64 {
+        self.count("boundary_runtime_failures")
+    }
+
+    /// `3 samples and 1 input at its constants`: what stopped at run time.
+    fn stopped(&self) -> Option<String> {
+        let near = near(self.stopped_at_constants());
+        match (self.count("runtime_failures"), near) {
+            (0, None) => None,
+            (samples, None) => Some(format!("{samples} samples")),
+            (0, Some(near)) => Some(near),
+            (samples, Some(near)) => Some(format!("{samples} samples and {near}")),
+        }
+    }
+
     /// Record that the law is proved for every input that meets `requires`
     /// and for which it returns a value. `reasoning` names the proof.
+    /// A law that its [`CaseBudget`] stopped or left out keeps that status.
     pub fn prove(&mut self, reasoning: &'static str) {
-        self.proof = Some(reasoning);
+        if self.interruption() == CaseRun::Finished(()) {
+            self.proof = Some(reasoning);
+        }
+    }
+
+    /// Whether a [`CaseBudget`] stopped this law or left it out.
+    pub fn interruption(&self) -> CaseRun<()> {
+        match self.entry.as_ref().err().map(String::as_str) {
+            Some(REASON_TIMED_OUT) => CaseRun::TimedOut,
+            Some(REASON_NOT_RUN) => CaseRun::NotRun,
+            _ => CaseRun::Finished(()),
+        }
     }
 
     /// `refuted` by an input that the interpreter evaluated, `proved`,
@@ -222,8 +282,11 @@ impl LawSample {
         if self.held() + self.held_at_constants() > 0 {
             return None;
         }
+        let near = near(self.stopped_at_constants())
+            .map(|near| format!(" and {near}"))
+            .unwrap_or_default();
         Some(format!(
-            "no sample decided `{proposition}`: {} filtered by `requires`, {} failed at run time{}; state both ends of each input in `requires`",
+            "no sample decided `{proposition}`: {} filtered by `requires`, {}{near} failed at run time{}; state both ends of each input in `requires`",
             self.count("filtered_cases"),
             self.count("runtime_failures"),
             listed(&reasons),
@@ -232,7 +295,6 @@ impl LawSample {
 
     /// The line of a law that held.
     pub fn held_text(&self) -> String {
-        let failures = self.count("runtime_failures");
         let mut text = match self.proof {
             Some(reasoning) => format!(
                 "law {} proved ({reasoning}): it holds wherever it returns a value; held on {}",
@@ -245,18 +307,28 @@ impl LawSample {
                 self.tried()
             ),
         };
-        if failures != 0 {
+        if let Some(stopped) = self.stopped() {
             text.push_str(&format!(
-                "; {failures} samples failed at run time{}",
+                "; {stopped} failed at run time{}",
                 listed(&self.runtime_reasons())
             ));
         }
         text
     }
 
+    /// `runtime_failures_at_constants` is present only when it is not zero.
     pub fn json(&self) -> serde_json::Value {
         let failure = self.failure();
         let deferred = self.entry.as_ref().err();
+        let mut json = self.members(failure, deferred);
+        let near = self.stopped_at_constants();
+        if near != 0 {
+            json["runtime_failures_at_constants"] = near.into();
+        }
+        json
+    }
+
+    fn members(&self, failure: Option<String>, deferred: Option<&String>) -> serde_json::Value {
         serde_json::json!({
             "stable_id": self.stable_id,
             "text": self.proposition,
@@ -272,6 +344,16 @@ impl LawSample {
             "counterexample": self.entry.as_ref().ok().map(|entry| &entry["counterexample"]),
             "failure": failure,
         })
+    }
+}
+
+/// `1 input at its constants` or `2 inputs at its constants` that stopped at
+/// run time; nothing for none.
+fn near(stopped: u64) -> Option<String> {
+    match stopped {
+        0 => None,
+        1 => Some("1 input at its constants".to_owned()),
+        more => Some(format!("{more} inputs at its constants")),
     }
 }
 

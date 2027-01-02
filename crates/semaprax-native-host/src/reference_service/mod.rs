@@ -27,9 +27,10 @@
 //!   through [`secrets::resolve_tls`]) -- configuration intent alone never
 //!   mints it.
 //!
-//! The host accepts the explicit `snapshot` state profile and either the
+//! The host accepts the explicit `snapshot` state profile, or `sqlite` when
+//! the operator also grants a database through [`sqlite_store`], and either the
 //! signed `semaprax-json-events` telemetry profile or the distinct
-//! `otlp-http-json` OTLP/HTTP JSON-Protobuf logs profile. SQL labels are
+//! `otlp-http-json` OTLP/HTTP JSON-Protobuf logs profile. `postgresql` is
 //! refused during configuration decoding; telemetry is a canonical HTTPS POST
 //! to the granted origin's fixed `/v1/events` or `/v1/logs` route. No hosted, public, or
 //! production support is claimed -- TLS
@@ -46,6 +47,7 @@ pub mod json;
 pub mod mapping;
 pub mod secrets;
 pub mod serve;
+pub mod sqlite_store;
 pub mod state;
 
 /// The content digest addressing canonical bytes: `sha256:` plus lowercase

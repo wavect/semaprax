@@ -47,6 +47,8 @@ mod environment;
 mod formatting;
 #[path = "standard_library/logging.rs"]
 mod logging;
+#[path = "standard_library/owned_byte_outcome_import.rs"]
+mod owned_byte_outcome_import;
 #[path = "standard_library/owned_vec_web.rs"]
 mod owned_vec_web;
 #[path = "standard_library/package_registry.rs"]
@@ -212,7 +214,9 @@ fn every_public_declaration_has_a_std_identity_contracts_examples_and_conformanc
                             | "std.fs.remove",
                         ) => vec!["fs.write".into()],
                         ("std.env", _) => vec!["process.environment.read".into()],
-                        ("std.process", "std.process.run") => vec!["process.execute".into()],
+                        ("std.process", "std.process.run" | "std.process.run-checked") => {
+                            vec!["process.execute".into()]
+                        }
                         ("std.list", "std.list.fold_effect") => vec!["callback.step".into()],
                         _ => vec![],
                     };
@@ -1286,6 +1290,8 @@ fn declaration_head(source: &str, stable_id: &str) -> Vec<String> {
         .collect()
 }
 
+#[path = "standard_library/array_view.rs"]
+mod array_view;
 #[path = "standard_library/base64.rs"]
 mod base64;
 #[path = "standard_library/byte_spans.rs"]
@@ -1294,6 +1300,8 @@ mod byte_spans;
 mod catalog;
 #[path = "standard_library/csv.rs"]
 mod csv;
+#[path = "standard_library/bigint.rs"]
+mod bigint;
 #[path = "standard_library/decimal.rs"]
 mod decimal;
 #[path = "standard_library/dependency_registry.rs"]
@@ -1429,6 +1437,20 @@ mod owned_failure_composition;
 
 #[path = "standard_library/ndjson.rs"]
 mod ndjson;
+#[path = "standard_library/audio.rs"]
+mod audio;
+#[path = "standard_library/regex.rs"]
+mod regex;
+#[path = "standard_library/simhash.rs"]
+mod simhash;
+#[path = "standard_library/tar.rs"]
+mod tar;
+#[path = "standard_library/xml.rs"]
+mod xml;
+#[path = "standard_library/yaml.rs"]
+mod yaml;
+#[path = "standard_library/zip.rs"]
+mod zip;
 
 // One-package selectors avoid repeating the two wider backend audits during
 // work on path and calendar operations. The ordinary suites retain both.

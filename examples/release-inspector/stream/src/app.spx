@@ -1,0 +1,380 @@
+module release_stream.app;
+use type @id("std.zip.stream") from std.zip as Stream;
+use type @id("std.tar.stream") from std.tar as TarStream;
+use type @id("release_stream.window") from release_stream.window as Window;
+use function @id("release_stream.window.open") from release_stream.window as new_window;
+use function @id("release_stream.window.append") from release_stream.window as refill;
+use function @id("std.zip.gzip-open") from std.zip as gzip_open;
+use function @id("std.zip.gzip-next") from std.zip as gzip_next;
+use function @id("std.zip.gzip-discard") from std.zip as gzip_discard;
+use function @id("std.zip.stream-status") from std.zip as gzip_status;
+use function @id("std.zip.stream-fault") from std.zip as gzip_fault;
+use function @id("std.zip.stream-start") from std.zip as gzip_start;
+use function @id("std.zip.stream-end") from std.zip as gzip_end;
+use function @id("std.tar.stream-open") from std.tar as tar_open;
+use function @id("std.tar.stream-push") from std.tar as tar_push;
+use function @id("std.tar.stream-finish") from std.tar as tar_finish;
+use function @id("std.tar.stream-fault") from std.tar as tar_fault;
+use function @id("std.tar.stream-entries") from std.tar as tar_entries;
+use function @id("std.tar.stream-bytes") from std.tar as tar_bytes;
+use type @id("std.crypto.digest") from std.crypto as Sha;
+use function @id("std.crypto.stream_initial") from std.crypto as initial;
+use function @id("std.crypto.stream_zeros") from std.crypto as zeros;
+use function @id("std.crypto.stream_absorb") from std.crypto as absorb;
+use function @id("std.crypto.stream_rest") from std.crypto as rest;
+use function @id("std.crypto.stream_finish") from std.crypto as finish;
+use function @id("release_stream.hex.shape") from release_stream.sha256 as digest_shape;
+use function @id("release_stream.hex.matches") from release_stream.sha256 as digest_matches;
+use function @id("std.crypto.to_hex") from std.crypto as to_hex;
+use function @id("release_stream.size") from release_stream.sha256 as parse_size;
+use function @id("release_stream.fits") from release_stream.sha256 as fits;
+use function @id("release_stream.manifest.artifact") from release_stream.manifest as artifact;
+use function @id("release_stream.manifest.item_digest") from release_stream.manifest as item_digest;
+use function @id("release_stream.manifest.item_size") from release_stream.manifest as item_size;
+use function @id("release_stream.manifest.fault") from release_stream.manifest as release_fault;
+use function @id("release_stream.manifest.receipt_ok") from release_stream.manifest as receipt_ok;
+use function @id("release_stream.manifest.receipt") from release_stream.manifest as receipt;
+use function @id("release_stream.manifest.archive_receipt") from release_stream.manifest as archive_receipt;
+use function @id("release_stream.manifest.bytes_at") from release_stream.manifest as bytes_at;
+
+permit { process.args.read, process.stderr.write, process.stdin.read, process.stdout.write }
+
+// Exit codes: 0 measured or verified, 2 usage, malformed manifest or failed
+// read, 3 integrity refusal.
+@id("release_stream.pin_ok")
+fn pin_ok() -> bool
+    uses { process.args.read }
+{
+    let digest = arg_utf8(0usize);
+    let size = arg_utf8(1usize);
+    digest_shape(str_as_bytes(digest)) && parse_size(str_as_bytes(size)) >= 0
+}
+
+// Outcomes: 0 measured without a pin, 1 verified, 2 verified against a release
+// manifest, 3 wrong size, 4 wrong digest.
+@id("release_stream.pinned_outcome")
+fn pinned_outcome(digest: Sha, length: i64) -> i64
+    uses { process.args.read }
+{
+    let wanted = arg_utf8(0usize);
+    let size = arg_utf8(1usize);
+    if parse_size(str_as_bytes(size)) != length { 3 } else { if digest_matches(digest, str_as_bytes(wanted)) { 1 } else { 4 } }
+}
+
+// Runs only after `release_check` accepted the same arguments.
+@id("release_stream.release_outcome")
+fn release_outcome(digest: Sha, length: i64) -> i64
+    uses { process.args.read }
+{
+    let manifest = arg_utf8(1usize);
+    let name = arg_utf8(3usize);
+    let doc = str_as_bytes(manifest);
+    let item = artifact(doc, str_as_bytes(name));
+    let at = item_digest(doc, item);
+    if item_size(doc, item) != length { 3 } else { if digest_matches(digest, byte_range(doc, at, at + 64usize)) { 2 } else { 4 } }
+}
+
+@id("release_stream.outcome")
+fn outcome(digest: Sha, length: i64) -> i64
+    uses { process.args.read }
+{
+    let count = args_len();
+    if count == 0usize { 0 } else { if count == 4usize || count == 5usize { release_outcome(digest, length) } else { pinned_outcome(digest, length) } }
+}
+
+@id("release_stream.status")
+fn status_text(verdict: i64) -> string
+{
+    match verdict { 0 => "measured", 1 => "verified", 2 => "release-verified", 3 => "size-mismatch", _ => "digest-mismatch", }
+}
+
+@id("release_stream.report")
+fn report(digest: Sha, length: i64, verdict: i64) -> string
+{
+    let status = string_concat("{\"schema\":\"semaprax.stream-verification.v1\",\"status\":\"", status_text(verdict));
+    let size = string_concat("\",\"bytes\":", string_from_i64(length));
+    let hash = string_concat(",\"sha256\":\"", to_hex(digest));
+    string_concat(string_concat(status, size), string_concat(hash, "\"}\n"))
+}
+
+// This command has authenticated the pin and checked receipt fields before
+// reading stdin. Publish their identity only after the archive matches too.
+@id("release_stream.release_receipt")
+fn release_receipt(digest: Sha, length: i64) -> string
+    uses { process.args.read }
+{
+    let pin = arg_utf8(0usize);
+    let manifest = arg_utf8(1usize);
+    let name = arg_utf8(3usize);
+    let hash = to_hex(digest);
+    receipt(str_as_bytes(manifest), str_as_bytes(name), str_as_bytes(pin), length, string_as_str(hash))
+}
+
+// The member totals are final: the archive passed its structure check too.
+@id("release_stream.release_archive_receipt")
+fn release_archive_receipt(digest: Sha, length: i64, entries: i64, file_bytes: i64) -> string
+    uses { process.args.read }
+{
+    let pin = arg_utf8(0usize);
+    let manifest = arg_utf8(1usize);
+    let name = arg_utf8(3usize);
+    let hash = to_hex(digest);
+    archive_receipt(str_as_bytes(manifest), str_as_bytes(name), str_as_bytes(pin), length, string_as_str(hash), entries, file_bytes)
+}
+
+// A mismatch report goes to stderr, so stdout holds accepted results only.
+@id("release_stream.publish")
+fn publish(digest: Sha, length: i64) -> i64
+    uses { process.args.read, process.stderr.write, process.stdout.write }
+{
+    let verdict = outcome(digest, length);
+    let text = if verdict == 2 && args_len() == 5usize { release_receipt(digest, length) } else { report(digest, length, verdict) };
+    let view = string_as_str(text);
+    let bytes = str_as_bytes(view);
+    if verdict < 3 { let written = stdout_write(bytes); 0 } else { let refused = stderr_write(bytes); 3 }
+}
+
+@id("release_stream.usage")
+fn usage() -> i64
+    uses { process.stderr.write }
+{
+    let message = "usage: release-stream-verifier [download LIMIT SHA256_OR_DASH | SHA256 SIZE [tar.gz] | MANIFEST_SHA256 MANIFEST_TEXT SUMS_TEXT NAME [receipt | archive-receipt]] < ARCHIVE\n";
+    let view = string_as_str(message);
+    let written = stderr_write(str_as_bytes(view));
+    2
+}
+
+@id("release_stream.pinned_limit")
+fn pinned_limit() -> i64
+    uses { process.args.read }
+{
+    let size = arg_utf8(1usize);
+    parse_size(str_as_bytes(size))
+}
+
+@id("release_stream.release_limit")
+fn release_limit() -> i64
+    uses { process.args.read }
+{
+    let manifest = arg_utf8(1usize);
+    let name = arg_utf8(3usize);
+    let doc = str_as_bytes(manifest);
+    item_size(doc, artifact(doc, str_as_bytes(name)))
+}
+
+// The declared size, or -1 without a pin.
+@id("release_stream.limit")
+fn declared_limit() -> i64
+    uses { process.args.read }
+{
+    let count = args_len();
+    if count == 0usize { -1 } else { if count == 4usize || count == 5usize { release_limit() } else { pinned_limit() } }
+}
+
+// The rest of the input is unread, so there is no total size and no digest.
+@id("release_stream.refuse_excess")
+fn refuse_excess(limit: i64) -> i64
+    uses { process.stderr.write }
+{
+    let size = string_concat("{\"schema\":\"semaprax.stream-verification.v1\",\"status\":\"size-exceeded\",\"declared_bytes\":", string_from_i64(limit));
+    let text = string_concat(size, "}\n");
+    let view = string_as_str(text);
+    let written = stderr_write(str_as_bytes(view));
+    3
+}
+
+// A chunk that exceeds the declared size is not hashed, and nothing is read
+// after it.
+@id("release_stream.verify")
+fn verify() -> i64
+    uses { process.args.read, process.stderr.write, process.stdin.read, process.stdout.write }
+{
+    let limit = declared_limit();
+    let mut reader = stdin_stream_open();
+    let mut hash = initial();
+    let mut low = zeros();
+    let mut high = zeros();
+    let mut length = 0;
+    let mut within = { let first = stdin_stream_chunk(reader); fits(limit, 0, first) };
+    while within && !stdin_stream_eof(reader) {
+        let chunk = stdin_stream_chunk(reader);
+        let fill = length % 64;
+        let next_low = rest(low, high, fill, chunk, 0);
+        let next_high = rest(low, high, fill, chunk, 32);
+        hash = absorb(hash, low, high, fill, chunk);
+        length = length + i64_from_usize(byte_len(chunk));
+        low = next_low;
+        high = next_high;
+        reader = stdin_stream_next(reader);
+        let following = stdin_stream_chunk(reader);
+        within = fits(limit, length, following);
+        0
+    }
+    if within { publish(finish(hash, low, high, length), length) } else { refuse_excess(limit) }
+}
+
+// Whether the release form also checks the archive structure.
+@id("release_stream.archive_mode")
+fn archive_mode() -> bool
+    uses { process.args.read }
+{
+    if args_len() == 5usize { let mode = arg_utf8(4usize); str_len_bytes(mode) == 15 && str_starts_with(mode, str"archive-receipt") } else { false }
+}
+
+@id("release_stream.name_ends_with")
+fn name_ends_with(name: borrow Slice<u8>, suffix: borrow str) -> bool
+{
+    let text = str_as_bytes(suffix);
+    let length = byte_len(name);
+    let size = byte_len(text);
+    length > size && bytes_at(name, length - size, text)
+}
+
+// The structure check supports only TAR.GZ, so another name is unsupported.
+@id("release_stream.release_check")
+fn release_check() -> i64
+    uses { process.args.read }
+{
+    let pin = arg_utf8(0usize);
+    let manifest = arg_utf8(1usize);
+    let sums = arg_utf8(2usize);
+    let name = arg_utf8(3usize);
+    let doc = str_as_bytes(manifest);
+    let archive = str_as_bytes(name);
+    let fault = release_fault(doc, str_as_bytes(sums), str_as_bytes(pin), archive);
+    let named = !archive_mode() || name_ends_with(archive, str".tar.gz");
+    if fault == 0 && args_len() == 5usize && !(named && receipt_ok(doc, archive)) { 2 } else { fault }
+}
+
+@id("release_stream.fault_text")
+fn fault_text(fault: i64) -> string
+{
+    match fault { 1 => "refused: the manifest does not match its trust pin\n", 2 => "refused: the manifest is malformed or unsupported\n", 3 => "refused: the manifest does not list this archive exactly once\n", _ => "refused: SHA256SUMS and the manifest disagree\n", }
+}
+
+@id("release_stream.refuse")
+fn refuse(fault: i64) -> i64
+    uses { process.stderr.write }
+{
+    let message = fault_text(fault);
+    let view = string_as_str(message);
+    let written = stderr_write(str_as_bytes(view));
+    if fault == 2 { 2 } else { 3 }
+}
+
+@id("release_stream.release")
+fn release() -> i64
+    uses { process.args.read, process.stderr.write, process.stdin.read, process.stdout.write }
+{
+    let fault = release_check();
+    if fault == 0 { if archive_mode() { inspect_archive() } else { verify() } } else { refuse(fault) }
+}
+
+// Ask the host for one bounded download by role. Only the host can supply
+// the TLS endpoint and the directory. No URL or local path enters the request.
+@id("release_stream.download")
+fn download_request() -> i64
+    uses { process.args.read, process.stderr.write, process.stdout.write }
+{
+    let mode = arg_utf8(0usize);
+    let bound = arg_utf8(1usize);
+    let pin = arg_utf8(2usize);
+    let limit = parse_size(str_as_bytes(bound));
+    let unpinned = str_len_bytes(pin) == 1 && str_starts_with(pin, str"-");
+    if str_len_bytes(mode) != 8 || !str_starts_with(mode, str"download") || limit < 1 || limit > 1073741824 || !unpinned && !digest_shape(str_as_bytes(pin)) { usage() } else { let head = "{\"schema\":\"semaprax.download.v1\",\"source\":\"release\",\"destination\":\"new-archive\",\"limit\":"; let size = string_concat(head, string_from_i64(limit)); let suffix = if unpinned { ",\"pinned\":false}\n" } else { ",\"pinned\":true}\n" }; let request = string_concat(size, suffix); let view = string_as_str(request); let written = stdout_write(str_as_bytes(view)); 0 }
+}
+
+// Release all views of each fixed-size owner before renewing it.
+@id("release_stream.archive.decode")
+fn decode(cursor: own Stream, window: borrow Window, eof: bool) -> Stream
+{
+    match borrow window { Window { data, position } => { let view = bytes_as_slice(data); gzip_next(cursor, byte_range(view, 0usize, position), eof) }, }
+}
+
+@id("release_stream.archive.feed")
+fn feed(state: own TarStream, cursor: borrow Stream) -> TarStream
+{
+    let start = usize_from_i64(gzip_start(cursor));
+    let end = usize_from_i64(gzip_end(cursor));
+    match borrow cursor { Stream { data, position } => { let view = bytes_as_slice(data); tar_push(state, byte_range(view, start, end)) }, }
+}
+
+// Integrity and structure are independent. Never publish provisional counts
+// as accepted entries when a late trailer or header check fails. The status
+// covers the compressed bytes alone, so it never says `release-verified`.
+@id("release_stream.archive.report")
+fn archive_report(digest: Sha, length: i64, verdict: i64, compression: i64, state: borrow TarStream) -> string
+{
+    let structure = tar_fault(state);
+    let complete = compression == 0 && structure == 0;
+    let status = string_concat("{\"schema\":\"semaprax.stream-archive.v1\",\"status\":\"", status_text(if verdict == 2 { 1 } else { verdict }));
+    let size = string_concat("\",\"bytes\":", string_from_i64(length));
+    let hash = string_concat(",\"sha256\":\"", to_hex(digest));
+    let gzip = string_concat("\",\"gzip_fault\":", string_from_i64(compression));
+    let tar = string_concat(",\"tar_fault\":", string_from_i64(structure));
+    let entries = string_concat(",\"entries\":", string_from_i64(if complete { tar_entries(state) } else { 0 }));
+    let files = string_concat(",\"file_bytes\":", string_from_i64(if complete { tar_bytes(state) } else { 0 }));
+    let prefix = string_concat(string_concat(status, size), string_concat(hash, gzip));
+    let suffix = string_concat(string_concat(tar, entries), string_concat(files, "}\n"));
+    string_concat(prefix, suffix)
+}
+
+// A release receipt needs matching bytes and a sound archive. Every refusal
+// reports the separate findings on stderr instead.
+@id("release_stream.archive.publish")
+fn publish_archive(digest: Sha, length: i64, compression: i64, state: borrow TarStream) -> i64
+    uses { process.args.read, process.stderr.write, process.stdout.write }
+{
+    let verdict = outcome(digest, length);
+    let complete = compression == 0 && tar_fault(state) == 0;
+    let text = if verdict == 2 && complete { release_archive_receipt(digest, length, tar_entries(state), tar_bytes(state)) } else { archive_report(digest, length, verdict, compression, state) };
+    let bytes = string_as_str(text);
+    if (verdict == 1 || verdict == 2) && complete { let written = stdout_write(str_as_bytes(bytes)); 0 } else { let refused = stderr_write(str_as_bytes(bytes)); 3 }
+}
+
+// The same input drives the byte check and the independent archive check.
+// On malformed compression keep hashing up to the pinned size. Never
+// advance the reader while a borrowed chunk is live.
+@id("release_stream.archive.inspect")
+fn inspect_archive() -> i64
+    uses { process.args.read, process.stderr.write, process.stdin.read, process.stdout.write }
+{
+    let limit = declared_limit();
+    let mut reader = stdin_stream_open();
+    let mut hash = initial();
+    let mut low = zeros();
+    let mut high = zeros();
+    let mut length = 0;
+    let mut window = new_window();
+    let mut cursor = gzip_open();
+    let mut state = tar_open();
+    let mut within = true;
+    let mut done = false;
+    while within && !done {
+        done = stdin_stream_eof(reader);
+        let chunk = stdin_stream_chunk(reader);
+        within = fits(limit, length, chunk);
+        if within { let fill = length % 64; let next_low = rest(low, high, fill, chunk, 0); let next_high = rest(low, high, fill, chunk, 32); hash = absorb(hash, low, high, fill, chunk); length = length + i64_from_usize(byte_len(chunk)); low = next_low; high = next_high; if gzip_status(cursor) == 0 { window = refill(window, gzip_discard(cursor), chunk); cursor = decode(cursor, window, done); let mut ready = gzip_status(cursor) == 1; while ready { state = feed(state, cursor); cursor = decode(cursor, window, done); ready = gzip_status(cursor) == 1; 0 } } }
+        if within && !done { reader = stdin_stream_next(reader); }
+        0
+    }
+    let final_state = tar_finish(state);
+    let fault = if gzip_status(cursor) == 2 { 0 } else { i64_max(1, gzip_fault(cursor)) };
+    if within { publish_archive(finish(hash, low, high, length), length, fault, final_state) } else { refuse_excess(limit) }
+}
+
+// Pins, the manifest and the sums are checked before any input is read.
+@id("release_stream.command")
+fn command() -> i64
+    uses { process.args.read, process.stderr.write, process.stdin.read, process.stdout.write }
+{
+    let count = args_len();
+    let accepted = if count == 2usize { pin_ok() } else { count == 0usize };
+    if count == 5usize { let mode = arg_utf8(4usize); if str_len_bytes(mode) == 7 && str_starts_with(mode, str"receipt") || archive_mode() { release() } else { usage() } } else { if count == 3usize { let kind = arg_utf8(2usize); if str_len_bytes(kind) == 6 && str_starts_with(kind, str"tar.gz") && pin_ok() { inspect_archive() } else { download_request() } } else { if count == 4usize { release() } else { if accepted { verify() } else { usage() } } } }
+}
+
+@id("release_stream.app.main")
+fn main() -> i64
+{
+    0
+}

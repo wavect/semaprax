@@ -59,12 +59,16 @@ mod native_scalar_runtime;
 mod native_selected_file_command;
 #[cfg(any(test, feature = "unstable-native-host-internal"))]
 mod native_settlement_derivation;
+mod native_small_command;
 mod native_source_command;
-pub use native_source_command::emit_c_with_source_command;
+pub use native_source_command::{
+    emit_c_with_source_command, emit_verified_build_c_with_source_command,
+    emit_verified_c_with_source_command,
+};
 mod native_source_https;
 pub use native_source_https::emit_c_with_source_https;
 mod native_source_grants;
-pub use native_source_grants::emit_c_with_source_grants;
+pub use native_source_grants::{emit_c_for_build, emit_c_with_source_grants};
 mod native_source_resource_command;
 #[cfg_attr(
     not(test),
@@ -183,6 +187,20 @@ impl COutput for crate::bounded_output::CappedString {
 
 /// Resolve a parsed program fail-closed, then emit its checked native bootstrap IR.
 pub fn emit_c(program: &Program) -> Result<String, Diagnostic> {
+    emit_c_resolving(program, || hir::resolve(program))
+}
+
+/// [`emit_c`] of a source that is already verified. A program with an owning
+/// closure or a lowered protocol bound is verified again after its rewrite.
+pub fn emit_verified_c(source: &crate::verify::VerifiedSource) -> Result<String, Diagnostic> {
+    emit_c_resolving(source.program(), || hir::resolve_verified_source(source))
+}
+
+/// `resolve` resolves `program` itself, where no closure is rewritten.
+fn emit_c_resolving(
+    program: &Program,
+    resolve: impl FnOnce() -> Result<ResolvedProgram, Vec<Diagnostic>>,
+) -> Result<String, Diagnostic> {
     crate::build_refusal::refuse_parsed_rust_imports(program, "SPX-B103", "native")?;
     // SPX-AI-021 bounded owning closures: substitute `own fn(...)`
     // construction-plus-call with a direct call before resolving, exactly as
@@ -191,9 +209,11 @@ pub fn emit_c(program: &Program) -> Result<String, Diagnostic> {
     // the original alongside a desugared resolution would pair mismatched
     // bodies.
     let desugared = hir::closure::desugar_owning_closures(program);
-    let source = desugared.as_ref().unwrap_or(program);
-    let resolved = hir::resolve(source).map_err(first_backend_diagnostic)?;
-    emit_resolved_c_with_source(source, &resolved)
+    let (source, resolved) = match &desugared {
+        Some(rewritten) => (rewritten, hir::resolve(rewritten)),
+        None => (program, resolve()),
+    };
+    emit_resolved_c_with_source(source, &resolved.map_err(first_backend_diagnostic)?)
 }
 
 /// Resolve source and emit the bounded native stdout-transcript profile.
@@ -227,8 +247,9 @@ pub use native_selected_file_command::{
 };
 
 /// Emit the additive Project-v28 source command with resource-sized Strings
-/// and a heap-backed staged output envelope.
-pub(crate) fn emit_hir_c_with_source_resource_command(
+/// and a heap-backed staged output envelope. Validates the HIR, command
+/// authority and operation profile before emitting C. Does not compile or run it.
+pub fn emit_hir_c_with_source_resource_command(
     program: &ResolvedProgram,
 ) -> Result<String, Diagnostic> {
     hir::validate(program)?;
@@ -1381,6 +1402,11 @@ pub fn build(program: &Program, output: &Path) -> Result<(), Diagnostic> {
 /// performs no parsing, HIR resolution, or source projection.
 pub fn compile_native_executable(c_source: &str, output: &Path) -> Result<(), Diagnostic> {
     native_emit::write_and_compile_c_with_mode(c_source, output, false)
+}
+
+/// [`compile_native_executable`] at `-O0`, for `build --target native --dev`.
+pub fn compile_native_dev_executable(c_source: &str, output: &Path) -> Result<(), Diagnostic> {
+    native_emit::write_and_compile_c_for_dev(c_source, output)
 }
 
 /// Compile one emitted native Useful Data Command translation unit.

@@ -1,0 +1,359 @@
+module fieldwork.domain;
+
+@id("fieldwork.outbox.admit")
+fn outbox_admit(format: i64, revision: i64, saved_device: i64, saved_member: i64, saved_team: i64, device: i64, member: i64, team: i64) -> i64
+    ensures result >= 0 && result <= 5
+    ensures result != 0 || format == 3 && revision > 0 && revision <= 2147483647
+    ensures result != 1 || saved_member > 0 && saved_team > 0 && (format == 1 || format == 2) && revision == 0
+    ensures result > 1 || saved_device == device && saved_member == member && saved_team == team
+{
+    let legacy = format == 1 || format == 2;
+    let valid = if legacy { revision == 0 } else { format == 3 && revision > 0 && revision <= 2147483647 };
+    if !valid || device < 1 || member < 1 || team < 1 || saved_device < 1 { 2 } else { if saved_device != device { 3 } else { if legacy && saved_member == 0 && saved_team == 0 { 5 } else { if saved_member < 1 || saved_team < 1 { 2 } else { if saved_member != member || saved_team != team { 4 } else { if legacy { 1 } else { 0 } } } } } }
+}
+
+@id("fieldwork.outbox.advance")
+fn outbox_advance(revision: i64, unchanged: bool) -> i64
+    ensures result == -1 || unchanged && result > 0 && result <= 2147483647
+{
+    if unchanged && revision >= 0 && revision < 2147483647 { revision + 1 } else { -1 }
+}
+
+@id("fieldwork.outbox.next")
+fn outbox_next(state: i64) -> i64
+    requires state >= 0
+{
+    i64_ushr(state, 31)
+}
+
+@id("fieldwork.outbox.acknowledged")
+fn outbox_acknowledged(state: i64) -> i64
+    requires state >= 0
+{
+    i64_bit_and(state, 2147483647)
+}
+
+@id("fieldwork.outbox.valid")
+fn outbox_valid(state: i64) -> bool
+{
+    state >= 0 && outbox_next(state) <= 1073741824 && outbox_acknowledged(state) <= outbox_next(state) && outbox_next(state) - outbox_acknowledged(state) <= 8
+}
+
+@id("fieldwork.outbox.pending")
+fn outbox_pending(state: i64) -> i64
+    requires outbox_valid(state)
+    ensures result >= 0 && result <= 8
+{
+    outbox_next(state) - outbox_acknowledged(state)
+}
+
+@id("fieldwork.outbox.can_capture")
+fn outbox_can_capture(state: i64) -> bool
+    requires outbox_valid(state)
+{
+    outbox_pending(state) < 8 && outbox_next(state) < 1073741824
+}
+
+@id("fieldwork.outbox.capture")
+fn outbox_capture(state: i64) -> i64
+    requires outbox_valid(state)
+    requires outbox_can_capture(state)
+    ensures outbox_valid(result)
+    ensures outbox_next(result) == outbox_next(state) + 1
+    ensures outbox_acknowledged(result) == outbox_acknowledged(state)
+{
+    state + 2147483648
+}
+
+@id("fieldwork.outbox.acknowledge")
+fn outbox_acknowledge(state: i64, sequence: i64) -> i64
+    requires outbox_valid(state)
+    requires sequence >= 0 && sequence < outbox_next(state)
+    ensures outbox_valid(result)
+    ensures outbox_next(result) == outbox_next(state)
+    ensures outbox_acknowledged(result) == if sequence == outbox_acknowledged(state) { sequence + 1 } else { outbox_acknowledged(state) }
+{
+    if sequence == outbox_acknowledged(state) { state + 1 } else { state }
+}
+
+@id("fieldwork.outbox.requeue")
+fn outbox_requeue(state: i64, sequence: i64, lookup: i64) -> i64
+    requires outbox_valid(state)
+    requires sequence >= 0 && sequence < outbox_next(state)
+    requires lookup == 5 || lookup == 6 && outbox_pending(state) > 1
+    requires outbox_next(state) < 1073741824
+    ensures outbox_valid(result)
+    ensures outbox_pending(result) == outbox_pending(state)
+    ensures outbox_acknowledged(result) == if sequence == outbox_acknowledged(state) { sequence + 1 } else { outbox_acknowledged(state) }
+{
+    if sequence == outbox_acknowledged(state) { state + 2147483649 } else { state }
+}
+
+@id("fieldwork.outbox.slot")
+fn outbox_slot(sequence: i64) -> i64
+    requires valid_sequence(sequence)
+    ensures result >= 0 && result < 8
+{
+    sequence % 8
+}
+
+@id("fieldwork.entry.valid")
+fn entry_valid(word: i64) -> bool
+{
+    i64_ushr(word, 50) == 1024 && i64_bit_and(i64_ushr(word, 48), 3) <= 2 && i64_bit_and(i64_ushr(word, 24), 16777215) > 0
+}
+
+@id("fieldwork.entry.valid_v1")
+fn entry_valid_v1(word: i64) -> bool
+{
+    word >= 16777216 && word < 281474976710656
+}
+
+@id("fieldwork.entry.pack")
+fn entry_pack(assignment: i64, reading: i64, condition: i64) -> i64
+    requires assignment > 0 && assignment <= 16777215
+    requires valid_reading(reading)
+    requires condition >= 0 && condition <= 2
+    ensures entry_valid(result)
+    ensures entry_assignment(result) == assignment
+    ensures entry_reading(result) == reading
+    ensures entry_condition(result) == condition
+{
+    i64_shl(1, 60) + i64_shl(condition, 48) + i64_shl(assignment, 24) + reading
+}
+
+@id("fieldwork.entry.assignment")
+fn entry_assignment(word: i64) -> i64
+    requires entry_valid(word)
+{
+    i64_bit_and(i64_ushr(word, 24), 16777215)
+}
+
+@id("fieldwork.entry.reading")
+fn entry_reading(word: i64) -> i64
+    requires entry_valid(word)
+{
+    i64_bit_and(word, 16777215)
+}
+
+@id("fieldwork.entry.condition")
+fn entry_condition(word: i64) -> i64
+    requires entry_valid(word)
+{
+    i64_bit_and(i64_ushr(word, 48), 3)
+}
+
+// One indexed reader keeps the web package within its 32 exports.
+@id("fieldwork.entry.field")
+fn entry_field(word: i64, field: i64) -> i64
+    requires entry_valid(word)
+    requires field >= 0 && field <= 2
+{
+    if field == 0 { entry_assignment(word) } else { if field == 1 { entry_reading(word) } else { entry_condition(word) } }
+}
+
+// Only a refused entry may change assignment. Its reading and condition stay.
+@id("fieldwork.entry.reassign")
+fn entry_reassign(word: i64, assignment: i64, decision: i64) -> i64
+    requires entry_valid(word)
+    requires assignment > 0 && assignment <= 16777215
+    requires decision == 6
+    ensures entry_valid(result)
+    ensures entry_matches(result, assignment, entry_reading(word), entry_condition(word))
+{
+    entry_pack(assignment, entry_reading(word), entry_condition(word))
+}
+
+@id("fieldwork.entry.upgrade")
+fn entry_upgrade(word: i64) -> i64
+    requires word == 0 || entry_valid_v1(word) || entry_valid(word)
+    ensures word == 0 || entry_valid(result)
+    ensures !entry_valid(word) || result == word
+{
+    if entry_valid_v1(word) { word + i64_shl(1, 60) } else { word }
+}
+
+@id("fieldwork.entry.matches")
+fn entry_matches(word: i64, assignment: i64, reading: i64, condition: i64) -> bool
+    requires entry_valid(word)
+{
+    entry_assignment(word) == assignment && entry_reading(word) == reading && entry_condition(word) == condition
+}
+
+@id("fieldwork.seal.step")
+fn seal_step(seal: i64, word: i64) -> i64
+    requires seal >= 0 && seal < 2147483647
+    requires word >= 0
+    ensures result >= 0 && result < 2147483647
+{
+    (seal * 1000003 + word % 2147483647) % 2147483647
+}
+
+@id("fieldwork.sync.reply")
+fn sync_reply(status: i64) -> i64
+    requires status >= 0 && status <= 599
+    ensures result >= 0 && result <= 4
+    ensures result == 0 == (status == 201)
+{
+    match status { 201 => 0, 400 => 1, 401 => 2, 0 | 409 | 429 => 4, n if n >= 500 => 4, _ => 3, }
+}
+
+@id("fieldwork.sync.lookup")
+fn sync_lookup(found: bool, same: bool) -> i64
+    ensures result == 0 || result == 3 || result == 5
+    ensures result != 0 || found && same
+    ensures result != 5 || found && !same
+{
+    if found { if same { 0 } else { 5 } } else { 3 }
+}
+
+// Only the submission may use 201 as an acknowledgement. The credential
+// preflight can permit a write, request a retry or stop, never confirm one.
+@id("fieldwork.sync.preflight")
+fn sync_preflight(status: i64) -> i64
+    requires status >= 0 && status <= 599
+    ensures result >= 0 && result <= 599
+    ensures result == 200 == (status == 200)
+    ensures result != 201 && result != 400
+{
+    match status { 0 | 200 | 401 | 409 | 429 => status, n if n >= 500 => status, _ => 422, }
+}
+
+// A read can confirm an earlier submission only by comparing actual content.
+@id("fieldwork.sync.reconcile")
+fn sync_reconcile(status: i64, found: bool, same: bool) -> i64
+    requires status >= 0 && status <= 599
+    ensures result >= 0 && result <= 5 && result != 1
+    ensures result == 0 == (status == 200 && found && same)
+    ensures result == 5 == (status == 200 && found && !same)
+{
+    if status == 200 { sync_lookup(found, same) } else { sync_reply(sync_preflight(status)) }
+}
+
+// Decision 6 needs both a refused submission and a completed read without a
+// row. Anything else keeps the meaning it has for an ordinary lookup.
+@id("fieldwork.sync.recover")
+fn sync_recover(submitted: i64, status: i64, found: bool, same: bool) -> i64
+    requires submitted >= 0 && submitted <= 599
+    requires status >= 0 && status <= 599
+    ensures result >= 0 && result <= 6 && result != 1
+    ensures result == 0 == (status == 200 && found && same)
+    ensures result == 6 == (submitted == 400 && status == 200 && !found)
+{
+    if submitted == 400 && status == 200 && !found { 6 } else { sync_reconcile(status, found, same) }
+}
+
+@id("fieldwork.snapshot.access")
+fn snapshot_access(state: i64) -> i64
+    requires state >= 0
+{
+    i64_bit_and(state, 3)
+}
+
+@id("fieldwork.snapshot.valid")
+fn snapshot_valid(state: i64, count: i64) -> bool
+{
+    state >= 0 && state < 4294967296 && snapshot_access(state) <= 2 && count >= 0 && count <= 32 && (snapshot_access(state) != 0 || state == 0 && count == 0)
+}
+
+@id("fieldwork.snapshot.refresh")
+fn snapshot_refresh(state: i64, started: i64, status: i64) -> i64
+    requires snapshot_valid(state, 0) && snapshot_valid(started, 0)
+    requires status >= 0 && status <= 599
+    ensures result >= 0 && result <= 4
+    ensures result != 0 || state == started && status == 200
+{
+    if state != started { 3 } else { match status { 200 => 0, 401 | 403 => 1, 0 | 409 | 429 => 2, n if n >= 500 => 2, _ => 4, } }
+}
+
+@id("fieldwork.snapshot.identity")
+fn snapshot_identity(session_member: i64, session_team: i64, device_id: i64, device_member: i64, device_team: i64, member: i64, team: i64, device: i64) -> i64
+    requires member >= 1 && team >= 1 && device >= 1
+    ensures result == 0 || result == 1 || result == 4
+    ensures result != 0 || session_member == member && team_allows(session_team, team)
+{
+    if session_member != member { 4 } else { if team_allows(session_team, team) && device_id == device && device_member == member && team_allows(device_team, team) { 0 } else { 1 } }
+}
+
+@id("fieldwork.snapshot.row")
+fn snapshot_row(assignment: i64, row_team: i64, my_team: i64, previous: i64, label_bytes: i64) -> bool
+    requires previous >= 0
+{
+    assignment > previous && assignment <= 16777215 && team_allows(row_team, my_team) && label_bytes >= 1 && label_bytes <= 120
+}
+
+@id("fieldwork.snapshot.can_publish")
+fn snapshot_can_publish(state: i64, count: i64) -> bool
+    requires snapshot_valid(state, 0)
+{
+    count >= 0 && count <= 32 && i64_ushr(state, 2) < 1073741823
+}
+
+@id("fieldwork.snapshot.publish")
+fn snapshot_publish(state: i64, count: i64) -> i64
+    requires snapshot_valid(state, 0)
+    requires snapshot_can_publish(state, count)
+    ensures snapshot_valid(result, count)
+    ensures snapshot_access(result) == 1
+    ensures i64_ushr(result, 2) == i64_ushr(state, 2) + 1
+{
+    state - snapshot_access(state) + 5
+}
+
+@id("fieldwork.snapshot.hold")
+fn snapshot_hold(state: i64) -> i64
+    requires snapshot_valid(state, 0)
+    ensures snapshot_valid(result, 0)
+    ensures snapshot_access(result) == 2
+    ensures i64_ushr(result, 2) == i64_ushr(state, 2)
+{
+    state - snapshot_access(state) + 2
+}
+
+@id("fieldwork.snapshot.may_capture")
+fn snapshot_may_capture(state: i64, cached: i64, selected: i64, row_team: i64, my_team: i64) -> bool
+    requires snapshot_valid(state, 0)
+{
+    snapshot_access(state) == 1 && cached > 0 && cached == selected && team_allows(row_team, my_team)
+}
+
+@id("fieldwork.valid_reading")
+fn valid_reading(reading: i64) -> bool
+{
+    reading >= 0 && reading <= 16777215
+}
+
+@id("fieldwork.valid_sequence")
+fn valid_sequence(sequence: i64) -> bool
+{
+    sequence >= 0 && sequence < 1073741824
+}
+
+@id("fieldwork.team_allows")
+fn team_allows(row_team: i64, my_team: i64) -> bool
+{
+    row_team >= 1 && row_team == my_team
+}
+
+@id("fieldwork.may_decide")
+fn may_decide(row_team: i64, my_team: i64, supervisor: bool) -> bool
+{
+    supervisor && team_allows(row_team, my_team)
+}
+
+@id("fieldwork.may_submit")
+fn may_submit(row_team: i64, my_team: i64, owner: i64, me: i64, pending: bool) -> bool
+{
+    pending && owner == me && team_allows(row_team, my_team)
+}
+
+@id("fieldwork.main")
+fn main() -> i64
+    ensures result == 2
+{
+    let captured = outbox_capture(outbox_capture(outbox_capture(0)));
+    let first = outbox_acknowledge(captured, 0);
+    let duplicate = outbox_acknowledge(first, 0);
+    let reordered = outbox_acknowledge(duplicate, 2);
+    outbox_pending(reordered)
+}

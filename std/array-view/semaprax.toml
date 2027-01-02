@@ -1,0 +1,14 @@
+schema = "semaprax.manifest.v1"
+
+[package]
+name = "std-array-view"
+version = "0.1.0"
+profile = "owned-data-api.v1"
+
+[modules]
+entry = "std.array.view.examples"
+sources = ["src/examples.spx", "src/tests.spx", "src/view.spx"]
+tests = ["std.array.view.tests"]
+
+[exports]
+web = []

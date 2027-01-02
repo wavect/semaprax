@@ -7,6 +7,8 @@ static SERIAL: AtomicU64 = AtomicU64::new(0);
 
 #[path = "../src/public_sdk/fixture_lock.rs"]
 mod fixture_lock;
+#[path = "project_sdk_cli/frame_input.rs"]
+mod frame_input;
 #[path = "project_sdk_cli/indexed_diagnostics.rs"]
 mod indexed_diagnostics;
 #[path = "project_sdk_cli/indexed_prepare.rs"]

@@ -1,0 +1,273 @@
+{
+  "schema": "semaprax.reference-modules.v1",
+  "reference": {
+    "name": "AILANG",
+    "version": "v1.10.0",
+    "source": "https://github.com/sunholo-data/ailang/blob/v1.10.0/docs/docs/reference/stability.md"
+  },
+  "consumer": {
+    "project": "scripts/surface_audit/reference_workflow/semaprax.toml",
+    "sources": ["scripts/surface_audit/reference_workflow/src/app.spx", "scripts/surface_audit/reference_workflow/src/core.spx"],
+    "driver": "scripts/surface_audit/test_reference_workflow.py",
+    "targets": ["interpreter", "native C11", "Node.js Wasm"],
+    "uses": {
+      "std/io": ["stdin_read", "stdout_write"],
+      "std/list": ["std.list.fold_into", "std.list.take"],
+      "std/string": ["std.text.ops.split", "string_format", "string_to_i64"],
+      "std/result": ["Result"],
+      "std/option": ["std.option.filter", "std.option.get_or_else"],
+      "std/json": ["std.data.json.scan.first_member", "std.data.json.scan.next_member"],
+      "std/bytes": ["std.bytes.field_count", "std.bytes.starts_with"],
+      "std/fs": ["file_read_text"],
+      "std/env": ["std.env.policy.assignment-is-valid"],
+      "std/array": ["std.array.view.dense", "std.array.view.read-i64", "std.array.view.transpose"],
+      "std/math": ["std.num.ratio_ceiling"],
+      "std/map": ["map_get_or", "map_key_at", "map_set", "map_value_at"],
+      "std/clock": ["clock_read", "std.time.deadline_reached"],
+      "std/rand": ["std.random.normalize_seed", "std.random.sample_below"],
+      "std/iter": ["vec_into_iter"],
+      "std/datetime": ["std.time.utc_date"],
+      "std/set": ["set_has", "set_insert", "set_new"]
+    }
+  },
+  "rows": [
+    {
+      "reference": "std/io", "examples": 221, "benchmarks": 28, "note": "the core effect surface",
+      "workflows": ["text", "data"],
+      "modules": ["std.io", "std.io.lines"],
+      "operations": [
+        {"need": "write console output", "builtins": ["println", "eprintln", "stdout_write"], "doc": "docs/AGENT-QUICK-REFERENCE.md"},
+        {"need": "read standard input", "builtins": ["stdin_read", "stdin_text"], "doc": "docs/AGENT-QUICK-REFERENCE.md"},
+        {"need": "read and write caller-supplied bytes", "ids": ["std.io.reader.from-bytes", "std.io.writer.write-u8"]},
+        {"need": "walk lines in supplied bytes", "ids": ["std.io.lines.reader.line-into", "std.io.lines.reader.next-line"]}
+      ],
+      "example_files": ["std/io/src/examples.spx", "std/io-lines/src/examples.spx", "examples/terminal_events.spx"],
+      "gaps": [
+        {"missing": "console operations as library declarations; they are compiler-owned", "owner": "docs/STANDARD-LIBRARY-V1.md"},
+        {"missing": "buffered host readers and general streams", "owner": "docs/STANDARD-LIBRARY-V1.md"}
+      ]
+    },
+    {
+      "reference": "std/list", "examples": 126, "benchmarks": 21, "note": null,
+      "workflows": ["collections"],
+      "modules": ["std.list", "std.collections"],
+      "operations": [
+        {"need": "transform, select and reduce", "ids": ["std.list.map_to", "std.list.filter", "std.list.fold_into"]},
+        {"need": "prefix, suffix and membership", "ids": ["std.list.take", "std.list.drop", "std.list.contains"]},
+        {"need": "build, update and sort", "ids": ["std.collections.vec.push", "std.collections.vec.set", "std.collections.vec.sort"]}
+      ],
+      "example_files": ["std/list/src/examples.spx", "std/collections/src/examples.spx"],
+      "gaps": [
+        {"missing": "linked-list representation; the library uses contiguous Vec", "owner": "docs/STANDARD-LIBRARY-V1.md"},
+        {"missing": "std.list callbacks over owned elements such as string", "owner": "docs/GENERIC-ITERATOR-OPERATIONS-V1.md"}
+      ]
+    },
+    {
+      "reference": "std/string", "examples": 106, "benchmarks": 20, "note": null,
+      "workflows": ["text"],
+      "modules": ["std.text", "std.text.ops"],
+      "operations": [
+        {"need": "test and search", "ids": ["std.text.contains", "std.text.starts_with", "std.text.ops.ends_with"]},
+        {"need": "split, join and replace", "ids": ["std.text.ops.split", "std.text.ops.join", "std.text.ops.replace_all"]},
+        {"need": "format and parse values", "builtins": ["string_format", "string_to_i64", "string_to_f64"], "doc": "docs/AGENT-QUICK-REFERENCE.md"}
+      ],
+      "example_files": ["std/text/src/examples.spx", "std/text-ops/src/examples.spx"],
+      "gaps": [
+        {"missing": "Unicode normalization; library case mapping and trimming are ASCII only", "owner": "docs/STANDARD-LIBRARY-V1.md"},
+        {"missing": "public Web or npm export closures that call std.text.ops", "owner": "docs/STANDARD-LIBRARY-V1.md"}
+      ]
+    },
+    {
+      "reference": "std/result", "examples": 65, "benchmarks": null, "note": null,
+      "workflows": ["error"],
+      "modules": [],
+      "operations": [
+        {"need": "construct and match success or failure", "builtins": ["Result"], "doc": "docs/AGENT-QUICK-REFERENCE.md"},
+        {"need": "turn an absent value into an error", "builtins": ["ok_or"], "doc": "docs/PRELUDE-SHORTHAND-V1.md"}
+      ],
+      "example_files": ["examples/expression_evaluator.spx", "examples/order_lifecycle.spx"],
+      "gaps": [
+        {"missing": "a std.result package with reusable combinators", "owner": "docs/STANDARD-LIBRARY-V1.md"}
+      ]
+    },
+    {
+      "reference": "std/option", "examples": 57, "benchmarks": null, "note": null,
+      "workflows": ["error"],
+      "modules": ["std.option"],
+      "operations": [
+        {"need": "transform, chain and select", "ids": ["std.option.map", "std.option.flat_map", "std.option.filter"]},
+        {"need": "supply a fallback", "ids": ["std.option.get_or_else"]}
+      ],
+      "example_files": ["std/option/src/examples.spx"],
+      "gaps": [
+        {"missing": "lazy fallback; get_or_else evaluates its fallback before the call", "owner": "docs/STANDARD-LIBRARY-V1.md"}
+      ]
+    },
+    {
+      "reference": "std/json", "examples": 34, "benchmarks": null, "note": null,
+      "workflows": ["data", "encoding"],
+      "modules": ["std.data.json.scan", "std.data.json.dec", "std.data.json.write", "std.data.json.digits"],
+      "operations": [
+        {"need": "validate and navigate a document", "ids": ["std.data.json.scan.is_document", "std.data.json.scan.first_member", "std.data.json.scan.next_member"]},
+        {"need": "decode strings", "ids": ["std.data.json.dec.decode-into"]},
+        {"need": "encode strings and integers", "ids": ["std.data.json.write.quoted-into", "std.data.json.write.quoted_len", "std.data.json.digits.i64_byte"]},
+        {"need": "parse to an owned value", "builtins": ["json_parse"], "doc": "docs/AGENT-QUICK-REFERENCE.md"}
+      ],
+      "example_files": ["std/data-json-scan/src/examples.spx", "std/data-json-write/src/examples.spx", "examples/json-pointer/src/pointer.spx"],
+      "gaps": [
+        {"missing": "an owned document tree in the library packages", "owner": "docs/STANDARD-LIBRARY-V1.md"},
+        {"missing": "floating-point encoding and decoding in the library packages", "owner": "docs/STANDARD-LIBRARY-V1.md"}
+      ]
+    },
+    {
+      "reference": "std/bytes", "examples": 29, "benchmarks": null, "note": null,
+      "workflows": ["data", "encoding"],
+      "modules": ["std.bytes", "std.encoding", "std.encoding.base64"],
+      "operations": [
+        {"need": "compare, search and count fields", "ids": ["std.bytes.equals", "std.bytes.index_of", "std.bytes.starts_with", "std.bytes.field_count"]},
+        {"need": "read fixed-width integers", "ids": ["std.bytes.read_u32_le", "std.bytes.read_i64_be"]},
+        {"need": "hex and Base64", "ids": ["std.encoding.decode_hex_byte", "std.encoding.base64.byte", "std.encoding.base64.decode-into"]}
+      ],
+      "example_files": ["std/bytes/src/examples.spx", "std/encoding-base64/src/examples.spx", "examples/integer-columns/src/columns.spx"],
+      "gaps": [
+        {"missing": "endian writers and buffer codecs", "owner": "docs/STANDARD-LIBRARY-V1.md"},
+        {"missing": "streaming, URL-safe and unpadded Base64 in the library", "owner": "docs/BASE64-V1.md"}
+      ]
+    },
+    {
+      "reference": "std/fs", "examples": 20, "benchmarks": null, "note": "capability-gated",
+      "workflows": ["data"],
+      "modules": ["std.fs"],
+      "operations": [
+        {"need": "read and create files", "ids": ["std.fs.read", "std.fs.write-new"]},
+        {"need": "read a whole text file", "builtins": ["file_read_text"], "doc": "docs/AGENT-QUICK-REFERENCE.md"},
+        {"need": "replace atomically", "ids": ["std.fs.write-atomic-checked"]},
+        {"need": "list, inspect and remove", "ids": ["std.fs.list", "std.fs.metadata", "std.fs.remove"]}
+      ],
+      "example_files": ["std/fs/src/examples.spx"],
+      "gaps": [
+        {"missing": "recursive traversal, streaming and richer metadata", "owner": "docs/FILESYSTEM-IO-V2.md"}
+      ]
+    },
+    {
+      "reference": "std/env", "examples": 12, "benchmarks": null, "note": "secure snapshot",
+      "workflows": ["text"],
+      "modules": ["std.env", "std.env.policy"],
+      "operations": [
+        {"need": "look up and copy a value", "ids": ["std.env.index-of", "std.env.value-into"]},
+        {"need": "validate an assignment", "ids": ["std.env.policy.assignment-is-valid"]}
+      ],
+      "example_files": ["std/env/src/examples.spx", "std/env-policy/src/examples.spx"],
+      "gaps": [
+        {"missing": "the broader Everyday environment profile", "owner": "docs/STANDARD-LIBRARY-V1.md"}
+      ]
+    },
+    {
+      "reference": "std/array", "examples": 11, "benchmarks": 4, "note": "fixed size, O(1) access",
+      "workflows": ["collections", "numeric"],
+      "modules": ["std.array.view"],
+      "operations": [
+        {"need": "describe and index a numeric layout", "ids": ["std.array.view.dense", "std.array.view.read-i64"]},
+        {"need": "transpose and broadcast", "ids": ["std.array.view.transpose", "std.array.view.broadcast"]},
+        {"need": "view a fixed byte array", "builtins": ["array_as_slice"], "doc": "docs/AGENT-QUICK-REFERENCE.md"}
+      ],
+      "example_files": ["std/array-view/src/examples.spx"],
+      "gaps": [
+        {"missing": "writable views, element callbacks and more than three axes", "owner": "std/array-view/README.md"}
+      ]
+    },
+    {
+      "reference": "std/math", "examples": 8, "benchmarks": null, "note": null,
+      "workflows": ["numeric"],
+      "modules": ["std.num", "std.num.overflow", "std.decimal"],
+      "operations": [
+        {"need": "integer functions and ratio rounding", "ids": ["std.num.gcd", "std.num.pow", "std.num.isqrt", "std.num.ratio_ceiling"]},
+        {"need": "explicit overflow policy", "ids": ["std.num.overflow.wrapping_mul", "std.num.overflow.saturating_add"]},
+        {"need": "decimal arithmetic with rounding", "ids": ["std.decimal.add", "std.decimal.divide"]},
+        {"need": "floating-point functions", "builtins": ["f64_sqrt", "f64_pow", "f64_ln", "f64_sin"], "doc": "docs/NUMERIC-FUNCTIONS-V1.md"}
+      ],
+      "example_files": ["std/num/src/examples.spx", "std/decimal/src/examples.spx", "examples/std-num-ratio-consumer/src/rounding.spx"],
+      "gaps": [
+        {"missing": "floating-point functions as std.num declarations; they are compiler-provided", "owner": "docs/NUMERIC-FUNCTIONS-V1.md"}
+      ]
+    },
+    {
+      "reference": "std/map", "examples": 7, "benchmarks": null, "note": "deterministic key order",
+      "workflows": ["collections", "data"],
+      "modules": [],
+      "operations": [
+        {"need": "insert, look up and remove", "builtins": ["map_set", "map_get_or", "map_remove"], "doc": "docs/AGENT-QUICK-REFERENCE.md"},
+        {"need": "visit in key order", "builtins": ["map_key_at", "map_value_at"], "doc": "docs/AGENT-QUICK-REFERENCE.md"}
+      ],
+      "example_files": ["benchmarks/cross-language-v1/ailangcore/ordered.spx"],
+      "gaps": [
+        {"missing": "map declarations in std.collections", "owner": "docs/STANDARD-LIBRARY-V1.md"},
+        {"missing": "growth beyond the chosen capacity and general key types", "owner": "docs/STRING-COLLECTIONS-V2.md"}
+      ]
+    },
+    {
+      "reference": "std/clock", "examples": 6, "benchmarks": null, "note": "deterministic virtual time",
+      "workflows": ["data"],
+      "modules": ["std.time"],
+      "operations": [
+        {"need": "read wall time once per run", "builtins": ["clock_read"], "doc": "docs/AGENT-QUICK-REFERENCE.md"},
+        {"need": "elapsed time and deadlines", "ids": ["std.time.elapsed_milliseconds", "std.time.deadline_reached"]}
+      ],
+      "example_files": ["std/time/src/examples.spx"],
+      "gaps": [
+        {"missing": "monotonic reads, sleeps, timers and a library virtual clock", "owner": "docs/STANDARD-LIBRARY-V1.md"}
+      ]
+    },
+    {
+      "reference": "std/rand", "examples": 5, "benchmarks": null, "note": null,
+      "workflows": ["numeric"],
+      "modules": ["std.random"],
+      "operations": [
+        {"need": "repeatable sampling from a seed", "ids": ["std.random.normalize_seed", "std.random.next_seed", "std.random.sample_below", "std.random.sample_f64"]},
+        {"need": "host bytes under a grant", "builtins": ["host_random_bytes", "host_uuid_v4"], "doc": "docs/HOST-RANDOMNESS-V1.md"}
+      ],
+      "example_files": ["std/random/src/examples.spx"],
+      "gaps": [
+        {"missing": "a package wrapper for host randomness and deterministic byte filling", "owner": "docs/HOST-RANDOMNESS-V1.md"}
+      ]
+    },
+    {
+      "reference": "std/iter", "examples": 4, "benchmarks": null, "note": "iteration control primitives",
+      "workflows": ["collections"],
+      "modules": [],
+      "operations": [
+        {"need": "consume a vector step by step", "builtins": ["vec_into_iter", "iter_next"], "doc": "docs/AGENT-QUICK-REFERENCE.md"}
+      ],
+      "example_files": ["examples/lazy-iterator-adapters.spx"],
+      "gaps": [
+        {"missing": "the std.iter package and a general iterator interface", "owner": "docs/STANDARD-LIBRARY-V1.md"}
+      ]
+    },
+    {
+      "reference": "std/datetime", "examples": 4, "benchmarks": null, "note": "pure operations",
+      "workflows": ["data"],
+      "modules": ["std.time"],
+      "operations": [
+        {"need": "convert between UTC dates and seconds", "ids": ["std.time.utc_date", "std.time.unix_seconds", "std.time.utc_valid_date"]},
+        {"need": "weekday and fixed-offset day", "ids": ["std.time.utc_weekday", "std.time.local_day_index"]}
+      ],
+      "example_files": ["std/time/src/examples.spx"],
+      "gaps": [
+        {"missing": "date and duration types, named time zones and daylight saving rules", "owner": "docs/STANDARD-LIBRARY-V1.md"}
+      ]
+    },
+    {
+      "reference": "std/set", "examples": 3, "benchmarks": 1, "note": "the reference marks this a close call",
+      "workflows": ["collections"],
+      "modules": [],
+      "operations": [
+        {"need": "insert, remove and test membership", "builtins": ["set_new", "set_insert", "set_remove", "set_has"], "doc": "docs/AGENT-QUICK-REFERENCE.md"},
+        {"need": "visit in key order", "builtins": ["set_key_at"], "doc": "docs/AGENT-QUICK-REFERENCE.md"}
+      ],
+      "example_files": ["scripts/surface_audit/set-example.spx"],
+      "gaps": [
+        {"missing": "set declarations in std.collections", "owner": "docs/STANDARD-LIBRARY-V1.md"}
+      ]
+    }
+  ]
+}

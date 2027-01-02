@@ -39,6 +39,8 @@ class SourceMismatch extends Error {}
 // Once advertised, keep guarded actions for this document. A missing
 // header on a later response cannot silently relax the requirement.
 let requireRowGuards = false;
+const LIVE = new Set(entities.filter((e) => e.live).map((e) => e.path));
+let viewCursor = null; // opaque position of the current view's first read
 const validDigest = value => typeof value === "string" && /^sha256:[0-9a-f]{64}$/.test(value);
 async function sourceFetch(url, options = {}) {
   for (const digest of [S.sourceDigest, S.projectionDigest]) {
@@ -47,7 +49,10 @@ async function sourceFetch(url, options = {}) {
   const headers = { ...options.headers, "x-semaprax-source": S.sourceDigest, "x-semaprax-projection": S.projectionDigest };
   // Give each exchange its own deadline. The signal stays attached
   // through body consumption after fetch has returned the headers.
-  const response = await fetch(url, { ...options, headers, redirect: "error", signal: AbortSignal.timeout(30_000) });
+  const response = await fetch(url, { ...options, headers, redirect: "error", signal: options.signal ?? AbortSignal.timeout(30_000) });
+  // Follow changes from the oldest read of this view. Later reads can
+  // only be newer, and a repeated row is harmless.
+  if (LIVE.size) viewCursor ??= response.headers?.get("x-semaprax-live") ?? null;
   if (response.status === 412 && response.headers?.get("x-semaprax-source-mismatch") === "1") {
     // Consume the server's small refusal before discarding the view.
     // The marker remains authoritative even if the body is interrupted.
@@ -61,7 +66,8 @@ async function api(method, url, pin, body, beginWrite, match, create) {
   // Only session discovery and explicit sign-in start outside a view.
   const unbound = url === "/api/session" && (method === "GET" || method === "POST");
   const headers = unbound ? {} : boundHeaders(pin);
-  if (body) headers["content-type"] = "application/json";
+  // The browser supplies the multipart boundary for a form with files.
+  if (body && typeof body === "string") headers["content-type"] = "application/json";
   if (!["GET", "HEAD"].includes(method)) {
     const csrf = await sourceFetch("/api/session/csrf", create && !create.ticket
       ? { headers: { "x-semaprax-create-for": create.path } } : {});
@@ -116,6 +122,8 @@ let PIN = null; // in-memory precondition for the displayed session only
 let ME = null, SETUP = false; // signed-in account row; setup mode
 const badNumber = (f, v) => ["int", "ref", "float"].includes(f.type) && !rt.isJSONNumber(v);
 function decode(e, o) {
+  // A projected row has only its published fields. Never render a wider one.
+  if (e.projected && !exactKeys(o, "id", ...e.fields.map((f) => f.name))) throw new Error("invalid row for " + e.path);
   const { row, errors } = rt.decodeRow(e, enums, o, true);
   if (errors.length || !rt.isJSONNumber(o.id) || row.id === undefined || row.id <= 0n ||
       e.fields.some((f) => badNumber(f, o[f.name]))) throw new Error("invalid row for " + e.path);
@@ -139,6 +147,8 @@ function destination(hash) {
   if (ACC && path === "~sessions" && id === undefined) return { kind: "sessions", path };
   if (!Object.hasOwn(ents, path)) return {};
   const e = ents[path];
+  // No form exists for a server-only entity, even through a typed address.
+  if (e.projected && (id === "new" || action)) return {};
   if (!id && !action) return { kind: "list", path, e };
   if (id === "new" && !action) return { kind: "new", path, e };
   if (!validId(id)) return { kind: "missing", path, e, id };
@@ -158,7 +168,8 @@ function collections({ kind, e }, me, setup) {
     references(e.fields);
   }
   // Detail and form views still index their destination by row.
-  if (ACC && (kind === "audit" || kind === "detail")) labels.add(ACC.entity);
+  // A projected detail has no history, so it needs no actor labels.
+  if (ACC && (kind === "audit" || (kind === "detail" && !e.projected))) labels.add(ACC.entity);
   if (e && labels.has(e.path)) full.add(e.path);
   return {
     needed: entities.filter(({ path }) => full.has(path)),
@@ -245,7 +256,7 @@ function takeDashboard(target) {
   return rt.dashboardData(data, S);
 }
 
-async function loadRoute(target, me, setup, pin, current, initial) {
+async function loadRoute(target, me, setup, pin, current, initial, retryState) {
   const { kind, e, key } = target;
   const rows = Object.create(null), index = Object.create(null);
   if (kind === "dashboard") {
@@ -269,7 +280,7 @@ async function loadRoute(target, me, setup, pin, current, initial) {
   if (kind === "list") {
     // Reuse search terms only for the same session. Labels belong to this
     // window, never a previous filter, page or navigation.
-    const state = (sameSession(me, setup, pin) && LS[e.path]) || newListState(e);
+    const state = (sameSession(me, setup, pin) && LS[e.path]) || retryState || newListState(e);
     const response = await readWindow(e, state, pin);
     if (!current() || (ACC && response.status === 401)) return null;
     const result = decodeWindow(e, state, response);
@@ -330,8 +341,12 @@ async function loadRoute(target, me, setup, pin, current, initial) {
 // ---- permissions (the server stays authoritative) ----
 const free = () => !ACC || SETUP;
 const pass = (p, r, u) => { try { return p.test(r, u) === true; } catch { return false; } };
-const canW = (e, r) => free() || !e.canWrite || pass(e.canWrite, r, ME);
-const canNew = (e) => rt.canNew({ free: free(), u: ME }, e);
+// Projected entities ship no policy and accept no generic write, even in setup.
+const canW = (e, r) => !e.projected && (free() || !e.canWrite || pass(e.canWrite, r, ME));
+// A deletion policy only narrows write access, and setup does not waive it.
+const canD = (e, r) => canW(e, r) &&
+  (!Object.hasOwn(e, "canDelete") || (!free() && !!ME && pass(e.canDelete, r, ME)));
+const canNew = (e) => !e.projected && rt.canNew({ free: free(), u: ME }, e);
 const canAudit = (me = ME, setup = SETUP) => !ACC || setup || !ents[ACC.entity].canWrite || pass(ents[ACC.entity].canWrite, me, me);
 
 const colsOf = (e) => [{ name: "id", type: "int", id: true }, ...e.fields, ...(e.computed || []).map((c) => ({ ...c, computed: true }))];
@@ -353,6 +368,7 @@ function labelOf(path, id) {
   return rowLabel(e, r);
 }
 function cell(c, v) {
+  if (c.type === "upload") return `${v.name} (${v.size} bytes)`;
   if (isErr(v)) return h("span", { class: "warn" }, "⚠ " + v.error);
   if (c.type === "ref") return I[c.ref] && I[c.ref].has(v) ? link(`#/${c.ref}/${v}`, labelOf(c.ref, v)) : h("span", { class: ACC ? "mut" : "warn" }, labelOf(c.ref, v));
   if (c.id) return String(v);
@@ -404,15 +420,15 @@ function workflowBoard(e, field, rows) {
 }
 
 // A plain navigation cannot send source or session preconditions. Fetch the exact
-// CSV bytes for this view and keep the download URL local and short lived.
-async function exportCsv(url, filename, current) {
+// bytes for this view and keep the download URL local and short lived.
+async function exportCsv(url, filename, current, what = "CSV") {
   const pin = PIN;
   if (!current()) return;
   try {
     const res = await sourceFetch(url, { headers: boundHeaders(pin) });
     if (!current()) return;
     if (ACC && res.status === 401) return signIn();
-    if (res.status !== 200) throw new Error("CSV unavailable");
+    if (res.status !== 200) throw new Error(what + " unavailable");
     const file = await res.blob();
     if (!current()) return;
     const href = URL.createObjectURL(file);
@@ -421,7 +437,7 @@ async function exportCsv(url, filename, current) {
   } catch (err) {
     if (!current()) return;
     if (err instanceof SourceMismatch) return requireReload();
-    flash("CSV download failed.");
+    flash(what + " download failed.");
   }
 }
 
@@ -451,7 +467,9 @@ function readWindow(e, state, pin) {
 }
 
 function decodeWindow(e, state, { status, data }) {
-  const invalid = () => new Error("invalid window (" + status + ")");
+  // A gateway failure is an outage. Repeating any other bad answer's query
+  // could fail forever, so Retry then starts with fresh controls.
+  const invalid = () => Object.assign(new Error("invalid window (" + status + ")"), { answered: status < 502 });
   const require = (ok) => { if (!ok) throw invalid(); };
   const refs = rt.windowReferences(e);
   require(status === 200 && exactKeys(data, "page", "total", "rows", ...(refs.length ? ["labels"] : [])) && Array.isArray(data.rows));
@@ -557,8 +575,8 @@ function listView(e, listing, current) {
         h("th", { scope: "col" }, "Actions"))),
       h("tbody", {}, page.map((r) => h("tr", {},
         cols.map((c) => h("td", { class: numeric(c) ? "num" : "" }, cell(c, valOf(r, c)))),
-        h("td", {}, link(`#/${e.path}/${r.id}`, "view"), canW(e, r) && [" ", link(`#/${e.path}/${r.id}/edit`, "edit"), " ",
-          h("button", { class: "del", onclick: (ev) => active() && ev.currentTarget.isConnected && del(e, r) }, "delete")])))));
+        h("td", {}, link(`#/${e.path}/${r.id}`, "view"), canW(e, r) && [" ", link(`#/${e.path}/${r.id}/edit`, "edit")],
+          canD(e, r) && [" ", h("button", { class: "del", onclick: (ev) => active() && ev.currentTarget.isConnected && del(e, r) }, "delete")])))));
   };
   const draw = () => {
     for (const [name, button] of buttons) button.setAttribute("aria-pressed", String(name === S.board));
@@ -652,8 +670,37 @@ function listView(e, listing, current) {
     }),
     e.fields.filter(filterable).map(filterControl),
     h("span", { class: "grow" }), csv, canNew(e) && link("#/" + e.path + "/new", "+ New " + e.name, "btn pri"));
+  // A live change rereads this window in place. Keep the old rows until the
+  // new ones are checked, and never move focus onto a different row's button.
+  async function refreshLive() {
+    if (!active() || composing || invalidRefs.size || searchTimer !== null) return; // a fresh read follows
+    if (!result) return markLive(); // the read in flight may predate the change
+    const shown = serial;
+    const fresh = () => active() && shown === serial;
+    try {
+      const response = await readWindow(e, S, pin);
+      if (!fresh()) return;
+      if (ACC && response.status === 401) return signIn();
+      const next = decodeWindow(e, S, response);
+      const focus = box.contains(document.activeElement) && document.activeElement;
+      const href = focus && focus.getAttribute("href"), heading = focus && focus.closest("th");
+      const left = box.querySelector(".table-scroll")?.scrollLeft;
+      result = next;
+      I = next.index;
+      draw();
+      if (left) box.querySelector(".table-scroll").scrollLeft = left;
+      if (href) [...box.querySelectorAll("a")].find((a) => a.getAttribute("href") === href)?.focus();
+      else if (heading) box.querySelector(`th:nth-child(${heading.cellIndex + 1}) button`)?.focus();
+    } catch (err) {
+      if (!fresh()) return;
+      if (err instanceof SourceMismatch) return requireReload();
+      markLive(5000);
+    }
+  }
   draw();
-  return h("div", {}, h("h1", {}, e.name + " list"), bar, box);
+  const root = h("div", {}, h("h1", {}, e.name + " list"), bar, box);
+  root.refreshLive = refreshLive;
+  return root;
 }
 
 // One audit entry as a list item: time, actor, action, then field: old -> new.
@@ -699,17 +746,42 @@ function actionControl(field) {
 // Never persist the preference or an opened row across document loads.
 let guardActions = false;
 
+// Announce an action only on the refreshed row it started, in the same
+// session. Any newer route, notice or sign-in owns the page and its focus.
+let confirmation = null; // { node, hash, pin } for the displayed row
+async function confirmAction(e, row, label) {
+  const view = visible, pin = PIN, refreshed = route(), mine = seq;
+  await refreshed;
+  if (mine !== seq || visible === view || !visible.current() || pin !== PIN || !I[e.path]?.has(row.id)) return;
+  const node = h("p", { class: "banner", id: "flash", role: "status", tabindex: "-1" },
+    `${label} completed for ${e.name} #${row.id}.`);
+  flash(null);
+  confirmation = { node, hash: location.hash, pin };
+  $main.prepend(node);
+  // The redraw removed the used control. Leave any other focus alone.
+  if (document.activeElement === document.body) node.focus();
+}
+
 // Check a local proposal for availability only. Send the declared arguments,
 // never the previewed row. The server applies them to its own current data.
 function rowActions(e, row) {
-  if (!e.actions?.length || !canW(e, row) || ACC?.entity === e.path) return null;
+  // The browser cannot evaluate a projected entity's write policy or action
+  // body. Offer its actions to any reader and let the server decide.
+  if (!e.actions?.length || (!e.projected && !canW(e, row)) || ACC?.entity === e.path) return null;
+  // Declared actions require a signed-in account, which setup mode lacks.
+  if (SETUP && e.routes?.length) return null;
+  // A browser session can never satisfy a verified route, so do not offer it.
+  const offered = e.actions.filter((action) =>
+    !e.routes?.some((r) => r.action === action.name && r.access.startsWith("verified:")));
+  if (!offered.length) return null;
   const guard = h("input", { type: "checkbox", checked: requireRowGuards || guardActions, disabled: requireRowGuards, autocomplete: "off" });
   guard.addEventListener("change", () => {
     if (!requireRowGuards && guard.isConnected && visible.current()) guardActions = guard.checked;
   });
-  const buttons = e.actions.map((action) => {
+  const buttons = offered.map((action) => {
     const label = action.name[0].toUpperCase() + action.name.slice(1).replaceAll("_", " ");
     const check = (args) => {
+      if (e.projected) return "";
       try {
         const proposed = action.apply(row, args);
         proposed.id = row.id;
@@ -722,13 +794,16 @@ function rowActions(e, row) {
         return "Action requirements are not met.";
       }
     };
-    const endpoint = `/api/${e.path}/${row.id}/actions/${action.name}`;
+    // A declared path is the only path for its action. It takes the row guard
+    // from the header alone, without a separate guarded path.
+    const declared = e.routes?.find((r) => r.action === action.name);
+    const endpoint = declared ? declared.path.replace("{id}", String(row.id)) : `/api/${e.path}/${row.id}/actions/${action.name}`;
     const send = async (body) => {
       const original = requireRowGuards || guard.checked ? { entity: e, row } : null;
       guard.disabled = true;
       try {
-        await mutate("POST", original ? endpoint + "/guarded" : endpoint, body, (res) => {
-          if (res.status === 200) return route();
+        await mutate("POST", original && !declared ? endpoint + "/guarded" : endpoint, body, (res) => {
+          if (res.status === 200) return confirmAction(e, row, label);
           if (original && res.status === 412) {
             return flash(h("div", {}, "This row changed. Review the latest values before trying again.",
               compareChanges(e, row, visible.current)));
@@ -815,11 +890,12 @@ function detailView(e, row, links, current) {
     labels.size ? h("ul", {}, Array.from(labels, ([id, label]) => h("li", {}, link(`#/${entity.path}/${id}`, label))))
       : h("p", { class: "mut" }, "None.")));
   return h("div", {}, h("h1", {}, `${e.name} ${labelOf(e.path, row.id)}`),
-    h("div", { class: "bar" }, canW(e, row) && [link(`#/${e.path}/${row.id}/edit`, "Edit", "btn"), h("button", { class: "del", onclick: () => del(e, row) }, "Delete")], link("#/" + e.path, "Back to list")),
+    h("div", { class: "bar" }, canW(e, row) && link(`#/${e.path}/${row.id}/edit`, "Edit", "btn"), canD(e, row) && h("button", { class: "del", onclick: () => del(e, row) }, "Delete"), link("#/" + e.path, "Back to list")),
     e.view && customView(e, row),
     rowActions(e, row),
-    h("dl", {}, colsOf(e).map((c) => [h("dt", {}, c.name), h("dd", {}, cell(c, valOf(row, c)))])), back,
-    h("h2", {}, "History"), historyBox(`/api/${e.path}/${row.id}/history`, false));
+    h("dl", {}, colsOf(e).map((c) => [h("dt", {}, c.name), h("dd", {}, cell(c, valOf(row, c)), c.type === "upload" && [" ", h("button", { type: "button",
+      onclick: () => exportCsv(`/api/${e.path}/${row.id}/uploads/${c.name}`, row[c.name].name, current, "File") }, "Download " + c.name)])])), back,
+    !e.projected && [h("h2", {}, "History"), historyBox(`/api/${e.path}/${row.id}/history`, false)]);
 }
 
 // Review uses the ordinary route loader and its current session. A create
@@ -969,7 +1045,7 @@ function compareChanges(e, opened, current, reapply, submitted) {
       const fields = new Map(e.fields.map((f) => [f.name, f]));
       const changes = [];
       for (const { name, label } of e.form || e.fields) {
-        if (opened[name] === latest[name]) continue;
+        if (rt.sameValue(opened[name], latest[name])) continue;
         const field = fields.get(name);
         changes.push(h("h3", {}, label || name), h("dl", {},
           h("dt", {}, "When opened"), h("dd", {}, rt.encValue(field, opened[name])),
@@ -1004,7 +1080,7 @@ function conflictChoice(field, label, opened, value, latest) {
   const reset = next => {
     value = next;
     mine.checked = stored.checked = false;
-    group.hidden = next === opened || next === latest;
+    group.hidden = rt.sameValue(next, opened) || rt.sameValue(next, latest);
     mine.disabled = stored.disabled = group.hidden || next === undefined;
     text.textContent = next === undefined ? "Check your draft." : rt.encValue(field, next);
   };
@@ -1042,8 +1118,38 @@ function formView(e, row, current, proposal) {
   const hints = new Map(isAcc ? [] : e.hints?.map(({ name, text }) => [name, text]));
   const messages = new Map(isAcc ? [] : e.ruleMessages?.map(({ name, text }) => [name, text]));
   const normalized = new Map();
+  // Chosen files by field, or the reason a choice cannot be submitted yet.
+  const chosen = new Map(), refused = new Map();
+  const chooseFile = async (f) => {
+    const input = ctl[f.name], file = input.files[0];
+    chosen.delete(f.name);
+    refused.delete(f.name);
+    if (file) {
+      refused.set(f.name, "is still being read");
+      let problem = "could not be read";
+      try {
+        if (file.size > Number(f.max)) problem = `must be at most ${f.max} bytes`;
+        else if (!rt.uploadName(file.name)) problem = "has an unsupported file name";
+        else if (!globalThis.crypto?.subtle) problem = "needs localhost or HTTPS";
+        else {
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+          if (input.files[0] !== file) return;
+          const hex = Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("");
+          chosen.set(f.name, new rt.Upload(file.name, bytes.length, hex, bytes));
+          problem = null;
+        }
+      } catch { /* report the fixed message, never a host path */ }
+      if (input.files[0] !== file) return;
+      if (problem) refused.set(f.name, problem);
+      else refused.delete(f.name);
+    }
+    // Refresh the preview and any open comparison with the final choice.
+    input.dispatchEvent(new Event("input", { bubbles: true }));
+  };
   const inputFor = (f) => {
     const v = initial ? initial[f.name] : defaults?.get(f.name);
+    if (f.type === "upload") return h("input", { type: "file", onchange: () => void chooseFile(f) });
     if (f.type === "bool") return h("input", { type: "checkbox", checked: !!v });
     if (f.type === "enum") {
       const cases = choices.get(f.name) || enums[f.enum];
@@ -1103,6 +1209,8 @@ function formView(e, row, current, proposal) {
     if (hints.size || messages.size) form.querySelector('[aria-invalid="true"]')?.focus();
   };
   const controlValue = ({ name, type }) => {
+    // Without a new choice an edit keeps the stored file.
+    if (type === "upload") return refused.has(name) ? null : chosen.get(name) ?? initial?.[name] ?? null;
     const value = type === "bool" ? ctl[name].checked : ctl[name].value;
     return normalized.has(name) && normalized.get(name) === value ? initial[name] : value;
   };
@@ -1110,6 +1218,7 @@ function formView(e, row, current, proposal) {
     const raw = Object.create(null);
     for (const f of e.fields) raw[f.name] = controlValue(f);
     const { row: r, errors, bad } = rt.decodeRow(e, enums, raw);
+    for (const error of errors) if (refused.has(error.field)) error.message = refused.get(error.field);
     for (const f of e.fields) if (f.type === "ref" && !bad.has(f.name) && !I[f.ref].has(r[f.name])) errors.push({ field: f.name, message: `${f.name} must reference an existing ${f.ref} row` });
     // Only local row rules have authored explanations. Preserve all
     // other diagnostics, even if they refer to the same field.
@@ -1151,8 +1260,8 @@ function formView(e, row, current, proposal) {
     if (errors.length) return "Check your draft before reapplying edits.";
     const merged = Object.create(null), pending = [], ordered = [];
     for (const { name, label } of e.form || e.fields) {
-      const edited = r[name] !== baseline[name];
-      if (edited && latest[name] !== baseline[name] && r[name] !== latest[name]) {
+      const edited = !rt.sameValue(r[name], baseline[name]);
+      if (edited && !rt.sameValue(latest[name], baseline[name]) && !rt.sameValue(r[name], latest[name])) {
         if (!conflicts.has(name))
           conflicts.set(name, conflictChoice(byName.get(name), label || name, baseline[name], r[name], latest[name]));
         const choice = conflicts.get(name);
@@ -1214,8 +1323,16 @@ function formView(e, row, current, proposal) {
     clearPreview();
     show(errors);
     if (errors.length) return;
-    let body = rt.toJSON(e, { ...r, id: undefined });
+    // Only a file held in this tab has bytes. Each one becomes its own part.
+    const files = e.fields.filter((f) => f.type === "upload" && r[f.name].bytes);
+    let body = rt.toJSON(files.length ? { ...e, fields: e.fields.filter((f) => !files.includes(f)) } : e, { ...r, id: undefined });
     if (pw && pw.value) body = body.slice(0, -1) + ',"password":' + JSON.stringify(pw.value) + "}";
+    if (files.length) {
+      const form = new FormData();
+      form.append("~row", body);
+      for (const f of files) form.append(f.name, new Blob([r[f.name].bytes]), r[f.name].name);
+      body = form;
+    }
     const unlock = lockDraft();
     mutate(row ? "PUT" : "POST", `/api/${e.path}${row ? "/" + row.id : ""}`, body, (res) => {
       if (res.status === 200 || res.status === 201) {
@@ -1252,7 +1369,7 @@ function formView(e, row, current, proposal) {
     // A changed workflow or missing reference can make a select silently
     // pick a different option. Verify the detached form before swapping it in.
     const { r, errors } = draft();
-    if (errors.length || e.fields.some(f => r[f.name] !== proposal[f.name])) return null;
+    if (errors.length || e.fields.some(f => !rt.sameValue(r[f.name], proposal[f.name]))) return null;
   }
   if (preview) {
     form.addEventListener("input", refresh);
@@ -1316,7 +1433,11 @@ function watchLifetime(text, wall, monotonic) {
   check();
 }
 function clearSession() {
+  lockOfflineQueue?.();
+  confirmation = null;
   cancelLifetime();
+  stopLive();
+  liveDirty = false; liveCursor = null;
   for (const password of $main.querySelectorAll('input[type="password"]')) password.value = "";
   for (const key of Object.keys(LS)) delete LS[key];
   D = Object.create(null); I = Object.create(null);
@@ -1524,7 +1645,181 @@ function drawNav(cur) {
   $nav.replaceChildren(link("#/", "Dashboard", cur === "" ? "on" : ""), ...entities.map((e) => link("#/" + e.path, e.name, cur === e.path ? "on" : "")),
     ...(canAudit() ? [link("#/~audit", "Audit", cur === "~audit" ? "on" : "")] : []),
     ...(ME ? [link("#/~sessions", "Sessions", cur === "~sessions" ? "on" : "")] : []));
-  $who.replaceChildren(...(ME ? [h("span", {}, ents[ACC.entity].label === "id" ? `#${ME.id}` : String(ME[ents[ACC.entity].label])), h("button", { onclick: signOut }, "Sign out")] : []));
+  $who.replaceChildren(...(ME ? [h("span", {}, ents[ACC.entity].label === "id" ? `#${ME.id}` : String(ME[ents[ACC.entity].label])), h("button", { onclick: signOut }, "Sign out")] : []), ...($live ? [$live] : []));
+}
+
+// ---- live updates ----
+// One stream per visible tab, for the displayed session only. An event says
+// what changed. The ordinary, checked reads decide what to show.
+let feed = null; // { abort, pin, timer, open }
+let liveCursor = null; // last position applied or queued, null if unknown
+let liveDirty = false; // a received change is not on screen yet
+let liveTimer = null, liveFailures = 0, livePaused = false, liveDenied = false;
+const $live = LIVE.size ? h("span", { class: "live" }, h("span", { role: "status" }), " ",
+  h("button", { type: "button", onclick: () => {
+    livePaused = !livePaused;
+    if (livePaused) stopLive(); else startLive();
+    showLive();
+  } })) : null;
+function showLive() {
+  if (!$live) return;
+  $live.hidden = liveDenied;
+  $live.firstChild.textContent = livePaused ? "Live updates paused" : feed?.open ? "Live" : "Connecting…";
+  $live.lastChild.textContent = livePaused ? "Resume" : "Pause";
+}
+function stopLive() {
+  clearTimeout(liveTimer);
+  liveTimer = null;
+  if (!feed) return;
+  clearTimeout(feed.timer);
+  feed.abort.abort();
+  feed = null;
+}
+function startLive() {
+  if (!LIVE.size) return;
+  if (!feed && !livePaused && !liveDenied && !document.hidden && !suspended && !reloadRequired) {
+    feed = { abort: null, pin: PIN, timer: null, open: false };
+    void readLive(feed);
+    if (liveDirty) markLive();
+  }
+  showLive();
+}
+const liveDelay = () => Math.min(30_000, 500 * 2 ** Math.min(liveFailures++, 6)) * (0.5 + Math.random() / 2);
+async function readLive(mine) {
+  const live = () => feed === mine;
+  const abort = mine.abort = new AbortController();
+  // The server speaks at least every 15 seconds. Silence is a lost link.
+  const heard = () => {
+    clearTimeout(mine.timer);
+    mine.timer = setTimeout(() => abort.abort(), 45_000);
+  };
+  // Without a position, changes since the displayed read are unknown.
+  const gap = liveCursor === null;
+  try {
+    heard();
+    const headers = boundHeaders(mine.pin);
+    if (!gap) headers["last-event-id"] = liveCursor;
+    const response = await sourceFetch("/api/~live", { headers, signal: abort.signal });
+    if (!live()) return;
+    if (response.status === 401) return resetLive();
+    if (response.status === 403 || response.status === 404) {
+      liveDenied = true; // the operator did not enable it
+      stopLive();
+      return showLive();
+    }
+    if (response.status !== 200) throw new Error("live updates unavailable");
+    const reader = response.body.getReader(), decoder = new TextDecoder("utf-8", { fatal: true });
+    let text = "";
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (!live()) return;
+      if (done) throw new Error("live updates interrupted");
+      heard();
+      text += decoder.decode(value, { stream: true });
+      for (let end; (end = text.indexOf("\n\n")) >= 0;) {
+        const { id, event, data } = rt.liveBlock(text.slice(0, end));
+        text = text.slice(end + 2);
+        if (event === "reset") return resetLive();
+        if (event === "ready") {
+          mine.open = true;
+          showLive();
+          // An empty form can open without reading any rows.
+          if (gap && !(visible?.current() && visible.target.kind === "new")) markLive();
+        } else {
+          liveFailures = 0;
+          if (event === "change" && affectsView(rt.parseJSON(data))) markLive();
+        }
+        // Advance only after noting the change, so a retry cannot skip it.
+        if (id) liveCursor = id;
+      }
+      if (text.length > 1 << 20) throw new Error("live event too large");
+    }
+  } catch (err) {
+    if (!live()) return;
+    if (err instanceof SourceMismatch) return requireReload();
+    clearTimeout(mine.timer);
+    abort.abort();
+    mine.open = false;
+    showLive();
+    mine.timer = setTimeout(() => { if (live()) void readLive(mine); }, liveDelay());
+  }
+}
+function affectsView(change) {
+  const entity = Object.hasOwn(ents, change?.entity) && LIVE.has(change.entity) && ents[change.entity];
+  if (!entity || !exactKeys(change, "entity", "id", "row") || !rt.isJSONNumber(change.id)) throw new Error("invalid live event");
+  const [id] = rt.decodeValue({ type: "int" }, enums, change.id);
+  if (change.row !== null && decode(entity, change.row).id !== id) throw new Error("invalid live event");
+  // The next view may already have been read before this change.
+  if (!visible?.current()) return true;
+  const { kind, e, key } = visible.target;
+  if (kind === "dashboard") return true;
+  if (!e) return false;
+  if (e === entity && (kind === "list" || id === key)) return true;
+  return (kind === "list" || kind === "detail") &&
+    (e.fields.some((f) => f.ref === entity.path) || entity.fields.some((f) => f.ref === e.path));
+}
+function markLive(delay = 200) {
+  liveDirty = true;
+  if (feed) liveTimer ??= setTimeout(applyLive, delay);
+}
+const editing = () => {
+  const { kind } = visible.target;
+  return kind === "new" || kind === "edit" || [...$main.querySelectorAll("input,textarea,select")].some((c) =>
+    kind !== "list" && (c === document.activeElement || (c.tagName !== "SELECT" && c.type !== "checkbox" && c.value !== c.defaultValue)));
+};
+function liveNotice(message) {
+  const view = visible;
+  flash(h("div", {}, message, " ", h("button", { type: "button", onclick: () => {
+    if (view === visible && view.current() && !view.busy) void route();
+  } }, "Discard and load latest")));
+}
+function applyLive() {
+  liveTimer = null;
+  if (!liveDirty || !feed) return;
+  // Wait for a navigation or write in progress. Never interrupt it.
+  if (!visible?.current() || visible.busy) return markLive();
+  liveDirty = false;
+  if (editing()) return liveNotice("Newer data is available. Your input is kept.");
+  if (visible.refreshLive) void visible.refreshLive();
+  else void route();
+}
+// The session, role or position is no longer good. Discard the view after a
+// fresh check, but keep a draft if the same session is still signed in.
+function resetLive() {
+  const delay = liveFailures ? liveDelay() : (liveFailures++, 0);
+  stopLive();
+  liveCursor = null;
+  showLive();
+  const my = seq;
+  const check = async () => {
+    if (my !== seq || feed) return;
+    if (!visible?.current() || visible.busy) return void setTimeout(check, 250);
+    if (!editing()) return route();
+    try {
+      if (ACC) {
+        const { status, pin } = await api("GET", "/api/session");
+        if (my !== seq) return;
+        if (status === 401) return signIn();
+        if (status === 200 && pin !== PIN)
+          return sessionNotice("The session changed. Check the current account before continuing.");
+      }
+    } catch (err) {
+      if (my !== seq) return;
+      if (err instanceof SourceMismatch) return requireReload();
+    }
+    startLive(); // without a position, so it reports newer data once open
+  };
+  setTimeout(check, delay);
+}
+if (LIVE.size) {
+  // Browsers allow few connections per site. A hidden tab holds none and
+  // continues from its last position when shown again.
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) stopLive();
+    else if (visible?.current()) startLive();
+  });
+  window.addEventListener("pagehide", stopLive);
+  window.addEventListener("pageshow", (event) => { if (event.persisted && !ACC) void route(); });
 }
 let seq = 0, reloadRequired = false, suspended = false;
 function requireReload() {
@@ -1534,14 +1829,21 @@ function requireReload() {
   $main.replaceChildren(h("div", { class: "flash", role: "alert" }, "Application changed. Reload this page.",
     " ", h("button", { onclick: () => location.reload() }, "Reload page")));
 }
-function unavailable(err) {
+function unavailable(err, previous) {
   if (err instanceof SourceMismatch) return requireReload();
-  ++seq; // Invalidate any other work on the discarded view.
+  const mine = ++seq, hash = location.hash, { kind, path } = destination(hash);
+  // Only this button can retry the failed controls. Hold no rows or labels.
+  // A second outage during session discovery may keep the same controls.
+  const retry = kind !== "list" || err.answered ? null :
+    LS[path] ? { hash, state: LS[path], pin: PIN, id: ME?.id, setup: SETUP } : previous;
   clearSession();
+  const button = h("button", { onclick: () => {
+    if (mine === seq && hash === location.hash && button.isConnected) void route(retry);
+  } }, "Retry");
   $main.replaceChildren(h("div", { class: "flash", role: "alert" }, "Cannot reach the server: " + err.message,
-    " ", h("button", { onclick: route }, "Retry")));
+    " ", button));
 }
-async function route() {
+async function route(retry) {
   if (suspended || changingSession || reloadRequired || reviewHiddenView || expireIfDue()) return;
   if (clearOnHide && document.hidden) return discardHiddenView();
   // Check on every continuation, including before dependent label reads.
@@ -1549,6 +1851,9 @@ async function route() {
   const my = ++seq, hash = location.hash;
   const current = () => my === seq && hash === location.hash && !expireIfDue();
   const target = destination(hash);
+  if (confirmation?.hash !== hash) confirmation = null;
+  if (retry?.hash !== hash) retry = null;
+  viewCursor = null;
   let tiles, links, listing, sessions, initial;
   try {
     if (my === 1) initial = takeDashboard(target);
@@ -1570,16 +1875,17 @@ async function route() {
       if (!setup) me = decode(ents[ACC.entity], s.data);
       // Do not leave an old account visible under the new account's timer.
       if (!sameSession(me, setup, pin)) clearSession();
+      if (retry && (retry.pin !== pin || retry.id !== me?.id || retry.setup !== setup)) retry = null;
       if (!setup) watchLifetime(s.remaining, wall, monotonic);
       if (!current()) return;
     }
-    const data = await loadRoute(target, me, setup, pin, current, initial);
+    const data = await loadRoute(target, me, setup, pin, current, initial, retry?.state);
     if (!current()) return;
     if (!data) return signIn();
     PIN = pin; ME = me; SETUP = setup;
     D = data.rows; I = data.index; tiles = data.tiles; links = data.links; listing = data.listing; sessions = data.sessions;
   } catch (err) {
-    if (current()) unavailable(err);
+    if (current()) unavailable(err, retry);
     return;
   }
   const { kind, path, id, key, e } = target;
@@ -1597,10 +1903,19 @@ async function route() {
     view = kind === "detail" ? detailView(e, row, links, current) : canW(e, row) ? formView(e, row, current) : h("p", {}, `You may not edit this ${e.name}. `, link(`#/${e.path}/${id}`, "Back"));
   }
   if (!current()) return;
-  visible = { current, busy: false };
+  visible = { current, busy: false, target, refreshLive: view.refreshLive };
+  // A running stream is already at or past this read. Otherwise start there.
+  if (!feed) liveCursor = viewCursor;
+  startLive();
   // Keep the already visible public dashboard only on an exact DOM match.
   if (initial && $main.childNodes.length === 1 && view.isEqualNode($main.firstChild)) return;
-  $main.replaceChildren(...(SETUP ? [h("div", { class: "banner", role: "status" }, "Setup mode: no account has a password yet. Create the first " + ents[ACC.entity].name + " with a password, then sign in.")] : []), view);
+  const content = [...(SETUP ? [h("div", { class: "banner", role: "status" }, "Setup mode: no account has a password yet. Create the first " + ents[ACC.entity].name + " with a password, then sign in.")] : []), view];
+  // A live refresh of the same row keeps its confirmation in place. Moving
+  // the node would drop its focus and could announce it again.
+  const kept = kind === "detail" && confirmation?.node.isConnected && confirmation.pin === PIN && I[e.path]?.has(key) && confirmation.node;
+  if (!kept) return $main.replaceChildren(...content);
+  for (const node of [...$main.childNodes]) if (node !== kept) node.remove();
+  $main.append(...content);
 }
 // A same-origin message is only a reason to discard a view. Never send
 // identities, pins or credentials, or perform a request on the sender's say-so.
@@ -1653,5 +1968,175 @@ if (ACC) {
     else void route();
   });
 }
-window.addEventListener("hashchange", route);
+// ---- offline copy ----
+// Only /offline/ on an opted-in server has this element. The worker saves
+// public application files. Nothing here reads a session, row or draft.
+function offlineCopy() {
+  if (globalThis.location?.pathname !== "/offline/") return;
+  const root = document.getElementById("spx-offline");
+  if (!root) return;
+  const READY = "Offline copy ready";
+  const status = h("p", { role: "status" }), note = h("p", { class: "mut" }), actions = h("div", { class: "bar" });
+  root.replaceChildren(h("div", { class: "card" }, h("h2", {}, "Offline copy"),
+    h("p", {}, "Saves only this app's public files in this browser profile. Account data and records are not saved. Anyone using this profile can open the copy until it is removed."),
+    status, note, actions));
+  const workers = globalThis.navigator?.serviceWorker, store = globalThis.caches;
+  if (!workers || !store || !globalThis.isSecureContext) {
+    status.textContent = "Offline copies are not supported in this browser";
+    return;
+  }
+  const scope = new URL("/offline/", location.origin).href, script = new URL("/offline/worker.js", location.origin).href;
+  const watched = new WeakSet();
+  let busy = false, checks = 0, updateFailed = false, message = "";
+  const button = (text, cls, run) => h("button", { type: "button", class: cls, onclick: run }, text);
+  const saveButton = button("Save offline copy", "pri", () => void perform(save, "Saving offline copy…", "Could not save offline copy"));
+  const updateButton = button("Retry update", "", () => void perform(save, "Updating offline copy…", "Could not save offline copy"));
+  const removeButton = button("Remove offline copy", "del", () => void perform(remove, "Removing offline copy…", "Could not remove offline copy"));
+
+  // Another worker at this scope is not ours to replace or remove.
+  async function find() {
+    const registration = await workers.getRegistration(scope);
+    if (!registration || registration.scope !== scope) return null;
+    const found = [registration.installing, registration.waiting, registration.active].filter(Boolean);
+    if (found.some((worker) => worker.scriptURL !== script)) throw new Error("unexpected service worker");
+    return found.length ? registration : null;
+  }
+  const copyNames = async () => (await store.keys()).filter((name) => /^semaprax-offline-v1-[0-9a-f]{64}$/.test(name));
+  // Storage can be cleared separately from the worker. Report a copy as
+  // ready only if one deployment still has all five of its files.
+  async function hasCompleteCopy(names) {
+    for (const name of names) {
+      const urls = new Set((await (await store.open(name)).keys()).map((request) => request.url));
+      if (!urls.has(scope)) continue;
+      for (const url of urls) {
+        const prefix = url.startsWith(location.origin + "/assets/") && /^(.*\/assets\/[0-9a-f]{64}\/)app\.js$/.exec(url)?.[1];
+        if (prefix && ["style.css", "runtime.js", "schema.js"].every((file) => urls.has(prefix + file))) return true;
+      }
+    }
+    return false;
+  }
+  function track(worker) {
+    if (!worker || watched.has(worker)) return;
+    watched.add(worker);
+    let installed = worker.state !== "installing";
+    worker.addEventListener("statechange", () => {
+      if (worker.state === "installed") { installed = true; updateFailed = false; }
+      // A replaced worker also becomes redundant, but it had installed.
+      if (worker.state === "redundant" && !installed) updateFailed = true;
+      void refresh();
+    });
+  }
+  function watch(registration) {
+    for (const worker of [registration.installing, registration.waiting, registration.active]) track(worker);
+    if (watched.has(registration)) return;
+    watched.add(registration);
+    registration.addEventListener("updatefound", () => { track(registration.installing); void refresh(); });
+  }
+  function show(buttons) {
+    for (const control of [saveButton, updateButton, removeButton]) control.setAttribute("aria-disabled", String(busy));
+    if (status.textContent !== message) status.textContent = message;
+    if (!buttons || (buttons.length === actions.childNodes.length && buttons.every((control, i) => control === actions.childNodes[i]))) return;
+    const focused = actions.contains(document.activeElement);
+    actions.replaceChildren(...buttons);
+    if (focused) buttons[0].focus();
+  }
+  // Without a new message, keep the last result unless the state disproves it.
+  async function refresh(next) {
+    if (busy) return false;
+    const mine = ++checks;
+    try {
+      const registration = await find();
+      if (registration) watch(registration);
+      const names = await copyNames(), complete = await hasCompleteCopy(names);
+      if (mine !== checks) return false;
+      const ready = complete && registration?.active?.state === "activated";
+      if (next) message = next;
+      else if (ready) message = READY;
+      else if (message === READY) message = "Offline copy is no longer available";
+      note.textContent = !ready ? ""
+        : registration.waiting ? "An update is saved. Close every tab showing this page to use it offline."
+        : updateFailed ? "The latest update could not be saved. The earlier copy is still available." : "";
+      show(ready ? [...(updateFailed && !registration.waiting ? [updateButton] : []), removeButton]
+        : [saveButton, ...(registration || names.length ? [removeButton] : [])]);
+      return ready;
+    } catch {
+      if (mine !== checks) return false;
+      message = next || "Could not check offline copy";
+      note.textContent = "";
+      // Keep removal available because the saved state is unknown.
+      show([saveButton, removeButton]);
+      return false;
+    }
+  }
+  // An update may wait for open tabs. A first copy must become active.
+  const settled = (registration, worker) => new Promise((resolve, reject) => {
+    const check = () => {
+      const waiting = worker.state === "installed" && registration.active && registration.active !== worker;
+      if (worker.state === "redundant") reject(new Error("offline installation failed"));
+      else if (worker.state !== "activated" && !waiting) return;
+      else resolve();
+      worker.removeEventListener("statechange", check);
+    };
+    worker.addEventListener("statechange", check);
+    check();
+  });
+  async function save() {
+    updateFailed = false;
+    let registration = await find();
+    // Registering the same script again would not restore missing files.
+    if (registration?.active && !await hasCompleteCopy(await copyNames())) {
+      if (!await registration.unregister()) throw new Error("cannot replace incomplete offline copy");
+      registration = null;
+    }
+    if (registration?.active) {
+      watch(registration);
+      await registration.update();
+    } else {
+      registration = await workers.register("/offline/worker.js", { scope: "/offline/", updateViaCache: "none" });
+      watch(registration);
+    }
+    const worker = registration.installing ?? registration.waiting ?? registration.active;
+    if (!worker) throw new Error("offline installation failed");
+    await settled(registration, worker);
+  }
+  async function remove() {
+    const registration = await find();
+    if (registration && !await registration.unregister()) throw new Error("cannot remove offline worker");
+    for (const name of await copyNames()) await store.delete(name);
+    if ((await copyNames()).length) throw new Error("cannot remove offline files");
+  }
+  async function perform(action, progress, failure) {
+    if (busy) return;
+    busy = true;
+    ++checks; // an older check must not replace this operation's result
+    message = progress;
+    show();
+    let failed = false;
+    try { await action(); } catch { failed = true; }
+    busy = false;
+    // Record the result first, in case a worker event starts a newer check.
+    // That check replaces it if a usable copy remains.
+    message = action === remove && !failed ? "Offline copy removed" : failure;
+    if (action === remove) {
+      if (!failed) updateFailed = false;
+      await refresh(message);
+    } else {
+      if (failed) updateFailed = true;
+      await refresh();
+    }
+  }
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) void refresh(); });
+  void refresh();
+}
+offlineCopy();
+let lockOfflineQueue;
+if (globalThis.location?.pathname === "/offline/" && S.mountOfflineQueue) {
+  const panel = document.getElementById("spx-offline");
+  if (panel) {
+    const root = h("div", {});
+    panel.after(root);
+    lockOfflineQueue = S.mountOfflineQueue(root, h, sourceFetch, () => ME);
+  }
+}
+window.addEventListener("hashchange", () => void route());
 route();

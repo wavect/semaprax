@@ -1,0 +1,23 @@
+module std.array.view.examples;
+use function @id("std.array.view.add-at") from std.array.view as add_at;
+use function @id("std.array.view.dense") from std.array.view as dense;
+use function @id("std.array.view.read-i64") from std.array.view as read_i64;
+use function @id("std.array.view.sum-products") from std.array.view as sum_products;
+use function @id("std.array.view.transpose") from std.array.view as transpose;
+
+// Add one row of offsets to both rows of a matrix, then read the matrix by
+// column. Neither step copies an element.
+@id("std.array.view.examples.main")
+fn main() -> i64
+{
+    let matrix = [1u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 2u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 3u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 4u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8];
+    let offsets = [10u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 20u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8];
+    let data = array_as_slice(matrix);
+    let row = array_as_slice(offsets);
+    let square = dense(4usize, 1usize, 2usize, 2usize);
+    let line = dense(2usize, 1usize, 1usize, 2usize);
+    let added = add_at(data, square, row, line, 0usize, 1usize, 1usize) == 24;
+    let turned = read_i64(data, transpose(square), 0usize, 0usize, 1usize) == 3;
+    let weighted = sum_products(data, square, row, line) == 160;
+    if added && turned && weighted { 0 } else { 1 }
+}

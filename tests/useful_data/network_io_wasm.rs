@@ -100,7 +100,7 @@ fn node_available() -> bool {
     crate::backend_tools::command_available("node")
 }
 
-fn emit(source: &str, name: &str, command_id: &str) -> Vec<u8> {
+pub(super) fn emit(source: &str, name: &str, command_id: &str) -> Vec<u8> {
     let program = parse(source, Path::new(name)).unwrap();
     let bytes = wasm::emit_language_network_io_v1(&program, command_id).unwrap();
     assert_eq!(
@@ -111,7 +111,7 @@ fn emit(source: &str, name: &str, command_id: &str) -> Vec<u8> {
     bytes
 }
 
-fn export_symbol(command_id: &str) -> String {
+pub(super) fn export_symbol(command_id: &str) -> String {
     let mut symbol = String::from("spx_data_");
     for byte in command_id.bytes() {
         symbol.push_str(&format!("{byte:02x}"));
@@ -120,7 +120,7 @@ fn export_symbol(command_id: &str) -> String {
 }
 
 /// Run the facade and return its `validate` flag and result record.
-fn run_facade(
+pub(super) fn run_facade(
     bytes: &[u8],
     command_id: &str,
     fixture: Option<&str>,

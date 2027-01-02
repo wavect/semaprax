@@ -50,8 +50,10 @@ branch identified `trace.first` at 3:1 and the other `trace.second` at 5:1.
 The second run replaced an unread diagnostic. Reading it twice did not leak
 the first site. These coordinates locate the declaration, not the caller.
 The machine outcome stays `call_depth_exceeded`. The control exercises the
-frame ceiling. It does not force low host stack space, resolve a package
-path, or establish native or Web diagnostic parity.
+frame ceiling. It does not force low host stack space or resolve a package
+path. A separate [opt-in control](../../../docs/CALL-DEPTH-SITES-V1.md)
+compares the same branches in native C and both Core Wasm emitters. The
+generated Web and npm packages do not expose the site.
 
 ## What should the sender transmit?
 

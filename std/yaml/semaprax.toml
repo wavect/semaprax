@@ -1,0 +1,14 @@
+schema = "semaprax.manifest.v1"
+
+[package]
+name = "std-yaml"
+version = "0.1.0"
+profile = "owned-data-api.v1"
+
+[modules]
+entry = "std.yaml.examples"
+sources = ["src/examples.spx", "src/tests.spx", "src/yaml.spx"]
+tests = ["std.yaml.tests"]
+
+[exports]
+web = []

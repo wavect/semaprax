@@ -145,6 +145,69 @@ canonical round trip, graph mapping, two implementations across the engines,
 and missing, incompatible and shadowed bindings. All five cases passed locally
 at `057a62a95`.
 
+## Required fields on a function
+
+Status: implemented for [#3888](https://github.com/wavect/semaprax/issues/3888)
+with 12 field constraint regressions passing locally. The interpreter, native
+C and Core Wasm agree on the two record layouts and contract failure.
+
+An ordinary function can require fields of its type parameter without a
+protocol or an implementation table. The following accessor reads `amount`
+from any local record that declares it, at any offset.
+
+```text
+@id("bill.amount")
+fn amount_of<T: has amount: i64>(item: T) -> i64
+    requires item.amount >= 0
+    ensures result == item.amount
+{
+    item.amount
+}
+
+amount_of<Invoice>(invoice) + amount_of<Refund>(refund)
+```
+
+* Write one to 16 fields after `has`, separated by commas. Each has a name
+  and an exact type. There is no subtyping, and a nominal field type matches
+  only the same declaration.
+* A record satisfies the constraint when it is local, has an explicit `@id`
+  and no type parameters, and declares every required field. Other fields and
+  the field order do not matter. A field without an explicit `@id` counts as
+  private and cannot satisfy a requirement.
+* The body and contracts can read only the required fields of a parameter of
+  type `T`. They cannot name the whole value, pass it on, return it or shadow
+  it. This keeps the signature a complete statement of what the body needs.
+* The constraint does not change ownership. Write `item: T` for records of
+  Copy fields and `item: borrow T` for records that own a value. One function
+  does not accept both kinds, since the ordinary rules refuse one of them with
+  `SPX-O001` or `SPX-O002`. Moving an owned field out of `borrow T` is
+  `SPX-O108`.
+* The type argument can be omitted under the same rule as for a protocol
+  bound, and canonical formatting writes it.
+
+The parser stores the fields in `FunctionAnnex::FieldBound`. Before source
+verification, each record type named by a call gets one private concrete
+function with the identity `<function>#fields[<record>]`. Records keep their
+own identities and layouts, and every engine receives an ordinary field
+projection. An unused function is checked with one local record that satisfies
+it, and is refused when there is none.
+
+For a file with such functions, `graph` adds `field_bounds` in function order.
+Each row has the function ID, parameter name, required fields and `instances`
+sorted by record ID. An instance names the record, the concrete function and
+the field identity bound to each requirement.
+
+An unsatisfied constraint or an undeclared read gives `SPX-Q107`. More than
+256 specializations or 1 MiB of expanded function source gives `SPX-Q109`.
+
+Limits: one type parameter, single-file programs and effect-free functions.
+Calls from class methods, quantifiers over `T`, forwarding `T` to another
+bounded function, generic records, classes, imported records, nested field
+paths and field updates are outside this addition. `doc` shows the type
+parameter without its constraint, as it does for a protocol bound.
+
+The `language` harness filter `printing_web::field_bounds` covers this section.
+
 ## AST and read-only facts
 
 `Program.implementations` holds `ProtocolImplementation` values with

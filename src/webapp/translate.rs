@@ -14,7 +14,7 @@ use crate::diagnostic::Diagnostic;
 
 mod creation;
 
-const SUBSET_HELP: &str = "webapp functions may use literals, their parameters, `let`, arithmetic, i64 bitwise operations and shifts, i64_min, i64_max, i64_abs, comparisons, `&&`/`||`/`!`, `if`/`else`, `match` on variants and scalars, payload-free variant cases, string_len, string_len_chars, string_is_empty, string_contains, string_starts_with, string_concat, string_from_i64, string_from_char, `string_as_str` with the `str_*` view functions, and calls to other such functions";
+const SUBSET_HELP: &str = "webapp functions may use literals, their parameters, `let`, arithmetic, i64 bitwise operations and shifts, i64_min, i64_max, i64_abs, comparisons, `&&`/`||`/`!`, `if`/`else`, `match` on variants and scalars, payload-free variant cases, string_len, string_len_chars, string_is_empty, string_contains, string_starts_with, string_concat, string_from_i64, string_from_char, `string_as_str` with the `str_*` view functions, byte_len, byte_get, i64_from_usize and i64_from_u8 over a borrowed upload, and calls to other such functions";
 
 /// A JSON string literal, which is also a JavaScript string literal.
 pub(super) fn js_string(text: &str) -> String {
@@ -76,6 +76,11 @@ impl<'a> Translator<'a> {
             used: BTreeSet::new(),
             fresh: 0,
         }
+    }
+
+    pub(super) fn include_helpers(&mut self, other: Self) {
+        self.needs_words |= other.needs_words;
+        self.helpers.extend(other.helpers);
     }
 
     /// Every helper function reached from an entity function, by name.
@@ -398,12 +403,14 @@ impl<'a> Translator<'a> {
         }
         let mut scope = Vec::new();
         for param in &function.params {
-            let ty = self
-                .scalar(&param.ty)
-                .filter(|_| {
-                    param.mode == ParamMode::Value
-                        || (param.mode == ParamMode::Borrow && param.ty == Type::Str)
-                })
+            let ty = match (&param.mode, &param.ty) {
+                (ParamMode::Borrow, Type::SliceU8) => Some(Ty::ByteView),
+                (ParamMode::Value, Type::Usize) => Some(Ty::Usize),
+                (ParamMode::Value, Type::U8) => Some(Ty::Byte),
+                (ParamMode::Value, _) | (ParamMode::Borrow, Type::Str) => self.scalar(&param.ty),
+                _ => None,
+            };
+            let ty = ty
                 .ok_or_else(|| outside("a call to a function with a non-scalar parameter", call))?;
             scope.push(Binding {
                 name: param.name.clone(),
@@ -450,6 +457,8 @@ impl<'a> Translator<'a> {
     fn expr(&mut self, expr: &'a Expr) -> Result<(String, Ty), Diagnostic> {
         Ok(match &expr.kind {
             ExprKind::Int(value) => (format!("{value}n"), Ty::Int),
+            ExprKind::Usize(value) => (format!("{value}n"), Ty::Usize),
+            ExprKind::Uint8(value) => (value.to_string(), Ty::Byte),
             ExprKind::Float64(bits) => {
                 let value = f64::from_bits(*bits);
                 if !value.is_finite() {
@@ -572,9 +581,26 @@ impl<'a> Translator<'a> {
             MatchPattern::Wildcard { .. } => "true".to_owned(),
             MatchPattern::Variant {
                 case_name, fields, ..
+            } if *ty == Ty::MaybeByte => match (case_name.as_str(), fields.as_slice()) {
+                ("None", []) => format!("{local} === undefined"),
+                ("Some", [field]) => {
+                    self.scope.push(Binding {
+                        name: field.binding.clone(),
+                        js: local.to_owned(),
+                        ty: Ty::Byte,
+                        param: false,
+                    });
+                    format!("{local} !== undefined")
+                }
+                _ => return Err(outside("this match pattern", expr)),
+            },
+            MatchPattern::Variant {
+                case_name, fields, ..
             } if fields.is_empty() => format!("{local} === {}", js_string(case_name)),
             MatchPattern::Literal { value, .. } => match value {
                 PatternLiteral::Int(value) => format!("{local} === {value}n"),
+                PatternLiteral::Usize(value) => format!("{local} === {value}n"),
+                PatternLiteral::Uint8(value) => format!("{local} === {value}"),
                 PatternLiteral::Bool(value) => format!("{local} === {value}"),
                 PatternLiteral::Char(code) => {
                     let ch =
@@ -659,9 +685,10 @@ fn binary_values(
         }
         (BinaryOp::Eq, _) => (format!("({l} === {r})"), Ty::Bool),
         (BinaryOp::Ne, _) => (format!("({l} !== {r})"), Ty::Bool),
-        (BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge, Ty::Int | Ty::Float) => {
-            (format!("({l} {} {r})", op.text()), Ty::Bool)
-        }
+        (
+            BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge,
+            Ty::Int | Ty::Float | Ty::Usize | Ty::Byte,
+        ) => (format!("({l} {} {r})", op.text()), Ty::Bool),
         (BinaryOp::Lt | BinaryOp::Le | BinaryOp::Gt | BinaryOp::Ge, Ty::Str) => (
             format!("(rt.compareStrings({l}, {r}) {} 0)", op.text()),
             Ty::Bool,
@@ -697,6 +724,11 @@ fn builtin(name: &str, arity: usize) -> Option<(&'static str, Ty)> {
         "string_concat" => Some(("rt.concat", Ty::Str)),
         "string_from_i64" => Some(("rt.fromI64", Ty::Str)),
         "string_from_char" | "string_as_str" => Some(("", Ty::Str)),
+        "byte_len" => Some(("rt.byteLen", Ty::Usize)),
+        "byte_get" => Some(("rt.byteAt", Ty::MaybeByte)),
+        // A usize is already a BigInt; the i64 check can only matter above 2^63.
+        "i64_from_usize" => Some(("rt.add.bind(null, 0n)", Ty::Int)),
+        "i64_from_u8" => Some(("BigInt", Ty::Int)),
         "str_len_bytes" => Some(("rt.len", Ty::Int)),
         "str_is_empty" => Some(("rt.isEmpty", Ty::Bool)),
         "str_contains" => Some(("rt.contains", Ty::Bool)),

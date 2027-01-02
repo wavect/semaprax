@@ -22,10 +22,15 @@ These diagnostics can point to an earlier token or declaration.
 | `SPX-U102` | The `let mut` that fixed the type of the binding |
 | `SPX-T205` | The parameter of the called function or method, also in another file of the project |
 | `SPX-T232` | The binding with the declared type |
+| `SPX-T265` | The live loan conflicting with the transfer, when its source is available |
+| `SPX-T399` | The previous task capture of the overlapping place |
 
 Delimiter help includes the expected closer and the opener’s line and column,
-even on the same line. Related locations on the reported line are omitted. A
-diagnostic shows at most two. The human form adds one line before the help, with
+even on the same line. Ownership conflicts `SPX-T265` and `SPX-T399` keep
+an earlier location on that line when its column differs. This lets a reader
+distinguish two occurrences of the same name in a compact task list. Other
+diagnostics omit related locations on the reported line. A diagnostic
+shows at most two. The human form adds one line before the help, with
 the file only when it differs:
 
 ```text
@@ -293,7 +298,7 @@ frame counts each member toward the session source budget.
 | A source string | `editor-buffer outline` |
 | An object with only `symbols` holding a source string | `editor-buffer symbols` |
 | An object with only `modules` holding 2–16 source strings | Request-bound `semaprax.editor-modules.v1` inventory |
-| An object with only `moduleReview` holding 2–16 source strings | Request-bound `semaprax.editor-module-review.v1` review |
+| An object with only `moduleReview` holding 2–16 source strings | Request-bound `semaprax.editor-module-review.v2` review |
 | An object with only `lintReview` holding a source string | Request-bound `semaprax.editor-lint.v1` verdict and checked lint |
 
 All [inventories](EDITOR-CALL-SITES-V1.md) are computed afresh. A module group

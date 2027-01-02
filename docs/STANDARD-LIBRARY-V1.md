@@ -1,7 +1,7 @@
 # Standard Library v1
 
-- Status: versioned reference; 56 packages are listed in `std/packages.json`:
-  twelve `core`, thirty `portable`, eight `alloc`, three `hosted`, one
+- Status: versioned reference; 65 packages are listed in `std/packages.json`:
+  thirteen `core`, thirty `portable`, sixteen `alloc`, three `hosted`, one
   `agent`, and two `test`. Every package remains
   Partial until its complete required scope and promotion evidence exist; every
   other module in the required set is Missing.
@@ -16,7 +16,8 @@ profile. The [completion matrix](COMPLETION-MATRIX.md) owns status. The generate
 `semaprax help library all` prints the catalog, and
 `semaprax help library <module|name|stable-id>` selects a compact exact entry
 from its JSON companion. `tests/project.rs::standard_library` is the executable
-gate.
+gate. In a checkout, the [reference module comparison](../scripts/surface_audit/REFERENCE_MODULES.md)
+lists operations, examples and gaps against AILANG's 17 stable modules.
 
 
 ## Released library evidence
@@ -60,6 +61,14 @@ with an explicit identity. Inspect its concrete types with
 `semaprax graph --joined .`.
 
 ## Integer ranges and list pipelines
+
+`std.list.fold_until` consumes a `Vec<i64>` and returns `FoldStopResult`,
+whose `total` is the updated accumulator and whose `stopped` distinguishes a
+predicate stop from exhaustion, including empty input. Each element is passed
+in order to `step`; `stop` then receives the updated accumulator. A true
+predicate stops before the next element. The vector remainder is settled
+before the result is published. Both callbacks are pure scalar function values;
+the operation currently accepts `i64` elements and accumulators only.
 
 Add `std.list = "^0.1.0"` under `[dependencies]` and omit the package
 profile. The [example consumer](../benchmarks/cross-language-v1/ailang/pipeline/bundled/src/app.spx)
@@ -145,6 +154,78 @@ The range and consuming operations work as follows.
   `fold_into(map_to(range(0, 5), even), 0, count_true)` returns 3.
   The explicit type lists are `map_to<i64, bool>` and `fold_into<bool, i64>`.
   Both type positions use the [Copy scalar profile](GENERIC-ITERATOR-OPERATIONS-V1.md#checked-signatures).
+
+### Expand a prefix without materializing groups
+
+`std.list.flat_map(values, capacity, width, emit)` and
+`std.list.take_flat_map(values, count, width, emit)` borrow a `Vec<i64>`.
+Both return an `Expansion` with an owned `values` vector, a `status`, the
+number of groups `visited` and the number of items `emitted`. The counters
+include work discarded on failure. Import the [stable IDs](../std/list/src/tests.spx)
+and supply two pure functions.
+
+- `width(item: i64, remaining: usize) -> i64` returns the full group size
+  or a negative application error. It runs once per visited input.
+- `emit(item: i64, index: usize) -> i64` returns the element at a zero-based
+  index within that group. Only retained indices are requested, in order.
+
+| Status | Meaning | Output |
+| --- | --- | --- |
+| 0 | All inputs consumed before a prefix stop | Complete |
+| 1 | Requested prefix reached, including zero and exact boundaries | Prefix |
+| 2 | Next group exceeds remaining `flat_map` capacity | Empty |
+| 3 | Limit above 1,048,576 | Empty |
+| Negative | Error from `width` | Empty |
+
+A prefix stops immediately, even in the middle of a group. A full expansion
+still checks later widths at zero remaining capacity because empty groups
+can follow the last item. A non-fitting group produces no items in full
+mode. Checked failures abort the call before publication.
+
+The helper reserves at most the limit in scalar slots and uses constant
+additional scalar storage. No group owner is built. The caller retains the
+input and the unused output is dropped on failure. The bound excludes
+allocations inside user callbacks. See the [matched loop measurements](../benchmarks/cross-language-v1/ailang/collections/README.md).
+
+## Sampled measurements
+
+Use `std.list.sample_interpolate_many(xs, ys, queries)` to calibrate a
+batch of readings. It validates two borrowed `Vec<f64>` columns once, then
+uses binary search for each query in input order. An invalid table or
+out-of-range query fails the contract without publishing partial output.
+The columns remain available. See the [calibration consumer](../std/list/src/tests.spx)
+and [scaling regression](../tests/project/standard_library/list_conformance.rs).
+
+A table has 1 to 1,048,576 strictly increasing knots and the same number
+of readings. The query vector can be empty and has the same upper limit.
+Each number must be finite with magnitude at most 10³⁰. Repeated knots
+are invalid. A one-knot table accepts only its exact coordinate.
+
+| Operation | Meaning |
+| --- | --- |
+| `sample_knots_valid(xs)` | Checks the knot count, bounds and strict ordering |
+| `sample_table_valid(xs, ys)` | Also checks reading count and bounds |
+| `sample_threshold(xs, x)` | Number of knots at or below x, from zero to the length |
+| `sample_bin(xs, x)` | Zero-based interval for x on a grid with at least two knots. Intervals include the left edge. The final interval includes both ends |
+| `sample_interpolate(xs, ys, x)` | Exact reading at a knot, otherwise a weighted mean of the two neighboring readings |
+| `sample_integrate(xs, ys)` | Validates both columns and adds the signed trapezoid areas in order. One sample gives zero |
+
+Before calling `sample_threshold` or `sample_bin` directly, check
+`sample_knots_valid`. For a single `sample_interpolate`, check
+`sample_table_valid`. Keep the validated vectors unchanged through the
+last call. These low-level lookups check sizes and query bounds but rely
+on the caller for ordering and finite column values. The batch operation
+holds both borrows throughout validation and all queries. The batch takes
+O(n + q log(n + 1)) work and allocates one q-element result for n samples
+and q queries. In the local interpreter check, adding 32 queries to a
+one-query batch cost 8,896 more steps on 16 knots and 12,896 more on
+512 knots. Each difference excludes the common setup and validation work.
+
+Arithmetic uses binary64. The magnitude limit bounds intermediate products
+and the sum, but cancellation and underflow can lose significant digits.
+The fixture uses exact dyadic results and the nearest binary64 value to
+one third. It checks zero absolute error against those rounded targets.
+No uniform relative error is promised near zero.
 
 ## Library architecture
 
@@ -248,6 +329,12 @@ source or weaken identity, effect, ownership, type, or verifier checks:
 internal declarations remain ordinary checked source, and imports still pass
 the usual semantic admission.
 
+Use [`std.regex`](../std/regex/README.md) for runtime UTF-8 patterns with
+alternatives, nested captures, replacement templates and split fields. It
+compares Unicode scalar values and reports byte spans. A compiled pattern is
+reusable. The caller budgets the entire search, including any repeated scans.
+A failed search publishes no partial matches.
+
 ### Consuming a package
 
 A canonical `semaprax.manifest.v1` Project may depend on one of the compiler's
@@ -299,6 +386,9 @@ is refused there (`SPX-T252`). The
 `std.crypto` is a Partial alloc package written in SEMAPRAX. It provides
 `sha256` and `hmac_sha256` over `borrow Slice<u8>`, the `Digest` record of eight
 32-bit words, `equal`, `digest_byte`, `matches_hex`, `to_hex` and `hex`.
+For incremental input use `stream_initial`, `stream_zeros`, `stream_absorb`,
+`stream_rest` and `stream_finish`. The caller retains the digest, two
+half-blocks and a checked byte count between chunks.
 Consume it through `[dependencies] std.crypto = "^0.1.0"` with the
 `owned-data-api.v1` profile. Targets are the interpreter, native C11 and Core
 Wasm. Its conformance covers the FIPS 180 example messages, the padding
@@ -306,6 +396,107 @@ boundaries and the RFC 4231 HMAC-SHA-256 cases.
 
 It is not an audited cryptographic module and no operation is claimed to run in
 constant time. The [package guide](../std/crypto/README.md) states the rest.
+
+### Near-duplicate fingerprints
+
+`std.simhash` is a Partial alloc package written in SEMAPRAX. Its focused
+checks passed locally on all three engines. `compute` gives a versioned 64-bit SimHash of a
+`borrow Slice<u8>` of at most 32,768 bytes and 4,096 tokens, `distance` counts
+differing bits, and `likely_repeat` compares two ready fingerprints under a
+caller-chosen threshold. Empty and over-limit inputs give a status and never
+match. It has no effects, model or network access.
+
+A match is a hint for review. It never establishes equality, identity or
+authority. Consume it through `[dependencies] std.simhash = "^0.1.0"` with the
+`owned-data-api.v1` profile. The [package guide](../std/simhash/README.md) owns
+the tokenization, Unicode, weighting and tie rules, the limits and the
+labeled-corpus measurement.
+
+### ZIP entries from supplied bytes
+
+`std.zip` is a Partial alloc package written in SEMAPRAX. Its focused
+execution checks passed locally on all three engines. `inspect`, `entry_count`, `entry_at` and `find` list an
+archive held in a `borrow Slice<u8>`, and `read` decodes one stored or deflated
+entry into an owned `Content`. To export stored entries, use `new_draft`,
+`add_entry` and `finish`. Output is ordered by name bytes and limited to
+256 entries and 131072 bytes. No operation has effects or path access. Fixed limits
+cover the archive, entries, names, compressed and decoded bytes, and work.
+Malformed, unsupported, ambiguous and corrupt input gives a stable fault code and
+no bytes. Consume it through `[dependencies] std.zip = "^0.1.0"` with the
+`owned-data-api.v1` profile. The [package guide](../std/zip/README.md) owns the
+limits and fault codes.
+
+`gzip_open`, `gzip_next` and `gzip_discard` decode one GZIP member from a sliding
+input window, up to 536,870,912 decoded bytes. Chunks are provisional until the
+CRC-32 and decoded size match at the end of the input. The [release inspector](../examples/release-inspector/stream/README.md#check-a-compressed-tar-archive)
+exercised the cursor locally on native C11. Other engines remain unverified.
+
+### tar.gz bundles from supplied bytes
+
+`std.tar` is a Partial alloc package written in SEMAPRAX. Its focused checks
+passed locally on all three engines. `decompress` returns up to 131,072 bytes.
+`compress` accepts up to 131,044 bytes and emits one GZIP member. `inspect`, `entry_count`, `entry_at`, `find` and `read` list and
+read regular files and directories of a ustar or GNU-magic archive. Links, pax
+headers, ambiguous paths and trailing data give a stable fault code and no bytes.
+It has no effects and extracts nothing. Consume it through
+`[dependencies] std.tar = "^0.1.0"` with the `owned-data-api.v1` profile. The
+[package guide](../std/tar/README.md) owns the limits, fault codes and a release
+manifest example.
+
+`stream_open`, `stream_push` and `stream_finish` check a TAR archive that arrives
+in chunks, up to 536,870,912 bytes and 256 members. `stream_fault`,
+`stream_entries` and `stream_bytes` report the fault and member totals. Member
+content is skipped. The release inspector exercised this locally on native
+C11. Other engines remain unverified.
+
+### XML documents from supplied bytes
+
+`std.xml` is a Partial alloc package written in SEMAPRAX. Its focused
+execution checks passed locally on all three engines. `parse` validates a UTF-8 document held in a
+`borrow Slice<u8>` under document, depth, node and decoded text limits and
+returns a node table. Further functions walk ordered elements, text and
+attributes, compare expanded names and decode one value at a time.
+`scan_next` consumes chunks until a selected element is complete. A prefix
+stop certifies only the bytes visited. Call `scan_finish` to validate the
+whole input after consuming the final chunk. Document type
+declarations, undeclared entities and undeclared prefixes give a stable fault
+code and no nodes; nothing external is ever opened. Consume it through
+`[dependencies] std.xml = "^0.1.0"` with the `owned-data-api.v1` profile. The
+[package guide](../std/xml/README.md) owns the limits and fault codes.
+
+### YAML configuration from supplied bytes
+
+`std.yaml` is a Partial alloc package written in SEMAPRAX. Its focused checks
+passed locally on all three engines. `parse` validates a block-style YAML 1.2 subset
+held in a `borrow Slice<u8>` under document, depth and node limits and returns a
+node table, or a fault code with its byte offset. `replace_text` and
+`replace_plain` rewrite one scalar, dropping any comment on a replaced literal
+header. `encode` writes one canonical form. Tags, anchors, aliases, merge keys and duplicate keys are
+refused. Consume it through `[dependencies] std.yaml = "^0.1.0"` with the
+`owned-data-api.v1` profile. The [package guide](../std/yaml/README.md) owns the
+dialect, limits and fault codes.
+
+### Exact signed integers
+
+Use `std.bigint` with `owned-data-api.v1` for signed integers up to 128
+decimal digits per input and 256 digits per product. The package accepts
+borrowed ASCII bytes, normalizes zero and returns the quotient and remainder
+together. Division truncates toward zero. The [package guide](../std/bigint/README.md)
+covers the fault codes and space bounds. The [example](../std/bigint/src/examples.spx)
+counts the configurations of a panel of 224 independent switches.
+
+### Signed decimals at an explicit scale
+
+`std.decimal` is a Partial alloc package written in SEMAPRAX. `parse`, `add`,
+`subtract`, `multiply` and `divide` take ASCII decimals of at most 64 digits plus
+a result scale of 0..63 and one of seven rounding policies, and return canonical
+text or a stable fault code. Results are computed exactly and rounded once, and
+a negative zero is never written. `order` compares by value across scales. It
+claims the interpreter, native C11 and Core Wasm for private Project code, with
+no public Web export. All three passed the local focused checks. Consume it
+through `[dependencies] std.decimal = "^0.1.0"` with the `owned-data-api.v1`
+profile. The [package guide](../std/decimal/README.md) owns the policies, limits
+and fault codes.
 
 ### Exact unsigned decimal integers
 
@@ -383,6 +574,7 @@ lanes in [Architecture](ARCHITECTURE.md#compiler-and-execution-lanes).
 | `std.iter` | Iterators, adapters, folds, collection, and ranges | Missing as a standard-library package. Private consuming scalar/Bytes iterators, loops, map/filter/fold and scalar-snapshot closures are implemented separately. A general public iterator interface, associated types, lifetime rules and supported package surface remain required |
 | `std.mem` | Ownership helpers, regions, arenas, boxes, shared immutable values | Partial: authenticated transparent wrappers for compiler-owned `Box<T>` `new`, synchronous `get`, and consuming `into_inner` over exactly eight Copy scalars, with explicit conformance and no public exports; regions, arenas, shared immutable values, allocator interfaces, owned payloads, and broader ownership helpers remain Missing |
 | `std.collections` | Vector, deque, map, set, heap, and fixed-capacity collections | Partial: authenticated transparent wrappers for `with_capacity`, `push`, `reserve_exact`, `set`, `clear`, `len`, `capacity`, and `get` over exactly the eight Owned Bounded Vec v1 Copy scalars have focused local Project/package evidence, explicit conformance instantiations, generated catalogs, and no public exports; `push`, `reserve_exact`, `set`, and `clear` consume and return the one owner, while every broader collection operation remains Missing |
+| `std.array.view` | Checked strided views and broadcasting for numeric arrays | Partial. Focused interpreter, native and Core Wasm checks passed locally. Read-only layouts of up to three axes with transpose, permutation, broadcasting and checked `i64` elementwise reads over `borrow Slice<u8>`, without allocation. Negative strides, more axes, writable views, element callbacks and SIMD lowering are Missing. [Package guide](../std/array-view/README.md) |
 | `std.bytes` | Buffers, spans, readers, writers, endian operations, and encoding | Partial: byte-to-integer conversion, guarded indexing, first-index search, counting, ASCII classification, slice equality, prefix and suffix tests, and little- and big-endian 16- and 32-bit reads over `borrow Slice<u8>`. [Signed and strided reads](../std/bytes/README.md) add signed 64-bit words and checked indexing of unsigned 32-bit and signed 64-bit fields in both byte orders. A strided read validates the complete layout before calculating the selected offset. Additive span cursors add ASCII whitespace classification and trimming (`is_space`, `trim_start`, `trim_end`, `is_blank`) and delimiter-separated field walking (`field_end`, `field_start`, `field_count`) that preserves empty fields, so `a,,b` is three fields and a trailing delimiter opens one final empty field; these compose directly with the `std.io.lines` line content and are hosted-green at 1dfe12a6. Buffers, writers, encodings, and any Unicode whitespace or quoting policy are Missing |
 | `std.text` | UTF-8 strings, Unicode iteration, search, split, trim, and normalization policy | Partial: borrowed byte length, emptiness, exact equality, prefix, and substring search; iteration, split, trim, and normalization are Missing |
 | `std.format` | Type-safe formatting without runtime format-string ambiguity | Partial: source-authored `append_str`, `append_i64`, `append_usize`, and `append_bool` consume and return a caller-owned `std.io.Writer` after exact capacity preflight. Checked decimal/byte/length helpers provide the rendering policy without hidden allocation or effects; the private `useful-data.v2` profile imports bundled `std.io` and has no public exports. Seven owned-function-import unit tests pass, including borrowed-`str` and ordinary owned-byte-record positives plus non-byte-record refusal. Eight individually runnable named SPX tests pass on the interpreter, native C11 `-O0`/`-O2`, and repeated Core Wasm with a strict two-entry byte arena; the pure helper case uses zero allocation. Five short/forged-output preflight cases pass twice with exact `requires`-false status through the bundled `std.format` consumer and transitive `std.io`; metadata and catalog regeneration pass. Named tests run individually because the per-function static allocation limit is unchanged. Additive field padding renders aligned output: `pad_len` is the written field width (never narrower than the content), `append_fill` writes one repeated byte, `append_str_left` writes left-aligned text and `append_usize_right` right-aligned decimals, each preflighting the whole field rather than only the content and never truncating longer content. Five named padding cases run with the existing corpus as individual bounded projects on the interpreter, native C11 `-O0`/`-O2` and repeated Core Wasm, and four more short/forged-output cases reject padded writes with the exact `requires`-false status; this padding is hosted-green at 1dfe12a6. General format strings, arbitrary alignment modes, grouping separators and floating-point rendering remain Missing. [Format Writer v1](FORMAT-WRITER-V1.md) owns the additive contract |
@@ -391,12 +583,12 @@ lanes in [Architecture](ARCHITECTURE.md#compiler-and-execution-lanes).
 | `std.path` | Platform-neutral path values and explicit platform conversion | Partial: the original public package provides allocation-free inspection of canonical slash-separated path bytes for absoluteness, trailing separators, nonempty segment count, filename start, parent boundary, extension boundary, normalized relative paths and bounded glob matching. Typed Path values are supplied separately by `std.path.value` and lexical normalization by `std.path.normalize`, while safe joining beyond its admitted caller-buffer operation, traversal policy, and platform conversion remain Missing |
 | `std.path.value` | Source-authored typed lexical Path values and caller-buffer composition | Partial: ordinary nongeneric `Path` records combine a `Bytes` backing value with a `usize` logical length; NUL-free POSIX lexical bytes, checked bounds, consuming parent/finish transitions, and caller-buffer join are admitted through the internal profile, with focused local interpreter, C11 O0/O2, Core-Wasm, graph replay, contract, and bundled-dependency evidence passing; UTF-8 interpretation, filesystem authority, public generic or nominal widening, and broader path policy remain Missing |
 | `std.path.normalize` | Lexical normalization of typed Path values | Partial: additive sibling package depending on `std.path.value`. `normalized-len` and `normalized-byte` give the exact normalized length and each byte of a borrowed view with no buffer; `path-length` lifts that to a borrowed `Path`; `into(borrow Path, own Bytes) -> Path` writes the normalized form into caller-supplied capacity after an exact preflight and preserves the borrowed input. The policy is lexical: a separator run collapses, `.` vanishes, `..` cancels the nearest retained segment, an uncancelled `..` is kept for a relative path and dropped at an absolute root, a trailing separator is removed, and an empty result is `.` or `/` so a normalized Path is never zero bytes. Retention is decided without a stack, as the clamped maximum prefix sum of a forward walk that scores `..` as `+1` and an ordinary segment as `-1`. Ten named cases run as individual bounded projects on the interpreter, native C11 `-O0`/`-O2` and repeated Core Wasm, with hostile cases rejecting a short buffer, a forged Path, an out-of-range index and an out-of-range offset; these gates are hosted-green at 1dfe12a6. Platform conversion, symbolic-link or filesystem resolution, Unicode interpretation, traversal containment and any public export are Missing. [Path Normalization v1](PATH-NORMALIZATION-V1.md) owns the additive contract |
-| `std.fs` | Scoped file and directory access, metadata, and atomic file operations | Partial: private `filesystem-io.v3` adds `write_atomic_checked` and the exhaustive fieldless `WriteOutcome` variant with local interpreter/native/Wasm conformance; the inherited `filesystem-io.v2` surface composes owned Path, Reader/Writer, and Copy FileInfo values through read, create-new write, metadata, canonical immediate-name listing, directory creation/removal, and atomic replacement. Explicit providers execute typed commands in the interpreter, C11 O0/O2 and repeated Core Wasm; fixture and Unix directory-descriptor providers retain bounded authority. Additive effect-free cursors make the canonical immediate-name listing `list` returns usable without granting any further authority: entry counting, per-entry span offsets, and an entry-name validity predicate that rejects an empty name, an embedded separator or NUL, and the two traversal names. Recursive traversal, streaming, richer metadata, platform path conversion and cross-platform physical-provider promotion remain open. [Filesystem I/O v1](FILESYSTEM-IO-V1.md) stays frozen and [v2](FILESYSTEM-IO-V2.md) owns the additive private contract |
+| `std.fs` | Scoped file and directory access, metadata, and atomic file operations | Partial: private `filesystem-io.v3` adds [`list_checked` returning `Option<Bytes>`](PROJECT-MANIFEST-V19.md#checked-directory-listing), `write_atomic_checked` and the exhaustive fieldless `WriteOutcome` variant with local interpreter/native/Wasm conformance; the inherited `filesystem-io.v2` surface composes owned Path, Reader/Writer, and Copy FileInfo values through read, create-new write, metadata, canonical immediate-name listing, directory creation/removal, and atomic replacement. Explicit providers execute typed commands in the interpreter, C11 O0/O2 and repeated Core Wasm; fixture and Unix directory-descriptor providers retain bounded authority. Additive effect-free cursors make the canonical immediate-name listing `list` returns usable without granting any further authority: entry counting, per-entry span offsets, and an entry-name validity predicate that rejects an empty name, an embedded separator or NUL, and the two traversal names. Recursive traversal, streaming, richer metadata, platform path conversion and cross-platform physical-provider promotion remain open. [Filesystem I/O v1](FILESYSTEM-IO-V1.md) stays frozen and [v2](FILESYSTEM-IO-V2.md) owns the additive private contract |
 | `std.env` | Explicit environment access with capability and deterministic test replacement | Partial: registered private `environment-io.v1` source package with bounded snapshot-backed count, UTF-8 name/value observations, key lookup, and caller-owned Writer copying. Focused local Project commands pass on the interpreter, native C11, and Core Wasm; broader Everyday environment support remains Missing |
 | `std.env.policy` | Effect-free environment name and assignment policy | Partial: additive sibling package holding the policy a caller would otherwise reimplement - a portable name predicate (non-empty, no `=` or NUL, not digit-initial, POSIX portable character set), a value predicate (no NUL, otherwise arbitrary bytes, no UTF-8 claim), and a `NAME=VALUE` assignment cursor splitting at the first `=`. It is a sibling package rather than more of `std.env` because the completion gate requires every `std.env` function to declare `process.environment.read`, and these functions read no environment; declaring that effect would over-claim a capability they never exercise. Broader Everyday environment support remains Missing |
-| `std.process` | Bounded process launch, pipes, exit, and settlement | Partial: private `process-io.v1` composition now executes the example, conformance, and bundled consumer commands on the interpreter, native C11 `-O0`/`-O2`, and Core Wasm. Additive effect-free policy classifies an existing settlement value as a normal exit or a signal termination - the only two kinds the termination encoding defines - and extracts an exit code only where the classification says the process exited normally. A deadline expiry is deliberately not a settlement class: it is a call-level failure that prevents an output from being constructed at all, so no settlement value ever carries it. Argument admissibility and argv counting complete the policy; only `std.process.run` still carries `process.execute`. The historical five-case physical Darwin witness passed, covering registered launch, pipe/deadline and settlement behavior; the admitted release regression corpus is HOSTED GREEN, while broader physical-provider, public and general process support remain open |
+| `std.process` | Bounded process launch, pipes, exit, and settlement | Partial: private `process-io.v1` composition now executes the example, conformance, and bundled consumer commands on the interpreter, native C11 `-O0`/`-O2`, and Core Wasm. Additive effect-free policy classifies an existing settlement value as a normal exit or a signal termination - the only two kinds the termination encoding defines - and extracts an exit code only where the classification says the process exited normally. The original `run` stops on expiry. With [checked timeout recovery](BOUNDED-PROCESS-IO-V1.md#checked-timeout-recovery), `run_checked` can return an empty output after confirmed cleanup and `classify` distinguishes expiry from completed runs. Only these two launch functions carry `process.execute`. The historical five-case physical Darwin witness passed, covering registered launch, pipe/deadline and settlement behavior; the admitted release regression corpus is HOSTED GREEN, while broader physical-provider, public and general process support remain open |
 | `std.time` | Durations, monotonic time, wall time, and deadlines | Partial: nonnegative millisecond conversion/decomposition with floor and ceiling rounding, elapsed and remaining-duration calculation, deadline comparison, saturating duration addition, pure UTC calendar conversion and fixed-offset day indices. Duration types, clock reads, instants, sleeps, and timers are Missing |
-| `std.random` | Deterministic seeded generators and separately capability-gated secure randomness | Partial: pure Park–Miller seed normalization, next-step generation, [bounded logarithmic advancement](#skipping-steps), and [bounded range, boolean and floating-point sampling](../std/random/README.md). Byte filling and host randomness remain open |
+| `std.random` | Deterministic seeded generators and separately capability-gated secure randomness | Partial: pure Park–Miller seed normalization, next-step generation, [bounded logarithmic advancement](#skipping-steps), and [bounded range, boolean and floating-point sampling](../std/random/README.md). Host bytes and UUIDs are separate compiler-owned operations, [Host Randomness v1](HOST-RANDOMNESS-V1.md); a package wrapper and deterministic byte filling remain open |
 | `std.net` | Addresses, DNS, TCP, UDP, and explicit target support | Partial: pure helpers and the v1 TCP client operations now have a hosted-only bind/accept extension; native/Wasm service ABI, structured addresses, DNS policy, and UDP are Missing |
 | `std.tls` | Vetted provider-backed TLS interface and certificate policy | Partial: the explicit Rust host supports authenticated outbound TLS 1.2/1.3 and server-side TLS with caller-installed certificate/key policy; source-level server TLS and native-C11/Wasm lanes are Missing |
 | `std.http` | HTTP request/response types, client and server interfaces, streaming, and limits | Partial: allocation-free HTTP/1.x parsing helpers remain portable; hosted source, Core Wasm, and the Project v13 npm/Web lane can call bounded `https_get`, and `examples/https-project` reads a typed status code and body length out of a borrowed view of its canonical bytes; the explicit Rust host exposes the typed HTTP/1.1/2 response, redirects, pooling, and body limits. The Project v13 `https-command-io.v1` profile emits a libcurl-backed native C11 executable with embedded roots. A `[dependencies]` import of this package under the frozen Project v13 manifest, an owned typed response record, a server parser, HTTP/3, and the browser-Fetch adapter are Missing |
@@ -414,7 +606,15 @@ lanes in [Architecture](ARCHITECTURE.md#compiler-and-execution-lanes).
 | `std.encoding` | Base encodings, hex, UTF, and safe binary conversion | Partial: ASCII-byte classification, hexadecimal nibble conversion, byte-pair decoding, lowercase/uppercase hex digit encoding, and standard Base64 digit conversion plus unpadded quad decoding; buffer codecs, padded/streaming base encodings, and UTF conversion are Missing |
 | `std.encoding.base64` | Padded standard Base64 encoding over a borrowed view | Partial: additive sibling package depending on `std.encoding`. `len` is the padded output length and `byte` is its byte at one index, computed from the input alone with no buffer, so a caller writes the digits into any capacity it owns. A short final group pads with `=`, and the encoding matches the standard alphabet byte for byte on the empty input and every residue class. It is a sibling package because `std.encoding` is on the default Project v1 route, which rejects a borrowed-view parameter. Its gates are hosted-green at 78ee5107. Strict padded decoding now validates the complete input with stable error kinds and exact offsets, rejects nonzero unused pad bits, reports exact decoded length, provides random-access decoded bytes, and copies into a caller-owned `std.io.Writer` only after full capacity preflight. Empty, full, one-pad, and two-pad inputs round-trip, including all 256 byte values; invalid input and short capacity write nothing. Streaming and URL-safe or unpadded alphabets are Missing. [Base64 v1](BASE64-V1.md) owns the additive contract |
 | `std.url` | URL parsing, normalization, and query handling | Partial: RFC-style ASCII scheme and unreserved-byte classification plus percent-triplet validation and decoding through `std.encoding`; structured URLs, parsing, normalization, resolution, query handling, and encoding are Missing |
-| `std.regex` | Bounded regular-expression API or a first-party bundled package | Missing |
+| `std.bigint` | Exact signed integer arithmetic | Partial. Bounded parse, compare, add, subtract, multiply and paired division in a private Project on the interpreter, native C11 and Core Wasm. |
+| `std.decimal` | Bounded signed decimal arithmetic | Partial: parsing, comparison, add, subtract, multiply and divide at an explicit scale and rounding policy for values of at most 64 digits, with stable fault codes. Local interpreter, native and Core Wasm checks passed. Exponents, locale formatting, remainders and a public Web export are Missing. [Package guide](../std/decimal/README.md) |
+| `std.simhash` | Approximate document matching | Partial. [Scheme 1](../std/simhash/README.md) has local checks against an independent implementation on the interpreter, native and Core Wasm. |
+| `std.tar` | Bounded tar.gz inspection and GZIP round trips | Partial. Local interpreter, native and Wasm checks cover one GZIP member, and ustar or GNU-magic files and directories from supplied bytes. Incremental TAR checking passed focused native tests only. Pax, GNU long names, links, multi-member GZIP, size-reducing compression and TAR writing are Missing. [Package guide](../std/tar/README.md) |
+| `std.xml` | Bounded XML parsing and namespace-aware lookup | Partial. The focused local checks cover validation, traversal and decoding of one supplied UTF-8 document with fixed ceilings and stable fault codes. The chunk cursor distinguishes an intentional stop from a completed validation. DTDs are refused. Other encodings, stream handles, XPath, schemas and writing are Missing. [Package guide](../std/xml/README.md) |
+| `std.yaml` | Bounded YAML configuration reading and writing | Partial. Local interpreter, native and Wasm checks cover a block-style YAML 1.2 subset with source offsets for faults, core schema scalar types with exact number text, single-scalar replacement and one canonical encoding. Folded blocks, scalars over several lines, filled flow mappings, tags, aliases, merge keys, several documents and a document builder are Missing. [Package guide](../std/yaml/README.md) |
+| `std.audio` | Integer PCM, WAV and duration | Partial. Bounded mono and stereo layout checks, chunk validation and canonical export. [Package guide](../std/audio/README.md) |
+| `std.zip` | Bounded archive listing, decoding and stored export | Partial. The focused local checks cover listing and stored/deflate decoding of one entry from supplied bytes, with fixed limits and stable fault codes. The same engines produce identical stored exports. Incremental GZIP decoding passed focused native tests only. ZIP64, encryption, archive comments, streaming ZIP input and compressed writing are Missing. [Package guide](../std/zip/README.md) |
+| `std.regex` | Bounded regular expressions | Partial. [Dialect and limits](../std/regex/README.md) cover UTF-8 search, extraction, replacement and splitting. |
 | `std.sync` | Mutexes, read/write locks, atomics, and synchronization contracts | Missing |
 | `std.task` | Structured tasks, cancellation, scheduling, and channels | Missing; [Scoped Task Model v1](SCOPED-TASKS-V1.md) is the design. `std.async` holds the pure bounded-readiness-loop helpers (timeout clamping, exponential backoff, retry policy, round-robin handle selection, stream-end detection) for `net_wait`-driven loops |
 | `std.log` | Structured logging with field identities and redaction | Partial: source-authored `Event` values carry level, sequence, name, and message fields into one caller-owned Writer as a complete JSON-lines object. Level and fixed-byte helpers, decimal sequence formatting via `std.data.json.write.count_into`/`usize_len`, JSON quoting, UTF-8 validation, and exact whole-event capacity preflight are composed through the private `useful-data.v2` profile with exactly bundled `std.data.json.utf8`, `std.data.json.write`, and `std.io` dependencies. The canonical package has a 59-byte escaped-line golden and five unwritten zero suffix bytes; fifteen expanded cases are in `tests/project/standard_library/log_cases.spx`, with exact local call closures and required type imports. The original focused gates `logging::log_writer_executes_on_all_three_backends` and `logging::log_writer_preflight_rejects_invalid_events` pass: all fifteen cases plus the canonical package execute on interpreter, C11 `-O0`/`-O2`, and repeated Core Wasm with exact zero-to-three live Bytes bounds; nine rejection cases pass twice with exact contract status. The existing UTF-8 package conformance also passes after the direct ASCII scan optimization. Additive level filtering makes the policy explicit: `level_enabled` compares a level against a threshold on the existing 0-5 scale, `event_admitted` is the borrowed observer that is true only when the event both passes the threshold and fits the live capacity, `discard_event` is the named drop path that consumes the event and returns the Writer untouched, and `append_event_if` writes a passing event exactly as `append_event` does while requiring capacity only for an event actually written. A filtered event is dropped rather than buffered and releases its bytes through ordinary lexical cleanup. Three named filtering cases run with the existing corpus as individual bounded projects on the interpreter, native C11 `-O0`/`-O2` and repeated Core Wasm; this filtering is hosted-green at 1dfe12a6. General logging sinks, timestamps, queues and concurrency remain Missing; the per-field redaction policy now lives in the separate `std.log.redact` package below. [Log Writer v1](LOG-WRITER-V1.md) owns the additive contract |
@@ -704,6 +904,11 @@ floor of `(unix_ms + offset_minutes × 60000) / 86400000`, even when the sum
 would overflow `i64`. For example, `local_day_index(-60001, 1)` returns -1
 and `local_day_index(-60000, 1)` returns 0. The caller supplies the offset
 for that instant. The function consults no clock or daylight saving rules.
+
+For named zones, [generate a pure module](../scripts/timezone/README.md)
+from explicitly supplied, digest-pinned TZif files. This separate tool works
+in Unix seconds and classifies skipped and repeated local times. Its generated
+code reads no host time-zone settings.
 
 The `std.path` predicates read POSIX bytes. `is_normalized_relative`
 rejects empty paths, NUL, leading, repeated or trailing slashes, and whole

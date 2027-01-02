@@ -10,7 +10,8 @@
 //! from the caller-selected [`DeadlinePolicy`]. Name resolution, each
 //! candidate address, the TLS handshake, each partial write, each retried
 //! read, and each readiness wait draw down that single budget; nothing
-//! restarts it. [`super::deadline`] states the difference between a
+//! restarts it. Between `start_invocation` and `settle` all operations share
+//! one deadline instead of starting their own. [`super::deadline`] states the difference between a
 //! per-syscall timeout, an operation deadline, and the evaluator's invocation
 //! budget.
 
@@ -27,6 +28,11 @@ use super::{
 };
 use crate::network_io_ops;
 
+#[cfg(feature = "unstable-native-host-internal")]
+mod pending;
+#[cfg(feature = "unstable-native-host-internal")]
+pub use pending::{PeerInterrupt, PendingPeer};
+
 /// Largest host-supplied HTTPS POST origin allowlist.
 pub const MAX_HTTPS_POST_ORIGINS: usize = 8;
 
@@ -40,16 +46,23 @@ pub const MAX_HTTPS_POST_ORIGINS: usize = 8;
 pub struct TcpNetworkProvider {
     streams: BTreeMap<u64, TransportStream>,
     listeners: BTreeMap<u64, TcpListener>,
+    /// The peer a listener wait found, at most one per listener, until
+    /// `accept` takes it.
+    waiting: BTreeMap<u64, TcpStream>,
     next_token: u64,
     next_listener_token: u64,
     tls_config: Arc<rustls::ClientConfig>,
     server_tls_config: Option<Arc<rustls::ServerConfig>>,
     policy: DeadlinePolicy,
+    /// The running invocation's deadline, from `start_invocation` to `settle`.
+    invocation: Option<Deadline>,
     resolver: Arc<dyn NameResolver>,
     #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
     https_client: Option<crate::https_client::HttpsClient>,
     #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
     https_post_origins: Vec<reqwest::Url>,
+    #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+    https_redirect: Option<super::redirect::RedirectAuthority>,
 }
 
 /// One established transport. The TLS variants keep the connection and the
@@ -60,6 +73,62 @@ enum TransportStream {
     Tcp(TcpStream),
     TlsClient(Box<rustls::ClientConnection>, TcpStream),
     TlsServer(Box<rustls::ServerConnection>, TcpStream),
+}
+
+/// Socket readiness alone misses decrypted bytes and includes partial records.
+/// Feed Rustls without consuming application data. A later recv drains it.
+fn wait_tls<T: rustls::SideData>(
+    tls: &mut rustls::ConnectionCommon<T>,
+    socket: &mut TcpStream,
+    deadline: &Deadline,
+    timeout_ms: u32,
+) -> Result<WaitState, NetworkFailure> {
+    let failed = NetworkFailure::TransferFailed;
+    let cap = Duration::from_millis(u64::from(timeout_ms));
+    let start = std::time::Instant::now();
+    let mut polls = 0;
+    loop {
+        if deadline.expired() {
+            return Ok(WaitState::Timeout);
+        }
+        match tls.reader().into_first_chunk() {
+            Ok([]) => return Ok(WaitState::Closed),
+            Ok(_) => return Ok(WaitState::Readable),
+            Err(error) if error.kind() == ErrorKind::WouldBlock => {}
+            Err(_) => return Err(failed),
+        }
+        let read = if timeout_ms == 0 {
+            // Bound control-only traffic even when new records keep arriving.
+            if polls == 16 {
+                return Ok(WaitState::Timeout);
+            }
+            polls += 1;
+            socket.set_nonblocking(true).map_err(|_| failed)?;
+            let read = tls.read_tls(socket);
+            socket.set_nonblocking(false).map_err(|_| failed)?;
+            read
+        } else {
+            let left = cap.saturating_sub(start.elapsed());
+            if left.is_zero() {
+                return Ok(WaitState::Timeout);
+            }
+            let Some(slice) = deadline.slice_capped(left) else {
+                return Ok(WaitState::Timeout);
+            };
+            let original = socket.read_timeout().map_err(|_| failed)?;
+            socket.set_read_timeout(Some(slice)).map_err(|_| failed)?;
+            let read = tls.read_tls(socket);
+            socket.set_read_timeout(original).map_err(|_| failed)?;
+            read
+        };
+        match read {
+            Ok(_) => {
+                tls.process_new_packets().map_err(|_| failed)?;
+            }
+            Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+            Err(error) => return classify_wait_error(&error),
+        }
+    }
 }
 
 impl TransportStream {
@@ -141,16 +210,20 @@ impl Default for TcpNetworkProvider {
         Self {
             streams: BTreeMap::new(),
             listeners: BTreeMap::new(),
+            waiting: BTreeMap::new(),
             next_token: 0,
             next_listener_token: 0,
             tls_config: Arc::new(tls_config),
             server_tls_config: None,
             policy: DeadlinePolicy::default(),
+            invocation: None,
             resolver: Arc::new(SystemResolver::new()),
             #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
             https_client,
             #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
             https_post_origins: Vec::new(),
+            #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+            https_redirect: None,
         }
     }
 }
@@ -178,6 +251,45 @@ impl TcpNetworkProvider {
     pub fn set_https_post_origins(&mut self, origins: &[&str]) -> Result<(), HttpFailure> {
         self.https_post_origins = parse_https_post_origins(origins)?;
         Ok(())
+    }
+
+    /// Authorize the origins and redirect ceiling of `https_get_redirect`.
+    /// Without this every such request is denied. `https_get` is unaffected.
+    #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+    pub fn set_https_redirect_authority(&mut self, authority: super::redirect::RedirectAuthority) {
+        self.https_redirect = Some(authority);
+    }
+
+    /// GET under an explicit redirect policy and one aggregate deadline that
+    /// covers every hop.
+    #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+    pub fn https_get_with_redirect_policy(
+        &self,
+        url: &str,
+        policy: super::redirect::RedirectPolicy,
+        max: usize,
+    ) -> Result<super::redirect::RedirectResponse, HttpFailure> {
+        let authority = self
+            .https_redirect
+            .as_ref()
+            .ok_or(HttpFailure::AuthorityDenied)?;
+        let client = self
+            .https_client
+            .as_ref()
+            .ok_or(HttpFailure::TransportFailed)?;
+        let deadline = self.policy.start();
+        super::redirect::fetch(
+            url,
+            policy,
+            max,
+            authority,
+            &deadline,
+            |url, max, remaining| {
+                client
+                    .get_hop(url.clone(), max, remaining)
+                    .map_err(map_https_error)
+            },
+        )
     }
 
     /// Create a provider with an explicitly constructed Rustls client policy.
@@ -219,8 +331,8 @@ impl TcpNetworkProvider {
         provider
     }
 
-    /// Select the aggregate deadline every operation runs under. The budget is
-    /// clamped to [`super::deadline::MAX_OPERATION_DEADLINE`], so no host
+    /// Select the budget of one invocation, and of one operation when a host
+    /// calls this provider directly. The budget is clamped to [`super::deadline::MAX_OPERATION_DEADLINE`], so no host
     /// configuration produces an unbounded operation.
     #[must_use]
     pub fn with_deadline_policy(mut self, policy: DeadlinePolicy) -> Self {
@@ -240,6 +352,13 @@ impl TcpNetworkProvider {
     #[must_use]
     pub fn deadline_policy(&self) -> &DeadlinePolicy {
         &self.policy
+    }
+
+    /// The invocation's deadline, or a fresh one for a direct host call.
+    fn deadline(&self) -> Deadline {
+        self.invocation
+            .clone()
+            .unwrap_or_else(|| self.policy.start())
     }
 
     fn stream_mut(
@@ -298,15 +417,19 @@ impl TcpNetworkProvider {
     }
 
     fn accept_socket(
-        &self,
+        &mut self,
         listener: ProviderListener,
         deadline: &Deadline,
     ) -> Result<TcpStream, NetworkFailure> {
+        let mut found = self.waiting.remove(&listener.token());
         let listener = self
             .listeners
             .get(&listener.token())
             .ok_or(NetworkFailure::UnknownHandle)?;
         let stream = loop {
+            if let Some(stream) = found.take() {
+                break stream;
+            }
             match listener.accept() {
                 Ok((stream, _)) => break stream,
                 // An interrupted call keeps the same deadline; it never
@@ -423,7 +546,7 @@ pub fn client_tls_config_trusting(
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
-fn parse_https_post_origins(origins: &[&str]) -> Result<Vec<reqwest::Url>, HttpFailure> {
+pub(super) fn parse_https_post_origins(origins: &[&str]) -> Result<Vec<reqwest::Url>, HttpFailure> {
     if origins.len() > MAX_HTTPS_POST_ORIGINS {
         return Err(HttpFailure::AuthorityDenied);
     }
@@ -490,7 +613,7 @@ fn same_https_origin(left: &reqwest::Url, right: &reqwest::Url) -> bool {
 }
 
 #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
-fn map_https_error(error: crate::https_client::HttpsError) -> HttpFailure {
+pub(super) fn map_https_error(error: crate::https_client::HttpsError) -> HttpFailure {
     match error {
         crate::https_client::HttpsError::InvalidConfiguration => HttpFailure::ResponseTooLarge,
         crate::https_client::HttpsError::InvalidUrl => HttpFailure::InvalidUrl,
@@ -505,6 +628,11 @@ fn map_https_error(error: crate::https_client::HttpsError) -> HttpFailure {
 }
 
 impl NetworkProvider for TcpNetworkProvider {
+    fn start_invocation(&mut self) -> Option<Deadline> {
+        self.invocation = Some(self.policy.start());
+        self.invocation.clone()
+    }
+
     #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
     fn https_get(&mut self, url: &str, max: usize) -> Result<Vec<u8>, HttpFailure> {
         let client = self
@@ -512,6 +640,47 @@ impl NetworkProvider for TcpNetworkProvider {
             .as_ref()
             .ok_or(HttpFailure::TransportFailed)?;
         client.get_canonical(url, max).map_err(map_https_error)
+    }
+
+    #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+    fn https_get_public(
+        &mut self,
+        url: &str,
+        follow: usize,
+        observe: bool,
+        max: usize,
+    ) -> Result<Vec<u8>, HttpFailure> {
+        let authority = self
+            .https_redirect
+            .as_ref()
+            .ok_or(HttpFailure::AuthorityDenied)?;
+        let policy = super::redirect::RedirectPolicy { follow, observe };
+        let deadline = self
+            .invocation
+            .clone()
+            .unwrap_or_else(|| self.policy.start());
+        super::public::fetch(
+            url,
+            policy,
+            max,
+            authority,
+            &deadline,
+            self.resolver.as_ref(),
+        )?
+        .canonical_http1_bytes(max)
+    }
+
+    #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+    fn https_get_redirect(
+        &mut self,
+        url: &str,
+        follow: usize,
+        observe: bool,
+        max: usize,
+    ) -> Result<Vec<u8>, HttpFailure> {
+        let policy = super::redirect::RedirectPolicy { follow, observe };
+        self.https_get_with_redirect_policy(url, policy, max)?
+            .canonical_http1_bytes(max)
     }
 
     #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
@@ -534,7 +703,7 @@ impl NetworkProvider for TcpNetworkProvider {
     }
 
     fn connect(&mut self, host: &str, port: u16) -> Result<ProviderConnection, NetworkFailure> {
-        let deadline = self.policy.start();
+        let deadline = self.deadline();
         let stream = self.connect_socket(host, port, &deadline)?;
         self.insert_stream(TransportStream::Tcp(stream))
     }
@@ -542,7 +711,7 @@ impl NetworkProvider for TcpNetworkProvider {
     fn connect_tls(&mut self, host: &str, port: u16) -> Result<ProviderConnection, NetworkFailure> {
         // Resolution, every candidate address, and the whole handshake share
         // one budget.
-        let deadline = self.policy.start();
+        let deadline = self.deadline();
         let mut socket = self.connect_socket(host, port, &deadline)?;
         let server_name = rustls::pki_types::ServerName::try_from(host.to_owned())
             .map_err(|_| NetworkFailure::InvalidEndpoint)?;
@@ -559,7 +728,31 @@ impl NetworkProvider for TcpNetworkProvider {
 
     fn listen(&mut self, host: &str, port: u16) -> Result<ProviderListener, NetworkFailure> {
         validate_endpoint(host, port)?;
-        let listener = TcpListener::bind((host, port)).map_err(|_| NetworkFailure::ListenFailed)?;
+        let deadline = self.deadline();
+        let budget = deadline.remaining().ok_or(NetworkFailure::ListenFailed)?;
+        let addresses =
+            self.resolver
+                .resolve(host, port, budget)
+                .map_err(|failure| match failure {
+                    ResolveFailure::InvalidEndpoint => NetworkFailure::InvalidEndpoint,
+                    ResolveFailure::NotFound | ResolveFailure::DeadlineExceeded => {
+                        NetworkFailure::ListenFailed
+                    }
+                })?;
+        let mut listener = None;
+        for address in addresses {
+            if deadline.expired() {
+                break;
+            }
+            if let Ok(bound) = TcpListener::bind(address) {
+                listener = Some(bound);
+                break;
+            }
+        }
+        let listener = listener.ok_or(NetworkFailure::ListenFailed)?;
+        if deadline.expired() {
+            return Err(NetworkFailure::ListenFailed);
+        }
         listener
             .set_nonblocking(true)
             .map_err(|_| NetworkFailure::ListenFailed)?;
@@ -571,8 +764,56 @@ impl NetworkProvider for TcpNetworkProvider {
         Ok(ProviderListener::new(token))
     }
 
+    fn wait_listener(
+        &mut self,
+        listener: ProviderListener,
+        timeout_ms: u32,
+    ) -> Result<WaitState, NetworkFailure> {
+        let deadline = self.deadline();
+        let token = listener.token();
+        let socket = self
+            .listeners
+            .get(&token)
+            .ok_or(NetworkFailure::UnknownHandle)?;
+        if deadline.expired() {
+            return Ok(WaitState::Timeout);
+        }
+        if self.waiting.contains_key(&token) {
+            return Ok(WaitState::Readable);
+        }
+        let started = std::time::Instant::now();
+        let timeout = Duration::from_millis(u64::from(timeout_ms));
+        loop {
+            match socket.accept() {
+                Ok((stream, _)) => {
+                    if deadline.expired() {
+                        return Ok(WaitState::Timeout);
+                    }
+                    self.waiting.insert(token, stream);
+                    return Ok(WaitState::Readable);
+                }
+                // An interrupted call, or a peer that left the queue before it
+                // was taken, never restarts the wait.
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        ErrorKind::WouldBlock
+                            | ErrorKind::Interrupted
+                            | ErrorKind::ConnectionAborted
+                    ) =>
+                {
+                    if deadline.expired() || started.elapsed() >= timeout {
+                        return Ok(WaitState::Timeout);
+                    }
+                    std::thread::sleep(Duration::from_millis(1));
+                }
+                Err(_) => return Err(NetworkFailure::TransferFailed),
+            }
+        }
+    }
+
     fn accept(&mut self, listener: ProviderListener) -> Result<ProviderConnection, NetworkFailure> {
-        let deadline = self.policy.start();
+        let deadline = self.deadline();
         let stream = self.accept_socket(listener, &deadline)?;
         self.insert_stream(TransportStream::Tcp(stream))
     }
@@ -581,7 +822,7 @@ impl NetworkProvider for TcpNetworkProvider {
         &mut self,
         listener: ProviderListener,
     ) -> Result<ProviderConnection, NetworkFailure> {
-        let deadline = self.policy.start();
+        let deadline = self.deadline();
         let mut socket = self.accept_socket(listener, &deadline)?;
         let config = self
             .server_tls_config
@@ -599,6 +840,7 @@ impl NetworkProvider for TcpNetworkProvider {
     }
 
     fn close_listener(&mut self, listener: ProviderListener) -> Result<(), NetworkFailure> {
+        self.waiting.remove(&listener.token());
         self.listeners
             .remove(&listener.token())
             .map(|_| ())
@@ -612,7 +854,7 @@ impl NetworkProvider for TcpNetworkProvider {
     ) -> Result<usize, NetworkFailure> {
         // One deadline covers every partial write and the flush, so a peer
         // that accepts one byte at a time cannot extend the operation.
-        let deadline = self.policy.start();
+        let deadline = self.deadline();
         let stream = self.stream_mut(connection)?;
         let mut written = 0usize;
         while written < bytes.len() {
@@ -639,7 +881,7 @@ impl NetworkProvider for TcpNetworkProvider {
         connection: ProviderConnection,
         max: usize,
     ) -> Result<Vec<u8>, NetworkFailure> {
-        let deadline = self.policy.start();
+        let deadline = self.deadline();
         let stream = self.stream_mut(connection)?;
         let mut buffer = vec![0u8; max];
         loop {
@@ -659,8 +901,17 @@ impl NetworkProvider for TcpNetworkProvider {
         connection: ProviderConnection,
         timeout_ms: u32,
     ) -> Result<WaitState, NetworkFailure> {
-        let deadline = self.policy.start();
+        let deadline = self.deadline();
         let stream = self.stream_mut(connection)?;
+        match stream {
+            TransportStream::TlsClient(client, socket) => {
+                return wait_tls(client, socket, &deadline, timeout_ms)
+            }
+            TransportStream::TlsServer(server, socket) => {
+                return wait_tls(server, socket, &deadline, timeout_ms)
+            }
+            TransportStream::Tcp(_) => {}
+        }
         let mut probe = [0u8; 1];
         let observed = if timeout_ms == 0 {
             stream
@@ -713,9 +964,11 @@ impl NetworkProvider for TcpNetworkProvider {
     }
 
     fn settle(&mut self) {
+        self.invocation = None;
         for (_, stream) in std::mem::take(&mut self.streams) {
             let _ = stream.socket().shutdown(Shutdown::Both);
         }
+        self.waiting.clear();
         self.listeners.clear();
         // A timed-out connect leaves no retained connection, and the resolver
         // reaps whatever worker its caller stopped waiting on.

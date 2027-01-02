@@ -22,6 +22,14 @@ pub(in crate::codegen) fn write_and_compile_c_with_mode(
     write_and_compile_c_with_runner(c_source, output, native_command, Command::output)
 }
 
+/// [`write_and_compile_c`] without optimization, for `build --dev` only.
+pub(in crate::codegen) fn write_and_compile_c_for_dev(
+    c_source: &str,
+    output: &Path,
+) -> Result<(), Diagnostic> {
+    compile_c_at("-O0", c_source, output, false, &[], Command::output)
+}
+
 pub(in crate::codegen) fn write_compile_and_publish_c(
     c_source: &str,
     output: &mut File,
@@ -146,6 +154,17 @@ fn write_and_compile_c_with_runner_and_libraries(
     libraries: &[&str],
     run: impl FnOnce(&mut Command) -> std::io::Result<std::process::Output>,
 ) -> Result<(), Diagnostic> {
+    compile_c_at("-O2", c_source, output, native_command, libraries, run)
+}
+
+fn compile_c_at(
+    optimization: &str,
+    c_source: &str,
+    output: &Path,
+    native_command: bool,
+    libraries: &[&str],
+    run: impl FnOnce(&mut Command) -> std::io::Result<std::process::Output>,
+) -> Result<(), Diagnostic> {
     let mut scratch = native_scratch::Scratch::create("source.c", Some(c_source.as_bytes()))
         .map_err(|error| {
             Diagnostic::io(
@@ -160,9 +179,11 @@ fn write_and_compile_c_with_runner_and_libraries(
         )
     })?;
     let mut compiler = Command::new("clang");
+    // A tool must not be able to extend the supervisor's scratch inventory.
+    compiler.env_remove(native_scratch::INVENTORY_KEY);
     compiler.args([
         "-std=c11",
-        "-O2",
+        optimization,
         "-Wall",
         "-Wextra",
         "-Werror",
@@ -185,12 +206,18 @@ fn write_and_compile_c_with_runner_and_libraries(
     for library in libraries {
         compiler.arg(format!("-l{library}"));
     }
+    #[cfg(feature = "unstable-workflow-profiling")]
+    crate::workflow_profile::native_build::tool(&compiler, scratch.path(), output, c_source);
     let result = run(&mut compiler).map_err(|error| {
         Diagnostic::io(
             "SPX-B101",
             format!("failed to start clang; install a C11 toolchain: {error}"),
         )
     })?;
+    #[cfg(feature = "unstable-workflow-profiling")]
+    crate::workflow_profile::native_build::lap(
+        crate::workflow_profile::native_build::Phase::ToolProcess,
+    );
     if !result.status.success() {
         return Err(Diagnostic::io(
             "SPX-B102",

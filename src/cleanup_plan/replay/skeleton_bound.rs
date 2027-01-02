@@ -51,6 +51,17 @@ pub(super) fn update_work_upper(
         && type_needs_drop(program, function, &expression.ty)?
     {
         // UpdateBase: one temporary and at most four staging operations.
+        // A repair may instead stage every remaining Bytes leaf separately.
+        // Each transfer clones both places, projects both by the full leaf
+        // path, clones its site and pushes one observation. Count displaced
+        // live leaves and the visits to nested records too.
+        if let ResolvedExprKind::UpdateRecord { base, .. } = &expression.kind {
+            weight = checked_skeleton_add(
+                function,
+                weight,
+                record_repair::transfer_work_upper(program, function, base, fields)?,
+            )?;
+        }
         // Finish: two temporaries, then result temporary and source clone.
         weight = checked_skeleton_add(function, weight, 9)?;
         for field in fields {

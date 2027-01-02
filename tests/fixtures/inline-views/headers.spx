@@ -1,0 +1,42 @@
+module fixture.headers;
+
+@id("headers.view_prefix")
+fn view_prefix(input: borrow Slice<u8>) -> Slice<u8>
+{
+    byte_range(input, 0usize, 2usize)
+}
+
+@id("headers.view_identity")
+fn view_identity(input: borrow Slice<u8>) -> Slice<u8>
+{
+    input
+}
+
+@id("headers.main")
+fn main() -> i64
+{
+    let first = [20u8, 1u8, 99u8];
+    let second = [19u8, 2u8, 88u8];
+    let first_bytes = array_as_slice(first);
+    let second_bytes = array_as_slice(second);
+    let first_prefix = view_prefix(first_bytes);
+    let second_prefix = view_prefix(second_bytes);
+    let second_view = view_identity(second_prefix);
+    let a = match byte_get(first_prefix, 0usize) {
+        Option::Some { value } => value,
+        Option::None {} => 0u8,
+    };
+    let b = match byte_get(first_prefix, 1usize) {
+        Option::Some { value } => value,
+        Option::None {} => 0u8,
+    };
+    let c = match byte_get(second_view, 0usize) {
+        Option::Some { value } => value,
+        Option::None {} => 0u8,
+    };
+    let d = match byte_get(second_view, 1usize) {
+        Option::Some { value } => value,
+        Option::None {} => 0u8,
+    };
+    i64_from_u8(a) + i64_from_u8(b) + i64_from_u8(c) + i64_from_u8(d)
+}

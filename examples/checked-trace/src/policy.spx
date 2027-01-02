@@ -1,0 +1,109 @@
+module checked_trace.policy;
+
+// Decides every trace transition. The host holds the records, clock and random
+// source and applies a transition only when the matching function admits it.
+// Codes: span 1 browser.action, 2 service.request, 3 service.work.
+// Parent 0 none, 1..=3 a span of this tracer, 4 a validated remote header.
+@id("trace.byte-is")
+fn byte_is(header: borrow Slice<u8>, index: usize, expected: u8) -> bool
+{
+    match byte_get(header, index) { Option::Some { value: byte } => byte == expected, Option::None {} => false, }
+}
+
+@id("trace.lower-hex")
+fn lower_hex(value: u8) -> bool
+{
+    value >= 48u8 && value <= 57u8 || value >= 97u8 && value <= 102u8
+}
+
+@id("trace.byte-at")
+fn byte_at(header: borrow Slice<u8>, index: usize) -> u8
+{
+    match byte_get(header, index) { Option::Some { value: byte } => byte, Option::None {} => 0u8, }
+}
+
+@id("trace.id-field")
+fn id_field(header: borrow Slice<u8>, start: usize, end: usize) -> bool
+{
+    let mut index = start;
+    let mut admitted = true;
+    let mut nonzero = false;
+    while index < end && admitted {
+        let value = byte_at(header, index);
+        admitted = lower_hex(value);
+        nonzero = nonzero || value != 48u8;
+        index = index + 1usize;
+        index < end && admitted
+    }
+    admitted && nonzero
+}
+
+// The v00 header includes two lowercase hexadecimal flags.
+@id("trace.header")
+fn header_framed(header: borrow Slice<u8>) -> bool
+{
+    let version = byte_len(header) == 55usize && byte_is(header, 0usize, 48u8) && byte_is(header, 1usize, 48u8);
+    let dashes = byte_is(header, 2usize, 45u8) && byte_is(header, 35usize, 45u8) && byte_is(header, 52usize, 45u8);
+    let flags = lower_hex(byte_at(header, 53usize)) && lower_hex(byte_at(header, 54usize));
+    version && dashes && flags && id_field(header, 3usize, 35usize) && id_field(header, 36usize, 52usize)
+}
+
+// Used counts every held span and event record, active or finished.
+@id("trace.has-room")
+fn has_room(used: i64, capacity: i64) -> bool
+{
+    capacity >= 1 && capacity <= 4096 && used >= 0 && used < capacity
+}
+
+// Returns 0 emit, 1 denied, 2 unsampled, 3 invalid parent and 4 saturated.
+@id("trace.start")
+fn start(granted: bool, sampled: bool, kind: i64, parent: i64, parent_open: bool, used: i64, capacity: i64) -> i64
+{
+    let inner = parent == 2 || parent == 3;
+    let rooted = kind == 1 && parent == 0;
+    let remote = kind == 2 && parent == 4;
+    let nested = kind == 3 && inner && parent_open;
+    let linked = rooted || remote || nested;
+    if !granted { 1 } else { if !sampled { 2 } else { if !linked { 3 } else { if has_room(used, capacity) { 0 } else { 4 } } } }
+}
+
+// Events: 1 accepted, 2 done. Returns 0 record, 1 denied, 2 closed,
+// 3 invalid event and 4 saturated.
+@id("trace.event")
+fn event(granted: bool, open: bool, kind: i64, count: i64, used: i64, capacity: i64) -> i64
+{
+    let known = kind == 1 || kind == 2;
+    let valid = known && count >= 0 && count <= 9007199254740991;
+    if !granted { 1 } else { if !open { 2 } else { if !valid { 3 } else { if has_room(used, capacity) { 0 } else { 4 } } } }
+}
+
+// Status: 1 ok, 2 error, 3 cancelled. Returns 0 close, 1 already closed,
+// 2 child still open and 3 invalid settlement.
+@id("trace.finish")
+fn finish(open: bool, children: i64, status: i64, started: i64, ended: i64) -> i64
+{
+    let valid = status >= 1 && status <= 3 && started >= 0 && ended >= started;
+    if !open { 1 } else { if children != 0 { 2 } else { if valid { 0 } else { 3 } } }
+}
+
+@id("trace.publish")
+fn publish(granted: bool, open: bool, status: i64) -> bool
+{
+    granted && !open && status >= 1 && status <= 3
+}
+
+// An order application emits trace commands at its own milestones.
+// The host applies them to the currently scoped sink. Returning an empty
+// command suppresses telemetry without changing the application result.
+@id("trace.order")
+fn order_trace(granted: bool, phase: i64, success: bool) -> i64
+{
+    // Commands 1..3 open spans, 4 and 5 record events, 0 emits nothing.
+    if !granted { 0 } else { if phase == 1 { 1 } else { if phase == 2 { 2 } else { if phase == 3 { 3 } else { if phase == 4 { 4 } else { if phase == 5 && success { 5 } else { 0 } } } } } }
+}
+
+@id("checked-trace.main")
+fn main() -> i64
+{
+    0
+}

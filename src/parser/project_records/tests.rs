@@ -72,6 +72,33 @@ fn a_file_knows_the_texts_that_an_imported_function_reads() {
     }
 }
 
+/// A file knows the scalar or the record that an imported function returns; a
+/// record has the name that this file gives it, or none.
+#[test]
+fn a_file_knows_what_an_imported_function_returns() {
+    let core = "module shop.core; @id(\"shop.row\") record Row { @id(\"shop.row.n\") n: f64, } \
+        @id(\"shop.make\") fn make(n: f64) -> Row { Row { n: n } } \
+        @id(\"shop.mean\") fn mean(n: f64) -> f64 { n } \
+        @id(\"shop.all\") fn all(n: f64) -> Vec<f64> { vec_of<f64>(n) } \
+        @id(\"shop.same\") fn same<T>(n: T) -> T { n }";
+    let uses = "use function @id(\"shop.make\") from shop.core as build; \
+        use function @id(\"shop.mean\") from shop.core as mean; \
+        use function @id(\"shop.all\") from shop.core as all; \
+        use function @id(\"shop.same\") from shop.core as same;";
+    let named =
+        format!("module shop.app; use type @id(\"shop.row\") from shop.core as Line; {uses}");
+    let unnamed = format!("module shop.app; {uses}");
+    let records = ProjectRecords::of([core, &named]);
+    let seen = |app: &str| records.imported(&crate::lexer::lex(app, "").unwrap());
+    let imported = seen(&named);
+    assert_eq!(imported.result("build"), Some("Line"));
+    assert_eq!(imported.result("mean"), Some("f64"));
+    for name in ["make", "all", "same"] {
+        assert_eq!(imported.result(name), None, "{name}");
+    }
+    assert_eq!(seen(&unnamed).result("build"), None);
+}
+
 #[test]
 fn grouped_type_imports_supply_each_alias_before_formatting() {
     let grouped = seen(

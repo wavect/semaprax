@@ -1,7 +1,7 @@
 //! Tests of a Project that declare their inputs
 //! (`docs/PROJECT-TEST-CASES-V1.md`, "Declared inputs").
 
-use crate::declared_inputs::{self, DeclaredTest};
+use crate::declared_inputs::{self, CaseBudget, DeclaredTest};
 use crate::diagnostic::Diagnostic;
 use crate::interpreter::FailureDetail;
 use crate::properties::{sample_selected_laws, LawSample};
@@ -77,6 +77,35 @@ impl ProjectRevision {
         sources: &[crate::ast::Program],
         selected: &dyn Fn(&str) -> bool,
     ) -> Vec<LawSample> {
+        self.sampled(sources, selected, None)
+    }
+
+    /// The stable identities of the laws that [`Self::sample_laws`] samples, in
+    /// its order.
+    pub fn law_ids(&self) -> Result<Vec<String>, Vec<Diagnostic>> {
+        let sources = self.law_sources()?;
+        let functions = sources.iter().flat_map(|source| &source.functions);
+        Ok(functions
+            .filter(|function| function.is_law())
+            .map(|law| law.stable_id.clone())
+            .collect())
+    }
+
+    /// Sample the `selected` laws, each as one case of `budget`.
+    pub fn sample_laws_within(
+        &self,
+        selected: &dyn Fn(&str) -> bool,
+        budget: &CaseBudget,
+    ) -> Result<Vec<LawSample>, Vec<Diagnostic>> {
+        Ok(self.sampled(&self.law_sources()?, selected, Some(budget)))
+    }
+
+    fn sampled(
+        &self,
+        sources: &[crate::ast::Program],
+        selected: &dyn Fn(&str) -> bool,
+        budget: Option<&CaseBudget>,
+    ) -> Vec<LawSample> {
         let linked = [&self.test_program, &self.entry_program];
         // The check of the Project parsed each of them already.
         let measured: Vec<_> = self
@@ -87,7 +116,7 @@ impl ProjectRevision {
             .collect();
         sources
             .iter()
-            .flat_map(|program| sample_selected_laws(program, &linked, &measured, selected))
+            .flat_map(|program| sample_selected_laws(program, &linked, &measured, selected, budget))
             .collect()
     }
 

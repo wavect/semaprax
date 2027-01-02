@@ -17,12 +17,61 @@ from regression import require
 # Imported only after prove_body.tool_ids has selected the installed Z3 library.
 import body_proof
 import z3
+import float_replay
 import record_utf8
+import tuple_float
+import record_results
+from record_results import OPTION
 
-OPTION = {
-    f"nominal:11:core.option:1:{len(t)}:{t}": t for t in ("bool", "i64", "string")
-}
 SCALARS = ("bool", "i64")
+# These fields are admitted in canonical tuples only, outside the text model.
+TUPLE_ONLY = ("char", "i32", "u8", "usize", *tuple_float.KINDS)
+TUPLE_SCALARS = (*SCALARS, *TUPLE_ONLY)
+WIDTH_BOUNDS = {
+    "i64": (-(2**63), 2**63 - 1),
+    "i32": (-(2**31), 2**31 - 1),
+    "u8": (0, 255),
+    "usize": (0, 2**64 - 1),
+}
+
+
+def constant(kind, value):
+    """Build a concrete field value from its receipt or solver representation."""
+    if kind in tuple_float.KINDS:
+        return tuple_float.constant(kind, value)
+    return z3.BoolVal(value == "true") if kind == "bool" else z3.IntVal(value)
+
+
+def width_literal(kind, value):
+    require(
+        kind in WIDTH_BOUNDS
+        and type(value) is int
+        and WIDTH_BOUNDS[kind][0] <= value <= WIDTH_BOUNDS[kind][1],
+        "invalid integer width",
+    )
+    return str(value) + (kind if kind != "i64" else "")
+
+
+def char_literal(value):
+    require(
+        type(value) is int and 0 <= value <= 0x10FFFF and not 0xD800 <= value <= 0xDFFF,
+        "invalid Unicode scalar",
+    )
+    return "'\\u{" + format(value, "x") + "}'"
+
+
+def char_value(text):
+    import re
+
+    match = (
+        re.fullmatch(r"'\\u\{([0-9a-f]{1,6})\}'", text) if type(text) is str else None
+    )
+    require(match is not None, "invalid character literal")
+    value = int(match.group(1), 16)
+    require(char_literal(value) == text, "invalid character literal")
+    return value
+
+
 COMPARE = {
     "==": operator.eq,
     "!=": operator.ne,
@@ -36,11 +85,14 @@ LO, HI = -(2**63), 2**63 - 1
 OPS = {"+": (operator.add, 1), "-": (operator.sub, 2), "*": (operator.mul, 3)}
 
 
-def solve(conditions, symbols, faults=()):
+def solve(conditions, symbols, faults=(), *, concrete_text=False):
     """Reason over integers with explicit machine bounds at each operation."""
     solver = z3.Tactic("smt").solver()
+    floating = any(z3.is_fp(symbol) for symbol in symbols)
     solver.set(
-        timeout=body_proof.TIMEOUT_MS, rlimit=body_proof.RESOURCE_LIMIT, random_seed=0
+        timeout=body_proof.TIMEOUT_MS,
+        rlimit=tuple_float.RESOURCE_LIMIT if floating else body_proof.RESOURCE_LIMIT,
+        random_seed=0,
     )
     solver.add(*conditions)
     if faults:
@@ -53,15 +105,24 @@ def solve(conditions, symbols, faults=()):
     model = solver.model()
     values = []
     for symbol in symbols:
+        if z3.is_fp(symbol):
+            values.append(
+                tuple_float.read(
+                    symbol, lambda term: model.eval(term, model_completion=True)
+                )
+            )
+            continue
         value = model.eval(symbol, model_completion=True)
         if z3.is_true(value) or z3.is_false(value):
             values.append("true" if z3.is_true(value) else "false")
-        elif z3.is_int_value(value) and LO <= value.as_long() <= HI:
+        elif z3.is_int_value(value) and LO <= value.as_long() < 2**64:
             values.append(str(value.as_long()))
         elif z3.is_string_value(value):
             # Keep oversized witnesses incomplete. Domain satisfiability
             # alone requires no concrete reconstruction.
-            values.append(record_utf8.decode(value, MAX_TEXT) if faults else None)
+            values.append(
+                record_utf8.decode(value, MAX_TEXT) if faults or concrete_text else None
+            )
         else:
             return "unknown", None, None
     # Children precede their parents and the left operand precedes the
@@ -174,6 +235,7 @@ class Input:
             and not row.get("invariants"),
             "expected explicit flat record without invariants",
         )
+        tuple_input = tuple_layout(nodes, param["type_id"]) is not None
         self.symbols, self.constraints, self.fields = [], [], []
         env = {}
         for i, key in enumerate(row["fields"]):
@@ -187,13 +249,31 @@ class Input:
             )
             ty = f["type_id"]
             primitive = OPTION.get(ty, ty)
-            require(primitive in (*SCALARS, "string"), "unsupported record field")
+            require(
+                primitive in (*SCALARS, "string")
+                or (tuple_input and primitive in TUPLE_ONLY and not exact),
+                "unsupported record field",
+            )
             present = z3.Bool(f"present_{i}") if ty in OPTION else None
             if present is not None:
                 self.symbols.append(present)
             name = f"field_{i}"
             value = z3.Bool(name) if primitive == "bool" else z3.Int(name)
-            if primitive != "bool":
+            if primitive in tuple_float.KINDS:
+                # Every bit pattern is an input. NaN payloads form one class.
+                value = tuple_float.symbol(name, primitive)
+            elif primitive == "char":
+                self.constraints.extend(
+                    (
+                        value >= 0,
+                        value <= 0x10FFFF,
+                        z3.Or(value < 0xD800, value > 0xDFFF),
+                    )
+                )
+            elif primitive in WIDTH_BOUNDS:
+                lo, hi = WIDTH_BOUNDS[primitive]
+                self.constraints.extend((value >= lo, value <= hi))
+            elif primitive != "bool":
                 self.constraints.extend((value >= LO, value <= HI))
             self.symbols.append(value)
             if primitive == "string" and exact:
@@ -241,6 +321,12 @@ class Input:
                         payload = quote_text(extra)
                     else:
                         payload = quoted(self.choices, int(extra), int(payload))
+                if kind == "char":
+                    payload = char_literal(int(payload))
+                elif kind in ("i32", "u8", "usize"):
+                    payload = width_literal(kind, int(payload))
+                elif kind in tuple_float.KINDS:
+                    payload = tuple_float.spelling(kind, payload)
                 value = f"Some({payload})" if optional else payload
             parts.append(f"{name}: {value}")
         return self.row["name"] + " { " + ", ".join(parts) + " }"
@@ -532,10 +618,32 @@ class Lower:
             value = int(n["value"])
             require(0 <= value < 2**64, "unsupported usize literal")
             return Term("usize", z3.IntVal(value))
-        if k == "char" and self.text_choices is not None:
-            return Term("char", record_utf8.encode(chr(n["value"])))
+        if k == "char":
+            value = n["value"]
+            require(
+                type(value) is int
+                and 0 <= value <= 0x10FFFF
+                and not 0xD800 <= value <= 0xDFFF,
+                "invalid Unicode scalar",
+            )
+            return Term(
+                "char",
+                record_utf8.encode(chr(value))
+                if self.text_choices is not None
+                else z3.IntVal(value),
+            )
         if k == "string":
             return Term("string", n["value"])
+        if k in ("int32", "uint8"):
+            kind = "i32" if k == "int32" else "u8"
+            value = n["value"]
+            require(
+                type(value) is int
+                and WIDTH_BOUNDS[kind][0] <= value <= WIDTH_BOUNDS[kind][1]
+                and ty == kind,
+                "invalid integer width literal",
+            )
+            return Term(kind, z3.IntVal(value))
         if k == "bool":
             require(type(n["value"]) is bool, "invalid boolean")
             return Term("bool", z3.BoolVal(n["value"]))
@@ -545,8 +653,21 @@ class Lower:
             value = int(n["value"]) if k == "int" else -int(n["value"]["value"])
             require(-(2**63) <= value < 2**63, "signed literal out of range")
             return Term("i64", z3.IntVal(value))
+        if k == "unary" and n["op"] == "-" and n["value"]["kind"] == "int32":
+            value = n["value"]["value"]
+            require(
+                type(value) is int and 0 <= value < 2**31 and ty == "i32",
+                "invalid i32 literal",
+            )
+            return Term("i32", z3.IntVal(-value))
+        if k in ("float32", "float64"):
+            return Term(ty, tuple_float.literal(n, ty))
+        if k == "unary" and n["op"] == "-" and ty in tuple_float.KINDS:
+            return Term(ty, z3.fpNeg(self.scalar(n["value"], env, ty)))
         if k == "unary" and n["op"] == "!":
             return Term("bool", z3.Not(self.scalar(n["value"], env, "bool")))
+        if k == "construct_variant" and ty in OPTION:
+            return Term(ty, record_results.construct(self, n, env, Term))
         if k == "construct_record":
             record = self.nodes[n["record"]]
             require(
@@ -563,7 +684,14 @@ class Lower:
                 require(
                     name not in fields
                     and decl["owner"] == record["id"]
-                    and decl["type_id"] in SCALARS,
+                    and (
+                        decl["type_id"] in SCALARS
+                        or (
+                            decl["type_id"] in TUPLE_ONLY
+                            and tuple_layout(self.nodes, ty) is not None
+                            and self.text_choices is None
+                        )
+                    ),
                     "expected unique scalar field",
                 )
                 value = self.expr(field["value"], env)
@@ -668,7 +796,17 @@ class Lower:
                 right = self.branch(take, n["right"], env, "bool")
                 return Term("bool", (z3.And if op == "&&" else z3.Or)(a.value, right))
             b = self.expr(n["right"], env)
-            if a.kind == b.kind == "char" and op in ("==", "!="):
+            if a.kind == b.kind and a.kind in tuple_float.KINDS:
+                return Term(*tuple_float.binary(op, a.kind, a.value, b.value))
+            if a.kind == b.kind == "char":
+                require(
+                    a.value.sort() == b.value.sort() and op in COMPARE,
+                    "unsupported character comparison",
+                )
+                require(
+                    z3.is_int(a.value) or op in ("==", "!="),
+                    "unsupported character ordering",
+                )
                 return Term("bool", COMPARE[op](a.value, b.value))
             if a.kind == b.kind == "string" and op in ("==", "!="):
                 if self.text_choices is not None and len(self.stack) == 1:
@@ -687,16 +825,20 @@ class Lower:
                     text.starts(literal), text.length == len(literal.encode())
                 )
                 return Term("bool", equal if op == "==" else z3.Not(equal))
-            require(a.kind == b.kind and a.kind in SCALARS, "non-scalar operands")
+            require(
+                a.kind == b.kind and a.kind in (*SCALARS, "i32", "u8", "usize"),
+                "non-scalar operands",
+            )
             if op in OPS:
-                require(a.kind == "i64", "signed arithmetic required")
+                require(a.kind in WIDTH_BOUNDS, "integer arithmetic required")
                 operation, code = OPS[op]
                 result = operation(a.value, b.value)
-                overflow = z3.And(self.path, z3.Or(result < LO, result > HI))
+                lo, hi = WIDTH_BOUNDS[a.kind]
+                overflow = z3.And(self.path, z3.Or(result < lo, result > hi))
                 self.fail_if(overflow, code)
-                return Term("i64", result)
+                return Term(a.kind, result)
             require(
-                op in COMPARE and (a.kind == "i64" or op in ("==", "!=")),
+                op in COMPARE and (a.kind in WIDTH_BOUNDS or op in ("==", "!=")),
                 "unsupported binary operation",
             )
             return Term("bool", COMPARE[op](a.value, b.value))
@@ -720,7 +862,17 @@ class Lower:
                     field["type_id"], z3.If(test, left[key].value, right[key].value)
                 )
             return Term(ty, result)
-        if k == "if" and ty in SCALARS:
+        owned = record_results.joinable(ty, self.text_choices)
+        if k == "if" and owned:
+            test = self.scalar(n["condition"], env, "bool")
+            left = self.branch(test, n["then"], env, ty)
+            right = self.branch(z3.Not(test), n["else"], env, ty)
+            return Term(
+                ty, record_results.join(ty, test, left, right, self.text_choices)
+            )
+        if k == "if" and (
+            ty in SCALARS or (ty in TUPLE_ONLY and self.text_choices is None)
+        ):
             test = self.scalar(n["condition"], env, "bool")
             return Term(
                 ty,
@@ -730,7 +882,9 @@ class Lower:
                     self.branch(z3.Not(test), n["else"], env, ty),
                 ),
             )
-        if k == "match" and ty in SCALARS:
+        if k == "match" and (
+            owned or ty in SCALARS or (ty in TUPLE_ONLY and self.text_choices is None)
+        ):
             return self.match(n, env)
         raise ValueError(f"unsupported record expression {k}")
 
@@ -788,9 +942,8 @@ class Lower:
                 local,
                 ty,
             )
-        return Term(
-            ty, z3.If(tag, branches["core.option.some"], branches["core.option.none"])
-        )
+        some, none = branches["core.option.some"], branches["core.option.none"]
+        return Term(ty, record_results.join(ty, tag, some, none, self.text_choices))
 
 
 def tuple_layout(nodes, ty):
@@ -814,7 +967,7 @@ def tuple_layout(nodes, ty):
     ):
         if (
             field["kind"] != "field"
-            or field["type_id"] not in SCALARS
+            or field["type_id"] not in TUPLE_SCALARS
             or field["owner"] != row["id"]
             or type(field["index"]) is not int
             or field["index"] != i
@@ -837,7 +990,7 @@ def tuple_layout(nodes, ty):
 def supported_signature(nodes, node):
     if len(node["params"]) != 1:
         return False
-    if node["return_type_id"] in SCALARS:
+    if node["return_type_id"] in SCALARS or record_results.supported(nodes, node):
         return True
     param = node["params"][0]
     return (
@@ -866,6 +1019,14 @@ def tuple_prediction(nodes, result, evaluate):
                 z3.is_true(value) or z3.is_false(value), "nonconcrete tuple boolean"
             )
             text = "true" if z3.is_true(value) else "false"
+        elif item.kind == "char":
+            require(z3.is_int_value(value), "nonconcrete tuple character")
+            text = char_literal(value.as_long())
+        elif item.kind in ("i32", "u8", "usize"):
+            require(z3.is_int_value(value), "nonconcrete tuple integer")
+            text = width_literal(item.kind, value.as_long())
+        elif item.kind in tuple_float.KINDS:
+            text = tuple_float.read(item.value, evaluate, item.kind)
         else:
             require(
                 z3.is_int_value(value) and LO <= value.as_long() <= HI,
@@ -888,6 +1049,13 @@ def proof_input(nodes, node, *, exact=False):
         f"unsupported record signature or calls in {node['id']}",
     )
     param = params[0]
+    layout = tuple_layout(nodes, node["return_type_id"])
+    require(
+        not exact
+        or layout is None
+        or all(field["type_id"] not in TUPLE_ONLY for field in layout),
+        "unsupported tuple/text model combination",
+    )
     if param["type_id"] in SCALARS:
         inputs = ScalarInput(param["type_id"])
     else:
@@ -898,13 +1066,18 @@ def proof_input(nodes, node, *, exact=False):
 def prove(compiler, binary, data, nodes, node, group=None):
     params, pre, post = node["params"], node["requires_graph"], node["ensures_graph"]
     param = params[0]
-    exact = record_utf8.needs_bytes(node, nodes)
+    owned = record_results.admitted(node["return_type_id"])
+    # A length and prefix never identify a returned string. Keep all its bytes.
+    exact = record_utf8.needs_bytes(node, nodes) or (
+        owned and record_results.textual(node["return_type_id"])
+    )
     inputs = proof_input(nodes, node, exact=exact)
     if isinstance(inputs, Input):
         import record_induction
 
         sites = list(record_induction.calls(node["body"]))
         if group or any(site.get("callee") == node["id"] for site in sites):
+            require(not owned, "unsupported recursive Option or text result")
             require(not exact, "unsupported recursive text search")
             return record_induction.prove(
                 compiler, binary, data, nodes, node, inputs, sites, group
@@ -936,12 +1109,20 @@ def prove(compiler, binary, data, nodes, node, group=None):
     )
     if exact:
         row["text_model"] = "utf8_bytes"
+    if owned:
+        ty = node["return_type_id"]
+        row["owned_result"] = dict(
+            type_id=ty, tag=ty in OPTION, payload=OPTION.get(ty, ty)
+        )
     tuple_fields = tuple_layout(nodes, node["return_type_id"])
     if tuple_fields:
         row["tuple_result"] = dict(
             type_id=node["return_type_id"],
             fields=[dict(id=f["id"], type_id=f["type_id"]) for f in tuple_fields],
         )
+    layouts = (tuple_fields, tuple_layout(nodes, param["type_id"]))
+    if any(f["type_id"] in tuple_float.KINDS for fs in layouts for f in fs or ()):
+        row["float_model"] = tuple_float.MODEL
     domain = list(inputs.constraints)
 
     def check(faults):
@@ -1000,8 +1181,11 @@ def generate(compiler, source, tool_ids, unique_result=None, record_ranks=None):
         __file__,
         record_induction.__file__,
         record_replay.__file__,
+        record_results.__file__,
         record_suffix.__file__,
         record_utf8.__file__,
+        tuple_float.__file__,
+        float_replay.__file__,
         range_contracts.__file__,
         range_contracts.range_shape.__file__,
     ]
@@ -1083,6 +1267,7 @@ def analyze(compiler, data, raw, binary, before, unique_result=None, record_rank
         in (
             "semaprax.graph.v10",
             "semaprax.graph.v15",
+            "semaprax.graph.v17",
             "semaprax.graph.v21",
             "semaprax.graph.v22",
             "semaprax.graph.v69",
@@ -1106,8 +1291,14 @@ def analyze(compiler, data, raw, binary, before, unique_result=None, record_rank
     functions = [n for n in nodes.values() if n["kind"] == "function"]
     if graph["schema"] == "semaprax.graph.v69":
         require(
-            any("core.str.char-at" in n["calls"] for n in functions),
-            "unsupported character graph",
+            any("core.str.char-at" in n["calls"] for n in functions)
+            or any(
+                len(n["params"]) == 1
+                and record_results.textual(n["return_type_id"])
+                and record_results.supported(nodes, n)
+                for n in functions
+            ),
+            "unsupported owned-text loan graph",
         )
     if graph["schema"] == "semaprax.graph.v77":
         require(
@@ -1202,5 +1393,10 @@ def analyze(compiler, data, raw, binary, before, unique_result=None, record_rank
             timeout_ms=body_proof.TIMEOUT_MS,
             rlimit=body_proof.RESOURCE_LIMIT,
             witness_text_bytes=MAX_TEXT,
+            **(
+                {"float_rlimit": tuple_float.RESOURCE_LIMIT}
+                if any("float_model" in row for row in rows)
+                else {}
+            ),
         ),
     )

@@ -1,0 +1,7 @@
+module example.value;
+
+@id("example.answer")
+fn answer() -> i64
+{
+    41
+}

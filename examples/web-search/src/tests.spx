@@ -1,0 +1,33 @@
+module web_search.tests;
+use function @id("web.authorize") from web_search.web as authorize;
+use function @id("web.publish") from web_search.web as publish;
+
+@id("web.tests.main")
+fn main() -> i64
+{
+    let ok_data = [200u8];
+    let ok = array_as_slice(ok_data);
+    let url_data = [97u8];
+    let other_data = [98u8];
+    let good_data = [3u8, 7u8, 98u8, 10u8, 97u8, 10u8];
+    let hop_data = [4u8, 0u8, 97u8, 10u8];
+    let prior_data = [0u8, 8u8, 97u8, 10u8];
+    let partial_data = [0u8, 0u8, 97u8];
+    let malformed_data = [0u8, 0u8, 97u8, 10u8, 10u8];
+    let whitespace_data = [32u8, 9u8, 10u8];
+    let text_data = [32u8, 120u8];
+    let empty_data = [];
+    let url = array_as_slice(url_data);
+    let other = array_as_slice(other_data);
+    let good = array_as_slice(good_data);
+    let hop = array_as_slice(hop_data);
+    let prior = array_as_slice(prior_data);
+    let partial = array_as_slice(partial_data);
+    let malformed = array_as_slice(malformed_data);
+    let whitespace = array_as_slice(whitespace_data);
+    let text = array_as_slice(text_data);
+    let empty = array_as_slice(empty_data);
+    let authorization = authorize(url, good) == 1 && authorize(other, good) == 1 && authorize(url, hop) == 0 && authorize(url, prior) == 0 && authorize(url, partial) == 0 && authorize(url, malformed) == 0 && authorize(empty, good) == 0;
+    let publication = publish(ok, text) == 1 && publish(other, text) == 0 && publish(ok, whitespace) == 0 && publish(ok, empty) == 0;
+    if authorization && publication { 0 } else { 1 }
+}

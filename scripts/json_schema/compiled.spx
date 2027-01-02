@@ -1,0 +1,768 @@
+module app.schema;
+
+// Compile a decoded JSON schema once, then validate decoded values with it.
+// Limits and the admitted keywords: scripts/json_schema/COMPILED.md.
+//
+// `rows` has 20 numbers for each schema:
+//   0 types   1 minLength   2 maxLength   3 minItems   4 maxItems
+//   5,6 minimum   7,8 maximum   9,10 exclusiveMinimum   11,12 exclusiveMaximum
+//   13 row of items   14 row of additionalProperties, -1 any, -2 none
+//   15,16 first member and count   17,18 first enum value and count   19 const
+// `parts` has 4 numbers for each member (start and end of the quoted name in
+// `text`, row or -1, required) and for each constant (start, end, whether it
+// is a number, its value).
+
+@id("schema.state")
+variant SchemaState {
+    @id("schema.state.ready")
+    Ready,
+    @id("schema.state.malformed")
+    Malformed,
+    @id("schema.state.unsupported")
+    Unsupported,
+    @id("schema.state.too_large")
+    TooLarge,
+}
+
+@id("schema.outcome")
+variant SchemaOutcome {
+    @id("schema.outcome.valid")
+    Valid,
+    @id("schema.outcome.invalid")
+    Invalid,
+    @id("schema.outcome.too_large")
+    ValueTooLarge,
+    @id("schema.outcome.not_ready")
+    NotReady,
+}
+
+@id("schema.rule")
+variant SchemaRule {
+    @id("schema.rule.none")
+    NoRule,
+    @id("schema.rule.type")
+    TypeRule,
+    @id("schema.rule.enum")
+    EnumRule,
+    @id("schema.rule.const")
+    ConstRule,
+    @id("schema.rule.min_length")
+    MinLength,
+    @id("schema.rule.max_length")
+    MaxLength,
+    @id("schema.rule.minimum")
+    Minimum,
+    @id("schema.rule.maximum")
+    Maximum,
+    @id("schema.rule.exclusive_minimum")
+    ExclusiveMinimum,
+    @id("schema.rule.exclusive_maximum")
+    ExclusiveMaximum,
+    @id("schema.rule.min_items")
+    MinItems,
+    @id("schema.rule.max_items")
+    MaxItems,
+    @id("schema.rule.required")
+    Required,
+    @id("schema.rule.additional_properties")
+    AdditionalProperties,
+    @id("schema.rule.false")
+    FalseSchema,
+}
+
+@id("schema.compiled")
+record CompiledSchema {
+    @id("schema.compiled.status")
+    status: i64,
+    @id("schema.compiled.path")
+    path: string,
+    @id("schema.compiled.text")
+    text: string,
+    @id("schema.compiled.rows")
+    rows: Vec<i64>,
+    @id("schema.compiled.parts")
+    parts: Vec<i64>,
+}
+
+@id("schema.verdict")
+record SchemaVerdict {
+    @id("schema.verdict.status")
+    status: i64,
+    @id("schema.verdict.code")
+    code: i64,
+    @id("schema.verdict.path")
+    path: string,
+    @id("schema.verdict.name")
+    name: string,
+}
+
+@id("schema.compile")
+fn schema_compile(source: borrow Json) -> CompiledSchema
+{
+    schema_build(string_as_str(source.text), source.nodes)
+}
+
+@id("schema.validate")
+fn schema_validate(schema: borrow CompiledSchema, value: borrow Json) -> SchemaVerdict
+{
+    if schema.status != 0 { return schema_verdict(3, 0, "", ""); }
+    schema_run(string_as_str(schema.text), schema.rows, schema.parts, string_as_str(value.text), value.nodes)
+}
+
+@id("schema.state_of")
+fn schema_state(schema: borrow CompiledSchema) -> SchemaState
+{
+    let status = schema.status;
+    match status {
+        0 => SchemaState::Ready {},
+        1 => SchemaState::Malformed {},
+        2 => SchemaState::Unsupported {},
+        _ => SchemaState::TooLarge {},
+    }
+}
+
+@id("schema.outcome_of")
+fn schema_outcome(verdict: borrow SchemaVerdict) -> SchemaOutcome
+{
+    let status = verdict.status;
+    match status {
+        0 => SchemaOutcome::Valid {},
+        1 => SchemaOutcome::Invalid {},
+        2 => SchemaOutcome::ValueTooLarge {},
+        _ => SchemaOutcome::NotReady {},
+    }
+}
+
+@id("schema.rule_of")
+fn schema_rule(verdict: borrow SchemaVerdict) -> SchemaRule
+{
+    let code = verdict.code;
+    match code {
+        1 => SchemaRule::TypeRule {},
+        2 => SchemaRule::EnumRule {},
+        3 => SchemaRule::ConstRule {},
+        4 => SchemaRule::MinLength {},
+        5 => SchemaRule::MaxLength {},
+        6 => SchemaRule::Minimum {},
+        7 => SchemaRule::Maximum {},
+        8 => SchemaRule::ExclusiveMinimum {},
+        9 => SchemaRule::ExclusiveMaximum {},
+        10 => SchemaRule::MinItems {},
+        11 => SchemaRule::MaxItems {},
+        12 => SchemaRule::Required {},
+        13 => SchemaRule::AdditionalProperties {},
+        14 => SchemaRule::FalseSchema {},
+        _ => SchemaRule::NoRule {},
+    }
+}
+
+@id("schema.build")
+fn schema_build(text: borrow str, nodes: borrow Vec<i64>) -> CompiledSchema
+{
+    if i64_from_usize(nodes.len()) > 12288 { return schema_refused(text, nodes, 3); }
+    let mut rows: Vec<i64> = [];
+    let mut parts: Vec<i64> = [];
+    let mut todo: Vec<i64> = [0];
+    let mut depths: Vec<i64> = [1];
+    let mut fault = -1;
+    let mut at = 0;
+    while at < i64_from_usize(todo.len()) {
+        let node = todo[at];
+        let depth = depths[at];
+        fault = if depth > 32 || at >= 256 { node * 4 + 3 } else { schema_check(text, nodes, node) };
+        if fault >= 0 { break; }
+        rows.push(schema_mask(text, nodes, node));
+        rows.push(schema_number(text, nodes, schema_find(text, nodes, node, str"minLength"), 0));
+        rows.push(schema_number(text, nodes, schema_find(text, nodes, node, str"maxLength"), -1));
+        rows.push(schema_number(text, nodes, schema_find(text, nodes, node, str"minItems"), 0));
+        rows.push(schema_number(text, nodes, schema_find(text, nodes, node, str"maxItems"), -1));
+        let low = schema_find(text, nodes, node, str"minimum");
+        rows.push(if low < 0 { 0 } else { 1 });
+        rows.push(schema_number(text, nodes, low, 0));
+        let high = schema_find(text, nodes, node, str"maximum");
+        rows.push(if high < 0 { 0 } else { 1 });
+        rows.push(schema_number(text, nodes, high, 0));
+        let above = schema_find(text, nodes, node, str"exclusiveMinimum");
+        rows.push(if above < 0 { 0 } else { 1 });
+        rows.push(schema_number(text, nodes, above, 0));
+        let below = schema_find(text, nodes, node, str"exclusiveMaximum");
+        rows.push(if below < 0 { 0 } else { 1 });
+        rows.push(schema_number(text, nodes, below, 0));
+        let items = schema_find(text, nodes, node, str"items");
+        rows.push(if items < 0 { -1 } else { i64_from_usize(todo.len()) });
+        if items >= 0 {
+            todo.push(items);
+            depths.push(depth + 1);
+        }
+        let extra = schema_find(text, nodes, node, str"additionalProperties");
+        let extra_kind = if extra < 0 { 116 } else { json_byte(text, nodes[extra * 3]) };
+        rows.push(if extra_kind == 116 { -1 } else if extra_kind == 102 { -2 } else { i64_from_usize(todo.len()) });
+        if extra_kind == 123 {
+            todo.push(extra);
+            depths.push(depth + 1);
+        }
+        let first_member = i64_from_usize(parts.len()) / 4;
+        let members = schema_find(text, nodes, node, str"properties");
+        let needs = schema_find(text, nodes, node, str"required");
+        if members >= 0 {
+            let members_end = nodes[members * 3 + 2];
+            let mut key = members + 1;
+            while key < members_end {
+                parts.push(nodes[key * 3]);
+                parts.push(nodes[key * 3 + 1]);
+                parts.push(i64_from_usize(todo.len()));
+                parts.push(if schema_named(text, nodes, needs, key, 0) { 1 } else { 0 });
+                todo.push(key + 1);
+                depths.push(depth + 1);
+                key = nodes[(key + 1) * 3 + 2];
+            }
+        }
+        if needs >= 0 {
+            let needs_end = nodes[needs * 3 + 2];
+            let mut need = needs + 1;
+            while need < needs_end {
+                if !schema_named(text, nodes, members, need, 1) {
+                    parts.push(nodes[need * 3]);
+                    parts.push(nodes[need * 3 + 1]);
+                    parts.push(-1);
+                    parts.push(1);
+                }
+                need = nodes[need * 3 + 2];
+            }
+        }
+        rows.push(first_member);
+        rows.push(i64_from_usize(parts.len()) / 4 - first_member);
+        let first_option = i64_from_usize(parts.len()) / 4;
+        let options = schema_find(text, nodes, node, str"enum");
+        if options >= 0 {
+            let options_end = nodes[options * 3 + 2];
+            let mut option = options + 1;
+            while option < options_end {
+                parts.push(nodes[option * 3]);
+                parts.push(nodes[option * 3 + 1]);
+                parts.push(schema_numeric(text, nodes, option));
+                parts.push(schema_number(text, nodes, option, 0));
+                option = nodes[option * 3 + 2];
+            }
+        }
+        rows.push(if options < 0 { -1 } else { first_option });
+        rows.push(i64_from_usize(parts.len()) / 4 - first_option);
+        let only = schema_find(text, nodes, node, str"const");
+        rows.push(if only < 0 { -1 } else { i64_from_usize(parts.len()) / 4 });
+        if only >= 0 {
+            parts.push(nodes[only * 3]);
+            parts.push(nodes[only * 3 + 1]);
+            parts.push(schema_numeric(text, nodes, only));
+            parts.push(schema_number(text, nodes, only, 0));
+        }
+        at += 1;
+    }
+    if fault >= 0 { return schema_refused(text, nodes, fault); }
+    CompiledSchema { status: 0, path: "", text: string_from_str(text), rows: rows, parts: parts }
+}
+
+// `fault` is four times the node, and the status.
+@id("schema.refused")
+fn schema_refused(text: borrow str, nodes: borrow Vec<i64>, fault: i64) -> CompiledSchema
+{
+    let path = schema_path(text, nodes, fault / 4);
+    let rows: Vec<i64> = [];
+    let parts: Vec<i64> = [];
+    CompiledSchema { status: fault % 4, path: path, text: "", rows: rows, parts: parts }
+}
+
+// The first fault in the keywords of one schema, or -1.
+@id("schema.check")
+fn schema_check(text: borrow str, nodes: borrow Vec<i64>, node: i64) -> i64
+{
+    let first = json_byte(text, nodes[node * 3]);
+    if first == 116 || first == 102 { return -1; }
+    if first != 123 { return node * 4 + 1; }
+    let last = nodes[node * 3 + 2];
+    let mut at = node + 1;
+    while at < last {
+        let status = schema_shape(text, nodes, node, at);
+        if status != 0 { return at * 4 + status; }
+        at = nodes[(at + 1) * 3 + 2];
+    }
+    -1
+}
+
+// 0 admitted, 1 malformed, 2 unsupported, 3 too large.
+@id("schema.shape")
+fn schema_shape(text: borrow str, nodes: borrow Vec<i64>, node: i64, key: i64) -> i64
+{
+    let word = schema_word(text, nodes, key);
+    let value = key + 1;
+    let first = json_byte(text, nodes[value * 3]);
+    if word == 0 { 2 }
+    else if word == 1 { if schema_types(text, nodes, value) == 0 { 1 } else { 0 } }
+    else if word == 2 { if first != 123 { 1 } else if json_len(text, nodes, value) > 64 { 3 } else { 0 } }
+    else if word == 3 { if first != 91 { 1 } else { schema_names_shape(text, nodes, value) } }
+    else if word == 4 { if first == 123 || first == 116 || first == 102 { 0 } else { 1 } }
+    else if word == 5 { schema_count_shape(text, nodes, value) }
+    else if word == 6 { if schema_numeric(text, nodes, value) == 0 { 1 } else { schema_scalar_shape(text, nodes, value) } }
+    else if word == 7 { if first != 91 { 1 } else { schema_options_shape(text, nodes, value) } }
+    else if word == 8 { schema_scalar_shape(text, nodes, value) }
+    else if word == 9 { if first == 34 { 0 } else { 1 } }
+    else if first != 34 { 1 }
+    else if node == 0 && schema_is(text, nodes, value, str"https://json-schema.org/draft/2020-12/schema") { 0 }
+    else { 2 }
+}
+
+// Keywords with one shape have one number. 0 is no keyword of this profile.
+@id("schema.word")
+fn schema_word(text: borrow str, nodes: borrow Vec<i64>, key: i64) -> i64
+{
+    if schema_is(text, nodes, key, str"type") { return 1; }
+    if schema_is(text, nodes, key, str"properties") { return 2; }
+    if schema_is(text, nodes, key, str"required") { return 3; }
+    if schema_is(text, nodes, key, str"items") { return 4; }
+    if schema_is(text, nodes, key, str"additionalProperties") { return 4; }
+    if schema_is(text, nodes, key, str"minLength") { return 5; }
+    if schema_is(text, nodes, key, str"maxLength") { return 5; }
+    if schema_is(text, nodes, key, str"minItems") { return 5; }
+    if schema_is(text, nodes, key, str"maxItems") { return 5; }
+    if schema_is(text, nodes, key, str"minimum") { return 6; }
+    if schema_is(text, nodes, key, str"maximum") { return 6; }
+    if schema_is(text, nodes, key, str"exclusiveMinimum") { return 6; }
+    if schema_is(text, nodes, key, str"exclusiveMaximum") { return 6; }
+    if schema_is(text, nodes, key, str"enum") { return 7; }
+    if schema_is(text, nodes, key, str"const") { return 8; }
+    if schema_is(text, nodes, key, str"title") { return 9; }
+    if schema_is(text, nodes, key, str"description") { return 9; }
+    if schema_is(text, nodes, key, str"$comment") { return 9; }
+    if schema_is(text, nodes, key, str"$schema") { return 10; }
+    0
+}
+
+@id("schema.count_shape")
+fn schema_count_shape(text: borrow str, nodes: borrow Vec<i64>, value: i64) -> i64
+{
+    if schema_numeric(text, nodes, value) == 0 { return 1; }
+    if json_byte(text, nodes[value * 3]) == 45 && schema_order(text, nodes, value, 0) < 0 { return 1; }
+    if !schema_integral(text, nodes, value) { return 1; }
+    schema_scalar_shape(text, nodes, value)
+}
+
+@id("schema.scalar_shape")
+fn schema_scalar_shape(text: borrow str, nodes: borrow Vec<i64>, value: i64) -> i64
+{
+    let first = json_byte(text, nodes[value * 3]);
+    if first == 123 || first == 91 { return 2; }
+    if schema_numeric(text, nodes, value) == 0 { return 0; }
+    match json_as_i64(text, nodes, value) { Some(number) => 0, None => 2, }
+}
+
+@id("schema.options_shape")
+fn schema_options_shape(text: borrow str, nodes: borrow Vec<i64>, value: i64) -> i64
+{
+    let last = nodes[value * 3 + 2];
+    let mut at = value + 1;
+    if at == last { return 1; }
+    if json_len(text, nodes, value) > 256 { return 3; }
+    while at < last {
+        let status = schema_scalar_shape(text, nodes, at);
+        if status != 0 { return status; }
+        let numeric = schema_numeric(text, nodes, at);
+        let mut before = value + 1;
+        while before < at {
+            if schema_numeric(text, nodes, before) == numeric {
+                if numeric == 1 {
+                    if schema_number(text, nodes, before, 0) == schema_number(text, nodes, at, 0) { return 1; }
+                } else if schema_equal(text, nodes[before * 3], nodes[before * 3 + 1], text, nodes[at * 3], nodes[at * 3 + 1]) { return 1; }
+            }
+            before = nodes[before * 3 + 2];
+        }
+        at = nodes[at * 3 + 2];
+    }
+    0
+}
+
+@id("schema.names_shape")
+fn schema_names_shape(text: borrow str, nodes: borrow Vec<i64>, value: i64) -> i64
+{
+    if json_len(text, nodes, value) > 64 { return 3; }
+    let last = nodes[value * 3 + 2];
+    let mut at = value + 1;
+    while at < last {
+        if json_byte(text, nodes[at * 3]) != 34 { return 1; }
+        let mut before = value + 1;
+        while before < at {
+            if schema_equal(text, nodes[before * 3], nodes[before * 3 + 1], text, nodes[at * 3], nodes[at * 3 + 1]) { return 1; }
+            before += 1;
+        }
+        at = nodes[at * 3 + 2];
+    }
+    0
+}
+
+@id("schema.run")
+fn schema_run(plan: borrow str, rows: borrow Vec<i64>, parts: borrow Vec<i64>, text: borrow str, nodes: borrow Vec<i64>) -> SchemaVerdict
+{
+    if i64_from_usize(nodes.len()) > 49152 { return schema_verdict(2, 0, "", ""); }
+    let mut todo: Vec<i64> = [0, 0];
+    let mut at = 0;
+    let mut code = 0;
+    let mut spot = 0;
+    let mut missing = -1;
+    while at < i64_from_usize(todo.len()) {
+        let row = todo[at] * 20;
+        let node = todo[at + 1];
+        at += 2;
+        spot = node;
+        code = schema_failure(plan, rows, parts, row, text, nodes, node);
+        if code != 0 { break; }
+        let first = json_byte(text, nodes[node * 3]);
+        let last = nodes[node * 3 + 2];
+        if first == 91 && rows[row + 13] >= 0 {
+            let mut item = node + 1;
+            while item < last {
+                todo.push(rows[row + 13]);
+                todo.push(item);
+                item = nodes[item * 3 + 2];
+            }
+        }
+        if first == 123 {
+            missing = schema_missing(plan, rows, parts, row, text, nodes, node);
+            code = if missing >= 0 { 12 } else { 0 };
+            let mut key = node + 1;
+            while key < last && code == 0 {
+                let child = schema_child(plan, rows, parts, row, text, nodes, key);
+                if child == -2 {
+                    code = 13;
+                    spot = key;
+                }
+                if child >= 0 {
+                    todo.push(child);
+                    todo.push(key + 1);
+                }
+                key = nodes[(key + 1) * 3 + 2];
+            }
+        }
+        if code != 0 { break; }
+    }
+    if code == 0 { return schema_verdict(0, 0, "", ""); }
+    let name = if missing >= 0 { schema_part_name(plan, parts, missing) } else { "" };
+    schema_verdict(1, code, schema_path(text, nodes, spot), name)
+}
+
+@id("schema.verdict_of")
+fn schema_verdict(status: i64, code: i64, path: string, name: string) -> SchemaVerdict
+{
+    SchemaVerdict { status: status, code: code, path: path, name: name }
+}
+
+@id("schema.part_name")
+fn schema_part_name(plan: borrow str, parts: borrow Vec<i64>, part: i64) -> string
+{
+    let quoted = json_cut(plan, parts[part * 4], parts[part * 4 + 1]);
+    json_unquoted(string_as_str(quoted))
+}
+
+// The rule that the value itself breaks, without its members and elements.
+@id("schema.failure")
+fn schema_failure(plan: borrow str, rows: borrow Vec<i64>, parts: borrow Vec<i64>, row: i64, text: borrow str, nodes: borrow Vec<i64>, node: i64) -> i64
+{
+    let mask = rows[row];
+    let kind = schema_kind(text, nodes, node);
+    if mask == 0 { return 14; }
+    if !schema_admits(mask, kind) { return 1; }
+    if rows[row + 17] >= 0 && !schema_among(plan, parts, rows[row + 17], rows[row + 18], text, nodes, node) { return 2; }
+    if rows[row + 19] >= 0 && !schema_among(plan, parts, rows[row + 19], 1, text, nodes, node) { return 3; }
+    if kind == 16 { schema_text_failure(rows, row, text, nodes, node) }
+    else if kind == 8 || kind == 12 { schema_number_failure(rows, row, text, nodes, node) }
+    else if kind == 32 { schema_list_failure(rows, row, text, nodes, node) }
+    else { 0 }
+}
+
+@id("schema.text_failure")
+fn schema_text_failure(rows: borrow Vec<i64>, row: i64, text: borrow str, nodes: borrow Vec<i64>, node: i64) -> i64
+{
+    let least = rows[row + 1];
+    let most = rows[row + 2];
+    if least <= 0 && most < 0 { return 0; }
+    let value = json_string_at(text, nodes, node);
+    let length = string_len_chars(value);
+    if length < least { 4 } else if most >= 0 && length > most { 5 } else { 0 }
+}
+
+@id("schema.number_failure")
+fn schema_number_failure(rows: borrow Vec<i64>, row: i64, text: borrow str, nodes: borrow Vec<i64>, node: i64) -> i64
+{
+    if rows[row + 5] == 1 && schema_order(text, nodes, node, rows[row + 6]) < 0 { return 6; }
+    if rows[row + 7] == 1 && schema_order(text, nodes, node, rows[row + 8]) > 0 { return 7; }
+    if rows[row + 9] == 1 && schema_order(text, nodes, node, rows[row + 10]) <= 0 { return 8; }
+    if rows[row + 11] == 1 && schema_order(text, nodes, node, rows[row + 12]) >= 0 { return 9; }
+    0
+}
+
+@id("schema.list_failure")
+fn schema_list_failure(rows: borrow Vec<i64>, row: i64, text: borrow str, nodes: borrow Vec<i64>, node: i64) -> i64
+{
+    let length = json_len(text, nodes, node);
+    let most = rows[row + 4];
+    if length < rows[row + 3] { 10 } else if most >= 0 && length > most { 11 } else { 0 }
+}
+
+// The first required member that the object lacks, or -1.
+@id("schema.missing")
+fn schema_missing(plan: borrow str, rows: borrow Vec<i64>, parts: borrow Vec<i64>, row: i64, text: borrow str, nodes: borrow Vec<i64>, node: i64) -> i64
+{
+    let last = rows[row + 15] + rows[row + 16];
+    let mut part = rows[row + 15];
+    while part < last {
+        if parts[part * 4 + 3] == 1 && !schema_present(plan, parts[part * 4], parts[part * 4 + 1], text, nodes, node) { return part; }
+        part += 1;
+    }
+    -1
+}
+
+@id("schema.present")
+fn schema_present(plan: borrow str, from: i64, to: i64, text: borrow str, nodes: borrow Vec<i64>, node: i64) -> bool
+{
+    let last = nodes[node * 3 + 2];
+    let mut key = node + 1;
+    while key < last {
+        if schema_equal(plan, from, to, text, nodes[key * 3], nodes[key * 3 + 1]) { return true; }
+        key = nodes[(key + 1) * 3 + 2];
+    }
+    false
+}
+
+// The row for the value behind `key`, -1 for any value and -2 for none.
+@id("schema.child")
+fn schema_child(plan: borrow str, rows: borrow Vec<i64>, parts: borrow Vec<i64>, row: i64, text: borrow str, nodes: borrow Vec<i64>, key: i64) -> i64
+{
+    let last = rows[row + 15] + rows[row + 16];
+    let mut part = rows[row + 15];
+    while part < last {
+        if parts[part * 4 + 2] >= 0 && schema_equal(plan, parts[part * 4], parts[part * 4 + 1], text, nodes[key * 3], nodes[key * 3 + 1]) { return parts[part * 4 + 2]; }
+        part += 1;
+    }
+    rows[row + 14]
+}
+
+@id("schema.among")
+fn schema_among(plan: borrow str, parts: borrow Vec<i64>, first: i64, count: i64, text: borrow str, nodes: borrow Vec<i64>, node: i64) -> bool
+{
+    let numeric = schema_numeric(text, nodes, node);
+    let mut part = first;
+    while part < first + count {
+        if parts[part * 4 + 2] == numeric {
+            if numeric == 1 {
+                if schema_order(text, nodes, node, parts[part * 4 + 3]) == 0 { return true; }
+            } else {
+                if schema_equal(plan, parts[part * 4], parts[part * 4 + 1], text, nodes[node * 3], nodes[node * 3 + 1]) { return true; }
+            }
+        }
+        part += 1;
+    }
+    false
+}
+
+// null 1, boolean 2, integer 4, number 8, string 16, array 32, object 64
+@id("schema.kind")
+fn schema_kind(text: borrow str, nodes: borrow Vec<i64>, node: i64) -> i64
+{
+    let first = json_byte(text, nodes[node * 3]);
+    if first == 123 { 64 }
+    else if first == 91 { 32 }
+    else if first == 34 { 16 }
+    else if first == 110 { 1 }
+    else if first == 116 || first == 102 { 2 }
+    else if schema_integral(text, nodes, node) { 12 }
+    else { 8 }
+}
+
+@id("schema.admits")
+fn schema_admits(mask: i64, kind: i64) -> bool
+{
+    if kind == 12 { mask / 8 % 2 == 1 || mask / 4 % 2 == 1 } else { mask / kind % 2 == 1 }
+}
+
+@id("schema.mask")
+fn schema_mask(text: borrow str, nodes: borrow Vec<i64>, node: i64) -> i64
+{
+    if json_byte(text, nodes[node * 3]) == 102 { return 0; }
+    let types = schema_find(text, nodes, node, str"type");
+    if types < 0 { 127 } else { schema_types(text, nodes, types) }
+}
+
+// The sum of the named types, or 0 when the keyword is malformed.
+@id("schema.types")
+fn schema_types(text: borrow str, nodes: borrow Vec<i64>, value: i64) -> i64
+{
+    if json_byte(text, nodes[value * 3]) != 91 { return schema_type(text, nodes, value); }
+    let last = nodes[value * 3 + 2];
+    let mut at = value + 1;
+    let mut mask = 0;
+    while at < last {
+        let one = schema_type(text, nodes, at);
+        if one == 0 { return 0; }
+        if mask / one % 2 == 1 { return 0; }
+        mask += one;
+        at = nodes[at * 3 + 2];
+    }
+    mask
+}
+
+@id("schema.type")
+fn schema_type(text: borrow str, nodes: borrow Vec<i64>, value: i64) -> i64
+{
+    if json_byte(text, nodes[value * 3]) != 34 { return 0; }
+    if schema_is(text, nodes, value, str"null") { return 1; }
+    if schema_is(text, nodes, value, str"boolean") { return 2; }
+    if schema_is(text, nodes, value, str"integer") { return 4; }
+    if schema_is(text, nodes, value, str"number") { return 8; }
+    if schema_is(text, nodes, value, str"string") { return 16; }
+    if schema_is(text, nodes, value, str"array") { return 32; }
+    if schema_is(text, nodes, value, str"object") { return 64; }
+    0
+}
+
+// The value of a keyword, or -1.
+@id("schema.find")
+fn schema_find(text: borrow str, nodes: borrow Vec<i64>, node: i64, word: borrow str) -> i64
+{
+    if json_byte(text, nodes[node * 3]) != 123 { return -1; }
+    let last = nodes[node * 3 + 2];
+    let mut at = node + 1;
+    while at < last {
+        if schema_is(text, nodes, at, word) { return at + 1; }
+        at = nodes[(at + 1) * 3 + 2];
+    }
+    -1
+}
+
+// Whether the array (`step` 0) or the object (`step` 1) at `holder` names the
+// text at `wanted`.
+@id("schema.named")
+fn schema_named(text: borrow str, nodes: borrow Vec<i64>, holder: i64, wanted: i64, step: i64) -> bool
+{
+    if holder < 0 { return false; }
+    let last = nodes[holder * 3 + 2];
+    let mut at = holder + 1;
+    while at < last {
+        if schema_equal(text, nodes[at * 3], nodes[at * 3 + 1], text, nodes[wanted * 3], nodes[wanted * 3 + 1]) { return true; }
+        at = nodes[(at + step) * 3 + 2];
+    }
+    false
+}
+
+// Whether the quoted text at `node` is `word`, which needs no escape.
+@id("schema.is")
+fn schema_is(text: borrow str, nodes: borrow Vec<i64>, node: i64, word: borrow str) -> bool
+{
+    let from = nodes[node * 3] + 1;
+    let size = nodes[node * 3 + 1] - from - 1;
+    size == str_len_bytes(word) && json_has_word(text, from, word)
+}
+
+// Decoded texts have one spelling, so equal bytes are equal values.
+@id("schema.equal")
+fn schema_equal(one: borrow str, from: i64, to: i64, other: borrow str, start: i64, end: i64) -> bool
+{
+    let size = to - from;
+    if size != end - start { return false; }
+    let mut at = 0;
+    while at < size {
+        if json_byte(one, from + at) != json_byte(other, start + at) { return false; }
+        at += 1;
+    }
+    true
+}
+
+@id("schema.numeric")
+fn schema_numeric(text: borrow str, nodes: borrow Vec<i64>, node: i64) -> i64
+{
+    let first = json_byte(text, nodes[node * 3]);
+    if first == 45 || first >= 48 && first <= 57 { 1 } else { 0 }
+}
+
+@id("schema.number")
+fn schema_number(text: borrow str, nodes: borrow Vec<i64>, node: i64, fallback: i64) -> i64
+{
+    if node < 0 { return fallback; }
+    match json_as_i64(text, nodes, node) { Some(number) => number, None => fallback, }
+}
+
+// An integer beyond f64 has no f64, and is an integer.
+@id("schema.integral")
+fn schema_integral(text: borrow str, nodes: borrow Vec<i64>, node: i64) -> bool
+{
+    match json_as_f64(text, nodes, node) { Some(number) => f64_floor(number) == number, None => true, }
+}
+
+// -1, 0 or 1 as the number at `node` is below, at or above `bound`.
+@id("schema.order")
+fn schema_order(text: borrow str, nodes: borrow Vec<i64>, node: i64, bound: i64) -> i64
+{
+    match json_as_i64(text, nodes, node) { Some(number) => schema_sign(number, bound), None => schema_wide_order(text, nodes, node, bound), }
+}
+
+@id("schema.sign")
+fn schema_sign(number: i64, bound: i64) -> i64
+{
+    if number < bound { -1 } else if number > bound { 1 } else { 0 }
+}
+
+// The same for a number that is no i64. Comparing the floor as an i64 keeps
+// bounds beyond 2^53 exact.
+@id("schema.wide_order")
+fn schema_wide_order(text: borrow str, nodes: borrow Vec<i64>, node: i64, bound: i64) -> i64
+{
+    if !schema_has_fraction(text, nodes[node * 3], nodes[node * 3 + 1]) {
+        let side = if json_byte(text, nodes[node * 3]) == 45 { -1 } else { 1 };
+        return side;
+    }
+    let number = match json_as_f64(text, nodes, node) { Some(value) => value, None => 0.0, };
+    if number >= 9223372036854775808.0 { return 1; }
+    if number < -9223372036854775808.0 { return -1; }
+    let floor = f64_floor(number);
+    let sign = schema_sign(i64_from_f64(floor), bound);
+    if sign == 0 && number > floor { 1 } else { sign }
+}
+
+// Whether a number is written with a point or an exponent.
+@id("schema.has_fraction")
+fn schema_has_fraction(text: borrow str, from: i64, to: i64) -> bool
+{
+    let mut at = from;
+    while at < to {
+        let code = json_byte(text, at);
+        if code == 46 || code == 101 { return true; }
+        at += 1;
+    }
+    false
+}
+
+// The JSON Pointer of a node. A node is in the part that ends behind it.
+@id("schema.path")
+fn schema_path(text: borrow str, nodes: borrow Vec<i64>, target: i64) -> string
+{
+    let mut path = "";
+    let mut node = 0;
+    while node < target {
+        let step = if json_byte(text, nodes[node * 3]) == 123 { 1 } else { 0 };
+        let mut at = node + 1;
+        let mut index = 0;
+        while nodes[(at + step) * 3 + 2] <= target {
+            at = nodes[(at + step) * 3 + 2];
+            index += 1;
+        }
+        path += "/";
+        path += if step == 1 { schema_escaped(text, nodes, at) } else { string_from_i64(index) };
+        node = at + step;
+    }
+    path
+}
+
+@id("schema.escaped")
+fn schema_escaped(text: borrow str, nodes: borrow Vec<i64>, key: i64) -> string
+{
+    let quoted = json_text(text, nodes, key);
+    let plain = json_unquoted(string_as_str(quoted));
+    let tildes = string_replace(string_as_str(plain), str"~", str"~0");
+    string_replace(string_as_str(tildes), str"/", str"~1")
+}

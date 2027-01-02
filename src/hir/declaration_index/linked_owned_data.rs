@@ -170,6 +170,9 @@ impl DeclarationIndex {
             );
             self.type_parameters
                 .insert(declaration.id.clone(), declaration.type_parameters.clone());
+            if declaration.derives_equality {
+                self.derived_equality.insert(declaration.id.clone());
+            }
 
             match &declaration.kind {
                 ResolvedTypeDeclarationKind::Record { fields }

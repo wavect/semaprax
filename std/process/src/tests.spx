@@ -2,6 +2,7 @@ module std.process.tests;
 use type @id("std.io.reader") from std.io as Reader;
 use type @id("std.io.writer") from std.io as Writer;
 use type @id("std.process.argv") from std.process as Argv;
+use type @id("std.process.completion") from std.process as Completion;
 use type @id("std.process.output") from std.process as Output;
 use function @id("std.process.byte-usize") from std.process as byte_usize;
 use function @id("std.process.u32-byte") from std.process as u32_byte;
@@ -9,6 +10,8 @@ use function @id("std.process.reader-non-nul") from std.process as reader_non_nu
 use function @id("std.process.argv-new") from std.process as argv_new;
 use function @id("std.process.argv-count") from std.process as argv_count;
 use function @id("std.process.argv-push") from std.process as argv_push;
+use function @id("std.process.classify") from std.process as classify;
+use function @id("std.process.run-checked") from std.process as run_checked;
 use function @id("std.process.run") from std.process as run;
 use function @id("std.process.header-byte") from std.process as header_byte;
 use function @id("std.process.word-u32") from std.process as word_u32;
@@ -149,6 +152,31 @@ fn settlement_and_argument_policy(output: borrow Output) -> bool
     settlement(output) && settlement_boundaries() && argument_policy()
 }
 
+@id("std.process.tests.classified-exit")
+fn classified_exit(output: borrow Output) -> bool
+    requires valid(output)
+{
+    let status = classify(output);
+    match status { Completion::Expired {} => false, Completion::Success {} => false, Completion::Nonzero { code } => code == 4294967295usize && termination_code(output) == code && stdout_len(output) == 1usize, Completion::Signalled { number: _ } => false, Completion::Invalid {} => false, }
+}
+
+@id("std.process.tests.classified-empty")
+fn classified_empty() -> bool
+{
+    let output = Output { data: bytes_zeroed(0usize) };
+    let status = classify(output);
+    match status { Completion::Expired {} => !valid(output), Completion::Success {} => false, Completion::Nonzero { code: _ } => false, Completion::Signalled { number: _ } => false, Completion::Invalid {} => false, }
+}
+
+@id("std.process.tests.classified-signal")
+fn classified_signal() -> bool
+{
+    let data = bytes_set(bytes_set(bytes_zeroed(32usize), 0usize, 1u8), 8usize, 37u8);
+    let output = Output { data: data };
+    let status = classify(output);
+    match status { Completion::Expired {} => false, Completion::Success {} => false, Completion::Nonzero { code: _ } => false, Completion::Signalled { number } => number == 9usize && termination_code(output) == number, Completion::Invalid {} => false, }
+}
+
 @id("std.process.tests.conformance")
 fn conformance() -> bool
     uses { process.execute }
@@ -162,7 +190,18 @@ fn conformance() -> bool
     let stdin_data = bytes_set(bytes_set(bytes_zeroed(2usize), 0usize, 88u8), 1usize, 66u8);
     let stdin = Reader { data: stdin_data, position: 1usize };
     let output = run(7usize, complete, stdin, 100usize, 2usize, 2usize);
-    utilities() && count == 2usize && valid(output) && header(output) && termination(output) && lengths(output) && copy(output) && stdout(output) && stderr(output) && settlement(output) && settlement_boundaries()
+    utilities() && count == 2usize && valid(output) && header(output) && termination(output) && lengths(output) && copy(output) && stdout(output) && stderr(output) && settlement(output) && settlement_boundaries() && classified_exit(output) && classified_empty() && classified_signal()
+}
+
+@id("std.process.tests.checked")
+fn checked() -> bool
+    uses { process.execute }
+{
+    let args = argv_new(bytes_zeroed(4usize));
+    let stdin = Reader { data: bytes_zeroed(0usize), position: 0usize };
+    let output = run_checked(7usize, args, stdin, 100usize, 2usize, 2usize);
+    let status = classify(output);
+    match status { Completion::Expired {} => !valid(output), Completion::Success {} => termination_code(output) == 0usize, Completion::Nonzero { code } => code == 7usize && termination_code(output) == code && stdout_len(output) == 1usize && stderr_len(output) == 1usize, Completion::Signalled { number } => number == 9usize && termination_code(output) == number, Completion::Invalid {} => false, }
 }
 
 @id("std.process.tests.main")

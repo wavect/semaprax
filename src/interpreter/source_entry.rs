@@ -7,6 +7,8 @@
 use super::{Diagnostic, Interpretation, InterpreterOptions, SourceProfile};
 use std::path::Path;
 
+pub mod expression;
+
 pub fn interpret(
     source_path: &Path,
     entry_id: &str,
@@ -144,6 +146,7 @@ pub fn interpret_checked(
             let held = super::HeldSource::read(source_path, profile, mode)?;
             let budget = super::Utf8MaterializationBudget::UnlimitedLegacy;
             if held.snapshot.source() != checked.text {
+                super::observation::bind_source(held.snapshot.source());
                 return super::interpret_source_on_current_thread(
                     source_path,
                     held.snapshot.source(),
@@ -214,9 +217,9 @@ pub fn interpret_linked(
     })
 }
 
-fn on_evaluation_thread(
-    evaluate: impl FnOnce() -> Result<Interpretation, Vec<Diagnostic>> + Send,
-) -> Result<Interpretation, Vec<Diagnostic>> {
+pub(super) fn on_evaluation_thread<T: Send>(
+    evaluate: impl FnOnce() -> Result<T, Vec<Diagnostic>> + Send,
+) -> Result<T, Vec<Diagnostic>> {
     // A WebAssembly host starts no thread. The caller's own stack serves, and
     // the depth check of each call measures it.
     if cfg!(any(target_arch = "wasm32", target_arch = "wasm64")) {
@@ -224,6 +227,7 @@ fn on_evaluation_thread(
     }
     let observed = super::observation::current();
     let refusal = super::evaluation_stack::current();
+    let deadline = super::private_deadline::current();
     std::thread::scope(|scope| {
         std::thread::Builder::new()
             .name("semaprax-source-entry".to_owned())
@@ -231,6 +235,7 @@ fn on_evaluation_thread(
             .spawn_scoped(scope, move || {
                 super::observation::adopt(observed);
                 super::evaluation_stack::adopt(refusal);
+                super::private_deadline::adopt(deadline);
                 evaluate()
             })
             .map_err(|error| {
@@ -321,6 +326,26 @@ mod tests {
     use super::*;
 
     const SOURCE: &str = "module app.main;\n\n@id(\"main\")\nfn main() -> i64\n{\n    1 + 2\n}\n";
+
+    #[test]
+    fn the_evaluation_thread_observes_the_deadline_of_its_caller() {
+        use crate::interpreter::private_deadline::{CaseBudget, CaseRun};
+        use std::time::Duration;
+        let returned = || {
+            let options = InterpreterOptions::default();
+            interpret_text(SOURCE, Path::new("app.spx"), "main", &options, 0)
+                .unwrap()
+                .returned
+        };
+        let mut stopped = None;
+        let passed = CaseBudget::with_clock(Duration::ZERO, || Duration::ZERO);
+        let run = passed.run(|| stopped = Some(returned()));
+        assert_eq!(run, CaseRun::TimedOut);
+        assert_eq!(stopped, Some(false));
+        let ample = CaseBudget::with_clock(Duration::MAX, || Duration::ZERO);
+        assert_eq!(ample.run(returned), CaseRun::Finished(true));
+        assert!(returned());
+    }
 
     #[test]
     fn a_checked_file_runs_as_it_does_from_its_path() {

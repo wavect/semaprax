@@ -192,11 +192,7 @@ pub(super) fn local_borrow_origin(
     Some(BorrowOrigin {
         root,
         projections,
-        loan: SourceLoanId {
-            borrower: borrower.to_owned(),
-            start: borrower_span.start,
-            end: borrower_span.end,
-        },
+        loan: SourceLoanId::at(borrower.to_owned(), borrower_span),
         parent: parent_loan,
     })
 }
@@ -292,20 +288,26 @@ pub(super) fn activate_match_loan(
 ) {
     if let Some(owner) = variables.get_mut(&place.root) {
         owner.active_loans.insert(SourceLoan {
-            id: SourceLoanId {
-                borrower: "match borrow".to_owned(),
-                start: span.start,
-                end: span.end,
-            },
+            id: SourceLoanId::at("match borrow".to_owned(), span),
             projections: place.projections.clone(),
         });
     }
 }
 
-pub(super) fn has_active_overlapping_loan(binding: &Binding, projections: &[String]) -> bool {
-    binding.active_loans.iter().any(|loan| {
-        loan.projections.starts_with(projections) || projections.starts_with(&loan.projections)
-    })
+/// A loan can protect an ancestor or a descendant of the transferred place.
+/// Choose by source location, independent of binding names and insertion order.
+pub(super) fn overlapping_loan(
+    binding: &Binding,
+    projections: &[String],
+) -> Option<crate::diagnostic::RelatedLocation> {
+    binding
+        .active_loans
+        .iter()
+        .filter(|loan| {
+            loan.projections.starts_with(projections) || projections.starts_with(&loan.projections)
+        })
+        .min_by_key(|loan| (loan.id.start, loan.id.end, &loan.id.borrower))
+        .map(|loan| loan.id.location())
 }
 
 pub(super) fn expression_uses_name(expression: &Expr, name: &str) -> bool {
@@ -474,84 +476,88 @@ pub(super) fn mark_value_sources_moved(
     let mut frames = vec![Frame::Enter(expr, 0)];
     while let Some(frame) = frames.pop() {
         match frame {
-            Frame::Enter(expr, scope) => match &expr.kind {
-                ExprKind::Var(name) => {
-                    if let Some(binding) = scopes[scope].get_mut(name) {
-                        if types.needs_drop(&binding.ty)
-                            && binding.mode == ParamMode::Own
-                            && binding.availability == Availability::Available
-                        {
-                            if has_active_overlapping_loan(binding, &[]) {
-                                diagnostics.push(error(
+            Frame::Enter(expr, scope) => {
+                match &expr.kind {
+                    ExprKind::Var(name) => {
+                        if let Some(binding) = scopes[scope].get_mut(name) {
+                            if types.needs_drop(&binding.ty)
+                                && binding.mode == ParamMode::Own
+                                && binding.availability == Availability::Available
+                            {
+                                if let Some(location) = overlapping_loan(binding, &[]) {
+                                    diagnostics.push(error(
                                     program,
                                     "SPX-T265",
                                     "move or transfer would invalidate an active shared loan",
                                     expr.span,
-                                ));
-                            } else {
-                                binding.availability = Availability::Moved;
+                                ).with_related(location));
+                                } else {
+                                    binding.availability = Availability::Moved;
+                                }
                             }
                         }
                     }
-                }
-                ExprKind::Block { tail, .. } => frames.push(Frame::Enter(tail, scope)),
-                ExprKind::Project { base, .. } => {
-                    if let Some(place) = source_place(expr, &scopes[scope], types) {
-                        if let Some(binding) = scopes[scope].get_mut(&place.root) {
-                            if binding.mode == ParamMode::Own {
-                                if has_active_overlapping_loan(binding, &place.projections) {
-                                    diagnostics.push(error(
+                    ExprKind::Block { tail, .. } => frames.push(Frame::Enter(tail, scope)),
+                    ExprKind::Project { base, .. } => {
+                        if let Some(place) = source_place(expr, &scopes[scope], types) {
+                            if let Some(binding) = scopes[scope].get_mut(&place.root) {
+                                if binding.mode == ParamMode::Own {
+                                    if let Some(location) =
+                                        overlapping_loan(binding, &place.projections)
+                                    {
+                                        diagnostics.push(error(
                                         program,
                                         "SPX-T265",
                                         "move or transfer would invalidate an active shared loan",
                                         expr.span,
-                                    ));
-                                } else {
-                                    binding
-                                        .moved_places
-                                        .insert(place.projections, Availability::Moved);
+                                    ).with_related(location));
+                                    } else {
+                                        binding
+                                            .moved_places
+                                            .insert(place.projections, Availability::Moved);
+                                    }
                                 }
                             }
+                        } else {
+                            frames.push(Frame::Enter(base, scope));
                         }
-                    } else {
-                        frames.push(Frame::Enter(base, scope));
                     }
-                }
-                ExprKind::If {
-                    then_branch,
-                    else_branch,
-                    ..
-                } => {
-                    let names = scopes[scope].keys().cloned().collect::<Vec<_>>();
-                    let then_scope = scopes.len();
-                    scopes.push(scopes[scope].clone());
-                    frames.push(Frame::AfterThen {
+                    ExprKind::If {
+                        then_branch,
                         else_branch,
-                        parent: scope,
-                        then_scope,
-                        names,
-                    });
-                    frames.push(Frame::Enter(then_branch, then_scope));
-                }
-                ExprKind::Match { arms, .. } => {
-                    if let Some(first) = arms.first() {
+                        ..
+                    } => {
                         let names = scopes[scope].keys().cloned().collect::<Vec<_>>();
-                        let arm_scope = scopes.len();
+                        let then_scope = scopes.len();
                         scopes.push(scopes[scope].clone());
-                        frames.push(Frame::AfterMatchArm {
-                            arms,
-                            index: 0,
+                        frames.push(Frame::AfterThen {
+                            else_branch,
                             parent: scope,
-                            arm_scope,
+                            then_scope,
                             names,
-                            joined: None,
                         });
-                        frames.push(Frame::Enter(&first.value, arm_scope));
+                        frames.push(Frame::Enter(then_branch, then_scope));
                     }
+                    ExprKind::Match { arms, .. } => {
+                        if let Some(first) = arms.first() {
+                            let names = scopes[scope].keys().cloned().collect::<Vec<_>>();
+                            let arm_scope = scopes.len();
+                            scopes.push(scopes[scope].clone());
+                            frames.push(Frame::AfterMatchArm {
+                                arms,
+                                index: 0,
+                                parent: scope,
+                                arm_scope,
+                                names,
+                                joined: None,
+                            });
+                            frames.push(Frame::Enter(&first.value, arm_scope));
+                        }
+                    }
+                    ExprKind::UpdateRecord { .. } | ExprKind::ConstructRecord { .. } => {}
+                    _ => {}
                 }
-                ExprKind::UpdateRecord { .. } | ExprKind::ConstructRecord { .. } => {}
-                _ => {}
-            },
+            }
             Frame::AfterThen {
                 else_branch,
                 parent,

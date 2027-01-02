@@ -3,7 +3,10 @@
 //! `parser.rs` so the grammar root stays under its module-size budget; the
 //! methods are ordinary `Parser` methods and share its private state.
 
-use crate::ast::{Expr, ExprKind, ModuleUseKind, Span, Type, TypeParameterDeclaration};
+use crate::ast::{
+    Expr, ExprKind, FieldRequirement, FunctionAnnex, ModuleUseKind, Span, Type,
+    TypeParameterDeclaration,
+};
 use crate::diagnostic::Diagnostic;
 use crate::lexer::TokenKind;
 
@@ -219,6 +222,13 @@ impl Parser {
             Some(Type::Usize | Type::I32 | Type::U8) => {
                 "write `Map<i64, V>` and convert each key, as in `m[n as i64]`"
             }
+            // The nested maps with a form are gone by now (`map_rows::nested`).
+            _ if matches!(arguments.get(1), Some(Type::StringMap))
+                || matches!(arguments.get(1), Some(Type::Named { name, .. }) if name == "Map") =>
+            {
+                "write `Map<K, Map<string, V>>` with K string/i64/bool and V string or a scalar; \
+                 an inner `i64` key is the text `string_from_i64(n)`"
+            }
             // A list as the value: the lists are rows (#3058).
             _ if matches!(arguments.get(1), Some(Type::Named { name, .. }) if name == "Vec") => {
                 "keep the lists as the rows of a `Vec<Vec<T>>` and the place of each in a \
@@ -294,7 +304,7 @@ impl Parser {
 
     pub(super) fn function_type_parameters(
         &mut self,
-    ) -> Result<(Vec<TypeParameterDeclaration>, Option<String>), Diagnostic> {
+    ) -> Result<(Vec<TypeParameterDeclaration>, Option<FunctionAnnex>), Diagnostic> {
         if !self.at(&TokenKind::Lt)
             || !matches!(
                 self.tokens.get(self.cursor + 2).map(|t| &t.kind),
@@ -305,13 +315,64 @@ impl Parser {
         }
         self.bump();
         let (name, span) = self.type_binding("generic type parameter")?;
-        self.expect(&TokenKind::Colon, "`:` before protocol bound")?;
-        let (protocol, _) = self.ident("protocol name")?;
-        self.expect(&TokenKind::Gt, "`>` after protocol bound")?;
-        Ok((
-            vec![TypeParameterDeclaration { name, span }],
-            Some(protocol),
-        ))
+        self.expect(&TokenKind::Colon, "`:` before type parameter bound")?;
+        // `has` before `>` is still a protocol of that name.
+        let bound = if self.at_keyword("has") && self.follows(|_| true) {
+            self.bump();
+            FunctionAnnex::FieldBound(self.required_fields()?)
+        } else {
+            FunctionAnnex::ProtocolBound(self.ident("protocol name")?.0)
+        };
+        self.expect(&TokenKind::Gt, "`>` after type parameter bound")?;
+        Ok((vec![TypeParameterDeclaration { name, span }], Some(bound)))
+    }
+
+    /// `amount: i64, label: string` after `has`.
+    fn required_fields(&mut self) -> Result<Vec<FieldRequirement>, Diagnostic> {
+        let mut fields: Vec<FieldRequirement> = Vec::new();
+        loop {
+            if fields.len() == 16 {
+                return Err(self.error_here("SPX-P106", "a bound requires at most 16 fields"));
+            }
+            let (name, span) = self.ident("required field name")?;
+            if fields.iter().any(|field| field.name == name) {
+                return Err(Diagnostic::error(
+                    "SPX-P106",
+                    format!("field `{name}` is required twice"),
+                    span,
+                )
+                .at_path(&self.path));
+            }
+            self.expect(&TokenKind::Colon, "`:` after required field name")?;
+            let ty = self.ty()?;
+            fields.push(FieldRequirement { name, ty });
+            if !self.take(&TokenKind::Comma) {
+                return Ok(fields);
+            }
+        }
+    }
+
+    /// What may stand between the name of a record or variant and its `{`: type
+    /// parameters, then the `: Eq` opt-in to structural equality.
+    pub(super) fn copy_type_header(
+        &mut self,
+    ) -> Result<(Vec<TypeParameterDeclaration>, Option<Type>), Diagnostic> {
+        let parameters = self.type_parameters()?;
+        if !self.take(&TokenKind::Colon) {
+            return Ok((parameters, None));
+        }
+        let (name, span) = self.ident("`Eq` after `:`")?;
+        if name != "Eq" {
+            return Err(Diagnostic::error(
+                "SPX-P106",
+                format!("a record or variant can derive only `Eq`, not `{name}`"),
+                span,
+            )
+            .at_path(&self.path)
+            .with_help("write `: Eq` to admit `==` and `!=`, or remove the `:`"));
+        }
+        let arguments = Vec::new();
+        Ok((parameters, Some(Type::Named { name, arguments })))
     }
 
     pub(super) fn type_parameters(&mut self) -> Result<Vec<TypeParameterDeclaration>, Diagnostic> {

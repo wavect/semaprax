@@ -1,0 +1,7 @@
+module shop.tests;
+
+@id("shop.tests.main")
+fn main() -> i64
+{
+    0
+}

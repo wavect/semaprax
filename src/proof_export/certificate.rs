@@ -130,6 +130,41 @@ fn obligation_json(
     )
 }
 
+/// The same accounting split by the package exports, or nothing for a module
+/// without them. A count over the whole module says nothing about the part
+/// that a consumer can import.
+fn package_interface_json(export: &ModuleExport) -> String {
+    let Some(exports) = export.package_exports.as_deref() else {
+        return String::new();
+    };
+    let ids = |public: bool, ids: &mut dyn Iterator<Item = &String>| {
+        json_array(
+            &ids.filter(|id| exports.exposes(id) == public)
+                .map(|id| quote_json(id))
+                .collect::<Vec<_>>(),
+        )
+    };
+    let side = |public: bool| {
+        format!(
+            "{{\"exported\":{},\"unsupported\":{}}}",
+            ids(
+                public,
+                &mut export
+                    .exported
+                    .iter()
+                    .map(|function| &function.declaration_id)
+            ),
+            ids(public, &mut export.unsupported.iter().map(|(id, _, _)| id)),
+        )
+    };
+    format!(
+        ",\"package_interface\":{{\"schema\":{},\"public\":{},\"private\":{}}}",
+        quote_json(crate::ast::package_exports::SCHEMA),
+        side(true),
+        side(false)
+    )
+}
+
 /// Render the whole-module coverage report: what was exported, what was
 /// refused and why, and every assumption the translation introduces. This
 /// is the artifact that makes "silently skipped a construct" impossible to
@@ -161,13 +196,14 @@ pub fn render_coverage(export: &ModuleExport) -> String {
     let payload = format!(
         "{{\"schema\":\"{COVERAGE_SCHEMA}\",\"export_schema\":\"{EXPORT_SCHEMA}\",\
 \"module\":{},\"revision\":{},\"profile\":{},\"lean_source_sha256\":{},\
-\"exported\":{exported},\"unsupported\":{},\"assumptions\":{},\"nonclaims\":[{NONCLAIMS_JSON}]}}",
+\"exported\":{exported},\"unsupported\":{},\"assumptions\":{},\"nonclaims\":[{NONCLAIMS_JSON}]{}}}",
         quote_json(&export.module),
         quote_json(&export.revision),
         quote_json(PROFILE_V1),
         quote_json(&lean_digest(&export.lean_source)),
         unsupported_json(&export.unsupported),
         assumptions_json(),
+        package_interface_json(export),
     );
     format!(
         "{{\"schema\":\"{COVERAGE_SCHEMA}\",\"digest\":{},\"bytes\":{},\"payload\":{payload}}}",

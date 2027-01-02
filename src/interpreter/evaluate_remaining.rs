@@ -92,8 +92,7 @@ impl Evaluator<'_> {
                     .ok_or(Flow::Guard("unresolved byte view storage root"))?;
                 match (op, source) {
                     (crate::byte_ops::ByteOp::BytesAsSlice, Value::Bytes(value)) => {
-                        if value.allocation == 0 || value.allocation > self.byte_allocation_count()
-                        {
+                        if !self.valid_byte_allocation(value.allocation) {
                             return Err(Flow::Guard(
                                 "owned byte view has an invalid logical allocation",
                             ));
@@ -197,6 +196,8 @@ impl Evaluator<'_> {
                 | Operation::NetTlsAccept
                 | Operation::HttpsGet
                 | Operation::HttpsPost
+                | Operation::HttpsGetRedirect
+                | Operation::HttpsGetPublic
                 | Operation::NetCloseListener => {
                     self.evaluate_network_operation(call, environment, depth)
                 }
@@ -229,6 +230,9 @@ impl Evaluator<'_> {
                             .map_err(|_| Flow::Guard("hosted command journal stopped the run"))?;
                     }
                     Ok(Value::Int(ms))
+                }
+                Operation::HostRandomBytes | Operation::HostUuidV4 => {
+                    self.evaluate_host_random(call, environment, depth)
                 }
                 env if environment::handles(env) => {
                     self.evaluate_environment_operation(call, environment, depth)

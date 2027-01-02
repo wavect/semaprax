@@ -2,8 +2,10 @@
 //! Authored text enters Rust only as an escaped literal or through ident().
 
 mod reference;
+mod routes;
+mod uploads;
 
-use super::model::{Entity, Field, Model};
+use super::model::{Entity, Field, Model, Route};
 use super::Ty;
 pub(super) use reference::{reader_reference, reference, session_reference};
 use std::fmt::Write as _;
@@ -54,7 +56,14 @@ fn account(model: &Model, entity: &Entity) -> bool {
 
 // Only the checked-in support template has conditional sections. Authored
 // names and text never pass through this selector.
-fn support(out: &mut String, read_only: bool, links: bool, pinned: bool, login: Option<&str>) {
+fn support(
+    out: &mut String,
+    read_only: bool,
+    links: bool,
+    pinned: bool,
+    routed: bool,
+    login: Option<&str>,
+) {
     let sessions = login.is_some();
     let mut emit = true;
     let session_api = if sessions {
@@ -69,6 +78,7 @@ fn support(out: &mut String, read_only: bool, links: bool, pinned: bool, login: 
         match line.trim_end() {
             "// @writer" => emit = !read_only,
             "// @reader" => emit = read_only,
+            "// @actions" => emit = !read_only && !routed,
             "// @links" => emit = links,
             "// @plain" => emit = !links,
             "// @pinned" => emit = pinned,
@@ -130,7 +140,8 @@ pub(super) fn render(
         .as_ref()
         .filter(|_| sessions)
         .map(|(_, field)| field.as_str());
-    support(&mut out, read_only, links, pin.is_some(), login);
+    let routed = routes::declared(model);
+    support(&mut out, read_only, links, pin.is_some(), routed, login);
     if !read_only {
         out.push_str(include_str!("rust_client/csrf.rs.in"));
     }
@@ -140,8 +151,20 @@ pub(super) fn render(
     let shared = Shared {
         reads: model.entities.len() > 1,
         references: model.entities.iter().any(has_reference_filter),
-        writes: !read_only && model.entities.iter().filter(|e| !account(model, e)).count() > 1,
+        writes: !read_only
+            && model
+                .entities
+                .iter()
+                .filter(|e| !account(model, e) && !e.has_uploads() && !e.projected())
+                .count()
+                > 1,
     };
+    if model.has_uploads() {
+        out.push_str(uploads::READS);
+        if !read_only {
+            out.push_str(uploads::WRITES);
+        }
+    }
     shared.emit(&mut out);
     if shared.references {
         out.push_str(REFERENCE_FILTER);
@@ -152,7 +175,9 @@ pub(super) fn render(
     if model.entities.iter().any(|e| !e.window_labels.is_empty()) {
         out.push_str(include_str!("rust_client/labeled.rs.in"));
     }
-    if !read_only && model.entities.iter().any(|e| !e.action_inputs.is_empty()) {
+    if routed {
+        routes::support(&mut out, model, read_only);
+    } else if !read_only && model.entities.iter().any(|e| !e.action_inputs.is_empty()) {
         out.push_str(ACTION_REQUESTS);
     }
     writeln!(out, "\n}}\n{MODULE_ATTRS}\npub mod enums {{").unwrap();
@@ -293,7 +318,7 @@ impl Shared {
             out.push_str(
                 "macro_rules! __spx_writes { ($($field:ident $(.$copy:ident())?,)*) => {\n",
             );
-            out.push_str(WRITE_BEGIN);
+            write_begin(out);
             out.push_str("            $($field: self.row().$field $(.$copy())?,)*\n");
             out.push_str(WRITE_END);
             out.push_str("} }\npub(super) use __spx_writes;\n");
@@ -498,6 +523,10 @@ fn rust_type(ty: &Ty, scope: &str) -> String {
         Ty::Str => "::std::string::String".to_owned(),
         Ty::Char => "char".to_owned(),
         Ty::Enum(name) => format!("{scope}enums::{}", ident(name)),
+        // Stored fields never have an expression-only type.
+        Ty::Upload(_) | Ty::ByteView | Ty::Usize | Ty::Byte | Ty::MaybeByte => {
+            "client::Upload".to_owned()
+        }
     }
 }
 
@@ -609,38 +638,56 @@ pub struct Row {
         }
         out.push_str(");\n");
     }
-    if !read_only {
+    uploads::downloads(out, entity);
+    routes::views(out, entity);
+    // Published rows are not replacement drafts. Only declared actions write.
+    if !read_only && entity.projected() {
+        if !entity.action_inputs.is_empty() {
+            out.push_str(SNAPSHOTS);
+            actions(out, entity);
+        }
+    } else if !read_only {
         out.push_str(
             "#[derive(Clone, Debug, PartialEq, ::serde::Serialize)]\npub struct Fields {\n",
         );
         for stored in &entity.fields {
-            field(out, stored, Side::Write);
+            if !matches!(stored.ty, Ty::Upload(_)) {
+                field(out, stored, Side::Write);
+            }
         }
         out.push_str("}\n");
-        out.push_str(if shared.writes {
-            "client::__spx_writes!("
+        if entity.has_uploads() {
+            uploads::writes(out, entity);
         } else {
-            WRITE_BEGIN
-        });
-        // Start a draft from the exact stored values. Synthetic id, computed
-        // fields and rollups must never enter a replacement request.
-        for stored in &entity.fields {
-            let name = ident(&stored.name);
-            let copy = if stored.ty == Ty::Str { ".clone()" } else { "" };
             if shared.writes {
-                write!(out, "{name}{copy},").unwrap();
+                out.push_str("client::__spx_writes!(");
             } else {
-                writeln!(out, "            {name}: self.row().{name}{copy},").unwrap();
+                write_begin(out);
             }
+            // Start a draft from the exact stored values. Synthetic id, computed
+            // fields and rollups must never enter a replacement request.
+            for stored in &entity.fields {
+                let name = ident(&stored.name);
+                let copy = if stored.ty == Ty::Str { ".clone()" } else { "" };
+                if shared.writes {
+                    write!(out, "{name}{copy},").unwrap();
+                } else {
+                    writeln!(out, "            {name}: self.row().{name}{copy},").unwrap();
+                }
+            }
+            out.push_str(if shared.writes { ");\n" } else { WRITE_END });
         }
-        out.push_str(if shared.writes { ");\n" } else { WRITE_END });
         if !entity.action_inputs.is_empty() {
-            out.push_str("pub mod actions {\n");
-            for (verb, inputs) in &entity.action_inputs {
-                action(out, verb, inputs);
-            }
-            out.push_str("}\n");
+            actions(out, entity);
         }
+    }
+    out.push_str("}\n");
+}
+
+fn actions(out: &mut String, entity: &Entity) {
+    out.push_str("pub mod actions {\n");
+    for (verb, inputs) in &entity.action_inputs {
+        action(out, verb, inputs, routes::action(entity, verb));
     }
     out.push_str("}\n");
 }
@@ -669,7 +716,10 @@ pub fn replace(id: i64, fields: &Fields) -> Result<client::Request<Row>, client:
 pub fn delete(id: i64) -> Result<client::Request<()>, client::Error> {
     client::delete(PATH, id)
 }
-pub fn snapshot(id: i64, status: u16, body: &[u8], row_header: Option<&str>)
+"#;
+
+// A projected entity with actions needs the row guard, but none of the writes.
+const SNAPSHOTS: &str = r#"pub fn snapshot(id: i64, status: u16, body: &[u8], row_header: Option<&str>)
     -> Result<client::Snapshot<Row>, client::Error>
 {
     client::snapshot(get(id)?, status, body, row_header)
@@ -685,10 +735,18 @@ pub async fn snapshot_with_async<E>(
 ) -> Result<client::Snapshot<Row>, client::SendError<E>> {
     client::snapshot_with_async(get(id)?, send).await
 }
-impl client::Snapshot<Row> {
+"#;
+
+const DRAFT_BEGIN: &str = r#"impl client::Snapshot<Row> {
     pub fn fields(&self) -> Fields {
         Fields {
 "#;
+
+fn write_begin(out: &mut String) {
+    out.push_str(WRITE_BEGIN);
+    out.push_str(SNAPSHOTS);
+    out.push_str(DRAFT_BEGIN);
+}
 
 const WRITE_END: &str = r#"        }
     }
@@ -715,16 +773,26 @@ const ACTION_REQUESTS: &str = r#"macro_rules! __spx_action {
 pub(super) use __spx_action;
 "#;
 
-fn action(out: &mut String, verb: &str, inputs: &[Field]) {
+fn action(out: &mut String, verb: &str, inputs: &[Field], route: Option<&Route>) {
+    if let Some(route) = route {
+        routes::describe(out, route);
+    }
     writeln!(out, "pub mod {} {{", ident(verb)).unwrap();
-    out.push_str(
-        r#"use super::super::{client, Row, PATH};
-#[derive(Clone, Debug, PartialEq, ::serde::Serialize)]
-pub struct Input {
-"#,
-    );
+    // A declared path replaces the entity path, so do not import it.
+    out.push_str(if route.is_some() {
+        "use super::super::{client, Row};\n"
+    } else {
+        "use super::super::{client, Row, PATH};\n"
+    });
+    out.push_str("#[derive(Clone, Debug, PartialEq, ::serde::Serialize)]\npub struct Input {\n");
     for input in inputs {
         field(out, input, Side::Action);
     }
-    writeln!(out, "}}\nclient::__spx_action!({verb:?});\n}}").unwrap();
+    out.push_str("}\n");
+    if let Some(route) = route {
+        routes::requests(out, route);
+    } else {
+        writeln!(out, "client::__spx_action!({verb:?});").unwrap();
+    }
+    out.push_str("}\n");
 }

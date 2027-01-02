@@ -117,6 +117,35 @@ impl<H> RegisteredAsyncImport<H> {
         })
     }
 }
+
+pub use semaprax::resumable_effects::source_local_future::workflow::{Failure, Grant, Stop};
+
+/// Chain checked invocations under this exact revision, grant and generation.
+/// The caller provides a stop signal (including any timeout) and executor.
+#[allow(clippy::too_many_arguments)]
+pub fn run_workflow<H, F, E, S>(
+    revision: Arc<ProjectRevision>,
+    grant: Grant,
+    expected_generation: u64,
+    seed: i64,
+    stages: u8,
+    max_steps: usize,
+    handler: H,
+    stop: S,
+) -> Result<impl Future<Output = Result<i64, Failure<E>>>, Vec<Diagnostic>>
+where
+    H: FnMut(i64) -> F + 'static,
+    F: Future<Output = Result<i64, E>> + 'static,
+    E: 'static,
+    S: Future<Output = Stop> + 'static,
+{
+    revision.require_source_local_future_binding(
+        PROJECT_REVISION, SOURCE_FUNCTION_ID, &SOURCE_PLAN_IDENTITY,
+    )?;
+    semaprax::resumable_effects::source_local_future::workflow::workflow(
+        revision, grant, expected_generation, seed, stages, max_steps, handler, stop,
+    )
+}
 "#;
 
 impl ProjectRevision {

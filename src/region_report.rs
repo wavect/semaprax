@@ -489,6 +489,7 @@ fn collect_expr(
                         mutable,
                         value,
                         span,
+                        ..
                     } => {
                         collect_expr(value, span.end, resolved, facts);
                         facts.push_binding(BindingFact {

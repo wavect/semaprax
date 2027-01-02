@@ -192,7 +192,7 @@ pub(super) fn reject_aggregate_equality(
     value: &CheckedValue,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
-    if types.payload_free_variant(&value.ty) {
+    if types.admits_equality(&value.ty) {
         return;
     }
     if let (Type::Named { name, .. }, Some(cases)) = (&value.ty, types.variant_cases(&value.ty)) {
@@ -209,19 +209,26 @@ pub(super) fn reject_aggregate_equality(
                 )
             })
             .unwrap_or_default();
+        let derive = types
+            .declaration(name)
+            .filter(|item| item.type_parameters.is_empty() && !item.derives_equality())
+            .map(|_| format!("; or declare `variant {name} : Eq` if its payloads are Copy"))
+            .unwrap_or_default();
         diagnostics.push(
             error(
                 program,
                 "SPX-T207",
                 format!(
                     "equality on variant `{}` requires a non-generic variant whose cases all \
-                     carry no payload",
+                     carry no payload or that derives `Eq`",
                     value.ty
                 ),
                 expression.span,
             )
             .with_help(
-                recursive.unwrap_or_else(|| format!("test the case with `match` instead{example}")),
+                recursive.unwrap_or_else(|| {
+                    format!("test the case with `match` instead{example}{derive}")
+                }),
             ),
         );
         return;
@@ -276,7 +283,8 @@ pub(super) fn reject_aggregate_equality(
         let help = if list {
             "in a function body `a == b` compares two lists of i64, usize, u8, f64, bool, char or string whose types the source spells; compare any other lists by `len()` and element by element in a loop"
         } else {
-            "compare the relevant scalar fields or match the aggregate case explicitly"
+            "compare the relevant scalar fields or match the aggregate case explicitly; a \
+             non-generic record of Copy fields may opt in with `record Name : Eq`"
         };
         diagnostics.push(
             error(
@@ -492,7 +500,8 @@ pub(super) fn require_bool_with_signature_ref<'p>(
         if ty == &function.payload().return_type
             && (matches!(ty, Type::Bytes | Type::String)
                 || matches!(ty, Type::Named { name, arguments }
-                if name == "Result" && arguments.as_slice() == [Type::Bytes, Type::Bytes]))
+                if (name == "Result" && arguments.as_slice() == [Type::Bytes, Type::Bytes])
+                    || (name == "Option" && arguments.as_slice() == [Type::String])))
         {
             contract_variables.insert(
                 "result".to_owned(),

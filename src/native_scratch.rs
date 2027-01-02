@@ -8,8 +8,21 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use same_file::Handle;
 
+#[cfg(unix)]
+#[path = "native_scratch/ownership.rs"]
+mod ownership;
+#[cfg(unix)]
+#[allow(unused_imports)] // Only the Unix CLI supervises a worker.
+pub(super) use ownership::Inventory;
+
 const MAX_ATTEMPTS: usize = 64;
 static SERIAL: AtomicU64 = AtomicU64::new(0);
+
+/// Carries the inventory key from a supervisor to its worker. It has no effect
+/// unless the ledger names the process's parent as that supervisor. The worker
+/// must not pass it on to a compiler or program.
+#[allow(dead_code)] // The non-Unix CLI copy starts no supervised worker.
+pub(super) const INVENTORY_KEY: &str = "SEMAPRAX_SCRATCH_INVENTORY_KEY";
 
 pub(super) struct Scratch {
     parent: PathBuf,
@@ -19,23 +32,67 @@ pub(super) struct Scratch {
     file: PathBuf,
     file_identity: Option<Handle>,
     sealed: bool,
+    #[cfg(unix)]
+    recorder: Option<ownership::Recorder>,
 }
 
 impl Scratch {
     pub(super) fn create(leaf: &str, contents: Option<&[u8]>) -> io::Result<Self> {
-        Self::create_in(&std::env::temp_dir(), leaf, contents, || {
+        Self::create_inner(leaf, contents, true)
+    }
+
+    #[cfg(unix)]
+    fn create_unrecorded(leaf: &str, contents: Option<&[u8]>) -> io::Result<Self> {
+        Self::create_inner(leaf, contents, false)
+    }
+
+    fn create_inner(leaf: &str, contents: Option<&[u8]>, record: bool) -> io::Result<Self> {
+        let mut scratch = Self::allocate(&std::env::temp_dir(), leaf, || {
             std::format!(
                 ".semaprax-native-{}-{}",
                 std::process::id(),
                 SERIAL.fetch_add(1, Ordering::Relaxed)
             )
-        })
+        })?;
+        #[cfg(unix)]
+        if record {
+            scratch.account(ownership::Recorder::from_environment());
+        }
+        #[cfg(not(unix))]
+        let _ = record;
+        scratch.populate(contents)?;
+        Ok(scratch)
     }
 
+    #[cfg(test)]
     fn create_in(
         parent: &Path,
         leaf: &str,
         contents: Option<&[u8]>,
+        candidate: impl FnMut() -> String,
+    ) -> io::Result<Self> {
+        let mut scratch = Self::allocate(parent, leaf, candidate)?;
+        scratch.populate(contents)?;
+        Ok(scratch)
+    }
+
+    /// Record a new directory for the supervisor. Accounting never changes the
+    /// worker's result; unrecorded scratch is retained after an interruption.
+    #[cfg(unix)]
+    fn account(&mut self, recorder: Option<ownership::Recorder>) {
+        self.recorder = recorder.filter(|recorder| recorder.directory(self).is_ok());
+    }
+
+    #[cfg(unix)]
+    fn account_file(&self) {
+        if let Some(recorder) = &self.recorder {
+            let _ = recorder.file(self);
+        }
+    }
+
+    fn allocate(
+        parent: &Path,
+        leaf: &str,
         mut candidate: impl FnMut() -> String,
     ) -> io::Result<Self> {
         if !one_component(Path::new(leaf)) {
@@ -69,7 +126,7 @@ impl Scratch {
             plain(&directory, true)?;
             let directory_identity = Handle::from_path(&directory)?;
             let file = directory.join(leaf);
-            let mut scratch = Self {
+            let scratch = Self {
                 parent,
                 parent_identity,
                 directory,
@@ -77,24 +134,11 @@ impl Scratch {
                 file,
                 file_identity: None,
                 sealed: false,
+                #[cfg(unix)]
+                recorder: None,
             };
             scratch.bind_directory()?;
             scratch.inventory(false)?;
-            if let Some(contents) = contents {
-                let file = OpenOptions::new()
-                    .read(true)
-                    .write(true)
-                    .create_new(true)
-                    .open(&scratch.file)?;
-                // Retain identity from the actual create-new file, not a reopen.
-                scratch.file_identity = Some(Handle::from_file(file)?);
-                scratch
-                    .file_identity
-                    .as_mut()
-                    .expect("created file identity")
-                    .as_file_mut()
-                    .write_all(contents)?;
-            }
             return Ok(scratch);
         }
         Err(io::Error::new(
@@ -103,14 +147,33 @@ impl Scratch {
         ))
     }
 
+    fn populate(&mut self, contents: Option<&[u8]>) -> io::Result<()> {
+        let Some(contents) = contents else {
+            return Ok(());
+        };
+        let file = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .create_new(true)
+            .open(&self.file)?;
+        // Retain identity from the actual create-new file, not a reopen.
+        self.file_identity
+            .insert(Handle::from_file(file)?)
+            .as_file_mut()
+            .write_all(contents)?;
+        #[cfg(unix)]
+        self.account_file();
+        Ok(())
+    }
+
     pub(super) fn path(&self) -> &Path {
         &self.file
     }
 
     /// Remove only an authenticated empty directory. Never consume a child
     /// entry that this owner did not create and retain itself.
-    #[cfg(unix)]
-    #[allow(dead_code)] // Only the Unix CLI supervisor owns an empty parent.
+    #[cfg(any(unix, windows))]
+    #[allow(dead_code)] // Only the CLI supervisor reclaims empty scratch.
     pub(super) fn remove_empty(self) -> io::Result<()> {
         self.bind_directory()?;
         self.inventory(false)?;
@@ -124,10 +187,15 @@ impl Scratch {
         self.bind_directory()?;
         self.inventory(true)?;
         plain(&self.file, false)?;
-        if self.file_identity.is_none() {
+        let adopted = self.file_identity.is_none();
+        if adopted {
             self.file_identity = Some(Handle::from_file(File::open(&self.file)?)?);
         }
         self.verify_file()?;
+        #[cfg(unix)]
+        if adopted {
+            self.account_file();
+        }
         self.sealed = true;
         Ok(())
     }

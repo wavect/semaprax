@@ -1,0 +1,21 @@
+// All offsets are zero-based byte positions in borrowed UTF-8. Only the
+// ASCII grammar below is accepted and no slicing at a partial scalar occurs.
+@id("{{MODULE}}.text_byte")
+fn text_byte(text: borrow str, index: i64) -> i64
+{
+    if index < 0 || index >= str_len_bytes(text) { -1 } else { match str_byte_at(text, usize_from_i64(index)) { Option::Some { value } => i64_from_u8(value), Option::None {} => -1, } }
+}
+
+@id("{{MODULE}}.text_suffix")
+fn text_suffix(text: borrow str, start: i64, suffix: borrow str) -> bool
+{
+    let size = str_len_bytes(suffix);
+    let mut same = start >= 0 && start <= 64 && str_len_bytes(text) - start == size;
+    let mut i = 0;
+    while same && i < size {
+        same = text_byte(text, start + i) == text_byte(suffix, i);
+        i = i + 1;
+        0
+    }
+    same
+}

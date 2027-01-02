@@ -1,0 +1,208 @@
+{
+  "compiler_sha256": "44354b6daa6635da2a3a25bbf8fab31080da145dac579295ea153070ea1b6697",
+  "order": [
+    "America/New_York",
+    "Australia/Lord_Howe",
+    "Pacific/Apia",
+    "Asia/Kathmandu",
+    "America/Edmonton",
+    "America/Montreal",
+    "America/Winnipeg",
+    "Europe/Amsterdam"
+  ],
+  "pins": {
+    "schema": "semaprax.timezone.pins.v1",
+    "tzdb_version": "2026f",
+    "zones": {
+      "America/Edmonton": {
+        "key": 1564807449972684,
+        "sha256": "b5e3d3820009abc262c82a3ebfa9261dd12fc210f77322ef121067b040866587"
+      },
+      "America/Montreal": {
+        "key": 486428453061605,
+        "sha256": "a587a1a1607439f7bac283e1815f2bdbafb9649a453d18e06c2e44e6996d888f"
+      },
+      "America/New_York": {
+        "key": 3038131863927907,
+        "sha256": "e9ed07d7bee0c76a9d442d091ef1f01668fee7c4f26014c0a868b19fe6c18a95"
+      },
+      "America/Winnipeg": {
+        "key": 93808605014523,
+        "sha256": "4cbeda42e9c21c0e3b8017248071bbd194136350581e3c71ee3312c0f6ddb383"
+      },
+      "Asia/Kathmandu": {
+        "key": 1221405660868627,
+        "sha256": "fd1b1f79259b0abf24338611262ed7bfa8401221d6d7820586c5ec7e16cf8e83"
+      },
+      "Australia/Lord_Howe": {
+        "key": 3139032160994740,
+        "sha256": "a323c5433991a963eb497b7da4d1d09848bf3ef5f5d64d9c9649f388e4bab9df"
+      },
+      "Europe/Amsterdam": {
+        "key": 3400224418731098,
+        "sha256": "812f55aeb6e8cde9ddf4786e15eb4256b21e82cf5f5d28da1bad17d94570cac0"
+      },
+      "Pacific/Apia": {
+        "key": 3116217004314038,
+        "sha256": "33740ab29ef943b1f55f769e13ff59a90962f5a12434209072d650e6c10abb4d"
+      }
+    }
+  },
+  "platform": "macOS-26.5.1-arm64-arm-64bit-Mach-O",
+  "samples": [
+    {
+      "count": 1,
+      "module_bytes": 37795,
+      "node": "v24.15.0",
+      "results": {
+        "control": {
+          "calls": 10000,
+          "exported_memory_bytes": [
+            655360
+          ],
+          "peak_node_rss_kib": 58576,
+          "us_per_call": [
+            0.3913417000000003,
+            0.31474169999999974,
+            0.3129332999999996,
+            0.3119583000000006,
+            0.3106583999999998
+          ]
+        },
+        "lookup": {
+          "calls": 10000,
+          "exported_memory_bytes": [
+            655360
+          ],
+          "peak_node_rss_kib": 60288,
+          "us_per_call": [
+            0.9532749999999993,
+            0.9114791999999994,
+            0.9056250000000006,
+            0.9064374999999998,
+            0.9048957999999999
+          ]
+        },
+        "roundtrip": {
+          "calls": 500,
+          "exported_memory_bytes": [
+            655360
+          ],
+          "peak_node_rss_kib": 91008,
+          "us_per_call": [
+            91.921584,
+            89.00666800000005,
+            88.39016599999991,
+            87.86008200000003,
+            86.67441599999995
+          ]
+        }
+      },
+      "rules_sha256": "3a05932706e422f82318e32df92b3977580243005b8c816ae034d5766c558635",
+      "wasm_bytes": 127514
+    },
+    {
+      "count": 4,
+      "module_bytes": 59483,
+      "node": "v24.15.0",
+      "results": {
+        "control": {
+          "calls": 10000,
+          "exported_memory_bytes": [
+            655360
+          ],
+          "peak_node_rss_kib": 59056,
+          "us_per_call": [
+            0.3863749999999996,
+            0.31847080000000005,
+            0.31680000000000064,
+            0.3139667000000003,
+            0.31413339999999934
+          ]
+        },
+        "lookup": {
+          "calls": 10000,
+          "exported_memory_bytes": [
+            655360
+          ],
+          "peak_node_rss_kib": 60112,
+          "us_per_call": [
+            0.9168832999999992,
+            0.9064084000000008,
+            0.9015417,
+            0.8969999999999998,
+            0.8934583000000004
+          ]
+        },
+        "roundtrip": {
+          "calls": 500,
+          "exported_memory_bytes": [
+            655360
+          ],
+          "peak_node_rss_kib": 91008,
+          "us_per_call": [
+            91.80175000000003,
+            88.63658200000003,
+            87.77991599999996,
+            87.53274999999996,
+            85.86924999999997
+          ]
+        }
+      },
+      "rules_sha256": "1cb714c1d0667850d8d780463198b50ee34e7aca8e50bc225720f538f97407a5",
+      "wasm_bytes": 165345
+    },
+    {
+      "count": 8,
+      "module_bytes": 133929,
+      "node": "v24.15.0",
+      "results": {
+        "control": {
+          "calls": 10000,
+          "exported_memory_bytes": [
+            655360
+          ],
+          "peak_node_rss_kib": 59472,
+          "us_per_call": [
+            0.39548330000000004,
+            0.31302919999999973,
+            0.3128416999999999,
+            0.31025830000000026,
+            0.3093459000000003
+          ]
+        },
+        "lookup": {
+          "calls": 10000,
+          "exported_memory_bytes": [
+            655360
+          ],
+          "peak_node_rss_kib": 61136,
+          "us_per_call": [
+            1.484675,
+            1.4731750000000006,
+            1.486295799999999,
+            1.4758624999999994,
+            1.4772500000000006
+          ]
+        },
+        "roundtrip": {
+          "calls": 500,
+          "exported_memory_bytes": [
+            655360
+          ],
+          "peak_node_rss_kib": 90832,
+          "us_per_call": [
+            93.14558200000005,
+            90.68833400000005,
+            90.83008399999994,
+            88.82333399999993,
+            88.69374999999991
+          ]
+        }
+      },
+      "rules_sha256": "5ca87d65e490ddb117a3f8781c1a0827527b0ae765be562b417139bca914637b",
+      "wasm_bytes": 336288
+    }
+  ],
+  "years": "1969..2026"
+}

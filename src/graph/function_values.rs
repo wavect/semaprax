@@ -51,8 +51,7 @@ pub(super) fn expression_json(
                 .map(|a| super::expr_json(program, a))
                 .collect::<Result<Vec<_>, _>>()?
                 .join(",");
-            let mut candidates =
-                hir::function_value::candidate_names(program, &callable.ty).collect::<Vec<_>>();
+            let mut candidates = hir::function_value::invocation_candidates(program, callable)?;
             candidates.sort();
             let candidates = candidates
                 .iter()

@@ -1,0 +1,13 @@
+schema = "semaprax.manifest.v1"
+
+[package]
+name = "indexed-updates"
+version = "0.1.0"
+
+[modules]
+entry = "indexed.app"
+sources = ["src/app.spx", "src/tests.spx", "src/updates.spx"]
+tests = ["indexed.tests"]
+
+[exports]
+web = ["indexed.app.main"]

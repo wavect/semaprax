@@ -1,0 +1,45 @@
+module std.simhash.examples;
+use type @id("std.simhash.fingerprint") from std.simhash as Fingerprint;
+use function @id("std.simhash.compute") from std.simhash as compute;
+use function @id("std.simhash.likely_repeat") from std.simhash as likely_repeat;
+
+// The position of the first earlier record that `candidate` may repeat, or its
+// own position. The result is a review hint; no record is merged or removed.
+@id("std.simhash.examples.review_group")
+fn review_group(candidate: Fingerprint, position: i64, first: Fingerprint, second: Fingerprint, third: Fingerprint) -> i64
+{
+    if position > 0 && likely_repeat(candidate, first, 10) { 0 } else { if position > 1 && likely_repeat(candidate, second, 10) { 1 } else { if position > 2 && likely_repeat(candidate, third, 10) { 2 } else { position } } }
+}
+
+// Records 0, 1 and 3 share a group for review; record 2 stands alone. All four
+// original records are still readable afterwards.
+@id("std.simhash.examples.ingest")
+fn ingest() -> i64
+{
+    let text0 = str"Invoice 1042 is due on 14 March.";
+    let text1 = str"INVOICE 1042, is due on 14 march";
+    let text2 = str"Reset your password from the account page.";
+    let text3 = str"On 14 March is due: invoice 1042";
+    let record0 = str_as_bytes(text0);
+    let record1 = str_as_bytes(text1);
+    let record2 = str_as_bytes(text2);
+    let record3 = str_as_bytes(text3);
+    let print0 = compute(record0);
+    let print1 = compute(record1);
+    let print2 = compute(record2);
+    let print3 = compute(record3);
+    let mut failures = 0;
+    failures = failures + if review_group(print0, 0, print0, print1, print2) == 0 { 0 } else { 1 };
+    failures = failures + if review_group(print1, 1, print0, print1, print2) == 0 { 0 } else { 1 };
+    failures = failures + if review_group(print2, 2, print0, print1, print2) == 2 { 0 } else { 1 };
+    failures = failures + if review_group(print3, 3, print0, print1, print2) == 0 { 0 } else { 1 };
+    failures = failures + if byte_len(record0) == 32usize && byte_len(record1) == 32usize { 0 } else { 1 };
+    failures = failures + if byte_len(record2) == 42usize && byte_len(record3) == 32usize { 0 } else { 1 };
+    failures
+}
+
+@id("std.simhash.examples.main")
+fn main() -> i64
+{
+    ingest()
+}

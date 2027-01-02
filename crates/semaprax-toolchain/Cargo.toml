@@ -7,6 +7,11 @@ publish = false
 description = "Private SEMAPRAX full-toolchain CLI and host adapters"
 license = "Apache-2.0"
 
+[features]
+default = []
+# The shared command-line sources carry the compiler's opt-in observer sites.
+unstable-workflow-profiling = ["semaprax/unstable-workflow-profiling"]
+
 [dependencies]
 semaprax = { version = "=0.16.0", path = "../.." }
 semaprax-rust-api-index = { version = "=0.1.0", path = "../semaprax-rust-api-index" }

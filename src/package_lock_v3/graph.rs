@@ -73,6 +73,14 @@ pub(super) fn build(subjects: &[String], options: &LockOptions) -> Result<String
                     "selected dependency version does not satisfy authenticated range",
                 ));
             }
+            if let Some(project) = &subject.project {
+                if project.pins.get(&dependency.package) != map.get(&dependency).map(|s| &s.digest)
+                {
+                    return Err(confusion_error(
+                        "selected dependency differs from producer input",
+                    ));
+                }
+            }
             *indegree.get_mut(dependent).expect("present") += 1;
             dependents
                 .entry(dependency.clone())

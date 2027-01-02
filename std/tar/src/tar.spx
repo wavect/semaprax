@@ -1,0 +1,735 @@
+module std.tar;
+use type @id("std.zip.content") from std.zip as Decoded;
+use type @id("std.zip.internal.buffer") from std.zip as Buffer;
+use function @id("std.zip.crc32") from std.zip as crc32;
+use function @id("std.zip.internal.append") from std.zip as append;
+use function @id("std.zip.internal.decode") from std.zip as decode;
+use function @id("std.zip.internal.emit") from std.zip as emit;
+use function @id("std.zip.internal.load-4") from std.zip as load4;
+use function @id("std.zip.internal.mark") from std.zip as mark;
+use function @id("std.zip.internal.name-admitted") from std.zip as name_admitted;
+use function @id("std.zip.internal.output-fault") from std.zip as output_fault;
+use function @id("std.zip.internal.position") from std.zip as position_of;
+use function @id("std.zip.internal.settle") from std.zip as settle;
+use function @id("std.zip.internal.store-4") from std.zip as store4;
+use function @id("std.zip.internal.word") from std.zip as word;
+
+// Bounded GZIP and TAR over bytes the caller supplies. Nothing here opens a
+// path or extracts an entry. Fault codes: 0 none, 1 malformed or truncated,
+// 2 limit exceeded, 3 unsupported format, 4 ambiguous path, 5 refused path,
+// 6 malformed compressed data, 7 CRC mismatch, 8 no such entry.
+// One member. Offsets are into the archive view. The path is the prefix, a
+// slash when the prefix is not empty, and the name. `fault` is zero exactly
+// when the other fields are meaningful.
+@id("std.tar.entry")
+record Entry {
+    @id("std.tar.entry.prefix-start")
+    prefix_start: usize,
+    @id("std.tar.entry.prefix-length")
+    prefix_length: usize,
+    @id("std.tar.entry.name-start")
+    name_start: usize,
+    @id("std.tar.entry.name-length")
+    name_length: usize,
+    @id("std.tar.entry.directory")
+    directory: bool,
+    @id("std.tar.entry.content-start")
+    content_start: usize,
+    @id("std.tar.entry.size")
+    size: usize,
+    @id("std.tar.entry.fault")
+    fault: usize,
+}
+
+// Complete bytes, or an empty owner and a nonzero fault.
+@id("std.tar.content")
+record Content {
+    @id("std.tar.content.data")
+    data: Bytes,
+    @id("std.tar.content.fault")
+    fault: usize,
+}
+
+// An incremental archive check. Treat both fields as opaque.
+@id("std.tar.stream")
+record TarStream {
+    @id("std.tar.stream.data")
+    data: Bytes,
+    @id("std.tar.stream.position")
+    position: usize,
+}
+
+// One past the zero byte that ends a header text, or `limit` without one.
+@id("std.tar.internal.text-end")
+fn text_end(source: borrow Slice<u8>, start: usize, limit: usize) -> usize
+{
+    let mut at = start;
+    let mut open = at < limit;
+    while open {
+        open = word(source, at, 1usize) != 0usize;
+        at = at + 1usize;
+        open = open && at < limit;
+        0
+    }
+    at
+}
+
+@id("std.tar.internal.header-crc")
+fn header_crc(source: borrow Slice<u8>, at: usize) -> bool
+    requires at <= byte_len(source)
+{
+    let header = byte_range(source, 0usize, at);
+    crc32(header) % 65536usize == word(source, at, 2usize)
+}
+
+// The offset of the deflate data of a GZIP member, or a negated fault code.
+@id("std.tar.internal.payload-start")
+fn payload_start(source: borrow Slice<u8>) -> i64
+{
+    let length = byte_len(source);
+    let flags = word(source, 3usize, 1usize);
+    let limit = if length >= 18usize { length - 8usize } else { 10usize };
+    let mut at = 10usize;
+    let mut fault = 0usize;
+    if length < 18usize || word(source, 0usize, 2usize) != 35615usize { fault = 1usize; }
+    if fault == 0usize && length > 131072usize { fault = 2usize; }
+    if fault == 0usize && (word(source, 2usize, 1usize) != 8usize || flags >= 32usize) { fault = 3usize; }
+    if fault == 0usize && flags / 4usize % 2usize == 1usize { at = at + 2usize + word(source, at, 2usize); }
+    if fault == 0usize && flags / 8usize % 2usize == 1usize { at = text_end(source, at, limit); }
+    if fault == 0usize && flags / 16usize % 2usize == 1usize { at = text_end(source, at, limit); }
+    if fault == 0usize && flags / 2usize % 2usize == 1usize { if at + 2usize > limit { fault = 1usize; } else { if !header_crc(source, at) { fault = 7usize; } } at = at + 2usize; }
+    if fault == 0usize && at >= limit { fault = 1usize; }
+    if fault == 0usize { i64_from_usize(at) } else { 0 - i64_from_usize(fault) }
+}
+
+// Decode a GZIP stream of exactly one member. At most 131,072 bytes in and out.
+// The trailer's size bounds the output before it is allocated. A second member
+// or trailing bytes, even zeros, are refused, as are a wrong size and CRC.
+@id("std.tar.decompress")
+fn decompress(source: borrow Slice<u8>) -> Content
+    ensures result.fault <= 8usize
+{
+    let start = payload_start(source);
+    let length = byte_len(source);
+    let declared = if start > 0 { word(source, length - 4usize, 4usize) } else { 0usize };
+    let crc = if start > 0 { word(source, length - 8usize, 4usize) } else { 0usize };
+    let refusal = if start < 0 { usize_from_i64(0 - start) } else { if declared > 131072usize { 2usize } else { 0usize } };
+    let admitted = refusal == 0usize;
+    let size = if admitted { declared } else { 0usize };
+    let method = if admitted { 8usize } else { 0usize };
+    let first = if admitted { usize_from_i64(start) } else { 0usize };
+    let last = if admitted { length - 8usize } else { 0usize };
+    let packed = byte_range(source, first, last);
+    let storage = bytes_zeroed_bounded(size, 131072usize);
+    let output = decode(Buffer { data: storage, position: 0usize }, packed, method, i64_from_usize(size));
+    let outcome = if admitted { output_fault(output, size, crc) } else { refusal };
+    let settled = settle(output, outcome);
+    match own settled { Decoded { data, fault } => Content { data: data, fault: fault }, }
+}
+
+@id("std.tar.internal.emit-word")
+fn emit_word(output: own Buffer, value: i64, width: i64) -> Buffer
+{
+    let mut next = output;
+    let mut rest = value;
+    let mut index = 0;
+    while index < width {
+        let byte = rest % 256;
+        next = emit(next, byte);
+        rest = rest / 256;
+        index = index + 1;
+        0
+    }
+    next
+}
+
+// The ten-byte header, stored blocks of at most 65,535 bytes and the trailer.
+@id("std.tar.internal.member")
+fn member(output: own Buffer, source: borrow Slice<u8>) -> Buffer
+{
+    let size = i64_from_usize(byte_len(source));
+    let magic = emit_word(output, 559903, 4);
+    let flags = emit_word(magic, 0, 4);
+    let mut next = emit_word(flags, 65280, 2);
+    let mut at = 0;
+    let mut open = true;
+    while open {
+        let left = size - at;
+        let span = if left > 65535 { 65535 } else { left };
+        let closing = if left > 65535 { 0 } else { 1 };
+        next = emit_word(next, closing, 1);
+        next = emit_word(next, span, 2);
+        next = emit_word(next, 65535 - span, 2);
+        next = append(next, source, at, span);
+        at = at + span;
+        open = at < size;
+        0
+    }
+    let crc = i64_from_usize(crc32(source));
+    let checked = emit_word(next, crc, 4);
+    emit_word(checked, size, 4)
+}
+
+// One deterministic GZIP member of stored blocks: no name, a zero timestamp and
+// an unknown system. It frames the data without making it smaller. Inputs above
+// 131,044 bytes, whose member would pass 131,072, are refused.
+@id("std.tar.compress")
+fn compress(source: borrow Slice<u8>) -> Content
+    ensures result.fault == 0usize || result.fault == 2usize
+{
+    let length = byte_len(source);
+    let admitted = length <= 131044usize;
+    let blocks = if length > 65535usize { 2usize } else { 1usize };
+    let total = if admitted { length + blocks * 5usize + 18usize } else { 0usize };
+    let outcome = if admitted { 0usize } else { 2usize };
+    let storage = bytes_zeroed_bounded(total, 131072usize);
+    let blank = Buffer { data: storage, position: 0usize };
+    let output = if admitted { member(blank, source) } else { blank };
+    match own output { Buffer { data, position } => Content { data: data, fault: outcome }, }
+}
+
+@id("std.tar.internal.is-zero")
+fn is_zero(archive: borrow Slice<u8>, start: usize, end: usize) -> bool
+    requires start <= end && end <= byte_len(archive)
+{
+    let part = byte_range(archive, start, end);
+    byte_zero_prefix(part) == end - start
+}
+
+@id("std.tar.internal.field-length")
+fn field_length(archive: borrow Slice<u8>, start: usize, width: usize) -> usize
+    ensures result <= width
+{
+    let mut length = 0usize;
+    let mut open = true;
+    while open {
+        open = length < width && word(archive, start + length, 1usize) != 0usize;
+        length = if open { length + 1usize } else { length };
+        0
+    }
+    length
+}
+
+// An octal field: optional spaces, digits, then only spaces and zero bytes.
+// Anything else, including a base-256 number, is -1.
+@id("std.tar.internal.octal")
+fn octal(archive: borrow Slice<u8>, start: usize, width: usize) -> i64
+    requires width <= 12usize
+    ensures result >= -1
+{
+    let mut index = 0usize;
+    let mut value = 0;
+    let mut digits = 0;
+    let mut closed = false;
+    let mut valid = true;
+    while index < width && valid {
+        let byte = word(archive, start + index, 1usize);
+        if byte >= 48usize && byte <= 55usize { valid = !closed; value = value * 8 + i64_from_usize(byte) - 48; digits = digits + 1; } else { valid = byte == 0usize || byte == 32usize; closed = closed || digits > 0 || byte == 0usize; }
+        index = index + 1usize;
+        0
+    }
+    if valid && digits > 0 { value } else { -1 }
+}
+
+// The unsigned sum of a header block with its own checksum field as spaces.
+@id("std.tar.internal.checksum")
+fn checksum(archive: borrow Slice<u8>, at: usize) -> i64
+{
+    let mut index = 0usize;
+    let mut sum = 256usize;
+    while index < 512usize {
+        sum = if index >= 148usize && index < 156usize { sum } else { sum + word(archive, at + index, 1usize) };
+        index = index + 1usize;
+        0
+    }
+    i64_from_usize(sum)
+}
+
+// 808452210 is the rest of the POSIX magic and version, `r`, a zero and `00`.
+@id("std.tar.internal.posix")
+fn is_posix(archive: borrow Slice<u8>, at: usize) -> bool
+{
+    word(archive, at + 261usize, 4usize) == 808452210usize
+}
+
+// Only a POSIX header has a prefix; GNU uses those bytes for something else.
+@id("std.tar.internal.prefix-length")
+fn prefix_length(archive: borrow Slice<u8>, at: usize) -> usize
+{
+    if is_posix(archive, at) { field_length(archive, at + 345usize, 155usize) } else { 0usize }
+}
+
+// The header block and the padded content of a member that was admitted.
+@id("std.tar.internal.next-header")
+fn next_header(archive: borrow Slice<u8>, at: usize) -> usize
+{
+    let size = usize_from_i64(octal(archive, at + 124usize, 12usize));
+    at + 512usize + (size + 511usize) / 512usize * 512usize
+}
+
+// Both parts pass the ZIP name rule on their own. Only a directory may end in a
+// slash, and only in its name.
+@id("std.tar.internal.path-admitted")
+fn path_admitted(archive: borrow Slice<u8>, at: usize, prefix: usize, name: usize, directory: bool) -> bool
+    requires name > 0usize
+{
+    let slashed = word(archive, at + name - 1usize, 1usize) == 47usize;
+    let prefixed = prefix == 0usize || name_admitted(archive, at + 345usize, prefix, true) && word(archive, at + 344usize + prefix, 1usize) != 47usize;
+    prefixed && (directory || !slashed) && name_admitted(archive, at, name, true)
+}
+
+// Judge one nonzero header block by its own 512 bytes, except for its path: a
+// regular file or directory with POSIX or GNU magic whose unused name bytes are
+// zero. The caller supplies the parsed size and the two path lengths.
+@id("std.tar.internal.header-form")
+fn header_form(archive: borrow Slice<u8>, at: usize, size: i64, name: usize, prefix: usize) -> usize
+    requires at + 512usize <= byte_len(archive)
+    requires name <= 100usize && prefix <= 155usize
+{
+    let kind = word(archive, at + 156usize, 1usize);
+    let posix = is_posix(archive, at);
+    let gnu = word(archive, at + 261usize, 4usize) == 2105458usize;
+    let mut fault = 0usize;
+    if octal(archive, at + 148usize, 8usize) != checksum(archive, at) { fault = 1usize; }
+    if fault == 0usize && (word(archive, at + 257usize, 4usize) != 1635021685usize || !posix && !gnu) { fault = 3usize; }
+    if fault == 0usize && (kind != 0usize && kind != 48usize && kind != 53usize || word(archive, at + 124usize, 1usize) >= 128usize) { fault = 3usize; }
+    if fault == 0usize && gnu && !is_zero(archive, at + 345usize, at + 500usize) { fault = 3usize; }
+    if fault == 0usize && (size < 0 || name == 0usize || kind == 53usize && size != 0 || word(archive, at + 157usize, 1usize) != 0usize) { fault = 1usize; }
+    if fault == 0usize && (!is_zero(archive, at + name, at + 100usize) || !is_zero(archive, at + 345usize + prefix, at + 500usize)) { fault = 1usize; }
+    fault
+}
+
+// Admit one nonzero header block together with its content extent, zero padding
+// and path.
+@id("std.tar.internal.header-fault")
+fn header_fault(archive: borrow Slice<u8>, at: usize) -> usize
+    requires at + 512usize <= byte_len(archive)
+{
+    let room = byte_len(archive) - at - 512usize;
+    let kind = word(archive, at + 156usize, 1usize);
+    let size = octal(archive, at + 124usize, 12usize);
+    let extent = if size < 0 { 0usize } else { usize_from_i64(size) };
+    let name = field_length(archive, at, 100usize);
+    let prefix = prefix_length(archive, at);
+    let mut fault = header_form(archive, at, size, name, prefix);
+    if fault == 0usize && (extent + 511usize) / 512usize * 512usize > room { fault = 1usize; }
+    if fault == 0usize && !is_zero(archive, at + 512usize + extent, next_header(archive, at)) { fault = 1usize; }
+    if fault == 0usize && !path_admitted(archive, at, prefix, name, kind == 53usize) { fault = 5usize; }
+    fault
+}
+
+// Byte `index` of a member path, or zero past its end.
+@id("std.tar.internal.path-byte")
+fn path_byte(archive: borrow Slice<u8>, at: usize, prefix: usize, index: usize) -> usize
+{
+    let skipped = if prefix == 0usize { 0usize } else { prefix + 1usize };
+    if index < prefix { word(archive, at + 345usize + index, 1usize) } else { if index < skipped { 47usize } else { if index - skipped < 100usize { word(archive, at + index - skipped, 1usize) } else { 0usize } } }
+}
+
+// Two members clash when their paths are equal without a directory slash or
+// when one is a file and the other lies below it. A clash is zero; otherwise the
+// result is the work spent.
+@id("std.tar.internal.compare")
+fn compare(archive: borrow Slice<u8>, left: usize, right: usize) -> usize
+{
+    let left_prefix = prefix_length(archive, left);
+    let right_prefix = prefix_length(archive, right);
+    let mut index = 0usize;
+    let mut first = path_byte(archive, left, left_prefix, 0usize);
+    let mut second = path_byte(archive, right, right_prefix, 0usize);
+    while first == second && first != 0usize {
+        index = index + 1usize;
+        first = path_byte(archive, left, left_prefix, index);
+        second = path_byte(archive, right, right_prefix, index);
+        0
+    }
+    let left_file = word(archive, left + 156usize, 1usize) != 53usize;
+    let right_file = word(archive, right + 156usize, 1usize) != 53usize;
+    let below_left = first == 0usize && second == 47usize && (left_file || path_byte(archive, right, right_prefix, index + 1usize) == 0usize);
+    let below_right = second == 0usize && first == 47usize && (right_file || path_byte(archive, left, left_prefix, index + 1usize) == 0usize);
+    if first == second || below_left || below_right { 0usize } else { index + 1usize + left_prefix + right_prefix }
+}
+
+// Compare one member with every earlier one. Below 16777216 the result is the
+// work spent; from there it is a fault code.
+@id("std.tar.internal.clash")
+fn clash(archive: borrow Slice<u8>, at: usize, budget: usize) -> usize
+{
+    let mut other = 0usize;
+    let mut spent = 0usize;
+    let mut fault = 0usize;
+    while other < at && fault == 0usize {
+        let cost = compare(archive, other, at);
+        spent = spent + cost;
+        if cost == 0usize { fault = 4usize; } else { if spent > budget { fault = 2usize; } }
+        other = next_header(archive, other);
+        0
+    }
+    if fault == 0usize { spent } else { 16777216usize + fault }
+}
+
+// The member count of a fully validated archive, or a negated fault code. Two
+// zero blocks end an archive and only zero blocks may follow them.
+@id("std.tar.internal.scan")
+fn scan(archive: borrow Slice<u8>) -> i64
+{
+    let length = byte_len(archive);
+    let mut fault = if length > 1048576usize { 2usize } else { if length < 1024usize || length % 512usize != 0usize { 1usize } else { 0usize } };
+    let mut open = fault == 0usize;
+    let mut at = 0usize;
+    let mut count = 0usize;
+    let mut work = 0usize;
+    while open {
+        let ended = at + 1024usize > length || is_zero(archive, at, at + 512usize);
+        if ended { open = false; if at + 1024usize > length || !is_zero(archive, at, length) { fault = 1usize; } } else { fault = if count == 256usize { 2usize } else { header_fault(archive, at) }; if fault == 0usize { let spent = clash(archive, at, 2097152usize - work); if spent >= 16777216usize { fault = spent - 16777216usize; } else { work = work + spent; count = count + 1usize; at = next_header(archive, at); } } }
+        open = open && fault == 0usize;
+        0
+    }
+    if fault == 0usize { i64_from_usize(count) } else { 0 - i64_from_usize(fault) }
+}
+
+// Validate every header, path pair and padding byte and the end of the archive
+// before any member is exposed. Zero means each entry below `entry_count` is
+// readable. At most 1,048,576 bytes, 256 members and 2,097,152 comparison units.
+@id("std.tar.inspect")
+fn inspect(archive: borrow Slice<u8>) -> usize
+    ensures result <= 5usize
+{
+    let scanned = scan(archive);
+    if scanned < 0 { usize_from_i64(0 - scanned) } else { 0usize }
+}
+
+// The number of members, or zero for an archive `inspect` refuses.
+@id("std.tar.entry-count")
+fn entry_count(archive: borrow Slice<u8>) -> usize
+    ensures result <= 256usize
+{
+    let scanned = scan(archive);
+    if scanned < 0 { 0usize } else { usize_from_i64(scanned) }
+}
+
+@id("std.tar.internal.refused")
+fn refused(fault: usize) -> Entry
+{
+    Entry { prefix_start: 0usize, prefix_length: 0usize, name_start: 0usize, name_length: 0usize, directory: false, content_start: 0usize, size: 0usize, fault: fault }
+}
+
+@id("std.tar.internal.describe")
+fn describe(archive: borrow Slice<u8>, at: usize) -> Entry
+{
+    Entry { prefix_start: at + 345usize, prefix_length: prefix_length(archive, at), name_start: at, name_length: field_length(archive, at, 100usize), directory: word(archive, at + 156usize, 1usize) == 53usize, content_start: at + 512usize, size: usize_from_i64(octal(archive, at + 124usize, 12usize)), fault: 0usize }
+}
+
+@id("std.tar.internal.header-at")
+fn nth_header(archive: borrow Slice<u8>, index: i64) -> usize
+{
+    let mut at = 0usize;
+    let mut skipped = 0;
+    while skipped < index {
+        at = next_header(archive, at);
+        skipped = skipped + 1;
+        0
+    }
+    at
+}
+
+// The member at `index` in archive order, or its refusal.
+@id("std.tar.entry-at")
+fn entry_at(archive: borrow Slice<u8>, index: usize) -> Entry
+{
+    let count = scan(archive);
+    if count < 0 { refused(usize_from_i64(0 - count)) } else { if index >= usize_from_i64(count) { refused(8usize) } else { describe(archive, nth_header(archive, i64_from_usize(index))) } }
+}
+
+@id("std.tar.internal.path-is")
+fn path_is(archive: borrow Slice<u8>, at: usize, path: borrow Slice<u8>) -> bool
+{
+    let length = byte_len(path);
+    let prefix = prefix_length(archive, at);
+    let mut index = 0usize;
+    let mut same = length > 0usize;
+    while index < length && same {
+        let byte = path_byte(archive, at, prefix, index);
+        same = byte != 0usize && byte == word(path, index, 1usize);
+        index = index + 1usize;
+        0
+    }
+    same && path_byte(archive, at, prefix, length) == 0usize
+}
+
+// The member with exactly these path bytes, including the slash a directory was
+// stored with. Fault 8 means a valid archive has no such member.
+@id("std.tar.find")
+fn find(archive: borrow Slice<u8>, path: borrow Slice<u8>) -> Entry
+{
+    let count = scan(archive);
+    let mut at = 0usize;
+    let mut index = 0;
+    let mut found = false;
+    while index < count && !found {
+        found = path_is(archive, at, path);
+        at = if found { at } else { next_header(archive, at) };
+        index = index + 1;
+        0
+    }
+    if count < 0 { refused(usize_from_i64(0 - count)) } else { if found { describe(archive, at) } else { refused(8usize) } }
+}
+
+// Copy one member into a fresh owner. A member above 131,072 bytes is refused
+// and stays readable in place through its `content_start` and `size`.
+@id("std.tar.read")
+fn read(archive: borrow Slice<u8>, index: usize) -> Content
+    ensures result.fault <= 8usize
+{
+    let item = entry_at(archive, index);
+    let outcome = if item.fault == 0usize && item.size > 131072usize { 2usize } else { item.fault };
+    let size = if outcome == 0usize { item.size } else { 0usize };
+    let source = byte_range(archive, item.content_start, item.content_start + size);
+    let storage = bytes_zeroed_bounded(size, 131072usize);
+    let output = append(Buffer { data: storage, position: 0usize }, source, 0, i64_from_usize(size));
+    match own output { Buffer { data, position } => Content { data: data, fault: outcome }, }
+}
+
+// Incremental checking. The state is one `Buffer` of 128,576 bytes. Four-byte
+// fields: 0 fault, 4 admitted members, 8 archive bytes consumed, 12 sum of
+// member sizes, 16 content bytes left, 20 padding bytes left, 24 mode, 28 bytes
+// consumed when the first terminal block ended and 32 comparison work. Mode 0
+// expects members, 1 only zero bytes and 2 is finished. Header `n` is kept at
+// 64 + 500 * n: path comparison never reads the last 12 bytes of a block, so
+// the next block overwrites them. Slot 256 holds only the terminal block or the
+// header that exceeds the limit. `position` is where the next header byte goes.
+@id("std.tar.internal.stream-buffer")
+fn stream_buffer(state: own TarStream) -> Buffer
+{
+    match own state { TarStream { data, position } => Buffer { data: data, position: position }, }
+}
+
+@id("std.tar.internal.stream-state")
+fn stream_state(buffer: own Buffer) -> TarStream
+{
+    match own buffer { Buffer { data, position } => TarStream { data: data, position: position }, }
+}
+
+@id("std.tar.internal.stream-field")
+fn stream_field(state: borrow TarStream, at: usize) -> i64
+{
+    match borrow state { TarStream { data, position } => i64_from_usize(word(bytes_as_slice(data), at, 4usize)), }
+}
+
+@id("std.tar.internal.stream-refuse")
+fn stream_refuse(buffer: own Buffer, fault: i64) -> Buffer
+{
+    store4(buffer, 0, fault)
+}
+
+@id("std.tar.internal.stream-count")
+fn stream_count(buffer: own Buffer, span: i64) -> Buffer
+{
+    let total = load4(buffer, 8) + span;
+    store4(buffer, 8, total)
+}
+
+// Consume `span` bytes of the content or the padding, whichever `field` counts.
+@id("std.tar.internal.stream-skip")
+fn stream_skip(buffer: own Buffer, field: i64, span: i64) -> Buffer
+{
+    let left = load4(buffer, field) - span;
+    let counted = stream_count(buffer, span);
+    store4(counted, field, left)
+}
+
+@id("std.tar.internal.stream-padding")
+fn stream_padding(buffer: own Buffer, source: borrow Slice<u8>, at: i64, room: i64) -> Buffer
+{
+    let span = i64_min(room, load4(buffer, 20));
+    let blank = is_zero(source, usize_from_i64(at), usize_from_i64(at + span));
+    if blank { stream_skip(buffer, 20, span) } else { stream_refuse(buffer, 1) }
+}
+
+// Nothing but zero bytes may follow the first terminal block, and nothing at
+// all may follow `stream_finish`.
+@id("std.tar.internal.stream-tail")
+fn stream_tail(buffer: own Buffer, source: borrow Slice<u8>, at: i64, room: i64) -> Buffer
+{
+    let blank = load4(buffer, 24) == 1 && is_zero(source, usize_from_i64(at), usize_from_i64(at + room));
+    if blank { stream_count(buffer, room) } else { stream_refuse(buffer, 1) }
+}
+
+// `clash` over the kept headers: below 16777216 the work spent, from there a
+// fault code.
+@id("std.tar.internal.stream-clash")
+fn stream_clash(headers: borrow Slice<u8>, at: usize, budget: usize) -> usize
+{
+    let mut other = 64usize;
+    let mut spent = 0usize;
+    let mut fault = 0usize;
+    while other < at && fault == 0usize {
+        let cost = compare(headers, other, at);
+        spent = spent + cost;
+        if cost == 0usize { fault = 4usize; } else { if spent > budget { fault = 2usize; } }
+        other = other + 500usize;
+        0
+    }
+    if fault == 0usize { spent } else { 16777216usize + fault }
+}
+
+// Judge a nonzero header with `room` archive bytes left below the limit.
+@id("std.tar.internal.stream-member")
+fn stream_member(headers: borrow Slice<u8>, at: usize, budget: usize, room: i64) -> usize
+    requires at + 512usize <= byte_len(headers)
+{
+    let size = octal(headers, at + 124usize, 12usize);
+    let name = field_length(headers, at, 100usize);
+    let prefix = prefix_length(headers, at);
+    let directory = word(headers, at + 156usize, 1usize) == 53usize;
+    let mut fault = header_form(headers, at, size, name, prefix);
+    if fault == 0usize && (size + 511) / 512 * 512 > room { fault = 2usize; }
+    if fault == 0usize && !path_admitted(headers, at, prefix, name, directory) { fault = 5usize; }
+    if fault == 0usize { stream_clash(headers, at, budget) } else { 16777216usize + fault }
+}
+
+// Below 16777216 the block is a member and the result its comparison work.
+// Exactly 16777216 is a zero block; above it is a fault code.
+@id("std.tar.internal.stream-verdict")
+fn stream_verdict(headers: borrow Slice<u8>, at: usize, budget: usize, room: i64) -> usize
+    requires at + 512usize <= byte_len(headers)
+{
+    if is_zero(headers, at, at + 512usize) { 16777216usize } else { if at >= 128064usize { 16777218usize } else { stream_member(headers, at, budget, room) } }
+}
+
+@id("std.tar.internal.stream-judge")
+fn stream_judge(buffer: borrow Buffer, slot: i64, budget: i64, room: i64) -> i64
+{
+    match borrow buffer { Buffer { data, position } => i64_from_usize(stream_verdict(bytes_as_slice(data), usize_from_i64(slot), usize_from_i64(budget), room)), }
+}
+
+@id("std.tar.internal.stream-size")
+fn stream_size(buffer: borrow Buffer, slot: i64) -> i64
+{
+    match borrow buffer { Buffer { data, position } => octal(bytes_as_slice(data), usize_from_i64(slot + 124), 12usize), }
+}
+
+@id("std.tar.internal.stream-admit")
+fn stream_admit(buffer: own Buffer, slot: i64, work: i64) -> Buffer
+{
+    let size = stream_size(buffer, slot);
+    let count = load4(buffer, 4) + 1;
+    let total = load4(buffer, 12) + size;
+    let counted = store4(buffer, 4, count);
+    let summed = store4(counted, 12, total);
+    let content = store4(summed, 16, size);
+    let padded = store4(content, 20, (size + 511) / 512 * 512 - size);
+    let charged = store4(padded, 32, work);
+    mark(charged, usize_from_i64(slot + 500))
+}
+
+@id("std.tar.internal.stream-terminal")
+fn stream_terminal(buffer: own Buffer) -> Buffer
+{
+    let total = load4(buffer, 8);
+    let located = store4(buffer, 28, total);
+    store4(located, 24, 1)
+}
+
+// Settle the complete block at `slot`.
+@id("std.tar.internal.stream-block")
+fn stream_block(buffer: own Buffer, slot: i64) -> Buffer
+{
+    let work = load4(buffer, 32);
+    let room = 536870912 - load4(buffer, 8);
+    let verdict = stream_judge(buffer, slot, 2097152 - work, room);
+    if verdict < 16777216 { stream_admit(buffer, slot, work + verdict) } else { if verdict == 16777216 { stream_terminal(buffer) } else { stream_refuse(buffer, verdict - 16777216) } }
+}
+
+// Collect header bytes, which may arrive over any number of calls.
+@id("std.tar.internal.stream-fill")
+fn stream_fill(buffer: own Buffer, source: borrow Slice<u8>, at: i64, room: i64) -> Buffer
+{
+    let slot = 64 + load4(buffer, 4) * 500;
+    let missing = slot + 512 - i64_from_usize(position_of(buffer));
+    let span = i64_min(room, missing);
+    let copied = append(buffer, source, at, span);
+    let counted = stream_count(copied, span);
+    if span == missing { stream_block(counted, slot) } else { counted }
+}
+
+// Consume at least one byte from `at`, or refuse the archive.
+@id("std.tar.internal.stream-step")
+fn stream_step(buffer: own Buffer, source: borrow Slice<u8>, at: i64) -> Buffer
+{
+    let room = i64_min(i64_from_usize(byte_len(source)) - at, 536870912 - load4(buffer, 8));
+    let content = load4(buffer, 16);
+    let padding = load4(buffer, 20);
+    let mode = load4(buffer, 24);
+    if mode != 0 && room > 0 { stream_tail(buffer, source, at, room) } else { if room <= 0 { stream_refuse(buffer, 2) } else { if content > 0 { stream_skip(buffer, 16, i64_min(room, content)) } else { if padding > 0 { stream_padding(buffer, source, at, room) } else { stream_fill(buffer, source, at, room) } } } }
+}
+
+// Begin checking an archive that arrives in chunks. All storage, 128,576 bytes,
+// is allocated here. The limits are 256 members, 536,870,912 archive bytes with
+// headers and padding, and 2,097,152 comparison units.
+@id("std.tar.stream-open")
+fn stream_open() -> TarStream
+{
+    let storage = bytes_zeroed(128576usize);
+    TarStream { data: storage, position: 64usize }
+}
+
+// Check the next archive bytes, in chunks of any length. Member content is
+// skipped without being kept or judged. The first fault sticks and does not
+// depend on how the archive was split. Nothing allocates.
+@id("std.tar.stream-push")
+fn stream_push(state: own TarStream, input: borrow Slice<u8>) -> TarStream
+{
+    let length = i64_from_usize(byte_len(input));
+    let mut next = stream_buffer(state);
+    let base = load4(next, 8);
+    let mut at = 0;
+    let mut open = length > 0 && load4(next, 0) == 0;
+    while open {
+        next = stream_step(next, input, at);
+        at = load4(next, 8) - base;
+        open = at < length && load4(next, 0) == 0;
+        0
+    }
+    stream_state(next)
+}
+
+@id("std.tar.internal.stream-close")
+fn stream_close(buffer: own Buffer) -> Buffer
+{
+    let total = load4(buffer, 8);
+    let ended = load4(buffer, 24) == 1 && total - load4(buffer, 28) >= 512 && total % 512 == 0;
+    if ended { store4(buffer, 24, 2) } else { stream_refuse(buffer, 1) }
+}
+
+// Declare the end of the input. An archive that stops inside a member, lacks
+// its two terminal blocks or ends in a partial block is fault 1. A refused or
+// finished state is returned unchanged.
+@id("std.tar.stream-finish")
+fn stream_finish(state: own TarStream) -> TarStream
+{
+    let open = stream_field(state, 0usize) == 0 && stream_field(state, 24usize) != 2;
+    if open { stream_state(stream_close(stream_buffer(state))) } else { state }
+}
+
+// A fault code from 1 to 5, or zero. Zero accepts the archive only after
+// `stream_finish`; before it, zero means no fault so far.
+@id("std.tar.stream-fault")
+fn stream_fault(state: borrow TarStream) -> i64
+{
+    stream_field(state, 0usize)
+}
+
+// The members admitted so far, directories included, or zero after a fault.
+@id("std.tar.stream-entries")
+fn stream_entries(state: borrow TarStream) -> i64
+{
+    if stream_field(state, 0usize) == 0 { stream_field(state, 4usize) } else { 0 }
+}
+
+// The sum of the admitted members' declared sizes, or zero after a fault.
+@id("std.tar.stream-bytes")
+fn stream_bytes(state: borrow TarStream) -> i64
+{
+    if stream_field(state, 0usize) == 0 { stream_field(state, 12usize) } else { 0 }
+}

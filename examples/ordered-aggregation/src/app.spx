@@ -1,0 +1,107 @@
+module ordered.app;
+use type @id("ordered.aggregation.outcome") from ordered.aggregation as Outcome;
+use function @id("ordered.aggregation.build") from ordered.aggregation as build;
+use function @id("ordered.aggregation.transform") from ordered.aggregation as transform;
+use function @id("ordered.aggregation.filter") from ordered.aggregation as filter;
+
+@id("ordered.app.append")
+fn append(previous: i64, value: i64) -> i64
+{
+    previous * 10 + value
+}
+
+@id("ordered.app.change")
+fn change(key: i64, value: i64) -> i64
+{
+    key + value
+}
+
+@id("ordered.app.positive")
+fn positive(key: i64, value: i64) -> bool
+{
+    value > 0
+}
+
+@id("ordered.app.explode")
+fn explode(previous: i64, value: i64) -> i64
+{
+    previous / value
+}
+
+@id("ordered.app.consumer")
+fn consumer() -> i64
+{
+    let keys = vec_of<i64>(3, 1, 3, 2, 1);
+    let values = vec_of<i64>(0, 4, 5, 0, 2);
+    let built = build(keys, values, 3usize, append);
+    let mapped = transform(built.values, change);
+    let filtered = filter(built.values, positive);
+    if built.status == 0 && map_len<i64, i64>(built.values) == 3usize && map_key_at<i64, i64>(built.values, 0usize) == 1 && map_key_at<i64, i64>(built.values, 1usize) == 2 && map_key_at<i64, i64>(built.values, 2usize) == 3 && map_get_or<i64, i64>(built.values, 1, -1) == 42 && map_get_or<i64, i64>(built.values, 2, -1) == 0 && map_get_or<i64, i64>(built.values, 3, -1) == 5 && map_get_or<i64, i64>(mapped.values, 1, -1) == 43 && map_len<i64, i64>(filtered.values) == 2usize && !map_has<i64, i64>(filtered.values, 2) { 0 } else { 1 }
+}
+
+@id("ordered.app.empty")
+fn empty() -> i64
+{
+    let keys = vec_with_capacity<i64>(0usize);
+    let values = vec_with_capacity<i64>(0usize);
+    let built = build(keys, values, 0usize, explode);
+    if built.status == 0 && map_len<i64, i64>(built.values) == 0usize { 0 } else { 1 }
+}
+
+@id("ordered.app.invalid")
+fn invalid() -> i64
+{
+    let keys = vec_of<i64>(1, 1, 2);
+    let values = vec_of<i64>(1, 0, 1);
+    let built = build(keys, values, 1usize, explode);
+    if built.status == 2 && map_len<i64, i64>(built.values) == 0usize { 0 } else { 1 }
+}
+
+@id("ordered.app.first")
+fn first() -> i64
+{
+    let keys = vec_of<i64>(1);
+    let values = vec_of<i64>(0);
+    let built = build(keys, values, 1usize, explode);
+    if built.status == 0 && map_has<i64, i64>(built.values, 1) && map_get_or<i64, i64>(built.values, 1, -1) == 0 && !map_has<i64, i64>(built.values, 2) { 0 } else { 1 }
+}
+
+@id("ordered.app.order-cases")
+fn order_cases() -> i64
+{
+    let sorted = vec_of<i64>(1, 2, 3);
+    let reverse = vec_of<i64>(3, 2, 1);
+    let values = vec_of<i64>(1, 2, 3);
+    let a = build(sorted, values, 3usize, append);
+    let b = build(reverse, values, 3usize, append);
+    compare(a.values, b.values, sorted, values)
+}
+
+@id("ordered.app.compare")
+fn compare(a: borrow Map<i64, i64>, b: borrow Map<i64, i64>, sorted: borrow Vec<i64>, values: borrow Vec<i64>) -> i64
+{
+    let mut i = 0usize;
+    let mut ok = true;
+    while i < 3usize {
+        ok = ok && map_key_at<i64, i64>(a, i) == vec_get<i64>(sorted, i) && map_key_at<i64, i64>(b, i) == vec_get<i64>(sorted, i) && map_value_at<i64, i64>(a, i) == vec_get<i64>(values, i) && map_value_at<i64, i64>(b, i) == vec_get<i64>(values, 2usize - i);
+        i = i + 1usize;
+        0
+    }
+    if ok { 0 } else { 1 }
+}
+
+@id("ordered.app.shape")
+fn shape() -> i64
+{
+    let keys = vec_of<i64>(1);
+    let values = vec_with_capacity<i64>(0usize);
+    let built = build(keys, values, 1usize, explode);
+    let oversize = build(keys, keys, 1048577usize, explode);
+    if oversize.status == 1 && map_len<i64, i64>(oversize.values) == 0usize && built.status == 1 && map_len<i64, i64>(built.values) == 0usize { 0 } else { 1 }
+}
+
+@id("ordered.app.main")
+fn main() -> i64
+{
+    consumer() + 2 * empty() + 4 * invalid() + 8 * first() + 16 * order_cases() + 32 * shape()
+}

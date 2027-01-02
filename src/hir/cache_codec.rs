@@ -195,6 +195,7 @@ impl Codec for DeclarationIndex {
             self.native_rust_imports_by_name.encode(encoder)?;
             self.type_facts_by_id.encode(encoder)?;
             self.class_parents.encode(encoder)?;
+            self.derived_equality.encode(encoder)?;
             self.byte_slice_roots.encode(encoder)?;
             Ok(())
         })
@@ -216,6 +217,7 @@ impl Codec for DeclarationIndex {
                 native_rust_imports_by_name: Codec::decode(decoder)?,
                 type_facts_by_id: Codec::decode(decoder)?,
                 class_parents: Codec::decode(decoder)?,
+                derived_equality: Codec::decode(decoder)?,
                 byte_slice_roots: Codec::decode(decoder)?,
             })
         })
@@ -240,7 +242,7 @@ codec_struct!(ResolvedNativeRustImportCall {
     args,
     result
 });
-codec_enum!(ResolvedHostCommandOperation {0=>ArgsLen,1=>ArgUtf8,2=>StdinRead,3=>StderrWrite,4=>StdoutAppend,5=>StderrAppend,6=>NetConnect,7=>NetSend,8=>NetRecv,9=>NetStreamStdout,10=>NetWait,11=>NetClose,12=>NetTlsConnect,13=>NetListen,14=>NetAccept,15=>NetCloseListener,16=>NetTlsAccept,17=>HttpsGet,18=>FileRead,19=>FileWriteNew,20=>FileStat,21=>FileList,22=>FileCreateDir,23=>FileRemove,24=>FileWriteAtomic,25=>EnvLen,26=>EnvNameUtf8,27=>EnvValueUtf8,28=>ProcessRun,29=>FileWriteAtomicChecked,30=>HttpsPost,31=>StdinStreamOpen,32=>StdinStreamNext,33=>ClockRead});
+codec_enum!(ResolvedHostCommandOperation {0=>ArgsLen,1=>ArgUtf8,2=>StdinRead,3=>StderrWrite,4=>StdoutAppend,5=>StderrAppend,6=>NetConnect,7=>NetSend,8=>NetRecv,9=>NetStreamStdout,10=>NetWait,11=>NetClose,12=>NetTlsConnect,13=>NetListen,14=>NetAccept,15=>NetCloseListener,16=>NetTlsAccept,17=>HttpsGet,18=>FileRead,19=>FileWriteNew,20=>FileStat,21=>FileList,22=>FileCreateDir,23=>FileRemove,24=>FileWriteAtomic,25=>EnvLen,26=>EnvNameUtf8,27=>EnvValueUtf8,28=>ProcessRun,29=>FileWriteAtomicChecked,30=>HttpsPost,31=>StdinStreamOpen,32=>StdinStreamNext,33=>ClockRead,34=>HttpsGetRedirect,35=>HostRandomBytes,36=>HostUuidV4,37=>ProcessRunChecked,38=>FileListChecked,39=>HttpsGetPublic});
 codec_struct!(ResolvedHostCommandCall {
     expression,
     operation,
@@ -251,6 +253,7 @@ codec_struct!(ResolvedTypeDeclaration {
     name,
     type_parameters,
     kind,
+    derives_equality,
     span
 });
 codec_struct!(ResolvedTypeParameterDeclaration { name, index, span });
@@ -409,7 +412,7 @@ codec_struct!(ResolvedMatchPatternField { field, binding });
 codec_struct!(ResolvedRecordMatchPatternField { field, pattern });
 codec_enum!(ResolvedRecordMatchFieldPattern {0=>Binding(binding),1=>Wildcard,2=>Record{record,instance,fields}});
 codec_struct!(ResolvedFieldInitializer { field, value });
-codec_enum!(ResolvedStatement {0=>Let{binding,mutable,value,span},1=>Assign{binding,field,value,span},2=>Unsafe{audit,body,span},3=>While{condition,body,span},4=>LexicalWhile{condition,body,latch,span},5=>CopyDiscard{value,span}});
+codec_enum!(ResolvedStatement {0=>Let{binding,mutable,value,span,task},1=>Assign{binding,field,value,span},2=>Unsafe{audit,body,span},3=>While{condition,body,span},4=>LexicalWhile{condition,body,latch,span},5=>CopyDiscard{value,span}});
 codec_struct!(Place { root, projections });
 codec_enum!(PlaceProjection {0=>Field(field),1=>VariantField{case,field}});
 

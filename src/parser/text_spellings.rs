@@ -296,7 +296,7 @@ impl Parser {
     }
 
     /// The scalar type of a value that is written as text.
-    fn written_scalar(&self, argument: &Expr) -> Option<Type> {
+    pub(super) fn written_scalar(&self, argument: &Expr) -> Option<Type> {
         self.scalar_type(argument)
             .or_else(|| self.noted_scalar(argument))
     }

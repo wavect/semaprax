@@ -101,6 +101,7 @@ def exercise(
         import exercise_record_scalar
         import exercise_record_run
         import exercise_tuple
+        import record_results
 
         nodes = {n["id"]: n for n in graph["nodes"]}
         roots = {
@@ -199,7 +200,11 @@ def exercise(
 
             def observe(case):
                 try:
-                    if records and node["return_type_id"] not in ("bool", "i64"):
+                    if (
+                        records
+                        and node["return_type_id"] not in ("bool", "i64")
+                        and not record_results.admitted(node["return_type_id"])
+                    ):
                         observed = exercise_tuple.run(
                             compiler, work, data, binary, graph, node, case
                         )
@@ -233,6 +238,8 @@ def exercise(
                     "wrapper_suffix",
                     "exact_variant_match",
                     "exact_tuple_match",
+                    "exact_result_match",
+                    "result_mismatch",
                     "boolean_result",
                 ):
                     if field in observed:
@@ -340,7 +347,10 @@ def _agrees(record):
         "exact_variant_match",
         record.get(
             "exact_tuple_match",
-            record.get("boolean_result", actual.get("value")) == record["expected"],
+            record.get(
+                "exact_result_match",
+                record.get("boolean_result", actual.get("value")) == record["expected"],
+            ),
         ),
     )
 
@@ -372,6 +382,14 @@ def _simplifications(values):
                 )
                 yield values[:index] + [replacement] + values[index + 1 :]
         else:
+            # Character literals and tagged float bits are already canonical;
+            # keep them intact while reducing other fields. They are not
+            # decimal integer witnesses.
+            if isinstance(value, str) and (
+                value.startswith(("'\\u{", "f32:", "f64:"))
+                or value.endswith(("i32", "u8", "usize"))
+            ):
+                continue
             if value in ("false", "0"):
                 continue
             if value == "true":

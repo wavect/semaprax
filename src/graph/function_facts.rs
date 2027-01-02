@@ -50,6 +50,12 @@ pub(super) fn agent_function_json_for_schema(
         )
         .expect("writing to a string cannot fail");
     }
+    super::task_scopes::append(
+        &mut output,
+        &function.requires,
+        &function.body,
+        &function.ensures,
+    );
     if !propagations.is_empty() {
         write!(
             output,

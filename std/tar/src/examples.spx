@@ -1,0 +1,73 @@
+module std.tar.examples;
+use type @id("std.tar.content") from std.tar as Content;
+use function @id("std.crypto.matches_hex") from std.crypto as matches_hex;
+use function @id("std.crypto.sha256") from std.crypto as sha256;
+use function @id("std.tar.compress") from std.tar as compress;
+use function @id("std.tar.decompress") from std.tar as decompress;
+use function @id("std.tar.entry-count") from std.tar as entry_count;
+use function @id("std.tar.find") from std.tar as find;
+
+// One manifest row: the path names a file whose SHA-256 is `expected`. The
+// content is hashed in place and never written anywhere.
+@id("std.tar.examples.row_holds")
+fn row_holds(archive: borrow Slice<u8>, path: borrow str, expected: borrow str) -> bool
+{
+    let item = find(archive, str_as_bytes(path));
+    let content = byte_range(archive, item.content_start, item.content_start + item.size);
+    item.fault == 0usize && !item.directory && matches_hex(sha256(content), expected)
+}
+
+// The release manifest is data the caller already trusts. The count refuses a
+// member that the manifest does not list.
+@id("std.tar.examples.release_holds")
+fn release_holds(archive: borrow Slice<u8>) -> bool
+{
+    let tool = str"app/a.txt";
+    let tool_digest = str"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad";
+    entry_count(archive) == 1usize && row_holds(archive, tool, tool_digest)
+}
+
+@id("std.tar.examples.place")
+fn place(output: own Bytes, at: usize, text: borrow str) -> Bytes
+{
+    let view = str_as_bytes(text);
+    let length = byte_len(view);
+    let mut next = output;
+    let mut index = 0usize;
+    while index < length {
+        let byte = match byte_get(view, index) { Option::Some { value } => value, Option::None {} => 0u8, };
+        next = bytes_set(next, at + index, byte);
+        index = index + 1usize;
+        0
+    }
+    next
+}
+
+// A real caller receives these bytes. This one holds `app/a.txt` with `abc`.
+@id("std.tar.examples.release")
+fn release() -> Content
+{
+    let mut raw = bytes_zeroed(2048usize);
+    raw = place(raw, 0usize, str"app/a.txt");
+    raw = place(raw, 124usize, str"00000000003");
+    raw = place(raw, 148usize, str"004461");
+    raw = place(raw, 156usize, str"0");
+    raw = place(raw, 257usize, str"ustar");
+    raw = place(raw, 263usize, str"00");
+    raw = place(raw, 512usize, str"abc");
+    compress(bytes_as_slice(raw))
+}
+
+@id("std.tar.examples.verify")
+fn verify(packed: borrow Slice<u8>) -> i64
+{
+    let content = decompress(packed);
+    match borrow content { Content { data, fault } => if fault == 0usize && release_holds(bytes_as_slice(data)) { 0 } else { 1 }, }
+}
+
+@id("std.tar.examples.main")
+fn main() -> i64
+{
+    let packed = release();
+    match borrow packed { Content { data, fault } => verify(bytes_as_slice(data)), }
+}

@@ -1,0 +1,12 @@
+module public_fetch;
+
+permit { network.http }
+
+// The example fixture uses a public literal and never contacts the network.
+@id("public_fetch.main")
+fn main() -> i64
+{
+    let url = "https://8.8.8.8/data";
+    let wire = https_get_public(str_as_bytes(string_as_str(url)), 1, false, 4096);
+    if byte_len(bytes_as_slice(wire)) > 0 { 0 } else { 1 }
+}

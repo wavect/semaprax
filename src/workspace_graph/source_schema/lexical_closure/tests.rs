@@ -206,6 +206,120 @@ fn authority_is_for_one_exact_module() {
     assert!(answers(&partial, module("exits.app")));
 }
 
+const STDIN: &str = "process.stdin.read";
+
+/// The command calls a helper that reads stdin under its own permit.
+/// Both modules have lexical exits. Only the helper opens the stream.
+const STREAM_APP: &str = r#"module exits.app;
+use function @id("exits.peek") from exits.parts as peek;
+permit { process.stdin.read }
+@id("exits.first") fn first() -> Bytes {
+    let values = vec_push<Bytes>(vec_with_capacity<Bytes>(1usize), bytes_zeroed(1usize));
+    for own item in vec_into_iter<Bytes>(values) {
+        if true { return item; };
+        0
+    }
+    bytes_zeroed(0usize)
+}
+@id("exits.command") fn command() -> i64 uses { process.stdin.read } {
+    let ended = peek();
+    let bytes = first();
+    if ended { i64_from_usize(byte_len(bytes_as_slice(bytes))) } else { 2 }
+}
+@id("exits.main") fn main() -> i64 { 0 }
+"#;
+
+const STREAM_PARTS: &str = r#"module exits.parts;
+permit { process.stdin.read }
+@id("exits.peek") fn peek() -> bool uses { process.stdin.read } {
+    let reader = stdin_stream_open();
+    if stdin_stream_eof(reader) { return true; };
+    false
+}
+"#;
+
+/// The linked program has one flat permit set. It must not let the permit of
+/// one module stand for an effect in another, in either direction.
+#[test]
+fn a_permit_of_another_module_gives_no_authority() {
+    let mut build = build(STREAM_APP, STREAM_PARTS);
+    assert_eq!(refusal(schemas(&build)), "accepted");
+    for (owner, other) in [("exits.app", "exits.parts"), ("exits.parts", "exits.app")] {
+        for (case, forged) in [
+            ("no permit", vec![]),
+            ("another permit", vec!["process.stdout.write".to_owned()]),
+        ] {
+            let held = std::mem::replace(&mut module(&mut build, owner).permits, forged);
+            assert_eq!(held, [STDIN], "{owner}: {case}");
+            assert_eq!(module(&mut build, other).permits, [STDIN]);
+            assert_eq!(refusal(schemas(&build)), AUTHORITY, "{owner}: {case}");
+            module(&mut build, owner).permits = held;
+            assert_eq!(refusal(schemas(&build)), "accepted", "{owner}: restored");
+        }
+    }
+}
+
+/// An admitted effect does not stand for the plans beside it.
+#[test]
+fn an_effectful_closure_still_replays_every_retained_plan() {
+    let edits: [(&str, &str, FunctionEdit); 6] = [
+        (
+            "exits.app",
+            "exits.first",
+            ("no control plan", |function| {
+                function.cleanup_plan.lexical_control = None;
+            }),
+        ),
+        (
+            "exits.app",
+            "exits.first",
+            ("missing exit", |function| control(function).exits.clear()),
+        ),
+        (
+            "exits.app",
+            "exits.first",
+            ("missing success exit", |function| {
+                control(function).function_success_exits.pop();
+            }),
+        ),
+        (
+            "exits.app",
+            "exits.first",
+            ("no cleanup blocks", |function| {
+                function.cleanup_plan.blocks.clear();
+            }),
+        ),
+        (
+            "exits.app",
+            "exits.command",
+            ("no command cleanup", |function| {
+                function.cleanup_plan.blocks.clear();
+            }),
+        ),
+        (
+            "exits.parts",
+            "exits.peek",
+            ("no provider cleanup", |function| {
+                function.cleanup_plan.blocks.clear();
+            }),
+        ),
+    ];
+    let mut build = build(STREAM_APP, STREAM_PARTS);
+    assert_eq!(refusal(schemas(&build)), "accepted");
+    for (owner, id, (case, edit)) in edits {
+        let target = function(&mut build, owner, id);
+        let plan = target.cleanup_plan.clone();
+        edit(target);
+        assert!(
+            target.cleanup_plan != plan,
+            "{case}: the edit has no effect"
+        );
+        assert_eq!(refusal(schemas(&build)), AUTHORITY, "{case}");
+        function(&mut build, owner, id).cleanup_plan = plan;
+        assert_eq!(refusal(schemas(&build)), "accepted", "{case}: restored");
+    }
+}
+
 const TEXT_APP: &str = r#"module exits.app;
 use function @id("exits.half") from exits.parts as half;
 use function @id("exits.next") from exits.parts as next;

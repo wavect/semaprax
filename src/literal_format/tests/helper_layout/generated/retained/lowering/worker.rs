@@ -428,6 +428,7 @@ impl Builder<'_> {
             } else if let Some(binding) = self.local(index, span) {
                 previous = Some(binding.id.clone());
                 statements.push(Statement::Let {
+                    task: false,
                     binding,
                     mutable: false,
                     value: join.unwrap(),

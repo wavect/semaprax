@@ -38,8 +38,17 @@ pub(super) fn append_adapters(
     for target in &plan.targets {
         let mut body = vec![0]; // no locals
         if let Some(captures) = plan.captures.get(&target.id) {
-            for (ordinal, ty) in captures.iter().enumerate() {
+            let cells = crate::hir::closure::composed::capture_cells(captures.iter());
+            for (ordinal, ty) in cells.into_iter().zip(captures) {
                 body.extend([0x20, 0x00]);
+                if matches!(ty, ResolvedType::Function { .. }) {
+                    // The cells from here on have the layout of a carrier. The
+                    // body only invokes it, so its tail is never read.
+                    body.push(0x41);
+                    write_i64(&mut body, 8 + ordinal as i64 * 8);
+                    body.push(0x6a);
+                    continue;
+                }
                 let (opcode, align) = load(program, ty)?;
                 body.push(opcode);
                 write_u32(&mut body, align);
@@ -117,8 +126,33 @@ impl Emitter<'_> {
         let Value::Aggregate { pointer, .. } = &value else {
             unreachable!()
         };
-        for (ordinal, capture) in captures.iter().enumerate() {
+        let cells = crate::hir::closure::composed::capture_cells(
+            captures.iter().map(|capture| &capture.binding.ty),
+        );
+        for (ordinal, capture) in cells.into_iter().zip(captures) {
             let snapshot = self.emit_expr(&capture.value)?;
+            if matches!(capture.binding.ty, ResolvedType::Function { .. }) {
+                let Value::Aggregate {
+                    pointer: source,
+                    ty,
+                } = &snapshot
+                else {
+                    return Err(error("captured callable has no closure carrier"));
+                };
+                require_type(ty, &capture.binding.ty, "captured callable")?;
+                // Table index and environment are contiguous in both places.
+                let cell = ordinal as u32 * 8;
+                self.copy_bytes(
+                    &capture.binding.ty,
+                    Pointer {
+                        local: pointer.local,
+                        offset: pointer.offset + 8 + cell,
+                    },
+                    *source,
+                    72 - cell,
+                );
+                continue;
+            }
             self.require_scalar(&snapshot, &capture.binding.ty, "closure snapshot")?;
             self.emit_pointer(Pointer {
                 local: pointer.local,

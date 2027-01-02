@@ -529,6 +529,7 @@ fn push_chain_declarations(
             kind: ResolvedTypeDeclarationKind::Record {
                 fields: vec![field].into(),
             },
+            derives_equality: false,
             span: Span::default(),
         });
     }
@@ -656,6 +657,7 @@ fn push_balanced_tree_plus_one_declarations(
             }]
             .into(),
         },
+        derives_equality: false,
         span: Span::default(),
     });
     for level in 1..=depth {
@@ -684,6 +686,7 @@ fn push_balanced_tree_plus_one_declarations(
                 ]
                 .into(),
             },
+            derives_equality: false,
             span: Span::default(),
         });
     }
@@ -710,6 +713,7 @@ fn push_balanced_tree_plus_one_declarations(
             ]
             .into(),
         },
+        derives_equality: false,
         span: Span::default(),
     });
     nominal(&format!("classifier.tree{tag}.wrapper"), Vec::new())

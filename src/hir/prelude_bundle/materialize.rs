@@ -44,6 +44,7 @@ impl BasePreludeBundle {
             kind: ResolvedTypeDeclarationKind::Variant {
                 cases: cases.clone(),
             },
+            derives_equality: ty.derives_equality,
             span: ty.span,
         }))
     }

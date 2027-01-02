@@ -348,8 +348,9 @@ impl Resolver<'_, '_> {
                         let scalar_signature = self.byte_helpers.target(declared)
                             || crate::stdin_stream_ops::ast_forward_signature(declared)
                             || (crate::loop_calls::effects_admitted(&declared.effects)
-                                && crate::loop_calls::ast_result_admitted(
+                                && crate::loop_calls::ast_call_result_admitted(
                                     self.program,
+                                    &declared.effects,
                                     &declared.return_type,
                                 )
                                 && declared.params.iter().all(|param| {

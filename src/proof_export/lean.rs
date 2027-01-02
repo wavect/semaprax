@@ -679,6 +679,9 @@ pub struct ModuleExport {
     /// closed reason. Never elided: an empty vector means the module had no
     /// refused declaration, not that refusals were dropped.
     pub unsupported: Vec<(String, String, Excluded)>,
+    /// The package exports of the module, which separate coverage of what a
+    /// consumer can import from coverage of the whole implementation.
+    pub package_exports: Option<Box<crate::ast::package_exports::PackageExports>>,
 }
 
 impl ModuleExport {
@@ -844,5 +847,6 @@ fn export_module_with_profile(program: &Program, revision: &str, allow_if: bool)
         lean_source: out,
         exported,
         unsupported,
+        package_exports: program.exports.clone(),
     }
 }

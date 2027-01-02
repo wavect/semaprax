@@ -1295,6 +1295,8 @@ fn guided_brief_never_substitutes_for_full_verification() {
 
 #[path = "property_tests_v1/carriers.rs"]
 mod carriers;
+#[path = "property_tests_v1/law_constants.rs"]
+mod law_constants;
 #[path = "property_tests_v1/laws.rs"]
 mod laws;
 #[path = "property_tests_v1/measures.rs"]
@@ -1304,3 +1306,6 @@ mod mutations;
 
 #[path = "property_tests_v1/bool_vectors.rs"]
 mod bool_vectors;
+
+#[path = "property_tests_v1/case_timeout.rs"]
+mod case_timeout;

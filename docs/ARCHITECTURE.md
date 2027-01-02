@@ -190,12 +190,29 @@ The report binds the compiler, solver, Python, bundled modules, source and
 graph. Replay compares the entire regenerated report before summarizing
 it. This evidence has no authority over compiler admission or execution.
 
+`src/cli/verify/solver_setup.rs` embeds `scripts/solver_setup.py` for
+[offline solver setup](SOLVER-SETUP.md). It runs only the Python the caller
+names and installs only a wheel that matches the caller's digest.
+
+For [independent files](../scripts/graph_review/VERIFY-CONTRACTS.md#verify-independent-files-together),
+`src/cli/verify/contracts.rs` bounds one worker and checks the ordered path
+digests and aggregate status. The bundled `compiler_batch.py` pins the inputs,
+calls the ordinary full verifier in a fresh Z3 context per module, and
+rechecks the inventory and tool identities before returning a single
+replayable receipt. In this serial worker, `compiler_reads.py` compares
+the loaded library byte for byte against a bounded temporary file in
+the worker’s private scratch directory.
+The pinned Z3Py default context is scoped to the current proof.
+
 For [repeated checks](../scripts/graph_review/VERIFY-CONTRACTS.md#recheck-edits-to-one-file),
 `src/cli/verify/contract_session.rs` bounds request and receipt frames,
 idle time, response time and worker lifetime. The embedded
 `scripts/graph_review/compiler_session.py` pins the tool inventory and
 checks the submitted source digest before and after each standalone proof.
+A complete, well-formed request already waiting at startup pins the tools
+through its own checks. A partial request does not defer the initial pin.
 `compiler_reads.py` overlaps a bounded compiler snapshot with tool imports.
+Graph creation also overlaps the tool inventory and joins before analysis.
 On macOS `src/cli/verify/contracts.rs` stages a session copy for the
 worker to open and unlink. Elsewhere the worker creates the scratch handle.
 Every live read checks all
@@ -559,7 +576,8 @@ direct edges for one agent request from a complete checked symbol response.
 For an explicit [module group](EDITOR-CALL-SITES-V1.md#explicit-module-group-inventory),
 `group.py` holds one complete snapshot and invalidates it on any member change.
 `src/editor_sites/modules.rs` uses the workspace verifier on in-memory canonical
-projections and maps resolved names back to the original tokens. `modules.py`
+projections and maps resolved names back to the original tokens. Its sibling
+`targets.rs` finds the functions that a callable local can hold. `modules.py`
 checks the inventory and answers read-only requests. `module_context.py`
 selects a direct neighborhood for a stable identity. `module_tokens.py`
 computes group-bound semantic tokens and structural ranges. `module_rename.py`
@@ -619,6 +637,20 @@ These observations grant no tool, import or package authority.
 retain one private source. Each replacement checks the prior raw source digest
 and UTF-8 boundaries, then parses and analyzes the reconstructed buffer.
 No resolved declarations cross frame boundaries.
+`src/cli_driver/eval_session.rs` owns the [expression session](EVAL-SESSION-V1.md).
+It keeps source text and a version, and composes a new module for each request.
+`src/interpreter/source_entry/expression.rs` evaluates that checked module
+without a file or an effect provider. With `--project`,
+`src/cli_driver/eval_session/project.rs` composes the module from one source of
+a Project. `src/project/program_link/session.rs` holds and digests the Project
+inputs for each request, joins them and extracts what the expression reaches.
+The session stores eight source snapshots for undo. Project edits affect
+only listed sources after the held revision check. The inspection module
+rechecks canonical exports and uses the linker's reachability rules for
+dependency IDs. The controlled session reader can cancel the oldest
+outstanding request. Only the evaluator can publish a candidate session,
+after the deadline and cancellation checks. Interpreter evaluation threads
+inherit the calling thread's deadline.
 One edit frame can [replace disjoint ranges](DIAGNOSTIC-WRITER-V1.md#several-replacements-in-one-frame)
 against a single base and request a full batch reply. The
 [local client](../scripts/check_edits/README.md) owns the explicit file
@@ -657,13 +689,35 @@ The [verification audit](../scripts/verification_audit/README.md) joins
 fresh check, graph and optional concrete interpreter observations.
 `src/interpreter/call_frame.rs` records actual clause outcomes on the
 opt-in [contract trace](INTERPRETER-V1.md#optional-contract-trace) worker.
+`src/interpreter/observation.rs` records a [bounded prefix of calls](INTERPRETER-V1.md#call-trace)
+during an ordinary single-file interpretation. Its events include restarts
+of a reused frame. For static [frame advice](LINT-V1.md#self-calls-that-keep-a-frame),
+`src/cli_driver/lint/frames.rs` uses the same `src/hir/self_tail.rs`
+classification as the engines. The frame report and
+[prepend advice](LINT-V1.md#repeated-text-prepends) share the checked
+source and Project loader in `src/cli_driver/lint/advice.rs`.
+`lint/prepend_sites.rs` follows resolved binding identities through loops
+and self calls. `lint/prepends.rs` maps findings to their original files
+and limits output after duplicate generic sites have been removed.
 [Failure locations](INTERPRETER-V1.md#locate-a-failed-contract) use that
 same evaluator. `src/interpreter/failure_site.rs` checks the failing frame
 against the observed status and converts the retained span to byte and
 UTF-16 positions. `src/interpreter/failure_detail.rs` also keeps the innermost
 expression and operands of [other faults](INTERPRETER-V1.md#locate-a-run-time-fault);
 `src/cli_driver/source_execution/native_fault.rs` replays an effect-free
-native failure for them. [Suite coverage](../scripts/verification_audit/SUITE.md)
+native failure for them. `src/depth_site.rs` owns the opt-in
+[call-depth sites](CALL-DEPTH-SITES-V1.md) of native C and both Core Wasm
+emitters. `src/backend_blockers.rs` records the refusals of those emitters for
+[backend blockers](BACKEND-BLOCKERS-V1.md). For named Project profiles,
+`src/project/profile_admission.rs` shares native admission and C generation
+with the build. `src/project/npm/snapshot.rs` shares Web package preparation.
+On a profile refusal, `src/backend_blockers/profile.rs` traces stable-ID
+paths from published entries. `src/project/reporting.rs` can retain a
+bounded explanation of a refused admission without constructing a snapshot.
+The reporting path stops before reserving output or invoking external tools.
+`src/interpreter/admission_explanation.rs` puts the interpreter's own admission
+check to every reachable expression for [refused entries](INTERPRETER-V1.md#explain-a-refused-entry).
+[Suite coverage](../scripts/verification_audit/SUITE.md)
 counts complete, passing observations per root and computes the smallest
 subset preserving those counts up to the requested threshold.
 
@@ -755,7 +809,17 @@ and resolved functions only after ordinary admission. `lint/flow.rs` follows
 environment text with one bounded summary per function (`lint/flow/summary.rs`),
 field by field (`lint/flow/value.rs`). The operations it watches are tables in
 `lint/flow/rules.rs`. `lint/project.rs` runs the pass on every source of a Project
-through `src/project/checked_modules.rs`.
+through `src/project/checked_modules.rs`. For a joined program
+`src/project/program_link/modules.rs` splits the checked form by source.
+The CLI, SARIF reporter and language server share that view for diagnostics.
+`src/project/program_link/overlay.rs` checks the editor's complete manifest
+source list and joins it with the held package inputs. Only the Project's
+own sources may be replaced by editor text.
+`src/project/program_link/readable.rs` checks a Project saved in the
+[readable layout](CANONICAL-COMMENTS-V1.md#check-the-readable-layout). The saved
+files stay the held inputs; the build takes their canonical texts, and
+diagnostics are carried back before any hint reads a file. The operation only
+borrows the result, so this route cannot publish.
 `src/cli_driver/lint/repair.rs` binds proposed edits to source bytes and
 checks the shifted findings on the resulting module before preview.
 Its `repair/rename.rs` submodule resolves coordinated reads before rechecking
@@ -784,6 +848,8 @@ two checked locks and binds supplied subject bytes without editing projects.
 inside the reference interpreter. Its observations grant no capabilities.
 `src/filesystem_provider/allowlist.rs` holds the directory handles, the budgets
 and the refusal reason for file reads on that route.
+`src/filesystem_provider/updates.rs` does so for the separate stat, listing and
+single-write grants, and publishes the staged write after settlement.
 `src/interpreter/command_journal.rs` records or replays its charged operations.
 The CLI owns the recording file format.
 
@@ -1369,7 +1435,28 @@ The Rust interop builder's `public_sdk/mutable_callback` renderer retains the
 actual source-created native carrier behind an exclusive safe Rust owner.
 These internal products do not remove the source or HIR admission guards.
 
+### Byte record parameter cleanup
+
+`src/interpreter/call_frame/byte_parameters.rs` selects a checked terminal
+exit for a scalar call with owned records. Selection uses the root commit
+or the failed expression and status lane in this frame. A root block
+can require a live byte local as well as parameter leaves when an
+operation fails or the body completes without postconditions.
+`evaluate_control.rs` asks the same executor to preflight and apply that
+complete vector before truncating the block. The function, body and frame
+must agree. Parameter-only exits settle at the call boundary. Lexical
+certificates, staged temporaries, partitioned and fused owners are outside
+this path. The allocator probe
+in `scripts/verification_audit/ownership/observe.rs` runs in a separate
+test executable and is never linked into the compiler.
+
 ### Agent and generic owners
+
+The optional [local arithmetic agent](../scripts/checked_agent/README.md)
+runs outside the compiler. `serve.py` authenticates each loopback request,
+`tasks.py` reserves the caller's budget, and `executor.py` runs an offline
+model and the compiler in separate macOS sandboxes. Only the checked
+interpreter output populates stdout. Receipt replay rechecks the exact source.
 
 For standalone source Agents, `project/agent_lowering` selects exactly one
 declaration by stable ID and compiles its canonical definition. Observation,
@@ -1431,6 +1518,17 @@ separate admission boundary.
 
 ## Representations
 
+`src/parser/effect_rows.rs` validates [callback forwarding](FUNCTION-VALUES-V1.md#forwarding-a-callback)
+and emits checked direct-call instances in bounded acyclic chains, one for
+each target or ordered [pair of targets](FUNCTION-VALUES-V1.md#two-callbacks).
+The graph records the authored helper, targets and forwarding links.
+
+For [live terminal sessions](TERMINAL-EVENTS-V1.md#run-an-application-between-events),
+`src/hosted_interpreter/terminal_events/session.rs` owns the event provider,
+output sink, polling and restoration of the host-supplied terminal. The
+session uses a separate operation budget for its one virtual read path.
+Ordinary filesystem providers retain their existing bound.
+
 The registry compiler and unpublished toolchain share one compiler library and
 `src/cli_driver.rs`. The root dispatches; `context_dispatch.rs` owns the
 bounded source, Project, and prepared Rust API context routes;
@@ -1438,7 +1536,8 @@ bounded source, Project, and prepared Rust API context routes;
 `source_execution.rs` owns single-file build, run, and diagnostics.
 For [protected commands](COMMAND-FLOW-V1.md), `hosted_interpreter/flow.rs`
 resolves the selected program and `flow/walk.rs` checks source and sink
-ordering before dispatch. `flow/prompt.rs` checks host-attributed model
+ordering before dispatch. `flow/confine.rs` owns the opt-in value labels and
+redactor digests. `flow/prompt.rs` checks host-attributed model
 requests before the underlying adapter starts. The host owns the policy,
 destination binding and prompt provenance. Ordinary grants remain independent.
 Its `diagnostic_pages` child recomputes single-source diagnostics and binds
@@ -1632,6 +1731,11 @@ and unknown exposure, and cumulative policy carry. Its V6 profile composes I/O
 limits and restores reservations before source continuation.
 `provider_adapter_sdk/source_bridge/policy` owns ordinary adapter quote admission
 and observed overage accounting; the journal remains the durable authority.
+[The speech adapter](../examples/spoken-instruction/README.md) in
+`provider_adapter_sdk/speech` binds a checked sequential channel to one
+negotiated voice and price. The host owns transport and playback. The SDK
+bounds PCM, reserves live calls in memory and releases recordings only
+after source acceptance. Replay consumes an explicit recording.
 `provider_adapter_sdk/bridge` implements the generic `ModelHandler` seam over
 explicit adapter capabilities. It streams deltas through the existing compiled
 Proposal decoder before the kernel's independent compiled-schema decode and
@@ -1642,6 +1746,10 @@ charges in memory without claiming generic-journal crash recovery.
 and the reservation trail. It consumes an explicit provider factory and host
 backoff/classification seams; it adds no durable journal or deployment authority.
 `model_budget_policy/durable` derives retained execution and deployment limits.
+`model_budget_policy/request_limits` owns the granted, read-only request
+planning report; the ledger repeats its admission check at dispatch. Its
+`source` child maps that query to an existing typed `yields` request and answer
+and holds no authority of its own.
 `model_routing/engine` is the one deterministic model-routing decision core
 (screen, rules, policy, frozen plans, advisory validation, v2 rendering,
 cache/replay), also mounted as the `publish = false` workspace crate
@@ -1671,6 +1779,15 @@ hashing, authenticated session transitions and account/session composition.
 Storage, entropy, clock and signing authority remain supplied by the embedding
 host; no source operation or generated backend authority is added. See
 [Authentication host v1](AUTHENTICATION-HOST-V1.md).
+`authentication/broker/checked` evaluates a pure credential-use request
+and binds the exact module, entry and scope. `authentication/broker/lease`
+ties a one-use approval to a particular broker and host-held sink.
+The authorizer supplies the decision. Only the sink holds the credential.
+`authentication/identity/verifier` accepts a host-selected external issuer,
+current key generation and time. Only verified issuer, subject and
+audience reach `authentication/identity/policy`. Its retained, pure
+application function must return true before the host handler runs.
+External tokens create no local session.
 `job_runtime` owns single-job checkpoint persistence and host-driven execution;
 `job_fixture` owns lifecycle decisions and `job_evidence` owns replay validation.
 Payload admission uses a supplied compiled schema; handler implementation and
@@ -1680,6 +1797,13 @@ a domain-separated deployment identity stored in the existing job descriptor.
 Its checked drive verifies descriptor and schema before the existing runtime
 claims work; evaluation uses the retained-call interpreter without adding host
 authority. Imported callable closures remain outside this bounded source route.
+`provider_adapter_sdk/progress` reassembles bounded caption fragments for
+one source model attempt. The host grants a static plain-text vocabulary
+and a synchronous display callback. Only exact matches select a frame.
+The source bridge checks cancellation and live authority before display.
+Captions cannot populate proposal bytes, journal records or effect arguments.
+A stop or blocked display requests cancellation and preserves cost uncertainty.
+
 `provider_adapter_sdk/source_bridge` adapts the ordinary source `ProposalSource`
 with explicit fresh adapter factories, bounded canonical retained context, and
 `streaming_proposal_decode/source` admission against the authoritative source
@@ -1788,6 +1912,12 @@ one attempt, acknowledges intent before transport and settlement before exposing
 response text, and records optional usage in the same journal. The private `source_live_cli`
 host composes that adapter with an explicit filesystem checkpoint store for
 run, resume and checked migration. An in-memory receipt is not a checkpoint.
+For [local model execution](SOURCE-LIVE-CLI-V1.md#run-a-checked-agent-with-an-adopted-local-model),
+the Unix host's `source_live_cli/local` validates an operator-selected
+harness catalog and checks the live model identity. The host selects a
+JSON response mode of its loopback transport. It shares the durable
+intent and proposal path with OpenCode and has no process fallback.
+The local server and its claims about inference location are trusted.
 Pre-dispatch host cancellation returns a `Cancelled` source-live failure with
 no attempt intent or provider dispatch. Adapter-local cancellation, deadline
 or budget classification without a receipt is accepted only when the journal
@@ -2204,6 +2334,14 @@ explicit exclusive-create artifact route and the unchanged Doc dispatch bridge;
 The [application JSON contract](APPLICATION-JSON-CODECS-V1.md) keeps the explicit
 identifier-only owned successor, unsupported general nested/Unicode shapes and
 remaining executable/application acceptance gates distinct.
+
+[`src/inline_views.rs`](INLINE-BYTE-VIEWS-V1.md) expands named byte-view
+helpers in a private caller tree before standalone resolution. The verifier
+retains the authored program and marks the handoff as lowered. Every
+consumer must resolve the projection before execution. Checked aliases
+bind both arguments and the selected root. The source graph includes
+the authored identities alongside the core operations. No borrowed
+result crosses an ABI.
 
 `src/verify.rs`, `src/source_verify.rs`, and `src/hir.rs` own checked meaning.
 The `src/hir/` modules own validation, inspection indexes, declaration lookup,
@@ -2629,7 +2767,8 @@ authored gates, not yet qualified execution evidence.
 `src/source_verify/function_value_inventory.rs` owns lexical bare-reference
 inventory and conservative callback dependency candidates for Function Values
 v1; `src/hir/function_value.rs` independently authenticates the admitted target
-universe and signatures. `src/graph/function_values.rs` owns the additive Graph
+universe and signatures, and its `recursive.rs` proves the one self call that
+may carry a callback. `src/graph/function_values.rs` owns the additive Graph
 v36 callable type, reference, invocation, candidate-target, and target-universe
 facts. `src/project/canonical_workspace_revision/generic_instances.rs` retains
 their exact graph strings in SemanticProgram v3. These modules keep function
@@ -2868,13 +3007,20 @@ command grants with policy limits and takes one input snapshot. It gates
 transcript release for the interpreter, native executable and Core Wasm.
 Policy preview stops after admission, before reading stdin or opening a
 provider. Its receipt grants no authority.
-On Unix, [a policy deadline](HOSTED-COMMAND-BUDGETS-V1.md#limit-the-whole-command-on-unix)
+[A policy deadline](HOSTED-COMMAND-BUDGETS-V1.md#limit-the-whole-command)
 selects `src/cli_driver/source_execution/command_policy/deadline.rs`.
-It runs the ordinary CLI in a dedicated process group, drains both output
+It runs the ordinary CLI in a dedicated process group on Unix, drains both output
 pipes under a shared deadline and withholds output until settlement.
+On Windows `semaprax-full` supplies the same supervision through
+`PrivateHost::supervise_command`: the platform-sys quarantine's
+`supervised_command/job.rs` creates the worker inside a kill-on-close job. The
+published CLI has no such host and refuses the option there.
 The worker owns the only policy and program input reads.
-The bundled Node host supplies only the command imports. For compiled
-commands with per-call limits, the CLI additionally requires a successful
+The bundled Node host supplies only the command imports. For
+[compiled file reads](HOSTED-COMMAND-BUDGETS-V1.md#file-reads-on-native-and-wasm)
+`command_policy/policy_files.rs` holds the directories and counts in the CLI
+process and answers the read callbacks of its native or Node child over pipes.
+For compiled commands with per-call limits, the CLI additionally requires a successful
 metered interpreter run and identical observable results.
 The [frame emitters](HOSTED-COMMAND-BUDGETS-V1.md#compiled-per-call-frames)
 share hosted policy admission. Native C maintains a linked stack in command
@@ -3122,6 +3268,12 @@ record or variant request. HIR validation and workspace relinking recheck the
 one-site bound; the interpreter and durable journal consume a canonical
 64 KiB-limited v6 checkpoint. A `Bytes` response and an Agent operation binding
 remain outside this profile.
+[The shared counter](../examples/shared-counter/README.md) uses that
+one-site interpreter channel. `src/shared_state.rs` validates the request
+fields and all four response cases before calling the store. It keeps
+publication separate from the result of resuming the program.
+`src/shared_state/store.rs` owns the host grant, per-session operation limits
+and single-process mutex protecting comparison and publication.
 [Resumable Effects v1](RESUMABLE-EFFECTS-V1.md) owns the bounded contract and
 remaining general-lowering/runtime gaps.
 `src/resumable_effects/continuation.rs` is the public library driver for that
@@ -3174,6 +3326,30 @@ On Unix, `codegen/native_source_https.rs` emits a bounded request and reply
 protocol on a private duplex descriptor in place of stdin. The native child
 has no HTTP client, and stdout and stderr never enter the request protocol.
 `source_command::validate_https_get` restricts both paths to GET and output.
+`src/network_provider/redirect.rs` owns the caller-selected redirect loop,
+destination authorization and redacted metadata for `https_get_redirect`. The
+fixture, TCP and CLI providers supply only its single-request sender, and
+`source_command::refuse_https_redirect` stops native and Wasm emission.
+[Public-only GET](HTTPS-CLIENT-IO-V1.md#public-destinations) uses the same
+origin grant and redirect loop. `network_provider/public` checks the whole
+answer per hop and passes one address to `https_client/pinned`. Its single-use
+client retains the TLS name, denies fallback DNS and shares no pool. The
+fixture route accepts public literals only. Providers that do not implement
+this operation deny it before dispatch.
+`src/network_provider/websocket.rs` wraps an injected TLS transport and owns
+`wss` endpoint grants, the upgrade, framing and message limits. See [WebSocket
+Client v1](WEBSOCKET-CLIENT-V1.md).
+[HTTPS event subscriptions](SSE-CLIENT-V1.md) use a separate injected
+provider in `src/network_provider/sse.rs`. Its decoder parses bounded HTTP
+framing and delivers one event at a time. A host pins the entire request,
+and only a checked write can start it. Both adapters share the TCP provider's
+TLS readiness checks, which inspect decrypted input before waiting for
+additional records.
+The [body provider](../examples/https-fold/README.md) shares that HTTPS
+framing state machine. A separate GET grant selects binary mode. The
+provider enforces the declared and observed size, wire limit and idle
+deadline. The host owns delivery of provisional bytes and releases a
+consumer result only after complete framing.
 The POST destination policy remains host-owned;
 fixture v4 binds exact request bodies without granting physical network authority.
 `src/outbound_host_adapter/` owns the higher-level issue-#193 host boundary for
@@ -3198,8 +3374,60 @@ owns the narrow `-lcurl` link route; ordinary native profiles retain their
 existing linker inputs. The explicit test-CA override exists only in generated-C
 loopback tests and is never selected by production emission.
 
+[Checked task scopes](TASK-SCOPES-V1.md) enter through
+`src/parser/task_scope.rs`. The source verifier checks signatures after
+import resolution. `src/hir/validation/task_scope.rs` authenticates task
+bindings and dependencies alongside ordinary block checks. The interpreter
+and Web backends use ordinary block lowering. Native lowering in
+`src/codegen/native_emit/expression/task_graph.rs` can dispatch a typed
+frame after `task_admission.rs` rechecks the transitive scalar callees.
+`task_admission/reader.rs` checks the complete indexed byte fold.
+The ordinary native profile snapshots immutable slice descriptors and
+bounds every length before a worker can read the caller's storage.
+`task_queue.c` owns the bounded ready set and mandatory joins.
+`task_admission/split.rs` checks the single decreasing recursive shape.
+`task_split.c` reserves a thread per outstanding right subtree in a
+pool scoped to the current invocation.
+`task_dispatch.c` owns child status arenas and selected failure publication. `src/graph/task_scopes.rs` exposes the checked
+edges in graph and bounded context facts.
+
 `src/structured_tasks.rs` owns the bounded Rust scoped-thread runtime and its
-invocation-owned HTTPS task adapter. A provider moves into one lexical task,
+invocation-owned HTTPS task adapter. The gate in
+`src/structured_tasks/startup.rs` releases bodies only after all starts
+succeed. [Byte transforms](STRUCTURED-TASKS-RUNTIME-V1.md#transforming-disjoint-byte-ranges-from-rust)
+in `src/structured_tasks/ranges.rs` bind pure functions by ID. Their engine
+splits a Rust vector into exclusive slices and shares only scalar inputs
+with the interpreter. It reuses the same stack-sized worker entry point
+as the timed mailbox in `src/interpreter/retained_call.rs`.
+
+The [scoped mailbox](SCOPED-MAILBOX-V1.md)
+in `src/structured_tasks/mailbox.rs` serializes accepted messages and
+commits only a successful checked reducer result. Its handler module
+selects a pure export from a retained Project revision.
+
+The [owned byte pipeline](TASK-SCOPES-V1.md#owned-byte-pipelines) in
+`src/structured_tasks/pipeline.rs` bounds interpreter concurrency and
+orders observer delivery. Its `stages.rs` authenticates a closed chain
+before any dispatch. Its `queue.rs` owns admission, transfer, wakeup,
+fair selection and cancellation of queued messages.
+
+[Ordered collections](ORDERED-COLLECTIONS-V1.md) in
+`src/structured_tasks/collection.rs` use the same checked invocation path
+as pipeline stages in `src/structured_tasks/checked.rs`. The collection
+engine assigns whole owners to scoped workers, selects failures by input
+index and publishes a complete ordered vector. Reduction stays sequential.
+
+[HTTP task batches](TASK-HTTP-V1.md) in `src/structured_tasks/io.rs` reserve
+per-child GET slots and reply bytes before dispatch. The admission module
+checks the wrapper and the provider module narrows grants at each hosted
+interpreter call. A live transport is an explicit host trust boundary.
+
+[CPU checkpoints](TASK-CHECKPOINTS-V1.md) in `src/structured_tasks/search.rs`
+bind pure callbacks to a binary search. The budget module numbers points,
+the engine joins bounded workers and the projection module emits a portable
+replay with an explicit cutoff. Only the Rust host can signal cancellation.
+
+For HTTPS, a provider moves into one lexical task,
 settles exactly once on every exit path, and publishes a typed result only
 after settlement. Pre-start cancellation prevents transport; started blocking
 I/O drains, and a late response is discarded against a bounded caller-selected
@@ -3224,7 +3452,9 @@ The compiler and legacy single-source CLI share the private
 `src/native_scratch.rs` helper for exclusive temporary-directory creation,
 retained file identity, and explicit fixed-inventory cleanup. Failed or uncertain
 work retains its scratch; this does not add a deleting destructor, process
-sandbox, or the SDK builder's separate held-tool authority. See
+sandbox, or the SDK builder's separate held-tool authority. Its Unix
+`ownership` child lets the command deadline supervisor reclaim authenticated,
+unchanged scratch after it cancels a worker. See
 [Native compiler scratch v1](NATIVE-SCRATCH-V1.md).
 Private callable and resource lanes are narrower host-integration evidence;
 they do not establish a stable general native ABI.
@@ -4890,6 +5120,22 @@ Read-only commands live in focused modules such as
 `src/package_report.rs`, `src/plugin_manifest.rs`, `src/region_report.rs`,
 `src/simd_report.rs`, and `src/ui_schema.rs`.
 
+`src/webapp/model/routes.rs` checks [declared HTTP paths](WEBAPP-ROUTES-V1.md)
+and resolves their handler IDs against classified views and actions after
+default policies bind. The generated schema, graph, API inventory and Rust
+client consume that model. The server owns caller and row authorization.
+For [verified routes](WEBAPP-VERIFIED-ROUTES-V1.md), an explicit operator
+preload supplies a projection-bound identity host. The reference host in
+`scripts/web_identity/host.mjs` checks signed inputs against trusted public
+keys, a generation and a clock. The server checks the local account and
+repeats authorization after reading the body, before an action runs.
+For [projected reads](WEBAPP-ROUTES-V1.md#keep-stored-fields-on-the-server),
+`webapp/publication.rs` retains the executable model in a server-only module
+and builds a client inventory from the declared result fields and action
+inputs. The translator tracks helper dependencies separately. The server
+checks the deployment digest before storage access and applies the read
+policy before projecting a row for filtering, rendering or transmission.
+
 `src/webapp/runtime/server.mjs` publishes one atomic `state.json` snapshot
 containing DB rows, authentication state and audit entries; the legacy files
 are recoverable mirrors. A canonical data-directory `.writer-lock` admits one
@@ -4943,6 +5189,11 @@ evidence byte for byte on replay. It owns no transport, process, filesystem,
 network, or credential authority, and it neither persists nor resumes a run.
 See [Unified CLI v1](UNIFIED-CLI-V1.md).
 
+For the [browser agent](../examples/browser-agent/README.md),
+`src/cli/agent.rs` derives a client contract from a retained Project.
+The owned-data npm package supplies checked Wasm decisions. The trusted
+host in `platform-tests/browser-agent-v1/host.mjs` owns grants, fetch,
+stream settlement, Proposal decoding and tool dispatch.
 `src/agent_proposal/runtime_v1.rs` owns the authority-free generated bridge
 from one exact compiler-derived Proposal Schema v1 shape to the frozen Runtime
 v1 final-action grammar. `compile_agent_proposal_runtime_v1_compatibility`
@@ -5063,6 +5314,14 @@ publication surfaces and gain no registry, network, acquisition, cache, build,
 execution, or publication authority. See [Lock v3](OFFLINE-SEMANTIC-PACKAGE-LOCK-V3.md)
 and [Resolver v2](OFFLINE-PACKAGE-RESOLVER-V2.md).
 
+For [locked library publication](PACKAGE-PUBLISH-V1.md#publish-a-locked-library),
+`cli/package/producer` reads lock-bound sources. `project/program_link/producer`
+checks the exported entry and links its imports. `package_lock_v3/producer`
+reconstructs the report for replay and binds exact inputs. Its `closure`
+module rebuilds nested producers in dependency order against one set of
+shared objects. Only the local
+publisher checks credentials, runs the author tests and commits store records.
+
 `package_registry::leaf_manifest_v1` owns dependency-free Build-v1 producer
 admission and exact Subject-v3/Subject-v2 source/report association, separately
 from byte-only inspection. `package_registry::registry_v3` composes admitted
@@ -5135,6 +5394,22 @@ module replays Resolver v2 per target, checks the staged Project and
 verifies the ordinary project lock. Only the private staging module can
 publish that tree. These files supply no signed artifact or registry
 checkpoint and never enter the held trust store.
+
+`src/cli/package/command.rs` owns [package commands](PACKAGE-COMMANDS-V1.md).
+It replays a cataloged declaration against the verified source, requires an
+equal operator grant, builds through the ordinary single-file native route and
+publishes one directory through the same staging module. Library installation
+never calls it.
+
+`trust::advisory` owns signed [package advisories](PACKAGE-ADVISORIES-V1.md)
+and their rollback checkpoint. It reuses the trust-root signature checks and
+never admits registry content. `src/cli/package/advisory.rs` applies it to the
+current project lock, and as an optional gate before the staging module
+publishes an installation or update.
+
+`src/package_interface.rs` owns [package exports](PACKAGE-EXPORTS-V1.md). The
+parser validates a provider's own declaration, and both Project linkers ask
+this module before they resolve an import from another package.
 
 `trust::registry_v3::verify_mirror_update` separately binds one exact acquired
 metadata-path set back into the existing signed Registry-v3 proof. It retains
@@ -5270,7 +5545,18 @@ comparing the independent interpreter and backend observations.
 These areas are deliberately outside the public compiler contract:
 
 - `crates/semaprax-native-loader`: unsafe dynamic-loader boundary;
-- `crates/semaprax-native-host`: connected callable and settlement host;
+- `crates/semaprax-native-host`: connected callable and settlement host.
+  For [concurrent serving](REFERENCE-SERVICE-HOST-V1.md#concurrent-serving-and-shutdown),
+  `src/network_provider/tcp/pending.rs` transfers one peer and its TLS policy.
+  The host's `reference_service/serve/pool.rs` owns admission, socket
+  cancellation and worker lifetimes. `reference_service/mapping/bounded.rs`
+  keeps the store on one thread and delegates one authorized delivery at
+  a time. Only the owner commits the settlement.
+  Its opt-in [reference service SQLite adapter](REFERENCE-SERVICE-HOST-V1.md#sqlite-state)
+  isolates system SQLite calls in `src/reference_service/sqlite_store/connection.rs`.
+  The adjacent `driver.rs` checks the held private directory, database and
+  sidecars and applies migrations under explicit authority. The operator
+  controls ancestor access, ACLs and same-user replacement throughout use.
 - `src/host_ownership/session_endpoint.rs`: private bounded fresh-cell
   acquisition certificates using the existing owner slots and generations;
   actual backing stays in the registry through rollback or retirement. Its
@@ -5463,6 +5749,11 @@ These areas are deliberately outside the public compiler contract:
   source-interpreter Future adapter for one checked scalar yield. It retains
   only an in-memory suspension binding and caller-owned host Future. It has
   no Project lock admission, native SDK emission, journal or effect authority;
+- [Bounded Rust workflows](PROJECT-SOURCE-LOCAL-FUTURE-V1.md#chain-checked-calls-from-rust)
+  in `src/resumable_effects/source_local_future/workflow.rs` retain the
+  admitted revision and one suspended scalar invocation at a time. The
+  caller owns the grant, executor, cancellation signal and provider.
+  Rust auto traits control transfer across threads.
 - `src/project/admission/source_local_future.rs` owns the opt-in Project
   Phase-A signature check for one manifest-selected Rust-only async export.
   `ProjectRevision` retains the admitted signature and the local Future
@@ -5631,7 +5922,7 @@ is unchanged. This index supplies no new type, source, or cache authority.
 | Area | Primary owners |
 | --- | --- |
 | Source projection | `src/ast.rs`, `src/lexer.rs`, `src/parser.rs`, `src/format.rs` |
-| Verification | `src/verify.rs`, `src/source_verify.rs`, `src/source_verify/` — `declaration/` owns the per-pass declaration checks, `iterative/` the frame machine, `oracle/` the test-only recursive cross-check, `function_value_inventory.rs` the lexical function-value reference/candidate inventory, `hints.rs` the shared fix hints both verifiers attach to unknown-function, generic-argument, literal-suffix, and borrowed-view diagnostics, and `loans.rs`/`place.rs` the loan lifecycle |
+| Verification | `src/verify.rs`, `src/source_verify.rs`, `src/source_verify/` — `src/verify/handoff.rs` owns the opaque verified source that single-file native emission resolves without a second source pass, `declaration/` owns the per-pass declaration checks, `iterative/` the frame machine, `oracle/` the test-only recursive cross-check, `function_value_inventory.rs` the lexical function-value reference/candidate inventory, `hints.rs` the shared fix hints both verifiers attach to unknown-function, generic-argument, literal-suffix, and borrowed-view diagnostics, and `loans.rs`/`place.rs` the loan lifecycle |
 | HIR | `src/hir.rs`, `src/hir/` — `ids.rs`, `nodes.rs`, and `expr_nodes.rs` own the data model; `ids/instance_match.rs` owns prepaid exact streaming comparison at retained-instance validation predicates; `nodes/instance_key.rs` retains the original key traversal with a root completeness destination and `bounded_output/checked_string.rs` observes its actual omitted writes, while public key construction, ordinary sinks and the complete allocating identity oracle remain unchanged; `resolve_*.rs` own AST lowering; `resolver_scope.rs` owns call-local borrowed-root Cow binding scopes and their complete-map mutation boundary; `borrowed_root_oracle/` retains the fixed test-only nonrecursive prior receiver and helper/frame bodies; `function_value.rs` owns independent callable target/signature validation; `validation.rs` owns core validation; `validation/canonical_loans.rs` independently rebuilds loan proof and retains each exact origin once behind private endpoint ordinals |
 | Primitive String Vec slot views | `src/vec_ops/string_slot.rs`, `src/source_verify/string_slot.rs`, `src/loan_plan/call_arguments.rs`, `src/graph/string_slots.rs` and `src/workspace_graph/expected_projection/string_slots.rs`; [Primitive String Vec Views v1](PRIMITIVE-STRING-VEC-VIEWS-V1.md) owns exact whole-root views, fixed builtin identity and Prelude v17 / Graph v80 replay. Backend execution qualification remains pending. |
 | Scoped record row loans | `src/hir/row_loan.rs` (descriptor, resolution seam, lent-parameter derivation) and `src/hir/row_loan/validate.rs` (independent call-slot, traversal and helper-body proof); `src/source_verify/record_traversal/row_loan.rs`; `src/hir/validation/row_loan.rs`; `src/interpreter/row_loan.rs`; `src/codegen/native_emit/expression/row_loan.rs`; `src/wasm/aggregate/row_loan.rs`; `src/cleanup_plan/row_loan.rs`; `src/graph/row_loan.rs`; `src/workspace_graph/record_traversal/row_loan.rs`; [Scoped Record Row Loan v1](SCOPED-RECORD-ROW-LOAN-V1.md) owns the call-only contract; executable qualification is pending |
@@ -5660,7 +5951,7 @@ is unchanged. This index supplies no new type, source, or cache authority.
 | Explicit Rust HTTP/TLS host runtime | `src/https_client.rs`, `src/network_provider.rs`, `src/network_provider/tcp.rs` |
 | Filesystem I/O | `src/filesystem_ops.rs` owns the closed compiler operations and bounds; `src/filesystem_provider.rs` and `src/filesystem_provider/` own fixture, denied and Unix scoped providers plus the borrowing read-only adapter; `src/interpreter/filesystem/` and `src/project/filesystem.rs` bind injected providers to checked execution; `src/codegen/native_emit/filesystem_io.rs` and `src/codegen/native_emit/filesystem_io_v2.rs`, and `src/codegen/native_emit/filesystem_io_v3.rs` own the native callback ABIs; `src/wasm/filesystem_ops.rs`, `src/wasm/filesystem_v2.rs`, `src/wasm/aggregate/filesystem_ops.rs`, and `src/wasm/aggregate/filesystem_v2.rs` own the injected Core-Wasm imports and v2 lowering; `src/wasm/filesystem_v3.rs` and `src/wasm/aggregate/filesystem_checked.rs` own checked outcome lowering; `src/graph/filesystem.rs` owns filesystem facts and the final `src/graph/filesystem_outcome.rs` wrapper selects Graph v46 without replacing environment/process/iterator facts; `src/project/manifest/` owns Project v14 and private Project v15/v19 profile admission; `std/fs/` owns the source-authored `std.fs` composition. [Filesystem I/O v1](FILESYSTEM-IO-V1.md) and [Filesystem I/O v2](FILESYSTEM-IO-V2.md) and [Host Operation Outcome v1](HOST-OPERATION-OUTCOME-V1.md) own the frozen and additive contracts and authority boundary. |
 | Environment I/O | `src/environment_ops.rs` and `src/environment_snapshot.rs` own the closed operation vocabulary, status domain, immutable snapshot bounds, and canonicalization; `src/interpreter/environment.rs` and `src/project/environment.rs` bind the caller-supplied snapshot; `src/codegen/native_emit/environment_io.rs` and `src/codegen/native_emit/environment_runtime.c` own the native callback ABI; `src/wasm/environment_io.rs` and `src/wasm/aggregate/host_command.rs` own the private Core-Wasm imports and lowering; `src/graph/environment.rs` owns Graph environment facts; `src/project/manifest/` owns private `environment-io.v1` admission; `std/env/` owns the source-authored `std.env` composition. [Bounded Environment I/O v1](BOUNDED-ENVIRONMENT-IO-V1.md) owns the additive snapshot contract and authority boundary. |
-| Process I/O | `src/process_ops.rs` owns the closed `process_run` operation, eight-argument signature, wire bounds, status domain, and Process v1 admission facts; `src/process_provider.rs` owns request/output encoding, reservation accounting, and provider settlement; `src/process_provider/registered.rs` owns held executable/cwd/tool registration and explicit environment/argv policy; `src/process_provider/registered/platform.rs` owns the separate Unix pipe, launch, Darwin vnode/executable attestation, Linux `fexecve`, deadline, group-kill/reap, and settlement quarantine boundary. This provider has no Git process authority. The selected `std.process` example, conformance, and bundled-consumer commands pass locally on the interpreter, native C11 `-O0`/`-O2`, and Core Wasm, with five focused physical Darwin provider cases also passing; Linux physical-provider and hosted/full-profile gates remain open. [Bounded Process I/O v1](BOUNDED-PROCESS-IO-V1.md) owns the additive contract. |
+| Process I/O | `src/process_ops.rs` owns the closed `process_run` and `process_run_checked` operations, eight-argument signature, wire bounds, status domain, and Process v1 admission facts; `src/process_provider.rs` owns request/output encoding, reservation accounting, and provider settlement; `src/process_provider/registered.rs` owns held executable/cwd/tool registration and explicit environment/argv policy; `src/process_provider/registered/platform.rs` owns the separate Unix pipe, launch, Darwin vnode/executable attestation, Linux `fexecve`, deadline, group-kill/reap, and settlement quarantine boundary. This provider has no Git process authority. `src/process_provider/terminal.rs` and `src/process_provider/terminal/macos.rs` own the separately granted, host-only pseudo-terminal sessions of [Terminal Sessions v1](TERMINAL-SESSIONS-V1.md). The selected `std.process` example, conformance, and bundled-consumer commands pass locally on the interpreter, native C11 `-O0`/`-O2`, and Core Wasm, with five focused physical Darwin provider cases also passing; Linux physical-provider and hosted/full-profile gates remain open. [Bounded Process I/O v1](BOUNDED-PROCESS-IO-V1.md) owns the additive contract. |
 | Linked Agent lifecycle | `src/project/agent_linked.rs` owns retained Project source replay, deterministic role closure, linked Proposal schema derivation, and `semaprax.agent-linked-source.v1`; `src/agent_lifecycle/iterative.rs` and its effect extension own linked v3 lifecycle/v4 typed-effect schema composition; `src/execution_revision/typed.rs` owns `bind_linked_agent_runtime_v2` and typed v3 roots. The path consumes ordinary checked source data and an injected effect driver; it grants no authority and has no native/Wasm Agent-stage claim. [Project Linked Agent Lifecycle v1](PROJECT-LINKED-AGENT-LIFECYCLE-V1.md) owns the pending additive boundary. |
 | Observed Agent stage work | `src/agent_lifecycle/iterative/effects/metered.rs` owns the opt-in public live target selector, its bounded semantic fuel and ordered cleanup observations. The sealed `StageExecutor` dispatch remains in `src/agent_lifecycle/authorization.rs`; interpreter, native C11 and Core Wasm execute the same selected stage through caller-held target capabilities. Durable checkpoint and migration routes retain reservation accounting and do not use this observed meter. [Agent Target Host Protocol v1](AGENT-TARGET-HOST-PROTOCOL-V1.md) owns the bounded profile and local evidence. |
 | Native backend | `src/codegen.rs`, `src/codegen/native_*`; Project-v13 HTTPS runtime in `src/codegen/native_emit/http_io.rs`, pinned trust data in `src/codegen/mozilla-roots.pem` |
@@ -6011,7 +6302,9 @@ existing owned representation workspace linker. The linked SourceCommand HIR
 emitter replays HIR and exact four-effect authority before reusing
 `codegen/native_source_command.rs`. A raw single file has the same runtime, whose
 staged sink `codegen/native_output_stream.rs` replaces by one that publishes each
-write; `cli/program_output.rs` is that sink on the interpreter. Native
+write; `cli/program_output.rs` is that sink on the interpreter. For the native
+`build` of a very small printing file, `codegen/native_small_command.rs` takes
+unreached runtime out of the C that was emitted. Native
 publication retains held-input
 rechecks and fresh output ownership. This native-only profile acquires runtime
 argv/file authority only in its invocation adapter; representation linking and
@@ -6081,6 +6374,13 @@ and `state.mjs` stages migration and pairwise candidate constraints before
 publication. These generated host modules use the existing operator-selected
 server/data authority; they grant no compiler authority. Verification pending.
 
+For the opt-in [offline shell](WEBAPP-PROJECTION-V3.md#keep-an-offline-copy-of-the-application-shell),
+`server.mjs` binds a worker to the five public files from one pinned
+deployment. Only a user action in `app.js` registers it under `/offline/`.
+The worker verifies the bytes before saving or reusing them. It has no
+offline handler for identity, records, uploads or writes. Origin storage
+is shared by everyone using the browser profile.
+
 For account apps, `app.js` treats a [same-origin session notice](WEBAPP-PROJECTION-V3.md#clear-private-views-across-tabs)
 as untrusted input. It can discard the current view and invalidate pending
 callbacks. It cannot change credentials, trigger a request or supply a
@@ -6100,6 +6400,24 @@ constructor. `app.js` creates DOM nodes. For the optional
 `webapp/runtime/server.mjs` applies a named action to persistent data.
 It rechecks the actor and latest row after reading the body, then uses the
 ordinary candidate validation, update and audit path.
+
+[Bounded uploads](WEBAPP-UPLOADS-V1.md) are classified in
+`webapp/model/uploads.rs`. `webapp/runtime/uploads.mjs` parses untrusted
+multipart bodies within declared bounds and never touches storage. Only
+`server.mjs` stores an upload, and only with the operator's `--allow-uploads`.
+
+[Offline queues](WEBAPP-PROJECTION-V3.md#offline-queue) are checked in
+`webapp/model/offline.rs`. For opted-in applications `webapp/emit.rs`
+includes the translated callbacks and the `offline-view.js`,
+`offline-network.js` and `offline-queue.js` host templates in `schema.js`.
+Only the browser on the enabled offline page mounts that panel. The
+private IndexedDB operation in `webapp/runtime/runtime.js` requires a
+separate key and conveys no server authority.
+
+[Live updates](WEBAPP-LIVE-V1.md) are classified in `webapp/model/live.rs`.
+`webapp/runtime/live.mjs` owns the bounded history, cursors and streams. It
+cannot change rows or sessions. `server.mjs` publishes to it only after a
+commit and supplies the session and read-policy checks for every batch.
 
 The [Webapp client](WEBAPP-CLIENT-V1.md) uses the same verified model
 and source snapshot as the application. `webapp/api_contract.rs` projects

@@ -1,0 +1,12 @@
+module app.tests;
+use function @id("app.sample") from app.main as sample;
+
+@id("app.tests.main")
+fn main() -> i64
+{
+    let first = sample(1, 1, 150);
+    let both = sample(2, 7, 150);
+    let complete = sample(0, 29, 512);
+    let exhausted = sample(0, 29, 150);
+    if first / 1000000000000 == 300001 && both / 1000000000000 == 300002 && complete / 1000000000000 == 200002 && exhausted == -2 { 0 } else { 1 }
+}

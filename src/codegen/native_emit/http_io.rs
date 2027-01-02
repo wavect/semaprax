@@ -37,6 +37,7 @@ pub fn emit_hir_c_with_https_io(
     command_id: &str,
 ) -> Result<String, Diagnostic> {
     hir::validate(program)?;
+    crate::source_command::refuse_https_redirect(program)?;
     reject_native_rust_for_native(program)?;
     if program
         .permits

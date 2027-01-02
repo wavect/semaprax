@@ -176,9 +176,52 @@ The joined evidence builder made one direct subject replay per external
 package in the baseline and now makes zero. These counts follow from the
 loop in [evidence.rs](../../../../src/project/program_link/evidence.rs).
 The loader still verifies each subject on each admission attempt. The
-resolver independently checks the requested targets. The scalar attempt
-and joined fallback still load separately. Two observations cannot establish
-a general speedup or a cold disk result (#3882).
+resolver independently checks the requested targets. In both measured
+compilers the scalar attempt and joined fallback loaded separately. Two
+observations cannot establish a general speedup or a cold disk result (#3882).
+
+The fallback now takes the held inputs of the scalar attempt. The rows above
+predate that change. To measure it, run `locked.py` with compilers built
+before and after it. From the repository root, this local test prints the
+direct subject replays and the time of both routes inside one process:
+
+```sh
+cargo test --locked -p semaprax --lib measure_joined_input_reuse -- --ignored --nocapture --test-threads=1
+```
+
+The printed count excludes the resolver's own replay for each target.
+
+### Reusing the held inputs in one command
+
+A second local comparison used the same driver, process order and Apple
+silicon debug profile. The baseline had the instance v2 changes in
+`47e0f81632` before the editor shadowing fix. The comparison build
+included the input handoff from `a8fff3fab3` on top of `23ba814c6c`.
+Both measured binaries preceded the final source binding refresh.
+No disk cache was flushed. Each column gives the first then the repeat
+process time. Each process starts without a prior command's authority.
+
+| Command | Reload ms | Reuse ms | Peak RSS bytes, reload / reuse |
+| --- | ---: | ---: | ---: |
+| lock --verify | 1415.14 / 1355.08 | 746.82 / 746.18 | 73285632 / 73056256 |
+| package instances | 1342.48 / 1445.51 | 828.75 / 846.05 | 73646080 / 74072064 |
+
+The outputs matched byte for byte. Replacing the subject with version
+1.0.1 under the same name and corrupting its bytes both led to refusals.
+The lock remained unchanged. For one subject the two acquisition paths
+now share one direct verification. The expected count falls from two
+to one, excluding the resolver's own checks. The test-only counter and
+mid-command replacement test were not run in this measurement.
+
+A separate local profiling run counted two direct subject replays for the
+scalar refusal followed by separate joined loading, one for a joined lock
+with the handoff and one for the instance query. Replacing the subject
+during the callback returned `SPX-J102` when reading and `SPX-J103` on
+the publication route. The existing lock stayed byte-identical.
+
+```sh
+cargo test --locked -p semaprax --features unstable-workflow-profiling --test project -- generic_callback_joined_handoff_replays_once generic_callback_program_lock_replays_and_detects_drift --test-threads=1
+```
 
 ## Grouped imports
 

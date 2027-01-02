@@ -344,11 +344,10 @@ pub fn discharge_postcondition(
     )
 }
 
-/// Attempt to prove `function`'s `requires` conjunction is satisfiable.
-/// `unsat` is reported as a validated finding (`Inconclusive`, not
-/// `Proved`: an unsatisfiable precondition is a distinct diagnostic-worthy
-/// property, not a proof any obligation holds — see the spec's
-/// "Precondition consistency is not an obligation proof").
+/// Diagnose whether the conjunction of `requires` admits a checked input.
+/// For nonempty clauses, satisfiability requires a replayed witness.
+/// A contradiction has its own diagnostic. Neither result proves an
+/// obligation, so this always returns `Inconclusive`.
 #[must_use]
 pub fn discharge_precondition_consistency(
     function: &Function,
@@ -373,20 +372,18 @@ pub fn discharge_precondition_consistency(
             reason: format!("no solver provisioned; set {ENV_Z3_PATH}"),
         };
     };
-    let timeout_ms = u64::try_from(limits.timeout.as_millis()).unwrap_or(u64::MAX);
-    let script = render_precondition_consistency_script(&encoding, timeout_ms);
-    match run(provisioning, &script, limits) {
-        Verdict::Sat(_) => DischargeOutcome::Inconclusive {
-            reason: "requires is satisfiable (no contradiction found)".to_owned(),
-        },
-        Verdict::Unsat => DischargeOutcome::Inconclusive {
-            reason: "requires is contradictory: this function's precondition can never hold"
-                .to_owned(),
-        },
-        other => DischargeOutcome::Inconclusive {
-            reason: describe_non_result_verdict(&other),
-        },
-    }
+    // A check-sat-only query cannot supply a model to replay. Share the
+    // proof path's checked witness query, but never publish a proof here.
+    let reason = match check_domain(function, &encoding, provisioning, limits) {
+        DomainStatus::Witness { .. } => {
+            "requires is satisfiable (no contradiction found)".to_owned()
+        }
+        DomainStatus::Contradictory => {
+            "requires is contradictory: this function's precondition can never hold".to_owned()
+        }
+        DomainStatus::Unknown { reason } => reason,
+    };
+    DischargeOutcome::Inconclusive { reason }
 }
 
 fn describe_non_result_verdict(verdict: &Verdict) -> String {

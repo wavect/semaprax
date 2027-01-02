@@ -41,6 +41,7 @@ fn propose(source: &str, rule: Rule, span: Span, advice: &Advices) -> Result<Edi
         | Rule::Argument
         | Rule::Name
         | Rule::Kept
+        | Rule::Fallback
         | Rule::Repeat => return Err("requires_decision"),
         Rule::Copy => return Err("requires_move"),
         Rule::Unused => {

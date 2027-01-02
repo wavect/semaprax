@@ -1,0 +1,477 @@
+{
+ "compiler_sha256": "de8933507ffae8f33a20921c1c8fa52ab15a6c4cffb26a62c42eab78217bcc5e",
+ "host": {
+  "cpu_count": 11,
+  "machine": "arm64",
+  "platform": "macOS-26.5.1-arm64-arm-64bit-Mach-O"
+ },
+ "limits": {
+  "mib": 1024,
+  "seconds": 60
+ },
+ "load_after": [
+  2.9599609375,
+  2.45703125,
+  2.326171875
+ ],
+ "load_before": [
+  3.35009765625,
+  2.48974609375,
+  2.3349609375
+ ],
+ "profile": "full",
+ "provenance_claims": {
+  "compiler_commit": "f25c75d56b-pre-nonunix-guard",
+  "compiler_profile": "dev-instrumented",
+  "verified": false
+ },
+ "repetitions": 2,
+ "runner_sha256": {
+  "allocations.c": "ce67829cb083918539e93b30c5eef3b212b65739f230029a639eb161ee074c41",
+  "matrix-multiply-v1/measure.py": "6849889b24702933c900db7f46546acdf184a22a751de22624d833f57059f20a",
+  "measure.py": "2486868463493d4d0dab5d6df5b337f6e2fd565a8af67399396b481f355e9c33",
+  "wasm.mjs": "4a44e9be17969f5af4cc46a5285a2ccf76a3eaba84677f56b849573695e0313a"
+ },
+ "schema": "semaprax.record-reduction.v1",
+ "source_sha256": {
+  "fused": "5cb2fd398080547ea3dc80e53c5dee009077801adaa9c418883f9b0d79144060",
+  "loop": "16eb466e4f65f41ba7b79e69c3f7a14ea1046743146061fffc764bdd5656699a",
+  "staged": "ab6e97148dd1653262dce2d400a9684461fb00c28cb6ab62f59fc5139d6f3a03"
+ },
+ "targets": {
+  "interpreter": {
+   "allocations": {
+    "fused": {
+     "available": false,
+     "reason": "the interpreter's own heap use is not the program's"
+    },
+    "loop": {
+     "available": false,
+     "reason": "the interpreter's own heap use is not the program's"
+    },
+    "staged": {
+     "available": false,
+     "reason": "the interpreter's own heap use is not the program's"
+    }
+   },
+   "artifacts": {},
+   "controls": {
+    "empty": [
+     0,
+     0
+    ],
+    "generated": [
+     273432,
+     146
+    ],
+    "late-transform-overflow": "multiplication overflow",
+    "short-circuit": [
+     0,
+     0
+    ],
+    "single": [
+     0,
+     0
+    ],
+    "sum-overflow": "addition overflow"
+   },
+   "workload": {
+    "answer": [
+     1132797,
+     579
+    ],
+    "fused_over_loop": 0.9929989439926399,
+    "rounds": 11,
+    "rows": 1000,
+    "staged_over_fused": 1.047896069423459,
+    "variants": {
+     "fused": {
+      "all_rounds": {
+       "cpu_ms": 329.4165,
+       "peak_bytes": 69238784.0,
+       "wall_ms": 333.7337500124704
+      },
+      "one_round": {
+       "cpu_ms": 90.586,
+       "peak_bytes": 69345280.0,
+       "wall_ms": 94.76147900568321
+      },
+      "wall_samples_ms": {
+       "1": [
+        91.7470830027014,
+        97.77587500866503
+       ],
+       "11": [
+        333.92570802243426,
+        333.54179200250655
+       ]
+      },
+      "warm_cpu_ms_per_round": 23.883049999999997,
+      "warm_wall_ms_per_round": 23.89722710067872
+     },
+     "loop": {
+      "all_rounds": {
+       "cpu_ms": 328.503,
+       "peak_bytes": 69074944.0,
+       "wall_ms": 332.8910624986747
+      },
+      "one_round": {
+       "cpu_ms": 88.03299999999999,
+       "peak_bytes": 69058560.0,
+       "wall_ms": 92.233937481069
+      },
+      "wall_samples_ms": {
+       "1": [
+        88.77474998007528,
+        95.69312498206273
+       ],
+       "11": [
+        340.7839999999851,
+        324.99812499736436
+       ]
+      },
+      "warm_cpu_ms_per_round": 24.047,
+      "warm_wall_ms_per_round": 24.065712501760572
+     },
+     "staged": {
+      "all_rounds": {
+       "cpu_ms": 340.9185,
+       "peak_bytes": 69615616.0,
+       "wall_ms": 345.26362449105363
+      },
+      "one_round": {
+       "cpu_ms": 90.7575,
+       "peak_bytes": 69705728.0,
+       "wall_ms": 94.84552100184374
+      },
+      "wall_samples_ms": {
+       "1": [
+        95.15687500243075,
+        94.53416700125672
+       ],
+       "11": [
+        337.3153329885099,
+        353.21191599359736
+       ]
+      },
+      "warm_cpu_ms_per_round": 25.0161,
+      "warm_wall_ms_per_round": 25.04181034892099
+     }
+    }
+   }
+  },
+  "native": {
+   "allocation_counter_sha256": "5e1c19141494b53510e829c10bd66f17682493463dbe06662ff3aad4bfe0c68e",
+   "allocations": {
+    "fused": {
+     "available": true,
+     "bytes_per_round": 0.0,
+     "requests_per_round": 0.0
+    },
+    "loop": {
+     "available": true,
+     "bytes_per_round": 0.0,
+     "requests_per_round": 0.0
+    },
+    "staged": {
+     "available": true,
+     "bytes_per_round": 3200000.0,
+     "requests_per_round": 1.0
+    }
+   },
+   "artifacts": {
+    "fused": {
+     "build_ms": 255.21245802519843,
+     "file_bytes": 56536,
+     "sha256": "6e98afac3c96b42aeda8dd3564ee2276a013659772d3e51cd185300d87f6f891",
+     "text_bytes": 12624
+    },
+    "loop": {
+     "build_ms": 232.3672089842148,
+     "file_bytes": 56472,
+     "sha256": "9bf16313dd2a62848ff28eb573b52a6a2a8d1ced4eda0bdbd1e2055fe3b4a9be",
+     "text_bytes": 12584
+    },
+    "staged": {
+     "build_ms": 303.53129201103,
+     "file_bytes": 58008,
+     "sha256": "32d82b4919e34d25112958c12eace44d875b15d045c88e453dbcca3251acd334",
+     "text_bytes": 14460
+    }
+   },
+   "checkout_native_flags": [
+    "-std=c11",
+    "-Wall",
+    "-Wextra",
+    "-Werror",
+    "-Wno-tautological-compare"
+   ],
+   "controls": {
+    "empty": [
+     0,
+     0
+    ],
+    "generated": [
+     273432,
+     146
+    ],
+    "late-transform-overflow": "multiplication overflow",
+    "short-circuit": [
+     0,
+     0
+    ],
+    "single": [
+     0,
+     0
+    ],
+    "sum-overflow": "addition overflow"
+   },
+   "reported_clang_version": "Apple clang version 21.0.0 (clang-2100.1.1.101)",
+   "workload": {
+    "answer": [
+     221159974,
+     116524
+    ],
+    "fused_over_loop": 0.9701014029699979,
+    "rounds": 11,
+    "rows": 200000,
+    "staged_over_fused": 1.3297331887856139,
+    "variants": {
+     "fused": {
+      "all_rounds": {
+       "cpu_ms": 36.2925,
+       "peak_bytes": 6225920.0,
+       "wall_ms": 37.47843699238729
+      },
+      "one_round": {
+       "cpu_ms": 5.3345,
+       "peak_bytes": 6225920.0,
+       "wall_ms": 6.36704197677318
+      },
+      "wall_samples_ms": {
+       "1": [
+        6.303624977590516,
+        6.430458975955844
+       ],
+       "11": [
+        37.55241600447334,
+        37.40445798030123
+       ]
+      },
+      "warm_cpu_ms_per_round": 3.0957999999999997,
+      "warm_wall_ms_per_round": 3.1111395015614107
+     },
+     "loop": {
+      "all_rounds": {
+       "cpu_ms": 37.4195,
+       "peak_bytes": 6225920.0,
+       "wall_ms": 38.497625515447
+      },
+      "one_round": {
+       "cpu_ms": 5.3725000000000005,
+       "peak_bytes": 6225920.0,
+       "wall_ms": 6.427375003113411
+      },
+      "wall_samples_ms": {
+       "1": [
+        6.460542004788294,
+        6.394208001438528
+       ],
+       "11": [
+        38.259334018221125,
+        38.73591701267287
+       ]
+      },
+      "warm_cpu_ms_per_round": 3.2047,
+      "warm_wall_ms_per_round": 3.2070250512333587
+     },
+     "staged": {
+      "all_rounds": {
+       "cpu_ms": 47.921,
+       "peak_bytes": 9502720.0,
+       "wall_ms": 49.05222950037569
+      },
+      "one_round": {
+       "cpu_ms": 6.577500000000001,
+       "peak_bytes": 9486336.0,
+       "wall_ms": 7.682374998694286
+      },
+      "wall_samples_ms": {
+       "1": [
+        7.744917005766183,
+        7.619832991622388
+       ],
+       "11": [
+        48.619584005791694,
+        49.48487499495968
+       ]
+      },
+      "warm_cpu_ms_per_round": 4.1343499999999995,
+      "warm_wall_ms_per_round": 4.13698545016814
+     }
+    }
+   }
+  },
+  "wasm": {
+   "allocations": {
+    "fused": {
+     "available": false,
+     "host_vector_requests_per_round": 0.0,
+     "linear_memory_bytes": 8781824,
+     "reason": "the module allocates vectors in its own memory without a host call"
+    },
+    "loop": {
+     "available": false,
+     "host_vector_requests_per_round": 0.0,
+     "linear_memory_bytes": 8781824,
+     "reason": "the module allocates vectors in its own memory without a host call"
+    },
+    "staged": {
+     "available": false,
+     "host_vector_requests_per_round": 0.0,
+     "linear_memory_bytes": 12976128,
+     "reason": "the module allocates vectors in its own memory without a host call"
+    }
+   },
+   "artifacts": {
+    "fused": {
+     "build_ms": 75.3784170083236,
+     "file_bytes": 14279,
+     "loader_bytes": 110467,
+     "loader_sha256": "f555bd0f1ec3fe4cd0d1e8d18c5fb0bf40ac216361b2666768a8aaa7545b78c0",
+     "sha256": "90e4301701a36e35d031d890f53faaaa83289ab79fe017e1b032e9f4bdae8a79"
+    },
+    "loop": {
+     "build_ms": 72.68079099594615,
+     "file_bytes": 14028,
+     "loader_bytes": 110467,
+     "loader_sha256": "40f6a66c3900f7c7d8dd8b2a13d02574766223fc56ffe195c119bbbdcdb9b356",
+     "sha256": "3db9d01acb2c1938bd05a9f318aa6128e19a1a9ec914b0c3877e0f0b09ffc920"
+    },
+    "staged": {
+     "build_ms": 79.19529202627018,
+     "file_bytes": 14632,
+     "loader_bytes": 110467,
+     "loader_sha256": "65cee96ac4e287e3a10c482d5e446d395a615beb1603c500d9d965dea8772027",
+     "sha256": "cf9632cf9d1f4fda307c3314c90a4143809232b4c7bd590dc72518bddbc70fd3"
+    }
+   },
+   "controls": {
+    "empty": [
+     0,
+     0
+    ],
+    "generated": [
+     273432,
+     146
+    ],
+    "late-transform-overflow": "multiplication overflow",
+    "short-circuit": [
+     0,
+     0
+    ],
+    "single": [
+     0,
+     0
+    ],
+    "sum-overflow": "addition overflow"
+   },
+   "node": "v24.15.0",
+   "node_sha256": "883fe1b81091bea13a3bbdfdf7bdfc33b374a050c0fd07eccac53e470ec8f96a",
+   "workload": {
+    "answer": [
+     221159974,
+     116524
+    ],
+    "fused_over_loop": 1.0266895016209916,
+    "rounds": 11,
+    "rows": 200000,
+    "staged_over_fused": 1.340065037352192,
+    "variants": {
+     "fused": {
+      "all_rounds": {
+       "cpu_ms": 111.702,
+       "peak_bytes": 58654720.0,
+       "wall_ms": 109.00347901042551
+      },
+      "one_round": {
+       "cpu_ms": 74.348,
+       "peak_bytes": 58540032.0,
+       "wall_ms": 71.60787499742582
+      },
+      "wall_samples_ms": {
+       "1": [
+        72.27654199232347,
+        70.93920800252818
+       ],
+       "11": [
+        109.1495830041822,
+        108.85737501666881
+       ]
+      },
+      "warm_cpu_ms_per_round": 3.7354,
+      "warm_wall_ms_per_round": 3.7395604012999684
+     },
+     "loop": {
+      "all_rounds": {
+       "cpu_ms": 111.45049999999999,
+       "peak_bytes": 58556416.0,
+       "wall_ms": 108.7397920055082
+      },
+      "one_round": {
+       "cpu_ms": 75.018,
+       "peak_bytes": 58540032.0,
+       "wall_ms": 72.31631250760984
+      },
+      "wall_samples_ms": {
+       "1": [
+        72.56274999235757,
+        72.0698750228621
+       ],
+       "11": [
+        109.3466250167694,
+        108.13295899424702
+       ]
+      },
+      "warm_cpu_ms_per_round": 3.643249999999999,
+      "warm_wall_ms_per_round": 3.642347949789837
+     },
+     "staged": {
+      "all_rounds": {
+       "cpu_ms": 127.9015,
+       "peak_bytes": 61775872.0,
+       "wall_ms": 124.85772899526637
+      },
+      "one_round": {
+       "cpu_ms": 77.6445,
+       "peak_bytes": 61644800.0,
+       "wall_ms": 74.74518750677817
+      },
+      "wall_samples_ms": {
+       "1": [
+        74.76887499797158,
+        74.72150001558475
+       ],
+       "11": [
+        124.60783298593014,
+        125.1076250046026
+       ]
+      },
+      "warm_cpu_ms_per_round": 5.0257000000000005,
+      "warm_wall_ms_per_round": 5.0112541488488205
+     }
+    }
+   }
+  }
+ },
+ "unsupported": {
+  "record-parameter": {
+   "diagnostic": "SPX-T287",
+   "type": "fn(Row) -> i64"
+  },
+  "record-result": {
+   "diagnostic": "SPX-T287",
+   "type": "fn(i64) -> Row"
+  }
+ }
+}

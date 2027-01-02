@@ -780,3 +780,8 @@ fn a_relabelled_adapter_is_refused_before_start_on_every_pinned_field() {
 
 #[path = "live_streaming/durable.rs"]
 mod durable;
+#[path = "live_streaming/progress.rs"]
+mod progress;
+
+#[path = "live_streaming/checked_display.rs"]
+mod checked_display;

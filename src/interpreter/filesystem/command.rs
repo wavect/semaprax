@@ -58,9 +58,10 @@ pub(crate) fn evaluate_profile(
         )));
     }
 
-    if program.permits.is_empty()
-        || program
-            .permits
+    // The markers leave the inventory only after the provider has answered them.
+    let base = super::provider_mode::admit(&program.permits, Some(&*provider), None, None)?;
+    if base.is_empty()
+        || base
             .iter()
             .any(|permit| !ADMITTED_EFFECTS.contains(&permit.as_str()))
     {
@@ -84,10 +85,11 @@ pub(crate) fn evaluate_profile(
         })
         .filter(|function| {
             resolved_data_signature_is_admitted(function, &program.declarations)
-                && function
-                    .effects
-                    .iter()
-                    .all(|effect| ADMITTED_EFFECTS.contains(&effect.as_str()))
+                && function.effects.iter().all(|effect| {
+                    ADMITTED_EFFECTS.contains(&effect.as_str())
+                        || (effect == super::provider_mode::FS_ISOLATED
+                            && program.permits.contains(effect))
+                })
         })
         .map(|function| (function.id.as_str(), function))
         .chain(crate::interpreter::admitted_instances(program))
@@ -117,6 +119,7 @@ pub(crate) fn evaluate_profile(
         stdin: Arc::from([]),
         stdin_consumed: false,
         clock_ms: None,
+        random: None,
         hosted_budget: None,
         single_file: false,
         output: None,

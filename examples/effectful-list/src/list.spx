@@ -1,0 +1,33 @@
+module effectful.list;
+
+@id("effectful.list.map_effect")
+fn map_effect(values: borrow Vec<i64>, transform: fn(i64) -> i64) -> Vec<i64>
+    uses { callback.transform }
+{
+    let n = vec_len<i64>(values);
+    let mut output = vec_with_capacity<i64>(n);
+    let mut i = 0usize;
+    while i < n {
+        let item = transform(vec_get<i64>(values, i));
+        output = vec_push<i64>(output, item);
+        i = i + 1usize;
+        0
+    }
+    output
+}
+
+@id("effectful.list.filter_effect")
+fn filter_effect(values: borrow Vec<i64>, decide: fn(i64) -> bool) -> Vec<i64>
+    uses { callback.decide }
+{
+    let n = vec_len<i64>(values);
+    let mut output = vec_with_capacity<i64>(n);
+    let mut i = 0usize;
+    while i < n {
+        let item = vec_get<i64>(values, i);
+        if decide(item) { output = vec_push<i64>(output, item); }
+        i = i + 1usize;
+        0
+    }
+    output
+}

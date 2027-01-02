@@ -18,13 +18,18 @@ use crate::hir::{
     ResolvedProgram,
 };
 use crate::interpreter::effect_trace::{self, EffectTrace};
+pub use crate::interpreter::private_deadline::{CaseBudget, CaseRun};
 pub use crate::interpreter::source_command::CommandSteps;
 use crate::interpreter::{evaluation_stack_bytes, FailureDetail, ResolvedEvaluationOutcome};
 
 mod answers;
 pub mod boundary;
 mod calls;
+#[cfg(unix)]
+mod private_case;
 mod recorded;
+#[cfg(unix)]
+pub use private_case::interpret_private;
 mod witness;
 pub use answers::MAX_RUNS;
 use calls::CallRule;
@@ -699,6 +704,13 @@ fn admit(program: &ResolvedProgram) -> Result<bool, Diagnostic> {
     Ok(reads_clock)
 }
 
+/// Refuse a program with an operation that could block outside the evaluator,
+/// where a [`CaseBudget`] cannot stop it. Every operation that remains is
+/// answered from memory. [`interpret`] refuses the same programs, one by one.
+pub fn refuse_blocking(program: &ResolvedProgram) -> Result<(), Diagnostic> {
+    admit(program).map(|_| ())
+}
+
 fn unsupported(what: &str) -> Diagnostic {
     Diagnostic::io("SPX-F118", format!("declared test inputs do not cover {what}")).with_help(
         "test the functions that use it in another file or Project; declared inputs answer `file_read`, `file_read_text`, `file_write_new`, `file_write_atomic`, `args_len`, `arg_utf8`, `stdin_read`, the environment reads, and stdout and stderr writes",
@@ -728,6 +740,9 @@ impl DeclaredFiles {
 }
 
 impl FileProvider for DeclaredFiles {
+    fn is_isolated_fixture(&self) -> bool {
+        true
+    }
     fn read(&mut self, path: &[u8], max: usize) -> Result<Vec<u8>, FileFailure> {
         let Some(bytes) = self.files.get(path) else {
             if self.missing.as_deref() != Some(path) {
@@ -876,12 +891,14 @@ fn evaluate_measured(
     };
     // The record of an observing caller is per thread.
     let observed = crate::interpreter::observation::current();
+    let deadline = crate::interpreter::private_deadline::current();
     let (settled, trace) = std::thread::scope(|scope| {
         std::thread::Builder::new()
             .name("semaprax-declared-test".to_owned())
             .stack_size(evaluation_stack_bytes())
             .spawn_scoped(scope, || {
                 crate::interpreter::observation::adopt(observed);
+                crate::interpreter::private_deadline::adopt(deadline);
                 let run = || {
                     crate::interpreter::source_command::evaluate_declared_inputs(
                         program,

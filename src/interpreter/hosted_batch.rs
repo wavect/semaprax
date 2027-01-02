@@ -63,7 +63,7 @@ pub fn execute_language_command_batch(
         &first.stdin,
         limits.max_steps_per_item,
         Some(budget),
-        false,
+        &[],
         None,
     )?;
     let mut total_input = 0usize;

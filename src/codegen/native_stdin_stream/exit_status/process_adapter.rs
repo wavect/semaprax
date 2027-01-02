@@ -11,6 +11,7 @@ pub(super) fn emit_process_adapter(output: &mut impl COutput) {
     spx_language_command_stream_run_v2((input), (provider), (result))
 #endif
 
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -23,6 +24,7 @@ pub(super) fn emit_process_adapter(output: &mut impl COutput) {
 #include <wchar.h>
 #else
 #include <signal.h>
+#include <unistd.h>
 #endif
 
 struct spx_process_stdin_provider_context_v1 {
@@ -62,19 +64,25 @@ static uint32_t spx_process_stdin_read_v1(
         length_out == NULL || eof_out == NULL) {
         spx_runtime_invariant_failure("process stdin provider read state is invalid");
     }
-    size_t count = fread(buffer, sizeof(uint8_t), (size_t)capacity, context->stream);
-    if (ferror(context->stream)) return UINT32_C(3);
-    if (count != (size_t)0) {
-        *length_out = (uint32_t)count;
-        *eof_out = UINT32_C(0);
-        return UINT32_C(0);
-    }
-    if (feof(context->stream)) {
-        *length_out = UINT32_C(0);
-        *eof_out = UINT32_C(1);
-        return UINT32_C(0);
-    }
-    return UINT32_C(3);
+    /* A positive short read is a chunk. Buffered fread can wait for
+       another write even after the program has enough bytes to stop. */
+    if (context->stream != stdin) return UINT32_C(3);
+#if defined(_WIN32)
+    int received;
+    do {
+        received = _read(_fileno(context->stream), buffer, (unsigned int)capacity);
+    } while (received < 0 && errno == EINTR);
+#else
+    ssize_t received;
+    do {
+        received = read(STDIN_FILENO, buffer, (size_t)capacity);
+    } while (received < 0 && errno == EINTR);
+#endif
+    if (received < 0) return UINT32_C(3);
+    size_t count = (size_t)received;
+    *length_out = (uint32_t)count;
+    *eof_out = count == 0 ? UINT32_C(1) : UINT32_C(0);
+    return UINT32_C(0);
 }
 
 static void spx_process_stdin_drop_v1(void *opaque, uintptr_t provider_token) {

@@ -44,6 +44,8 @@ mod bounded_stdout_transcript;
 mod byte_outcome_helpers;
 #[path = "useful_data/byte_slice_for_runtime.rs"]
 mod byte_slice_for_runtime;
+#[path = "useful_data/call_depth_site.rs"]
+mod call_depth_site;
 #[path = "useful_data/call_limits.rs"]
 mod call_limits;
 #[path = "useful_data/catalog_normalizer_application.rs"]
@@ -58,10 +60,17 @@ mod command_frames;
 mod command_policy_cli;
 #[path = "useful_data/command_policy_clock.rs"]
 mod command_policy_clock;
+#[path = "useful_data/command_policy_compiled_files.rs"]
+mod command_policy_compiled_files;
 #[path = "useful_data/command_policy_files.rs"]
 mod command_policy_files;
 #[path = "useful_data/command_policy_replay.rs"]
 mod command_policy_replay;
+#[cfg(unix)]
+#[path = "useful_data/command_policy_scratch.rs"]
+mod command_policy_scratch;
+#[path = "useful_data/command_policy_updates.rs"]
+mod command_policy_updates;
 #[path = "useful_data/command_v1.rs"]
 mod command_v1;
 #[path = "useful_data/command_v2.rs"]
@@ -88,6 +97,8 @@ mod filesystem_v2_wasm;
 mod host_command_operations;
 #[path = "useful_data/hosted_retention.rs"]
 mod hosted_retention;
+#[path = "useful_data/https_session_source.rs"]
+mod https_session_source;
 #[path = "useful_data/interpreter.rs"]
 mod interpreter;
 #[path = "useful_data/job_service_project.rs"]
@@ -104,6 +115,10 @@ mod long_texts;
 mod long_writes;
 #[path = "useful_data/native.rs"]
 mod native;
+#[path = "useful_data/network_chunk_consumption.rs"]
+mod network_chunk_consumption;
+#[path = "useful_data/network_http_handler.rs"]
+mod network_http_handler;
 #[path = "useful_data/network_io_interpreter.rs"]
 mod network_io_interpreter;
 #[cfg(unix)]
@@ -127,3 +142,22 @@ mod text_memory;
 mod vector_stats_project;
 #[path = "useful_data/wasm.rs"]
 mod wasm;
+
+#[path = "useful_data/websocket_authority.rs"]
+mod websocket_authority;
+
+#[path = "support/tls_loopback.rs"]
+mod tls_loopback;
+
+#[path = "useful_data/https_body.rs"]
+mod https_body;
+#[path = "useful_data/sse_transport.rs"]
+mod sse_transport;
+#[path = "useful_data/terminal_app.rs"]
+mod terminal_app;
+#[path = "useful_data/terminal_events.rs"]
+mod terminal_events;
+#[path = "useful_data/terminal_sessions.rs"]
+mod terminal_sessions;
+#[path = "useful_data/websocket_transport.rs"]
+mod websocket_transport;

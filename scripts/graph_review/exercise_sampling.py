@@ -29,6 +29,20 @@ def proposals(data, slot):
 def scalar(kind, word, iteration):
     if kind == "bool":
         return "true" if word & 1 else "false"
+    if kind == "usize":
+        return str(word)
+    if kind == "u8":
+        return str(word & 255)
+    if kind == "i32":
+        value = word & 0xFFFFFFFF
+        return str(value if value < 2**31 else value - 2**32)
+    if kind == "char":
+        value = word % (0x110000 - 0x800)
+        return str(value + 0x800 if value >= 0xD800 else value)
+    if kind in ("f32", "f64"):
+        import tuple_float
+
+        return tuple_float.sample(kind, word)
     require(kind == "i64", "unsupported property kind")
     # Keep both the full signed stream and small nonnegative ranks that
     # can reach a recursive base case before the checked depth limit.

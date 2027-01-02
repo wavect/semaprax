@@ -1,5 +1,9 @@
 # Webapp client v1
 
+[Declared HTTP paths](WEBAPP-ROUTES-V1.md) replace automatic action paths
+when a module supplies WebRoute declarations. Check the entity’s handlers
+for typed views and actions, their access and their exact URLs.
+
 Status: additive compiler projections with local Web and Rust evidence.
 
 Audience: Rust application developers, HTTP client authors and agents.
@@ -169,6 +173,36 @@ source and compiler when the contract changes.
   They also advertise `filter.{ref_field}` as `positive_i64`. Substitute
   the stored field's wire name. `preconditions`, `authority` and
   `wire` describe request requirements and representation limits.
+
+### Discover serving requirements
+
+Use the [OpenAPI generator](../scripts/webapp_openapi/README.md) to combine
+the complete inventory with the verified files of one deployment. For
+custom clients, read `preconditions` from the full or scoped inventory.
+Each `serving_policy` describes a startup switch and its default.
+`serving.active_settings` is `not_recorded`. Only deployment configuration
+and actual responses can establish which switches are active.
+
+- Take `X-Semaprax-Projection` from the verified site's `projectionDigest`.
+  It covers the schema body including the title and bundled runtime as
+  well as the source. Never substitute `source_digest`. Under
+  `--require-projection`, a missing pin is accepted only for readiness.
+  An incorrect pin fails with 412 even there. The source mismatch header
+  distinguishes either deployment mismatch from a stale row.
+- For account applications, fetch the session pin after signing in.
+  `--require-session-pin` applies to dependent requests, including setup
+  writes and logout. Discovery, login, CSRF and readiness are exempt.
+  Neither projection nor session enforcement has a discovery header.
+- On a GET, `X-Semaprax-Require-Row: 1` advertises `--require-row-guards`.
+  Supply the detail digest on PUT and DELETE. Ordinary action URLs return
+  428 even with a digest under this policy. Use the guarded path. A missing
+  or stale digest there gives 412. `X-Semaprax-Require-Create-Ticket: 1`
+  separately advertises required tickets on ordinary creates.
+- Read `cookie` for HTTP and `tls_cookie` for direct HTTPS on the CSRF
+  and, when present, session entries. Let the client cookie jar enforce
+  their origin and transport scope. The inventory never issues tokens.
+
+### Resource operations
 
 | Operation | Method and path | Success | Rust builder |
 | --- | --- | --- | --- |
@@ -1092,8 +1126,9 @@ no credentials, performs no I/O and retries nothing.
 4. To condition a PUT or DELETE on the row originally reviewed, supply
    `X-Semaprax-If-Row` as specified by the [row digest protocol](WEBAPP-PROJECTION-V1.md).
    The digest excludes computed fields and is distinct from the source
-   digest. Only the [guarded action path](#guard-an-action-from-rust)
-   requires it.
+   digest. By default the [guarded action path](#guard-an-action-from-rust)
+   requires it. Check [serving requirements](#discover-serving-requirements)
+   for additional mandatory guards.
 
 The server enforces the 1 MiB request body limit and authorizes each operation.
 A hidden row returns 404 just like a missing one. A missing session can

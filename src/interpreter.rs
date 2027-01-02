@@ -59,6 +59,7 @@
 //! This tranche contains no JIT/AOT/Cranelift machinery, no incremental
 //! persistence, no hot reload, no debugger mapping, executes no target, and
 //! changes no source.
+pub mod admission_explanation;
 mod api_admission;
 mod binding_slots;
 #[allow(
@@ -74,11 +75,13 @@ pub mod command_journal;
 mod command_state;
 pub(crate) mod construction_fusion;
 pub mod contract_trace;
+mod copy_equality;
 mod copy_projection;
 mod copy_try;
 pub(crate) mod hosted_batch;
 pub mod hosted_budget;
 pub mod partition_source;
+pub(crate) mod private_deadline;
 use construction_fusion::{BorrowedSliceValue, OwnedBytesValue};
 mod static_text;
 use field_map::FieldMap;
@@ -95,6 +98,7 @@ mod field_map;
 pub(crate) mod filesystem;
 mod function_values;
 mod generic_owned;
+mod host_random;
 pub mod internal_strings;
 mod iterator;
 mod lexical_control;
@@ -2120,7 +2124,7 @@ fn interpret_worker(
 }
 
 pub(crate) use evaluation_stack::{
-    adopt as adopt_refusal, current as shared_refusal, take_depth_site,
+    adopt as adopt_refusal, current as shared_refusal, declaration_site, take_depth_site,
 };
 pub use evaluation_stack::{call_depth_refusal, evaluation_stack_bytes};
 
@@ -2795,6 +2799,194 @@ fn bind_arguments(
     Ok(bound)
 }
 
+/// Decide one expression without its children. [`scan_closure`] stops at the
+/// first refusal; [`admission_explanation`] asks about every reachable one.
+fn admit_expression(
+    expression: &ResolvedExpr,
+    function: &ResolvedFunction,
+    program: &hir::ResolvedProgram,
+    admitted: &BTreeMap<&str, &ResolvedFunction>,
+    root_types: &BTreeMap<ValueId, ResolvedType>,
+) -> Result<(), Vec<Diagnostic>> {
+    let declarations = &program.declarations;
+    match &expression.kind {
+        ResolvedExprKind::ConstructRecord { .. }
+            if record_construction_is_admitted(declarations, &expression.ty) =>
+        {
+            Ok(())
+        }
+        ResolvedExprKind::ConstructRecord { .. } => {
+            Err(reject_scan(expression, REASON_RECORD_CONSTRUCTION))
+        }
+        ResolvedExprKind::ConstructVariant { .. }
+            if variant_constructor_is_admitted(declarations, expression)
+                || nested_owned::bc_construct(declarations, expression) =>
+        {
+            Ok(())
+        }
+        ResolvedExprKind::ConstructVariant { .. } => {
+            Err(reject_scan(expression, REASON_VARIANT_CONSTRUCTION))
+        }
+        ResolvedExprKind::UpdateRecord { record, fields, .. }
+            if record_update_is_admitted(declarations, &expression.ty, record, fields) =>
+        {
+            Ok(())
+        }
+        ResolvedExprKind::UpdateRecord { .. } => Err(reject_scan(expression, REASON_RECORD_UPDATE)),
+        ResolvedExprKind::Project { .. } => {
+            if copy_projection::admitted(program, expression) {
+                Ok(())
+            } else {
+                Err(reject_scan(expression, REASON_RECORD_PROJECTION))
+            }
+        }
+        ResolvedExprKind::Upcast { .. }
+            if copy_projection::upcast_admitted(program, expression) =>
+        {
+            Ok(())
+        }
+        ResolvedExprKind::Upcast { .. } => Err(reject_scan(expression, REASON_RECORD_PROJECTION)),
+        ResolvedExprKind::Match {
+            mode,
+            scrutinee,
+            arms,
+        } => {
+            // Refutable scalar decisions admit literal/or/binding patterns.
+            let scalar = matches!(
+                scrutinee.ty,
+                ResolvedType::I64
+                    | ResolvedType::I32
+                    | ResolvedType::U8
+                    | ResolvedType::Usize
+                    | ResolvedType::Char
+                    | ResolvedType::Bool
+            );
+            let patterns_admitted = arms
+                .iter()
+                .all(|arm| arm.pattern_is_literal_or_irrefutable());
+            let option_u8 = (is_option_u8(&scrutinee.ty)
+                && arms
+                    .iter()
+                    .all(|arm| option_u8_pattern_is_admitted(&arm.pattern)))
+                || option_i64_match_is_admitted(scrutinee, arms);
+            let owned_byte_record = is_admitted_owned_byte_record(declarations, &scrutinee.ty)
+                && matches!(
+                    mode,
+                    hir::ResolvedMatchMode::Own | hir::ResolvedMatchMode::Borrow
+                )
+                && arms.len() == 1
+                && arms[0].guard.is_none()
+                && is_admitted_resolved_scalar(&expression.ty)
+                && record_pattern_is_admitted(declarations, *mode, &scrutinee.ty, &arms[0].pattern);
+            let owned_record_result = generic_owned::match_result_is_admitted(
+                program, function, expression, scrutinee, arms,
+            );
+            // A `string` arm result is an independent value: each arm
+            // builds its own, exactly as for a scalar result.
+            let owned_byte_variant = (is_admitted_resolved_scalar(&expression.ty)
+                    || expression.ty == ResolvedType::String
+                    // Any other single owner handle, through a by-value match.
+                    || (*mode == hir::ResolvedMatchMode::Value
+                        && hir::collection_outcome::arm_owner_leaf(declarations, &expression.ty))
+                    // Every arm exits, so no value joins.
+                    || (*mode == hir::ResolvedMatchMode::Value
+                        && expression.ty == ResolvedType::Never)
+                    || hir::collection_outcome::match_join(declarations, expression))
+                && variant_pattern_is_admitted(declarations, *mode, &scrutinee.ty, arms);
+            let agg = nested_owned::bc_match(declarations, *mode, &scrutinee.ty, arms);
+            if (!scalar
+                && !option_u8
+                && !owned_byte_record
+                && !nested_owned::copy_record_scalar_match(declarations, expression)
+                && !owned_byte_variant
+                && !owned_record_result
+                && !agg)
+                || (scalar && !patterns_admitted)
+                || arms.is_empty()
+            {
+                Err(reject_scan(expression, REASON_MATCH_EXPRESSION))
+            } else {
+                Ok(())
+            }
+        }
+        ResolvedExprKind::Try { .. } | ResolvedExprKind::TryOption { .. }
+            if copy_try::is_admitted(expression)
+                || owned_try::scan_is_admitted(declarations, expression) =>
+        {
+            Ok(())
+        }
+        ResolvedExprKind::Try { .. } | ResolvedExprKind::TryOption { .. } => {
+            Err(reject_scan(expression, REASON_TRY_EXPRESSION))
+        }
+        ResolvedExprKind::NativeRustImportCall(_) => {
+            Err(reject_scan(expression, REASON_IMPORT_CALL))
+        }
+        ResolvedExprKind::Place(place)
+            if !place.projections.is_empty()
+                && !root_types.get(&place.root).is_some_and(|root| {
+                    admitted_owned_record_field(declarations, root, place, &expression.ty)
+                }) =>
+        {
+            Err(reject_scan(expression, REASON_PLACE_PROJECTION))
+        }
+        ResolvedExprKind::LiteralFormat { .. }
+        | ResolvedExprKind::VecFieldRead { .. }
+        | ResolvedExprKind::RowLoan { .. } => Ok(()),
+        ResolvedExprKind::Call {
+            callee, instance, ..
+        } => {
+            if callee.as_str() == crate::construction_fusion::partition::ID {
+                return Err(reject_scan(expression, REASON_UNSUPPORTED_CALLEE));
+            }
+            let intrinsic = crate::map_ops::by_id(callee.as_str()).is_some()
+                || crate::string_ops::by_id(callee.as_str()).is_some()
+                || crate::str_ops::by_id(callee.as_str()).is_some()
+                || crate::byte_ops::by_id(callee.as_str()).is_some()
+                || crate::vec_ops::by_id(callee.as_str()).is_some()
+                || crate::box_ops::by_id(callee.as_str()).is_some()
+                || crate::iterator_ops::by_id(callee.as_str()).is_some()
+                || crate::list_ops::by_id(callee.as_str()).is_some()
+                || crate::host_io_ops::by_id(callee.as_str()).is_some();
+            let execution = instance
+                .as_ref()
+                .map_or_else(|| callee.as_str(), hir::FunctionInstanceId::as_str);
+            if !intrinsic && !admitted.contains_key(execution) {
+                if instance.is_some() {
+                    return Err(reject_scan(expression, REASON_GENERIC_CALL));
+                }
+                return Err(reject_callee(expression, callee, program));
+            }
+            Ok(())
+        }
+        ResolvedExprKind::Block { statements, .. }
+        | ResolvedExprKind::VecConstructor { statements, .. } => {
+            for statement in statements {
+                if matches!(statement, ResolvedStatement::Unsafe { .. }) {
+                    return Err(reject_scan(expression, REASON_UNSAFE_BOUNDARY));
+                }
+            }
+            Ok(())
+        }
+        ResolvedExprKind::Binary { op, .. } => {
+            let unsupported = matches!(
+                (*op, &expression.ty),
+                (BinaryOp::Rem, ResolvedType::F32)
+                    | (BinaryOp::Rem, ResolvedType::F64)
+                    | (BinaryOp::Add, ResolvedType::Char)
+                    | (BinaryOp::Sub, ResolvedType::Char)
+                    | (BinaryOp::Mul, ResolvedType::Char)
+                    | (BinaryOp::Div, ResolvedType::Char)
+                    | (BinaryOp::Rem, ResolvedType::Char)
+            );
+            if unsupported {
+                return Err(reject_scan(expression, REASON_UNSUPPORTED_SCALAR_OPERATION));
+            }
+            Ok(())
+        }
+        _ => Ok(()),
+    }
+}
+
 fn scan_closure(
     entry_id: &str,
     admitted: &BTreeMap<&str, &ResolvedFunction>,
@@ -2809,192 +3001,7 @@ fn scan_closure(
         visited: &mut BTreeSet<&'a str>,
         queue: &mut Vec<&'a str>,
     ) -> Result<(), Vec<Diagnostic>> {
-        let declarations = &program.declarations;
-        match &expression.kind {
-            ResolvedExprKind::ConstructRecord { .. }
-                if record_construction_is_admitted(declarations, &expression.ty) =>
-            {
-                Ok(())
-            }
-            ResolvedExprKind::ConstructRecord { .. } => {
-                Err(reject_scan(expression, REASON_RECORD_CONSTRUCTION))
-            }
-            ResolvedExprKind::ConstructVariant { .. }
-                if variant_constructor_is_admitted(declarations, expression)
-                    || nested_owned::bc_construct(declarations, expression) =>
-            {
-                Ok(())
-            }
-            ResolvedExprKind::ConstructVariant { .. } => {
-                Err(reject_scan(expression, REASON_VARIANT_CONSTRUCTION))
-            }
-            ResolvedExprKind::UpdateRecord { record, fields, .. }
-                if record_update_is_admitted(declarations, &expression.ty, record, fields) =>
-            {
-                Ok(())
-            }
-            ResolvedExprKind::UpdateRecord { .. } => {
-                Err(reject_scan(expression, REASON_RECORD_UPDATE))
-            }
-            ResolvedExprKind::Project { .. } => {
-                if copy_projection::admitted(program, expression) {
-                    Ok(())
-                } else {
-                    Err(reject_scan(expression, REASON_RECORD_PROJECTION))
-                }
-            }
-            ResolvedExprKind::Upcast { .. }
-                if copy_projection::upcast_admitted(program, expression) =>
-            {
-                Ok(())
-            }
-            ResolvedExprKind::Upcast { .. } => {
-                Err(reject_scan(expression, REASON_RECORD_PROJECTION))
-            }
-            ResolvedExprKind::Match {
-                mode,
-                scrutinee,
-                arms,
-            } => {
-                // Refutable scalar decisions admit literal/or/binding patterns.
-                let scalar = matches!(
-                    scrutinee.ty,
-                    ResolvedType::I64
-                        | ResolvedType::I32
-                        | ResolvedType::U8
-                        | ResolvedType::Usize
-                        | ResolvedType::Char
-                        | ResolvedType::Bool
-                );
-                let patterns_admitted = arms
-                    .iter()
-                    .all(|arm| arm.pattern_is_literal_or_irrefutable());
-                let option_u8 = (is_option_u8(&scrutinee.ty)
-                    && arms
-                        .iter()
-                        .all(|arm| option_u8_pattern_is_admitted(&arm.pattern)))
-                    || option_i64_match_is_admitted(scrutinee, arms);
-                let owned_byte_record = is_admitted_owned_byte_record(declarations, &scrutinee.ty)
-                    && matches!(
-                        mode,
-                        hir::ResolvedMatchMode::Own | hir::ResolvedMatchMode::Borrow
-                    )
-                    && arms.len() == 1
-                    && arms[0].guard.is_none()
-                    && is_admitted_resolved_scalar(&expression.ty)
-                    && record_pattern_is_admitted(
-                        declarations,
-                        *mode,
-                        &scrutinee.ty,
-                        &arms[0].pattern,
-                    );
-                let owned_record_result = generic_owned::match_result_is_admitted(
-                    program, function, expression, scrutinee, arms,
-                );
-                // A `string` arm result is an independent value: each arm
-                // builds its own, exactly as for a scalar result.
-                let owned_byte_variant = (is_admitted_resolved_scalar(&expression.ty)
-                    || expression.ty == ResolvedType::String
-                    // Any other single owner handle, through a by-value match.
-                    || (*mode == hir::ResolvedMatchMode::Value
-                        && hir::collection_outcome::arm_owner_leaf(declarations, &expression.ty))
-                    // Every arm exits, so no value joins.
-                    || (*mode == hir::ResolvedMatchMode::Value
-                        && expression.ty == ResolvedType::Never)
-                    || hir::collection_outcome::match_join(declarations, expression))
-                    && variant_pattern_is_admitted(declarations, *mode, &scrutinee.ty, arms);
-                let agg = nested_owned::bc_match(declarations, *mode, &scrutinee.ty, arms);
-                if (!scalar
-                    && !option_u8
-                    && !owned_byte_record
-                    && !nested_owned::copy_record_scalar_match(declarations, expression)
-                    && !owned_byte_variant
-                    && !owned_record_result
-                    && !agg)
-                    || (scalar && !patterns_admitted)
-                    || arms.is_empty()
-                {
-                    Err(reject_scan(expression, REASON_MATCH_EXPRESSION))
-                } else {
-                    Ok(())
-                }
-            }
-            ResolvedExprKind::Try { .. } | ResolvedExprKind::TryOption { .. }
-                if copy_try::is_admitted(expression)
-                    || owned_try::scan_is_admitted(declarations, expression) =>
-            {
-                Ok(())
-            }
-            ResolvedExprKind::Try { .. } | ResolvedExprKind::TryOption { .. } => {
-                Err(reject_scan(expression, REASON_TRY_EXPRESSION))
-            }
-            ResolvedExprKind::NativeRustImportCall(_) => {
-                Err(reject_scan(expression, REASON_IMPORT_CALL))
-            }
-            ResolvedExprKind::Place(place)
-                if !place.projections.is_empty()
-                    && !root_types.get(&place.root).is_some_and(|root| {
-                        admitted_owned_record_field(declarations, root, place, &expression.ty)
-                    }) =>
-            {
-                Err(reject_scan(expression, REASON_PLACE_PROJECTION))
-            }
-            ResolvedExprKind::LiteralFormat { .. }
-            | ResolvedExprKind::VecFieldRead { .. }
-            | ResolvedExprKind::RowLoan { .. } => Ok(()),
-            ResolvedExprKind::Call {
-                callee, instance, ..
-            } => {
-                if callee.as_str() == crate::construction_fusion::partition::ID {
-                    return Err(reject_scan(expression, REASON_UNSUPPORTED_CALLEE));
-                }
-                let intrinsic = crate::map_ops::by_id(callee.as_str()).is_some()
-                    || crate::string_ops::by_id(callee.as_str()).is_some()
-                    || crate::str_ops::by_id(callee.as_str()).is_some()
-                    || crate::byte_ops::by_id(callee.as_str()).is_some()
-                    || crate::vec_ops::by_id(callee.as_str()).is_some()
-                    || crate::box_ops::by_id(callee.as_str()).is_some()
-                    || crate::iterator_ops::by_id(callee.as_str()).is_some()
-                    || crate::list_ops::by_id(callee.as_str()).is_some()
-                    || crate::host_io_ops::by_id(callee.as_str()).is_some();
-                let execution = instance
-                    .as_ref()
-                    .map_or_else(|| callee.as_str(), hir::FunctionInstanceId::as_str);
-                if !intrinsic && !admitted.contains_key(execution) {
-                    if instance.is_some() {
-                        return Err(reject_scan(expression, REASON_GENERIC_CALL));
-                    }
-                    return Err(reject_callee(expression, callee, program));
-                }
-                Ok(())
-            }
-            ResolvedExprKind::Block { statements, .. }
-            | ResolvedExprKind::VecConstructor { statements, .. } => {
-                for statement in statements {
-                    if matches!(statement, ResolvedStatement::Unsafe { .. }) {
-                        return Err(reject_scan(expression, REASON_UNSAFE_BOUNDARY));
-                    }
-                }
-                Ok(())
-            }
-            ResolvedExprKind::Binary { op, .. } => {
-                let unsupported = matches!(
-                    (*op, &expression.ty),
-                    (BinaryOp::Rem, ResolvedType::F32)
-                        | (BinaryOp::Rem, ResolvedType::F64)
-                        | (BinaryOp::Add, ResolvedType::Char)
-                        | (BinaryOp::Sub, ResolvedType::Char)
-                        | (BinaryOp::Mul, ResolvedType::Char)
-                        | (BinaryOp::Div, ResolvedType::Char)
-                        | (BinaryOp::Rem, ResolvedType::Char)
-                );
-                if unsupported {
-                    return Err(reject_scan(expression, REASON_UNSUPPORTED_SCALAR_OPERATION));
-                }
-                Ok(())
-            }
-            _ => Ok(()),
-        }?;
+        admit_expression(expression, function, program, admitted, root_types)?;
         if matches!(expression.kind, ResolvedExprKind::Closure { .. }) {
             let body =
                 hir::closure::closure_function(program, expression).map_err(|error| vec![error])?;
@@ -3185,14 +3192,18 @@ fn profile_signature_is_admitted(
 ) -> bool {
     match profile {
         SourceProfile::Legacy => {
-            resolved_signature_is_admitted(function, &program.declarations)
+            (resolved_signature_is_admitted(function, &program.declarations)
                 // Shared data admission also serves additive host profiles;
                 // direct String signatures require the explicit source profile.
                 && function.return_type != ResolvedType::String
                 && function
                     .params
                     .iter()
-                    .all(|parameter| parameter.ty != ResolvedType::String)
+                    .all(|parameter| parameter.ty != ResolvedType::String))
+                || internal_strings::record_string_result_is_admitted(
+                    function,
+                    &program.declarations,
+                )
         }
         SourceProfile::InternalStrings => {
             function.effects.is_empty()
@@ -3378,7 +3389,7 @@ fn evaluate_language_command_inner(
         stdin,
         max_steps,
         budget.as_ref(),
-        extras.files.is_some(),
+        extras.file_effects,
         extras.clock_ms,
     )?;
     execute_prepared_hosted_command(
@@ -3390,6 +3401,8 @@ fn evaluate_language_command_inner(
 #[derive(Default)]
 pub(crate) struct HostedExtras<'a> {
     pub(crate) files: Option<&'a mut dyn crate::filesystem_provider::FileProvider>,
+    /// The file effects that the module may permit (`module_effects`).
+    pub(crate) file_effects: &'static [&'static str],
     pub(crate) journal: Option<command_journal::CommandJournal>,
     pub(crate) clock_ms: Option<i64>,
 }
@@ -3446,7 +3459,7 @@ fn prepare_hosted_command<'a>(
     stdin: &[u8],
     max_steps: usize,
     budget: Option<&hosted_budget::HostedCommandBudget>,
-    file_reads: bool,
+    file_effects: &[&str],
     clock_ms: Option<i64>,
 ) -> Result<PreparedHostedCommand<'a>, Vec<Diagnostic>> {
     if budget
@@ -3460,32 +3473,26 @@ fn prepare_hosted_command<'a>(
     hir::validate(program).map_err(|diagnostic| vec![diagnostic])?;
     validate_hosted_input(arguments, stdin, max_steps)?;
 
-    // Canonical permit order. Only a caller that supplies a file provider also
-    // admits a module that permits `fs.read`, and only one that supplies a time
-    // admits a module that permits `clock.read`.
-    let clock_ms = crate::clock_ops::admit(&program.permits, clock_ms)
-        .map_err(|message| vec![option_error(message)])?;
-    let command_permits = crate::clock_ops::without_clock(&program.permits);
+    // Canonical permit order. File effects need a caller that grants them, and
+    // `clock.read` one that supplies a time. Provider-mode markers grant nothing.
+    let base = filesystem::provider_mode::prepared_base(&program.permits, clock_ms)?;
+    let clock_ms =
+        crate::clock_ops::admit(&base, clock_ms).map_err(|message| vec![option_error(message)])?;
+    let command_permits = crate::clock_ops::without_clock(&base);
     let command_effects = [
-        crate::filesystem_ops::READ_EFFECT,
         crate::command_io_ops::ARGS_READ_EFFECT,
         crate::command_io_ops::STDERR_WRITE_EFFECT,
         crate::command_io_ops::STDIN_READ_EFFECT,
         crate::host_io_ops::STDOUT_WRITE_EFFECT,
     ];
-    let reads_files = file_reads
-        && program
-            .permits
-            .iter()
-            .any(|permit| permit == crate::filesystem_ops::READ_EFFECT);
-    let required_effects = &command_effects[usize::from(!reads_files)..];
+    let required_effects = &command_effects[..];
     if budget.is_some() {
         // A budget meters every operation, so a module may permit only the
         // effects it uses.
         let other: Vec<&str> = command_permits
             .iter()
             .map(String::as_str)
-            .filter(|permit| !required_effects.contains(permit))
+            .filter(|permit| !required_effects.contains(permit) && !file_effects.contains(permit))
             .collect();
         if !other.is_empty() {
             return Err(vec![selection_error(
@@ -3497,8 +3504,9 @@ fn prepare_hosted_command<'a>(
             )
             .with_help(
                 "under `run --policy`, `fs.read` needs its `--caps` grant and a `files` \
-                 allowlist, and only the four command permits and `clock.read` are admitted \
-                 beside it; remove every other permit",
+                 allowlist (or an `fs.stat` or `fs.list` grant with its scope), `fs.write` needs \
+                 its grant and a `write` scope, and only the four command permits and \
+                 `clock.read` are admitted beside them; remove every other permit",
             )]);
         }
     } else if command_permits != required_effects {
@@ -3572,6 +3580,7 @@ fn execute_prepared_hosted_command(
     ),
     Vec<Diagnostic>,
 > {
+    filesystem::provider_mode::hosted_files(&program.permits, extras.files.as_deref())?;
     let command_input = CommandInputState {
         arguments: arguments
             .iter()
@@ -3580,9 +3589,9 @@ fn execute_prepared_hosted_command(
         stdin: Arc::from(stdin),
         stdin_consumed: false,
         clock_ms: prepared.clock_ms,
+        random: None,
         network: None,
-        // A closure for the same trait-object lifetime reason as
-        // `source_command`.
+        // A closure for the trait-object lifetime, as in `source_command`.
         #[allow(clippy::redundant_closure)]
         filesystem: extras
             .files
@@ -3951,6 +3960,9 @@ fn normalize_byte_range(code: u32) -> NormalizedStatus {
 /// Resolved value identities are unique within a live frame. Blocks truncate
 /// their suffix in structural order, so a retained binding keeps its position.
 struct Environment {
+    // Innermost failing operation of this frame, before parent expressions unwind.
+    failed_operation: Option<hir::ExpressionId>,
+    byte_cleanup_owner: Option<hir::DeclarationId>,
     self_tail: call_frame::SelfTailSites,
     slot_function: Option<usize>,
     slot_views: bool,
@@ -3963,6 +3975,8 @@ impl From<Vec<(ValueId, Value)>> for Environment {
     fn from(bindings: Vec<(ValueId, Value)>) -> Self {
         let slots = binding_slots::BindingSlots::new(&bindings);
         Self {
+            failed_operation: None,
+            byte_cleanup_owner: None,
             self_tail: None,
             slot_function: None,
             slot_views: false,
@@ -4179,6 +4193,10 @@ impl Evaluator<'_> {
     /// Charges one step before evaluating a node and observes cancellation at
     /// that exact deterministic boundary.
     fn charge(&mut self) -> Result<(), Flow> {
+        if private_deadline::expired() {
+            self.steps = self.budget;
+            return Err(Flow::Exhausted);
+        }
         if self.steps >= self.budget {
             return Err(Flow::Exhausted);
         }
@@ -4570,6 +4588,9 @@ impl Evaluator<'_> {
             },
         };
         if matches!(outcome, Err(Flow::Failure(_))) {
+            environment
+                .failed_operation
+                .get_or_insert_with(|| expression.id.clone());
             self.site_failure(expression);
         }
         outcome
@@ -4778,15 +4799,9 @@ fn combine_operands(
             BinaryOp::Ne => Some(Ok(Value::Bool(a != b))),
             _ => None,
         },
-        // Payload-free variants compare by their authenticated case.
-        (Value::Variant(a), Value::Variant(b))
-            if a.variant == b.variant && a.fields.is_empty() && b.fields.is_empty() =>
-        {
-            match op {
-                BinaryOp::Eq => Some(Ok(Value::Bool(a.case == b.case))),
-                BinaryOp::Ne => Some(Ok(Value::Bool(a.case != b.case))),
-                _ => None,
-            }
+        // Copy aggregates compare by identity, case and then active payload.
+        (Value::Record(_), Value::Record(_)) | (Value::Variant(_), Value::Variant(_)) => {
+            copy_equality::compare(op, lhs, rhs).map(Ok)
         }
         // Borrowed views compare exact bytes without cloning their owners.
         (Value::BorrowedStr(a), Value::BorrowedStr(b)) => {

@@ -1,0 +1,6 @@
+schema = "semaprax.project.v1"
+name = "web-tasks-success"
+entry = "success.app"
+sources = ["src/app.spx", "src/tests.spx"]
+web_exports = ["success.combine", "success.countdown"]
+tests = ["success.tests"]

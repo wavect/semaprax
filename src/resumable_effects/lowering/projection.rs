@@ -89,6 +89,7 @@ pub(super) fn resume_projection(
             ownership: OwnershipMode::Value,
             kind: ResolvedExprKind::Block {
                 statements: vec![ResolvedStatement::Let {
+                    task: false,
                     binding: hir::ResolvedBinding {
                         id: ValueId::local(&execution, &format!("{path}.s0")),
                         name: "__semaprax_resumable_request".to_owned(),

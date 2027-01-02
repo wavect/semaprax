@@ -21,6 +21,8 @@ pub(super) struct BuiltProject {
     pub(super) source_agents: Vec<super::ResolvedSourceAgent>,
     pub(super) agent_definitions: Vec<crate::agent_definition::CompiledAgentDefinition>,
     pub(super) agent_interaction_contract_facts: Option<super::AgentInteractionContractFacts>,
+    /// The separate build for artifacts, when the manifest has test packages.
+    pub(super) production: Option<Box<super::ProjectRevision>>,
 }
 
 /// Build and validate the complete manifest-owned Project from already-owned
@@ -32,7 +34,14 @@ pub(super) fn build_owned(
     let (mut sources, law_sources, law_source_facts) = partition_law_sources(manifest, sources)?;
     let path_set = prepare_workspace_sources(manifest, &mut sources)?;
     let preflight = semantic_workspace::preflight_owned_project(&path_set, sources)?;
-    finish_build(manifest, preflight, None, law_sources, law_source_facts)
+    finish_build(
+        manifest,
+        preflight,
+        None,
+        law_sources,
+        law_source_facts,
+        None,
+    )
 }
 
 pub(super) fn build_owned_with_frontend(
@@ -50,6 +59,7 @@ pub(super) fn build_owned_with_frontend(
         Some(frontend),
         law_sources,
         law_source_facts,
+        None,
     )
 }
 
@@ -60,6 +70,7 @@ fn prepare_workspace_sources(
     super::std_collections::authenticate_no_export_package(manifest, sources)?;
     super::std_mem::authenticate_no_export_package(manifest, sources)?;
     super::standard_dependencies::extend_sources(manifest, sources)?;
+    super::test_dependencies::require_isolated(manifest, sources)?;
     sources.sort_by(|left, right| left.path.cmp(&right.path));
     let paths = sources
         .iter()
@@ -123,6 +134,7 @@ fn finish_build(
     frontend: Option<&super::incremental::FrontendPass>,
     law_modules: Vec<crate::assurance_manifest::law_set::LawModule>,
     mut law_source_facts: Vec<ProjectSource>,
+    observer: Option<&mut super::profile_admission::LoadRefusal<'_>>,
 ) -> Result<BuiltProject, Vec<Diagnostic>> {
     #[cfg(feature = "unstable-workflow-profiling")]
     let _workflow_span = crate::workflow_profile::span(crate::workflow_profile::Stage::ProjectLink);
@@ -265,7 +277,7 @@ fn finish_build(
                 manifest.web_exports()
             },
             profile: manifest.project_profile(),
-            dependency_anchors: !manifest.dependency_sources().is_empty(),
+            dependency_anchors: manifest.has_package_sources(),
         },
     )?;
     if !super::agent_lowering::source_agents_match_selected_hir(
@@ -301,17 +313,24 @@ fn finish_build(
         #[cfg(feature = "unstable-workflow-profiling")]
         let _workflow_span =
             crate::workflow_profile::span(crate::workflow_profile::Stage::TargetAdmission);
-        admission::prepare(
-            manifest,
-            &semantic_parts.web_program,
-            PublicApiSubject {
-                project_schema: manifest.schema(),
-                project_revision: &project_revision,
-                workspace_revision: &workspace_revision,
-                project_graph_digest: semantic.graph_digest(),
-            },
-        )
-        .map_err(|error| vec![error])?
+        let subject = PublicApiSubject {
+            project_schema: manifest.schema(),
+            project_revision: &project_revision,
+            workspace_revision: &workspace_revision,
+            project_graph_digest: semantic.graph_digest(),
+        };
+        admission::prepare(manifest, &semantic_parts.web_program, subject).map_err(|error| {
+            if let Some(observer) = observer {
+                observer.capture(
+                    manifest,
+                    &semantic_parts.web_program,
+                    subject,
+                    &semantic,
+                    &error,
+                );
+            }
+            vec![error]
+        })?
     };
     let agent_interaction_contract_facts = if agent_definitions.is_empty() {
         None
@@ -349,6 +368,7 @@ fn finish_build(
         .collect();
     sources.append(&mut law_source_facts);
     sources.sort_by(|left, right| left.path.cmp(&right.path));
+    let production = super::test_dependencies::production(manifest, &sources)?;
     Ok(BuiltProject {
         sources,
         law_modules,
@@ -363,6 +383,7 @@ fn finish_build(
         source_agents,
         agent_definitions,
         agent_interaction_contract_facts,
+        production,
     })
 }
 
@@ -485,6 +506,7 @@ pub(super) fn build_owned_reporting(
     sources: Vec<SemanticWorkspaceSource>,
     report_controls: usize,
     builder_limit: usize,
+    observer: Option<&mut super::profile_admission::LoadRefusal<'_>>,
 ) -> Result<BuiltProject, crate::workspace_report::WorkspaceReportFailure> {
     let (mut sources, law_sources, law_source_facts) = partition_law_sources(manifest, sources)?;
     let path_set = prepare_workspace_sources(manifest, &mut sources)?;
@@ -494,5 +516,13 @@ pub(super) fn build_owned_reporting(
         report_controls,
         builder_limit,
     )?;
-    finish_build(manifest, preflight, None, law_sources, law_source_facts).map_err(Into::into)
+    finish_build(
+        manifest,
+        preflight,
+        None,
+        law_sources,
+        law_source_facts,
+        observer,
+    )
+    .map_err(Into::into)
 }

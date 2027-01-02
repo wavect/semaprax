@@ -150,6 +150,11 @@ impl Sources {
                     read(repository, "src/cli_driver/doc_examples.rs"),
                     read(repository, "src/cli_driver/edit_scope.rs"),
                     read(repository, "src/cli_driver/effect_comparison.rs"),
+                    read(repository, "src/cli_driver/eval_session.rs"),
+                    read(repository, "src/cli_driver/eval_session/project.rs"),
+                    read(repository, "src/cli_driver/eval_session/control.rs"),
+                    read(repository, "src/cli_driver/eval_session/interactive.rs"),
+                    read(repository, "src/cli_driver/eval_session/inspection.rs"),
                     read(repository, "src/cli_driver/graph_batch.rs"),
                     read(repository, "src/cli_driver/help_dispatch.rs"),
                 ]
@@ -208,6 +213,11 @@ impl Sources {
                 read(repository, "src/cli_driver/lint/copies.rs"),
                 read(repository, "src/cli_driver/lint/effects.rs"),
                 read(repository, "src/cli_driver/lint/endless.rs"),
+                read(repository, "src/cli_driver/lint/fallbacks.rs"),
+                read(repository, "src/cli_driver/lint/advice.rs"),
+                read(repository, "src/cli_driver/lint/frames.rs"),
+                read(repository, "src/cli_driver/lint/prepend_sites.rs"),
+                read(repository, "src/cli_driver/lint/prepends.rs"),
                 read(repository, "src/cli_driver/lint/measure.rs"),
                 read(repository, "src/cli_driver/lint/project.rs"),
                 read(repository, "src/cli_driver/lint/repair.rs"),
@@ -229,8 +239,13 @@ impl Sources {
                     read(repository, "src/cli_driver/source_execution.rs"),
                     read(
                         repository,
+                        "src/cli_driver/source_execution/readable_check.rs",
+                    ),
+                    read(
+                        repository,
                         "src/cli_driver/source_execution/webapp_report.rs",
                     ),
+                    read(repository, "src/cli_driver/source_execution/read_report.rs"),
                     read(repository, "src/cli_driver/source_execution/web_refusal.rs"),
                     read(repository, "src/cli_driver/source_execution/https.rs"),
                     read(
@@ -252,6 +267,10 @@ impl Sources {
                     read(
                         repository,
                         "src/cli_driver/source_execution/command_policy/deadline.rs",
+                    ),
+                    read(
+                        repository,
+                        "src/cli_driver/source_execution/command_policy/policy_files.rs",
                     ),
                     read(
                         repository,
@@ -288,7 +307,19 @@ impl Sources {
                     ),
                     read(
                         repository,
+                        "src/cli_driver/source_execution/native_profile.rs",
+                    ),
+                    read(
+                        repository,
+                        "src/cli_driver/source_execution/observed_run.rs",
+                    ),
+                    read(
+                        repository,
                         "src/cli_driver/source_execution/project_goals.rs",
+                    ),
+                    read(
+                        repository,
+                        "src/cli_driver/source_execution/verified_native.rs",
                     ),
                     read(repository, "src/cli/fused_profile.rs"),
                     read(repository, "src/fused_source.rs"),

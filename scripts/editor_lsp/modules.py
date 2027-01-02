@@ -244,7 +244,7 @@ def validate_review(
             or decode(request) != {"moduleReview": [s.decode("utf-8") for s in sources]}
             or type(envelope) is not dict
             or set(envelope) != {"schema", "request", "projection", "diagnostics"}
-            or envelope["schema"] != "semaprax.editor-module-review.v1"
+            or envelope["schema"] != "semaprax.editor-module-review.v2"
             or envelope["request"] != digest(request)
         ):
             raise ValueError("invalid review envelope")
@@ -315,23 +315,22 @@ def validate_review(
             for d in range(len(sources))
         ]
         references = set()
+        alternatives = 0
         for key in ("references", "indirect"):
+            chosen = {"target"} if key == "references" else {"targets", "resolution"}
             rows = report[key]
             if type(rows) is not list or len(rows) > 32768:
                 raise ValueError("invalid value site count")
             previous = (-1, -1)
             for row in rows:
-                if type(row) is not dict or set(row) != {
-                    "doc",
-                    "caller",
-                    "target",
-                    "name",
-                    "start",
-                    "end",
-                }:
+                if (
+                    type(row) is not dict
+                    or set(row) != {"doc", "caller", "name", "start", "end"} | chosen
+                ):
                     raise ValueError("invalid value site")
                 d, a, b = row["doc"], row["start"], row["end"]
-                caller, target, name = row["caller"], row["target"], row["name"]
+                caller, name = row["caller"], row["name"]
+                targets = [row["target"]] if key == "references" else row["targets"]
                 if (
                     not _int(d)
                     or not 0 <= d < len(sources)
@@ -341,8 +340,8 @@ def validate_review(
                     or (d, a) <= previous
                     or type(caller) is not str
                     or caller not in funcs
-                    or type(target) is not str
-                    or target not in funcs
+                    or type(targets) is not list
+                    or any(type(t) is not str or t not in funcs for t in targets)
                     or funcs[caller]["doc"] != d
                     or not funcs[caller]["start"] <= a < b <= funcs[caller]["end"]
                     or type(name) is not str
@@ -367,6 +366,7 @@ def validate_review(
                     raise ValueError("invalid value span")
                 indexes[d].range(a, b)
                 if key == "references":
+                    target = targets[0]
                     expected = (
                         funcs[target]["name"]
                         if funcs[target]["doc"] == d
@@ -375,8 +375,22 @@ def validate_review(
                     if name != expected:
                         raise ValueError("unbound function reference")
                     references.add((d, caller, target))
-                elif (d, caller, target) not in references:
-                    raise ValueError("unbound indirect call")
+                else:
+                    # Only a dynamic row may have an incomplete target list.
+                    complete = {0: None, 1: "exact"}.get(len(targets), "possible")
+                    if row["resolution"] not in ("dynamic", complete) or (
+                        type(row["resolution"]) is not str
+                    ):
+                        raise ValueError("invalid indirect resolution")
+                    if any(
+                        x.encode() >= y.encode() for x, y in zip(targets, targets[1:])
+                    ):
+                        raise ValueError("unordered indirect targets")
+                    if any((d, caller, t) not in references for t in targets):
+                        raise ValueError("unbound indirect call")
+                    alternatives += len(targets)
+                    if alternatives > 32768:
+                        raise ValueError("indirect target limit")
                 spans[d].append((a, b))
                 previous = (d, a)
         if sum(len(report[k]) for k in ("calls", "indirect", "references")) > 32768:
@@ -388,6 +402,11 @@ def validate_review(
         return Projection(report, sources), diagnostics
     except (KeyError, TypeError, UnicodeError, RecursionError, OverflowError) as exc:
         raise ValueError("invalid module review") from exc
+
+
+def targets_of(row):
+    """Known target IDs. An indirect row can have none, one or several."""
+    return row["targets"] if "targets" in row else [row["target"]]
 
 
 def _same(a, b):
@@ -503,7 +522,7 @@ def _answer(
             sources,
             wire,
             {
-                "schema": "semaprax.editor-module-review.v1",
+                "schema": "semaprax.editor-module-review.v2",
                 "request": digest(wire),
                 "projection": dict(projection),
                 "diagnostics": [],
@@ -572,9 +591,10 @@ def _answer(
         for call in sorted(
             report["calls"] + indirect, key=lambda r: (r["doc"], r["start"])
         ):
-            if (call["target"] if incoming else call["caller"]) == ident:
-                other = call["caller"] if incoming else call["target"]
-                groups.setdefault(other, []).append(loc(call)["range"])
+            known = targets_of(call)
+            if ident in known if incoming else call["caller"] == ident:
+                for other in [call["caller"]] if incoming else known:
+                    groups.setdefault(other, []).append(loc(call)["range"])
         return [
             (
                 {"from": item(funcs[k]), "fromRanges": v}
@@ -606,29 +626,47 @@ def _answer(
             ]
         return [{"name": f["name"], "kind": 12, "location": loc(f, True)} for f in rows]
     offset = indexes[d].offset(params["position"])
-    ident = next(
+    idents = next(
         (
-            f["id"]
+            [f["id"]]
             for f in report["functions"]
             if f["doc"] == d and f["name_start"] <= offset < f["name_end"]
         ),
         None,
     )
-    if ident is None:
-        ident = next(
+    resolution = "exact"
+    if idents is None:
+        site = next(
             (
-                r["target"]
+                r
                 for r in report["imports"] + report["calls"] + references + indirect
                 if r["doc"] == d and r["start"] <= offset < r["end"]
             ),
             None,
         )
-    if ident is None:
-        return empty
-    f = funcs[ident]
+        if site is None:
+            return empty
+        idents = targets_of(site)
+        resolution = site.get("resolution", "exact")
     if method == "textDocument/definition":
-        return loc(f, True)
+        # LSP cannot mark a location list as incomplete. Hover names the
+        # known targets of a dynamic call instead.
+        if resolution == "dynamic":
+            return empty
+        found = [loc(funcs[i], True) for i in idents]
+        return found[0] if resolution == "exact" else found
+    if method == "textDocument/hover" and resolution != "exact":
+        kind = (
+            "Possible targets" if resolution == "possible" else "Dynamic target. Known"
+        )
+        rows = [f"{funcs[i]['name']} ({i})" for i in idents[:16]]
+        if len(idents) > 16:
+            rows.append(f"{len(idents) - 16} more")
+        value = "\n".join([f"{kind}: {len(idents)}", *rows])
+        return {"contents": {"kind": "plaintext", "value": value}}
     if method == "textDocument/hover":
+        ident = idents[0]
+        f = funcs[ident]
         count = sum(c["target"] == ident for c in report["calls"])
         return {
             "contents": {
@@ -637,7 +675,8 @@ def _answer(
             }
         }
     if method == "textDocument/prepareCallHierarchy":
-        return [item(f)]
+        return [item(funcs[i]) for i in idents]
+    selected = set(idents)
     if method == "textDocument/references":
         context = params.get("context")
         if (
@@ -648,22 +687,28 @@ def _answer(
         refs = [
             (r["doc"], r["start"], loc(r))
             for r in report["calls"] + references + indirect
-            if r["target"] == ident
+            if not selected.isdisjoint(targets_of(r))
         ]
         if context["includeDeclaration"]:
-            refs += [(f["doc"], f["name_start"], loc(f, True))] + [
+            refs += [
+                (funcs[i]["doc"], funcs[i]["name_start"], loc(funcs[i], True))
+                for i in idents
+            ] + [
                 (r["doc"], r["start"], loc(r))
                 for r in report["imports"]
-                if r["target"] == ident
+                if r["target"] in selected
             ]
         return [x[2] for x in sorted(refs, key=lambda x: (x[0], x[1]))]
     if method == "textDocument/documentHighlight":
         refs = [
             (r["start"], loc(r)["range"])
             for r in report["calls"] + report["imports"] + references + indirect
-            if r["doc"] == d and r["target"] == ident
+            if r["doc"] == d and not selected.isdisjoint(targets_of(r))
         ]
-        if f["doc"] == d:
-            refs.append((f["name_start"], loc(f, True)["range"]))
+        refs += [
+            (funcs[i]["name_start"], loc(funcs[i], True)["range"])
+            for i in idents
+            if funcs[i]["doc"] == d
+        ]
         return [{"range": x[1], "kind": 1} for x in sorted(refs, key=lambda x: x[0])]
     return empty

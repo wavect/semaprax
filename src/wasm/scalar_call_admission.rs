@@ -70,7 +70,7 @@
 //! genuine external entry.
 
 use super::aggregate::call_admission::{CALL_DEPTH_STATUS, MAX_CALL_DEPTH};
-use super::{write_i32, write_u32, ByteOutput, I32};
+use super::{write_i32, write_name, write_u32, ByteOutput, I32};
 
 /// Import index of `spx_contract_fail`: always the seventh import declared
 /// (`spx_add, spx_sub, spx_mul, spx_div, spx_rem, spx_neg,
@@ -80,12 +80,30 @@ use super::{write_i32, write_u32, ByteOutput, I32};
 const CONTRACT_FAIL_IMPORT: u32 = 6;
 
 /// Number of globals this module appends: the one private live-frame
-/// counter.
-pub(super) const GLOBAL_COUNT: u32 = 1;
+/// counter, then the refused declaration of an opted-in build.
+pub(super) fn global_count() -> u32 {
+    1 + site_count()
+}
 
-/// Append the always-on live-frame counter: mutable i32, initialized zero.
-pub(super) fn append_global(globals: &mut impl ByteOutput) {
-    globals.extend_bytes(&[I32, 0x01, 0x41, 0x00, 0x0b]);
+/// One more global and export while `crate::depth_site` records, else none.
+pub(super) fn site_count() -> u32 {
+    u32::from(crate::depth_site::active())
+}
+
+/// Append the [`global_count`] globals: mutable i32, initialized zero.
+pub(super) fn append_globals(globals: &mut impl ByteOutput) {
+    for _ in 0..global_count() {
+        globals.extend_bytes(&[I32, 0x01, 0x41, 0x00, 0x0b]);
+    }
+}
+
+/// Export the refused declaration of an opted-in build.
+pub(super) fn append_site_export(exports: &mut impl ByteOutput, depth_global: u32) {
+    if crate::depth_site::active() {
+        write_name(exports, crate::depth_site::WASM_EXPORT);
+        exports.push(0x03);
+        write_u32(exports, depth_global + 1);
+    }
 }
 
 /// Refuse admission at the identical call-depth ceiling
@@ -93,8 +111,14 @@ pub(super) fn append_global(globals: &mut impl ByteOutput) {
 /// already enforce, before this function's own preconditions -- the first
 /// bytecode this backend's function bodies execute. A no-op call site never
 /// exists: every executable function in this emitter's shared loop calls
-/// this exactly once, unconditionally, with its `hir::call_units`.
-pub(super) fn emit_admission(body: &mut impl ByteOutput, depth_global: u32, units: u32) {
+/// this exactly once, unconditionally, with its `hir::call_units`. `site` is
+/// its ordinal in an opted-in build.
+pub(super) fn emit_admission(
+    body: &mut impl ByteOutput,
+    depth_global: u32,
+    units: u32,
+    site: Option<u32>,
+) {
     // depth += units, almost always 1
     body.push(0x23); // global.get
     write_u32(body, depth_global);
@@ -110,6 +134,13 @@ pub(super) fn emit_admission(body: &mut impl ByteOutput, depth_global: u32, unit
     write_i32(body, MAX_CALL_DEPTH as i32);
     body.push(0x4b); // i32.gt_u
     body.extend_bytes(&[0x04, 0x40]); // if (void)
+    if let Some(ordinal) = site {
+        // Before the import, which does not return.
+        body.push(0x41); // i32.const ordinal
+        write_i32(body, ordinal as i32);
+        body.push(0x24); // global.set
+        write_u32(body, depth_global + 1);
+    }
     body.push(0x41); // i32.const CALL_DEPTH_STATUS
     write_i32(body, CALL_DEPTH_STATUS);
     body.push(0x10); // call
@@ -129,6 +160,10 @@ pub(super) fn emit_reset(body: &mut impl ByteOutput, depth_global: u32) {
     body.push(0x00);
     body.push(0x24); // global.set
     write_u32(body, depth_global);
+    if crate::depth_site::active() {
+        body.extend_bytes(&[0x41, 0x00, 0x24]); // and the refused declaration
+        write_u32(body, depth_global + 1);
+    }
 }
 
 /// The bare legacy web target's synthesized `main` entry wrapper: reset the

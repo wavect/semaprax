@@ -204,6 +204,84 @@ fn quiet_core() -> String {
     core[..end].to_owned()
 }
 
+/// `docs/TEST-CASE-TIMEOUT-V1.md`, on the clock of the host.
+#[test]
+fn a_case_timeout_bounds_the_cases_and_laws_of_a_project() {
+    let report = |label: &str, core: &str, limit: &str| {
+        let fixture = project_with_tests(label, QUIET_APP, core, PRINTING_TESTS);
+        let run = cli(
+            fixture.root.path(),
+            &["test", "--case-timeout-ms", limit, "--json"],
+        );
+        let text = stdout(&run);
+        let json: serde_json::Value = serde_json::from_str(text.trim())
+            .unwrap_or_else(|error| panic!("{error}: {text}{}", stderr(&run)));
+        (run.status.code(), json)
+    };
+    let (code, json) = report("case-timeout-pass", TESTED_CORE, "300000");
+    assert_eq!(code, Some(0), "{json}");
+    assert_eq!(json["totals"]["cases"], 4, "{json}");
+    assert_eq!(json["totals"]["passed"], 4, "{json}");
+
+    let stalled = format!(
+        "{TESTED_CORE}\n@id(\"shop.core.stall\")\nfn test_stall() -> i64\n{{\n    let mut index = 0;\n    while index < 1000000000 {{\n        index = index + 1;\n        0\n    }}\n    0\n}}\n"
+    );
+    let (code, json) = report("case-timeout-stall", &stalled, "20");
+    assert_eq!(code, Some(1), "{json}");
+    assert_eq!(json["passed"], false);
+    assert_eq!(json["totals"]["cases"], 5, "{json}");
+    assert_eq!(json["totals"]["timed_out"], 1, "{json}");
+    // Laws come last, so this one is never reached and never passes.
+    let law = json["cases"].as_array().unwrap().last().unwrap();
+    assert_eq!(law["stable_id"], "shop.core.law");
+    assert_eq!(law["status"], "not_run");
+    assert_eq!(law["passed"], false);
+}
+
+/// A Project that its own profile links runs the cases that plain `test` runs:
+/// those of the test module, then the laws of every source.
+#[test]
+fn a_case_timeout_loads_a_project_through_its_profile() {
+    let tests = format!(
+        "{TESTS}\n@id(\"shop.tests.stall\")\nfn test_stall() -> i64\n{{\n    let mut index = 0;\n    while index < 1000000000 {{\n        index = index + 1;\n        0\n    }}\n    0\n}}\n\n@id(\"shop.tests.after\")\nfn test_after() -> i64\n{{\n    0\n}}\n"
+    );
+    let fixture = project_with_tests("case-timeout-scalar", QUIET_APP, TESTED_CORE, &tests);
+    let run = cli(
+        fixture.root.path(),
+        &["test", "--case-timeout-ms", "50", "--json"],
+    );
+    assert_eq!(run.status.code(), Some(1), "{}", stderr(&run));
+    let json: serde_json::Value = serde_json::from_str(stdout(&run).trim()).unwrap();
+    let rows: Vec<_> = json["cases"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|row| {
+            (
+                row["stable_id"].as_str().unwrap(),
+                row["status"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        rows,
+        [
+            ("shop.tests.main", "passed"),
+            ("shop.tests.stall", "timed_out"),
+            ("shop.tests.after", "not_run"),
+            ("shop.core.law", "not_run"),
+        ]
+    );
+
+    // `useful-data.v1`, which does not run as one program.
+    let example = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("examples/json-integer");
+    let run = cli(&example, &["test", "--case-timeout-ms", "300000", "--json"]);
+    assert_eq!(run.status.code(), Some(0), "{}", stderr(&run));
+    let json: serde_json::Value = serde_json::from_str(stdout(&run).trim()).unwrap();
+    assert_eq!(json["totals"]["cases"], 1, "{json}");
+    assert_eq!(json["totals"]["passed"], 1, "{json}");
+}
+
 #[test]
 fn main_prints_and_reads_arguments_on_both_engines() {
     let fixture = project("program-main-engines", APP, CORE);
@@ -590,6 +668,154 @@ fn main() -> i64
     let run = cli(root, &["run"]);
     assert!(run.status.success(), "{}", stderr(&run));
     assert_eq!(stdout(&run).trim_end(), "365");
+}
+
+/// `fmt` knows the record or scalar that an imported function returns, so a
+/// template prints an `f64` of it without a typed `let` (#4078).
+#[test]
+fn imported_f64_fields_and_results_print_without_annotations() {
+    let core = r#"module shop.core;
+
+@id("shop.answer")
+record Answer {
+    @id("shop.answer.x")
+    x: Vec<f64>,
+    @id("shop.answer.error")
+    error: f64,
+    @id("shop.answer.rcond")
+    rcond: f64,
+}
+
+@id("shop.spread")
+record Spread {
+    @id("shop.spread.low")
+    low: f64,
+    @id("shop.spread.high")
+    high: f64,
+}
+
+@id("shop.pair")
+record Pair {
+    @id("shop.pair.spread")
+    spread: Spread,
+    @id("shop.pair.calls")
+    calls: i64,
+}
+
+@id("shop.solve")
+fn solve(error: f64) -> Answer
+{
+    let x = vec_of<f64>(1.0, 2.0);
+    Answer { x: x, error: error, rcond: 2.5 }
+}
+
+@id("shop.pair-of")
+fn pair_of(low: f64) -> Pair
+{
+    Pair { spread: Spread { low: low, high: 1.0 }, calls: 1 }
+}
+
+@id("shop.mean")
+fn mean(a: f64, b: f64) -> f64
+{
+    (a + b) / 2.0
+}
+"#;
+    let app = r#"module shop.app;
+use type @id("shop.answer") from shop.core as Answer;
+use type @id("shop.spread") from shop.core as Band;
+use type @id("shop.pair") from shop.core as Pair;
+use function @id("shop.solve") from shop.core as solve;
+use function @id("shop.pair-of") from shop.core as pair_of;
+use function @id("shop.mean") from shop.core as mean;
+
+permit { process.stdout.write }
+
+@id("shop.traced")
+fn traced(x: f64) -> Band
+    uses { process.stdout.write }
+{
+    println("call {}", x);
+    Band { low: x, high: 1.0 }
+}
+
+@id("shop.main")
+fn main() -> i64
+    uses { process.stdout.write }
+{
+    let answer = solve(-0.004);
+    println(string_format("{} {}", answer.error, answer.rcond));
+    println("{:.2} {:.0} {:>6.1}|{:08.2}", answer.error, answer.rcond, answer.rcond, answer.error);
+    println("{}", vec_len<f64>(answer.x));
+    println("{} {:.2}", pair_of(-0.0).spread.low, pair_of(0.125).spread.low);
+    println("{} {:.1}", traced(1.5).low, traced(-2.25).low);
+    let average = mean(1.0, 4.0);
+    println("{} {:.0} {}", average, mean(3.0, 4.0), -mean(1.0, 2.0));
+    0
+}
+"#;
+    let expected = "-0.004 2.5\n-0.00 2    2.5|-0000.00\n2\n-0.0 0.12\n\
+                    call 1.5\ncall -2.25\n1.5 -2.2\n2.5 4 -1.5\n";
+    let fixture = project("program-main-f64-fields", app, core);
+    let root = fixture.root.path();
+    for args in [&["fmt", "."][..], &["fmt", ".", "--check"], &["check"]] {
+        let done = cli(root, args);
+        assert!(done.status.success(), "{args:?}: {}", stderr(&done));
+    }
+    let text = fs::read_to_string(root.join("src/app.spx")).unwrap();
+    for call in [
+        "f64_shortest_text(answer.error)",
+        "f64_shortest_text(pair_of(-0.0).spread.low)",
+        "f64_shortest_text(average)",
+    ] {
+        assert!(text.contains(call), "{call}: {text}");
+    }
+    for args in [&["run", "."][..], &["run", ".", "--native"]] {
+        let run = cli(root, args);
+        assert!(run.status.success(), "{args:?}: {}", stderr(&run));
+        assert_eq!(stdout(&run), expected, "{args:?}");
+    }
+    let built = cli(root, &["build", "--target", "web"]);
+    assert!(built.status.success(), "{}", stderr(&built));
+    let page = r#"import { readFileSync } from "node:fs";
+import { instantiateBytes } from "./shop-web/semaprax.js";
+const { instance, output } = await instantiateBytes(readFileSync("shop-web/app.wasm"), { args: [] });
+instance.exports.semaprax_main();
+process.stdout.write(new TextDecoder().decode(output().stdout));
+"#;
+    assert_eq!(node(root, page), expected);
+
+    // A precision is for an `f64` only, and a record is no value of a template.
+    for (label, line, code) in [
+        (
+            "precision",
+            "println(\"{:.2}\", pair_of(1.0).calls);",
+            "SPX-T204",
+        ),
+        (
+            "record",
+            "println(\"{}\", pair_of(1.0).spread);",
+            "SPX-T205",
+        ),
+    ] {
+        let app = replace_exactly_once(app, "let average = mean(1.0, 4.0);", line);
+        let app = replace_exactly_once(&app, "average, mean(3.0", "0.5, mean(3.0");
+        let fixture = project(&format!("program-main-f64-{label}"), &app, core);
+        let root = fixture.root.path();
+        let formatted = cli(root, &["fmt", "."]);
+        if label == "precision" {
+            // Erroneous imported precision must be caught before a standalone
+            // reparse can infer f64 and produce an unhelpful G170.
+            assert_eq!(formatted.status.code(), Some(1), "{line}");
+            assert!(stderr(&formatted).contains(code), "{}", stderr(&formatted));
+            assert_eq!(fs::read_to_string(root.join("src/app.spx")).unwrap(), app);
+        } else {
+            assert!(formatted.status.success(), "{}", stderr(&formatted));
+            let refused = cli(root, &["check"]);
+            assert_eq!(refused.status.code(), Some(1), "{line}");
+            assert!(stderr(&refused).contains(code), "{}", stderr(&refused));
+        }
+    }
 }
 
 /// The scalar profile links this Project, and its run is the one it had.
@@ -985,6 +1211,63 @@ for (const args of [["a", "b"], []]) {
             node(root, page),
             "[\"7\",\"3\\n150\\n\",\"\"]\n[\"semaprax.contract.v1/1\",\"\",\"\"]\n",
             "{input}"
+        );
+    }
+}
+
+#[test]
+fn imported_pinned_clock_requires_a_fixed_time_before_main_runs() {
+    let app = r#"module shop.app;
+use function @id("shop.ordinary") from shop.core as ordinary;
+use function @id("shop.pinned") from shop.core as pinned;
+
+permit { clock.pinned, clock.read, process.stdout.write }
+
+@id("shop.main")
+fn main() -> i64 uses { clock.pinned, clock.read, process.stdout.write } {
+    let first = ordinary();
+    println(string_from_i64(first));
+    let second = pinned();
+    println(string_from_i64(second));
+    0
+}
+"#;
+    let core = r#"module shop.core;
+permit { clock.pinned, clock.read }
+
+@id("shop.ordinary")
+fn ordinary() -> i64 uses { clock.read } { clock_read() }
+
+@id("shop.pinned")
+fn pinned() -> i64 uses { clock.pinned, clock.read } { clock_read() }
+"#;
+    let fixture = project("program-imported-pinned-clock", app, core);
+    let root = fixture.root.path();
+    let fmt = cli(root, &["fmt", "."]);
+    assert!(fmt.status.success(), "{}", stderr(&fmt));
+    let evidence = cli(root, &["run", ".", "--fixed-clock-ms", "5", "--json"]);
+    assert!(evidence.status.success(), "{}", stderr(&evidence));
+    let report: serde_json::Value = serde_json::from_slice(&evidence.stdout).unwrap();
+    assert_eq!(report["provider_mode"], "pinned_clock");
+    for time in ["0", "1700000000123", "253402300799999"] {
+        let run = cli(root, &["run", ".", "--fixed-clock-ms", time]);
+        assert!(run.status.success(), "{}", stderr(&run));
+        assert_eq!(stdout(&run), format!("{time}\n{time}\n"));
+    }
+    // Even the first, unrestricted call must not print on refusal.
+    for args in [
+        &["run", "."][..],
+        &["run", ".", "--native"],
+        &["run", ".", "--native", "--fixed-clock-ms", "1"],
+        &["run", ".", "--fixed-clock-ms", "253402300800000"],
+    ] {
+        let run = cli(root, args);
+        assert_eq!(run.status.code(), Some(2), "{args:?} {}", stderr(&run));
+        assert!(stdout(&run).is_empty(), "{args:?} {}", stdout(&run));
+        assert!(
+            stderr(&run).contains("SPX-E164"),
+            "{args:?} {}",
+            stderr(&run)
         );
     }
 }

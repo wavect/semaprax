@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use crate::diagnostic::Diagnostic;
 use crate::hir::{self, ResolvedType};
+use crate::interpreter::filesystem::provider_mode;
 use crate::interpreter::{
     argument_error, option_error, resolved_data_signature_is_admitted, scan_closure,
     selection_error, CommandEvaluation, CommandEvaluationOutcome, CommandInputState, Evaluator,
@@ -56,9 +57,11 @@ pub(crate) fn evaluate_resolved_network_command(
     }
     validate_input(arguments, stdin)?;
 
-    if program.permits.is_empty()
-        || program
-            .permits
+    // Checked before `start_invocation` or any other provider hook. The markers
+    // leave the inventory only after the provider has answered them.
+    let base = provider_mode::admit(&program.permits, None, Some(&*provider), None)?;
+    if base.is_empty()
+        || base
             .iter()
             .any(|permit| !ADMITTED_EFFECTS.contains(&permit.as_str()))
     {
@@ -92,10 +95,11 @@ pub(crate) fn evaluate_resolved_network_command(
         })
         .filter(|function| {
             resolved_data_signature_is_admitted(function, &program.declarations)
-                && function
-                    .effects
-                    .iter()
-                    .all(|effect| ADMITTED_EFFECTS.contains(&effect.as_str()))
+                && function.effects.iter().all(|effect| {
+                    ADMITTED_EFFECTS.contains(&effect.as_str())
+                        || (effect == provider_mode::HTTP_RECORDED
+                            && program.permits.contains(effect))
+                })
         })
         .map(|function| (function.id.as_str(), function))
         .chain(crate::interpreter::admitted_instances(program))
@@ -134,8 +138,23 @@ pub(crate) fn evaluate_resolved_network_command(
     hir::analyze_byte_data_capacity(program)?;
     scan_closure(entry_id, &admitted, program).map_err(first_diagnostic)?;
 
+    let closure_functions = super::super::closures::checked_functions(program)?;
+
+    // A stream provider without an invocation deadline is refused before any
+    // program code runs. HTTPS-only providers retain per-request deadlines.
+    let streams = program.permits.iter().any(|permit| {
+        crate::network_io_ops::NETWORK_EFFECTS.contains(&permit.as_str())
+            && permit != crate::network_io_ops::NETWORK_HTTP_EFFECT
+    });
+    let deadline = if streams {
+        Some(provider.start_invocation().ok_or_else(|| {
+            option_error("the network provider does not support an invocation deadline".to_owned())
+        })?)
+    } else {
+        None
+    };
     let command_input = CommandInputState {
-        network: Some(NetworkState::new(provider)),
+        network: Some(NetworkState::new(provider, deadline)),
         filesystem: None,
         environment: None,
         process: None,
@@ -146,13 +165,14 @@ pub(crate) fn evaluate_resolved_network_command(
         stdin: Arc::from(stdin),
         stdin_consumed: false,
         clock_ms: None,
+        random: None,
         hosted_budget: None,
         single_file: false,
         output: None,
     };
     let mut evaluator = Evaluator {
         admitted: FunctionLookup::Borrowed(&admitted),
-        closure_functions: super::super::closures::checked_functions(program)?,
+        closure_functions,
         declarations: &program.declarations,
         steps: 0,
         budget: max_steps,

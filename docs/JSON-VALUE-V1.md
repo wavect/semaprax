@@ -43,6 +43,22 @@ A path copies nothing: `v["a"][0]["n"].as_i64()` finds the number in `v`. `v["a"
 a value of its own copies that part. `v[i]` walks to the element, so visit a long
 list with `for`.
 
+To distinguish an absent field from a present empty object, move the
+selected value into the result and give absence its own error.
+
+```text
+@id("read")
+fn read(text: string) -> Result<Json, string> {
+    let v = json_parse(text)?;
+    match own v.get("fields") { Some(fields) => Ok(fields), None => Err("missing"), }
+}
+```
+
+The parse error passes through `?`. The selected field can also leave through
+`if let Some(fields) = v.get("fields") { return Ok(fields); }` followed by
+`Err("missing")`. Returning `Ok(json_object())` for absence instead triggers
+[SPX-LINT024](LINT-V1.md#missing-data-that-becomes-an-empty-success).
+
 ## Building
 
 | Written | Meaning |
@@ -108,5 +124,8 @@ keeps the original byte offsets, including when a small member follows a
 long string. The selected bytes still form an owned result. An engine can
 validate the whole view on each projection. This does not enlarge the
 byte-slice, host-input or execution limits.
+
+To check values against a JSON schema inside a program, use the source library
+[compiled.spx](../scripts/json_schema/COMPILED.md). It reads the two fields of `Json`.
 
 The gate is `language::printing_web::json_values`.

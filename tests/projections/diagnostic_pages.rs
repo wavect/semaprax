@@ -1342,10 +1342,10 @@ use function @id("lib.score") from helper as compute;
 "#;
     let req = format!("  {} ", serde_json::json!({"moduleReview":[helper,probe]}));
     let old = serde_json::json!({"modules":[helper,probe]});
-    let ambiguous = serde_json::json!({"moduleReview":[helper,probe.replace("let cb = compute;", "let cb = if true { compute } else { compute };")]});
+    let agreed = serde_json::json!({"moduleReview":[helper,probe.replace("let cb = compute;", "let cb = if true { compute } else { compute };")]});
     let run = check_input(
         &flags,
-        format!("{req}\n{old}\n{ambiguous}\n{req}\n").as_bytes(),
+        format!("{req}\n{old}\n{agreed}\n{req}\n").as_bytes(),
     );
     assert!(run.status.success(), "{run:?}");
     let rows: Vec<Value> = String::from_utf8(run.stdout)
@@ -1355,7 +1355,7 @@ use function @id("lib.score") from helper as compute;
         .collect();
     assert_eq!(rows.len(), 4);
     assert_eq!(rows[0], rows[3]);
-    assert_eq!(rows[0]["schema"], "semaprax.editor-module-review.v1");
+    assert_eq!(rows[0]["schema"], "semaprax.editor-module-review.v2");
     assert_eq!(
         rows[0]["request"],
         format!(
@@ -1372,7 +1372,7 @@ use function @id("lib.score") from helper as compute;
     assert_eq!(rows[1]["schema"], "semaprax.editor-modules.v1");
     assert!(rows[1].get("diagnostics").is_none());
     assert!(rows[1]["projection"].is_null());
-    assert!(rows[2]["projection"].is_null());
+    callback_targets::assert_agreed_imports(&rows[2]);
     let site = |needle: &str, name: &str| {
         let start = probe.find(needle).unwrap();
         serde_json::json!({"caller":"entry","target":"lib.score","doc":1,"name":name,"start":start,"end":start+name.len()})
@@ -1386,9 +1386,13 @@ use function @id("lib.score") from helper as compute;
         p["calls"],
         serde_json::json!([site("compute(cb", "compute")])
     );
+    let local = |needle: &str| {
+        let start = probe.find(needle).unwrap();
+        serde_json::json!({"caller":"entry","targets":["lib.score"],"resolution":"exact","doc":1,"name":"cb","start":start,"end":start+2})
+    };
     assert_eq!(
         p["indirect"],
-        serde_json::json!([site("cb(1)", "cb"), site("cb(2)", "cb")])
+        serde_json::json!([local("cb(1)"), local("cb(2)")])
     );
     for bad in [
         r#"{"moduleReview":["a","b"],"modules":[]}"#,
@@ -1475,12 +1479,15 @@ use function @id("lib.score") from helper as compute;
     let p = &rows[0]["projection"];
     assert_eq!(p["calls"], serde_json::json!([]));
     assert_eq!(p["references"][0]["target"], "lib.score");
-    assert_eq!(p["indirect"][0]["target"], "lib.score");
+    assert_eq!(p["indirect"][0]["targets"][0], "lib.score");
     let p = &rows[1]["projection"];
     assert_eq!(p["calls"][0]["target"], "lib.score");
     assert_eq!(p["references"], serde_json::json!([]));
     assert_eq!(p["indirect"], serde_json::json!([]));
 }
+
+#[path = "diagnostic_pages/callback_targets.rs"]
+mod callback_targets;
 
 #[path = "diagnostic_pages/lint_review.rs"]
 mod lint_review;

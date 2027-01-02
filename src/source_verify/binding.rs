@@ -57,6 +57,34 @@ pub(super) struct SourceLoanId {
     pub(super) borrower: String,
     pub(super) start: usize,
     pub(super) end: usize,
+    line: usize,
+    column: usize,
+}
+
+impl SourceLoanId {
+    pub(super) fn at(borrower: String, span: crate::ast::Span) -> Self {
+        Self {
+            borrower,
+            start: span.start,
+            end: span.end,
+            line: span.line,
+            column: span.column,
+        }
+    }
+
+    pub(super) fn location(&self) -> crate::diagnostic::RelatedLocation {
+        crate::diagnostic::RelatedLocation {
+            path: None,
+            span: crate::ast::Span {
+                start: self.start,
+                end: self.end,
+                line: self.line,
+                column: self.column,
+            },
+            label: "this borrow is still in use".to_owned(),
+            owner: None,
+        }
+    }
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]

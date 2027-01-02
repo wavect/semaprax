@@ -3,6 +3,20 @@ use super::*;
 use semaprax::project::{ProjectExecutionOptions, ProjectExecutionOutcome};
 use std::process::Command;
 
+// Nested here so the existing `standard_library::decimal` selector runs it.
+#[path = "decimal/signed.rs"]
+mod signed;
+
+#[test]
+fn signed_decimal_executes_on_all_three_backends() {
+    run_examples_and_conformance(
+        packages()
+            .into_iter()
+            .filter(|package| package.module == "std.decimal")
+            .collect(),
+    );
+}
+
 pub(super) fn run_conformance() {
     let metadata = packages()
         .into_iter()

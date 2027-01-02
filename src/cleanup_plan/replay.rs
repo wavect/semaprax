@@ -35,6 +35,7 @@ mod physical_clone;
 mod physical_storage;
 mod plan_prefix;
 mod projection_backing;
+mod record_repair;
 mod scalar_match;
 mod scalar_replay;
 #[cfg(test)]
@@ -3439,6 +3440,7 @@ fn expression_skeleton_run<'hir>(
     }
 
     push_frame!(frames, Frame::Eval(expression));
+    let mut repairs = record_repair::History::default();
     let mut produced: Option<Vec<ExprSkeletonPath>> = None;
     /// Lexical loops whose body is being evaluated, innermost last. A `continue`
     /// reads its loop's generated advancement from here.
@@ -3568,6 +3570,7 @@ fn expression_skeleton_run<'hir>(
                             && expression.ownership == OwnershipMode::Own
                             && type_needs_drop(program, function, &expression.ty)?
                         {
+                            repairs.observe(expression, place);
                             Some(cleanup_place_from_hir(function, place, work)?)
                         } else {
                             None
@@ -4799,17 +4802,13 @@ fn expression_skeleton_run<'hir>(
                             )
                         })?;
                         if source != staged_base {
-                            let at = work.clone_owned(&base.id, "update base expression clone")?;
-                            let staged =
-                                work.clone_owned(&staged_base, "update base destination clone")?;
-                            work.push_observation(
+                            repairs.stage(
+                                program,
+                                (base, fields),
+                                source,
+                                &staged_base,
                                 path,
-                                SkeletonObservation::Transfer {
-                                    at,
-                                    source,
-                                    destination: staged,
-                                },
-                                "update base transfer",
+                                work,
                             )?;
                         }
                         path.owned_source =

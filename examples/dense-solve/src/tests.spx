@@ -1,0 +1,119 @@
+module dense.tests;
+use type @id("dense.solve.solution") from dense.solve as Solution;
+use function @id("dense.solve.solve") from dense.solve as solve;
+use function @id("dense.solve.pivot-row") from dense.solve as pivot_row;
+use function @id("dense.solve.largest-step") from dense.solve as largest_step;
+use function @id("dense.cases.exchange") from dense.cases as exchange;
+use function @id("dense.cases.rescaled") from dense.cases as rescaled;
+use function @id("dense.cases.near-singular") from dense.cases as near_singular;
+use function @id("dense.cases.mismatch") from dense.cases as mismatch;
+use function @id("dense.cases.overflow") from dense.cases as overflow;
+use function @id("dense.cases.unmet") from dense.cases as unmet;
+
+@id("dense.tests.main")
+fn main() -> i64
+{
+    0
+}
+
+@id("dense.tests.is-pair")
+fn is_pair(answer: borrow Solution, first: f64, second: f64) -> bool
+{
+    answer.status == 0 && vec_len<f64>(answer.x) == 2usize && vec_get<f64>(answer.x, 0usize) == first && vec_get<f64>(answer.x, 1usize) == second
+}
+
+@id("dense.tests.refused")
+fn refused(answer: borrow Solution, status: i64) -> bool
+{
+    answer.status == status && vec_len<f64>(answer.x) == 0usize
+}
+
+@id("dense.tests.exchange")
+fn test_exchange() -> i64
+{
+    let answer = exchange();
+    if is_pair(answer, 1.0, 2.0) && answer.backward_error == 0.0 && answer.rcond == 0.25 { 0 } else { 1 }
+}
+
+@id("dense.tests.rescaled")
+fn test_rescaled() -> i64
+{
+    let answer = rescaled();
+    if is_pair(answer, 1.0, 2.0) && answer.rcond == 0.25 { 0 } else { 1 }
+}
+
+@id("dense.tests.near-singular")
+fn test_near_singular() -> i64
+{
+    let answer = near_singular();
+    if refused(answer, 5) && answer.rcond > 0.0 && answer.backward_error == -1.0 { 0 } else { 1 }
+}
+
+@id("dense.tests.singular")
+fn test_singular() -> i64
+{
+    let a = vec_of<f64>(1.0, 2.0, 2.0, 4.0);
+    let b = vec_of<f64>(1.0, 2.0);
+    let answer = solve(2usize, a, b, 0.5);
+    if refused(answer, 4) && answer.rcond == 0.0 { 0 } else { 1 }
+}
+
+@id("dense.tests.shape")
+fn test_shape() -> i64
+{
+    let none = vec_with_capacity<f64>(0usize);
+    let empty = solve(0usize, none, none, 0.5);
+    let large = solve(17usize, none, none, 0.5);
+    let huge = solve(4294967295usize, none, none, 0.5);
+    let wrong = mismatch();
+    if refused(empty, 1) && refused(large, 1) && refused(huge, 1) && refused(wrong, 1) { 0 } else { 1 }
+}
+
+@id("dense.tests.tolerance")
+fn test_tolerance() -> i64
+{
+    let big = largest_step();
+    let infinite = big * big;
+    let a = vec_of<f64>(1.0);
+    let b = vec_of<f64>(1.0);
+    let negative = solve(1usize, a, b, -0.5);
+    let unbounded = solve(1usize, a, b, infinite);
+    let undefined = solve(1usize, a, b, infinite - infinite);
+    if refused(negative, 2) && refused(unbounded, 2) && refused(undefined, 2) { 0 } else { 1 }
+}
+
+@id("dense.tests.nonfinite")
+fn test_nonfinite() -> i64
+{
+    let big = largest_step();
+    let infinite = big * big;
+    let good = vec_of<f64>(1.0);
+    let bad = vec_of<f64>(infinite);
+    let undefined = vec_of<f64>(infinite - infinite);
+    let matrix = solve(1usize, bad, good, 0.5);
+    let side = solve(1usize, good, undefined, 0.5);
+    let middle = overflow();
+    if refused(matrix, 3) && refused(side, 3) && refused(middle, 6) { 0 } else { 1 }
+}
+
+// The diagnostic stays readable, and the caller can retry with the same inputs.
+@id("dense.tests.unmet")
+fn test_unmet() -> i64
+{
+    let strict = unmet();
+    let a = vec_of<f64>(49.0);
+    let b = vec_of<f64>(1.0);
+    let first = solve(1usize, a, b, 0.0);
+    let second = solve(1usize, a, b, strict.backward_error);
+    let same = vec_len<f64>(a) == 1usize && vec_get<f64>(a, 0usize) == 49.0 && vec_get<f64>(b, 0usize) == 1.0;
+    if refused(strict, 7) && strict.backward_error > 0.0 && refused(first, 7) && second.status == 0 && same { 0 } else { 1 }
+}
+
+// Equal magnitudes keep the lower row. A larger one below it is chosen.
+@id("dense.tests.pivot")
+fn test_pivot() -> i64
+{
+    let tied = vec_of<f64>(1.0, 9.0, 0.0, -1.0, 9.0, 0.0);
+    let lower = vec_of<f64>(1.0, 9.0, 0.0, -2.0, 9.0, 0.0);
+    if pivot_row(2usize, tied, 0usize) == 0usize && pivot_row(2usize, lower, 0usize) == 1usize { 0 } else { 1 }
+}

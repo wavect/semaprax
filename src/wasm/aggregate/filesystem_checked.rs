@@ -88,6 +88,84 @@ impl Emitter<'_> {
         })
     }
 
+    /// Charge `max(max, 1)`: the unavailable marker needs one byte even when
+    /// the caller requests an empty listing. The provider still gets `max`.
+    pub(super) fn reserve_checked_list(
+        &mut self,
+        max: &Value,
+        local: u32,
+        expression: &ExpressionId,
+    ) -> Result<(), Diagnostic> {
+        self.get_scalar(max);
+        self.output.extend([0x42, 0x01]);
+        self.get_scalar(max);
+        // i64.const 0; i64.ne; select; local.set
+        self.output.extend([0x42, 0x00, 0x52, 0x1b, 0x21]);
+        write_u32(self.output, local);
+        self.reserve_filesystem_work(
+            &Value::Scalar {
+                local,
+                ty: ResolvedType::Usize,
+            },
+            expression,
+        )
+    }
+
+    /// Settle the provider status of a checked listing. Only the explicit
+    /// unavailable status with an untouched out slot becomes the owned marker
+    /// `[0]`, which no canonical listing can equal. This opens the `else` arm
+    /// in which the caller settles every other status as an ordinary listing;
+    /// `end_checked_list_outcome` closes it.
+    pub(super) fn begin_checked_list_outcome(
+        &mut self,
+        expression: &ExpressionId,
+        local: u32,
+        pointer: Pointer,
+    ) -> Result<(), Diagnostic> {
+        let unavailable = i64::from(super::super::filesystem_v3::LIST_UNAVAILABLE);
+        let io_failure = crate::filesystem_ops::IO_FAILURE as i32;
+        self.output.push(0x20);
+        write_u32(self.output, self.plan.status);
+        self.output.push(0x41);
+        write_i64(self.output, unavailable);
+        self.output.push(0x4b); // i32.gt_u: unknown status
+        self.emit_filesystem_failure_if_code(expression, io_failure)?;
+
+        self.output.push(0x20);
+        write_u32(self.output, self.plan.status);
+        self.output.push(0x41);
+        write_i64(self.output, unavailable);
+        self.output.extend([0x46, 0x04, 0x40]); // i32.eq; if
+        self.control_depth += 1;
+        self.emit_load_out(pointer);
+        self.output.extend([0x50, 0x45]); // a payload contradicts the status
+        self.emit_filesystem_failure_if_code(expression, io_failure)?;
+        self.output.extend([0x41, 0x00, 0x21]);
+        write_u32(self.output, self.plan.status);
+        // The out slot is now known to be zero, so its first byte is the
+        // marker. Copy it into the owned arena and publish that carrier.
+        let copy = self.text_copy_function();
+        self.emit_pointer(pointer);
+        // i64.extend_i32_u; shift the root to the high word; length 1
+        self.output
+            .extend([0xad, 0x42, 0x20, 0x86, 0x42, 0x01, 0x84, 0x10]);
+        write_u32(self.output, copy);
+        self.output.push(0x21);
+        write_u32(self.output, local);
+        self.memory_guard(local, expression)?;
+        self.emit_pointer(pointer);
+        self.output.push(0x20);
+        write_u32(self.output, local);
+        self.output.extend([0x37, 0x03, 0x00]);
+        self.output.push(0x05); // else: every other status
+        Ok(())
+    }
+
+    pub(super) fn end_checked_list_outcome(&mut self) {
+        self.control_depth -= 1;
+        self.output.push(0x0b);
+    }
+
     pub(super) fn emit_filesystem_path_failure_if(
         &mut self,
         expression: &ExpressionId,

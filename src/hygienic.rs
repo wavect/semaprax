@@ -888,9 +888,10 @@ fn formatted_digest(module: &str, artifact: &GeneratedArtifact) -> String {
         interfaces: vec![],
         protocols: vec![],
         implementations: vec![],
-        session_protocols: vec![],
+        session_protocols: Box::default(),
         agents: vec![],
         functions: vec![artifact.function.clone()],
+        exports: None,
     };
     let text = format::canonical(&single);
     let mut hasher = Sha256::new();

@@ -697,6 +697,8 @@ const status = instance.exports.semaprax_main();
   1970. Every call on one instance reads the same time; load the package again for
   another. A program that reads the clock does not load without a time, or with one
   outside the [bounds](#read-the-clock).
+- `random` grants a budget of [host randomness](HOST-RANDOMNESS-V1.md#grants). A
+  program that permits `random.read` and draws does not load without it.
 - A file with any other permit is refused, with `SPX-W116` if it prints and
   `SPX-W114` otherwise. Other Web packages take no arguments, no standard
   input and no environment.
@@ -762,6 +764,10 @@ variables.
 | `--allow-read <dir>` | `fs.read` | `file_read_text` and `file_status` take a path that begins with `<dir>/` |
 | `--allow-write <dir>` | `fs.write` | `file_write_new` and `file_write_atomic` take a path that begins with `<dir>/`, and no other path |
 | `--allow-env NAME` | `process.environment.read` | the snapshot that `env_get_or` walks holds `NAME` when it is set |
+
+A fourth flag, `--allow-random BYTES`, may be given once, on the interpreter
+only. It grants a budget of [host randomness](HOST-RANDOMNESS-V1.md) to a module
+that permits `random.read`.
 
 ```text
 semaprax run report.spx --allow-write out --allow-env HOME -- q3
@@ -851,6 +857,9 @@ takes it as [`clockMs`](#input-files-and-environment-of-a-web-package); the web
 profiles do not admit `clock.read`.
 
 #### Time in a Project
+
+To require the same explicit time throughout a run, pair `clock.read` with
+[`clock.pinned`](DETERMINISTIC-PROVIDERS-V1.md) and supply `--fixed-clock-ms N`.
 
 The fixed-effect Project profiles refuse `clock.read` (`SPX-G172`).
 [Joined programs](PROJECT-PROGRAM-V1.md) have their own run permissions.

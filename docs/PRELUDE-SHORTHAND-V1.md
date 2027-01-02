@@ -140,7 +140,11 @@ r.is_ok()                match r.ok { true => true, _ => false, }
   is an ordinary declaration that a program reads as any other.
 - A name that its arm does not read binds nothing: `r.is_ok()` and
   `Ok(_) => …` take nothing out of `r`, which a later `match` still reads.
-- An arm may not leave with a record that owns (`SPX-T258`). An arm that
+- When both arms can finish and one yields an owner, the generated test of
+  the outcome flag can use an `if`. Only the selected branch constructs
+  the result, as in [a JSON field lookup](JSON-VALUE-V1.md#reading).
+  A remaining `match` arm may not leave with an owning record (`SPX-T258`).
+  An arm that
   leaves, and `?`, is therefore an `if` before its statement, where the
   `match` or the `?` is the whole value of a `let`, of an assignment, of a
   statement or of the last expression of a block. The same holds for

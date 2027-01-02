@@ -1,0 +1,64 @@
+module documents;
+
+record Member {
+    email: string,
+    active: bool,
+    admin: bool,
+}
+
+record Document {
+    member_id: i64,
+    title: string,
+    scan: Bytes,
+}
+
+record DocumentUploads {
+    scan: i64,
+}
+
+fn member_account(email: string, active: bool) -> bool
+{
+    active
+}
+
+fn member_can_write(my_admin: bool) -> bool
+{
+    my_admin
+}
+
+fn document_can_read(member_id: i64, me: i64) -> bool
+{
+    member_id == me
+}
+
+fn document_can_write(member_id: i64, me: i64) -> bool
+{
+    member_id == me
+}
+
+fn document_uploads() -> DocumentUploads
+{
+    DocumentUploads { scan: 65536 }
+}
+
+fn document_valid(title: string, scan: borrow Slice<u8>) -> bool
+    requires string_len(title) > 0
+    requires png_header(scan)
+{
+    true
+}
+
+fn document_width(scan: borrow Slice<u8>) -> i64
+{
+    scan_byte(scan, 18usize) * 256 + scan_byte(scan, 19usize)
+}
+
+fn png_header(scan: borrow Slice<u8>) -> bool
+{
+    byte_len(scan) >= 24usize && scan_byte(scan, 0usize) == 137 && scan_byte(scan, 1usize) == 80 && scan_byte(scan, 2usize) == 78 && scan_byte(scan, 3usize) == 71
+}
+
+fn scan_byte(scan: borrow Slice<u8>, index: usize) -> i64
+{
+    match byte_get(scan, index) { Option::Some { value: byte } => i64_from_u8(byte), Option::None {} => -1, }
+}

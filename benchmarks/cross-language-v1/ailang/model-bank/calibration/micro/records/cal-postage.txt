@@ -1,0 +1,18 @@
+A type mismatch is reported where postage is initialized. Its declared type is i64. Fill the hole with the one existing variable of type i64. Note that stamps is a usize and fragile is a bool.
+
+module calib.postage;
+
+@id("calib.postage.main")
+fn main() -> i64
+{
+    let stamps = 4usize;
+    let grams = 315;
+    let fragile = true;
+    let postage: i64 = @HOLE@;
+    if fragile && stamps == 4usize { postage } else { 0 }
+}
+
+Options:
+stamps
+grams
+fragile

@@ -29,12 +29,27 @@ ticket 2 and then finish ticket 1. The old reply must leave ticket 2 waiting.
   `examples/request-web/requests.spx`. For a calculation that lives in a
   Rust file, [write it inside `semaprax!`](../crates/semaprax-inline/README.md#write-functions-directly-in-rust).
   For the reverse direction, [grant a trusted Rust callback](../crates/semaprax-inline/README.md#start-with-rust-callbacks).
+- **Animation and simulation.** [Drive one checked update](frame-input/README.md)
+  from browser frames or a Rust host, and replay the recorded frames.
+  The source is `examples/frame-input/frame.spx`.
 - **Android and iOS.** Use the same `requests.spx` with
   [Swift and Kotlin bindings](mobile-bindings/README.md#generate-once-for-both-platforms).
   The [demo apps](mobile-bindings/README.md#build-the-demo-apps) in
   `examples/mobile-bindings` provide native screens. Look for **Ticket 2
   complete** on the Android emulator or iOS Simulator. Physical device
   installation and distribution signing are separate steps.
+
+- **Support triage.** [Send a screenshot and selected pages](media-support/README.md)
+  from `examples/media-support` to an explicitly granted recording adapter.
+- **Event dashboard.** [Select a terminal, child and TCP stream](event-dashboard/README.md)
+  in `examples/event-dashboard` with a checked rotating scheduler.
+- **Request tracing.** [Trace a browser order](checked-trace/README.md)
+  through a loopback service in `examples/checked-trace`.
+- **Browser agent.** [Run two checked turns](browser-agent/README.md)
+  from `examples/browser-agent` with an explicit browser host grant.
+- **Large downloads.** [Fold arbitrary HTTPS bytes](https-fold/README.md)
+  in `examples/https-fold` without staging a file. For event streams use
+  `examples/sse-client` and the [SSE provider](../docs/SSE-CLIENT-V1.md).
 
 ## How to read the tables
 
@@ -126,6 +141,8 @@ that need it.
 | `examples/expression_evaluator.spx` | `variant Op`/`UnaryOp`, `record Pair`, `Option`/`Result` pipelines, scalar `match` and a `while`-driven Fibonacci fold | `semaprax run examples/expression_evaluator.spx` → `42` | [RFC 0002](../docs/RFC-0002-ALGEBRAIC-DATA.md), [Refutable Match v1](../docs/REFUTABLE-MATCH-V1.md) |
 | `examples/banking_ledger.spx` | `record Account`, `class Portfolio` with methods, `variant TxKind` dispatched to `bool`, `Option`/`Result` over `i64` and interest compounding via `while` | `semaprax run --native examples/banking_ledger.spx` → `42`; the interpreter route does not admit record-typed signatures, `with` update, or Copy variants and fails closed on `SPX-F102` | [Class Inheritance v1](../docs/CLASS-INHERITANCE-V1.md), [Field Mutation v1](../docs/FIELD-MUTATION-V1.md) |
 | `examples/text_analytics.spx` | `string_concat`/`string_len`/`string_contains`, `borrow str` views, `str_as_bytes`/`byte_len`/`byte_get` word-count and palindrome via indexed `while` | `semaprax run examples/text_analytics.spx` → `42` | [String Operations v1](../docs/STRING-OPS-V1.md), [Portable Indexed Byte Data v1](../docs/PORTABLE-INDEXED-BYTE-DATA-V1.md) |
+| `examples/terminal_events.spx` | A `variant TerminalEvent` decoded from a bounded transcript on granted standard input, with length, count, tag and end checks before any output | `printf 'semaprax.terminal-events.v1\nu0:\ne0:\n' \| semaprax run examples/terminal_events.spx` → `up`, `end` (expected output, not yet observed) | [Terminal Events v1](../docs/TERMINAL-EVENTS-V1.md) |
+| `examples/terminal_app.spx` | One running program that waits for terminal events, keeps a line and a key count, and redraws after each event | Needs a host session; `cargo test --locked -p semaprax --test useful_data terminal_app:: -- --test-threads=1` (not yet observed) | [Terminal Events v1](../docs/TERMINAL-EVENTS-V1.md#run-an-application-between-events) |
 | `examples/order_lifecycle.spx` | `variant Status`/`Decision`, `record Line`, `class Inventory` with resource tracking, `Result` validation and batch `while` loops | `semaprax run examples/order_lifecycle.spx` → `42` | [RFC 0002](../docs/RFC-0002-ALGEBRAIC-DATA.md), [Field Mutation v1](../docs/FIELD-MUTATION-V1.md) |
 
 ## Ownership, resources and cleanup
@@ -162,6 +179,7 @@ the manifest's `web_exports` already selects the surface.
 
 | Example | Teaches | Command (observed) | Reference |
 | --- | --- | --- | --- |
+| `examples/matrix-product` | Multiply floating-point matrices and vectors through checked, strided views | `semaprax test examples/matrix-product` → 14 declared checks passed | [Matrix products](matrix-product/README.md) |
 | `examples/calculator-project` | Project schema v1: three modules, cross-module `use function @id(...)`, a `tests` module and six `web_exports` | `semaprax test examples/calculator-project/semaprax.toml` → `project tests passed`; `run` → `42` | [Project Manifest v1](../docs/PROJECT-MANIFEST-V1.md) |
 | `examples/native-law-project` | Project schema v2 with explicitly selected native law declarations alongside executable source and tests | `semaprax check examples/native-law-project` → verified Project | [Native Law Declarations v1](../docs/NATIVE-LAW-DECLARATIONS-V1.md) |
 | `examples/config-validator-project` | Project schema v2 under the `useful-text-consumer.v1` profile: four modules over borrowed UTF-8 input | `semaprax test examples/config-validator-project/semaprax.toml` → `project tests passed`; `run` → `0` | [Project Manifest v2](../docs/PROJECT-MANIFEST-V2.md), [Useful Text Consumer v1](../docs/USEFUL-TEXT-CONSUMER-V1.md) |
@@ -169,6 +187,13 @@ the manifest's `web_exports` already selects the surface.
 | `examples/json-integer` | Read an exact signed integer from decimal or exponent notation | `semaprax run examples/json-integer` → `42` | [Exact JSON integers](json-integer/README.md) |
 | `examples/json-pointer` | Locate a nested JSON value and measure its original token | `semaprax run examples/json-pointer` → `2` | [JSON Pointer](json-pointer/README.md) |
 | `examples/integer-columns` | Read a signed field from each interleaved record | `semaprax run examples/integer-columns` → `42` | [Integer columns](integer-columns/README.md) |
+| `examples/first-match` | Search with a predicate and check the returned position | `semaprax run examples/first-match` → `1140` | [First match](first-match/README.md) |
+| `examples/effectful-list` | Map and filter with separately authorized callbacks | `semaprax test examples/effectful-list` | [Effectful map and filter](effectful-list/README.md) |
+| `examples/json-column` | Read a numeric column directly from JSON | `semaprax run examples/json-column` → `0` | [Numeric columns](json-column/README.md) |
+| `examples/ordered-aggregation` | Combine duplicate keys, transform and filter in key order | `semaprax run examples/ordered-aggregation` → `0` | [Ordered aggregation](ordered-aggregation/README.md) |
+| `examples/indexed-updates` | Combine updates to the same destination in order | `semaprax run examples/indexed-updates` → `0` | [Indexed updates](indexed-updates/README.md) |
+| `examples/dense-solve` | Solve a small linear system with a residual check | `semaprax run examples/dense-solve` → `1005167` | [Dense solve](dense-solve/README.md) |
+| `examples/cash-flows` | Discount a series and bracket a rate with an iteration limit | `semaprax run examples/cash-flows` → `0` | [Cash flows](cash-flows/README.md) |
 | `examples/bounded-deque` | Use a ring buffer as a queue or stack with checked capacity | `semaprax run examples/bounded-deque` → `42` | [Bounded deque](bounded-deque/README.md) |
 | `examples/base64url-project` | Encode and validate unpadded Base64url | `semaprax check examples/base64url-project` | [Base64url](base64url-project/README.md) |
 | `examples/byte-search-project` | Find byte sequences and split binary fields | `semaprax check examples/byte-search-project` | [Byte search](byte-search-project/README.md) |

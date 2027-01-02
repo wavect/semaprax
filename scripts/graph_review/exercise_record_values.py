@@ -33,19 +33,27 @@ def _defaults(fields):
     ]
 
 
-def _from_solver(inputs, witness):
+def _from_solver(inputs, witness, exact=False):
     values = iter(witness)
     result = []
     for _, kind, optional in inputs.fields:
         present = next(values) == "true" if optional else True
         payload = next(values)
         if kind == "string":
-            rank = int(next(values))
-            payload = (
-                {"text": records.witness_text(inputs.choices, rank, int(payload))}
-                if present
-                else {"text": ""}
-            )
+            extra = next(values)
+            if exact:
+                require(not present or type(extra) is str, "unsupported solver text")
+                payload = {"text": extra if present else ""}
+            else:
+                payload = (
+                    {
+                        "text": records.witness_text(
+                            inputs.choices, int(extra), int(payload)
+                        )
+                    }
+                    if present
+                    else {"text": ""}
+                )
         if optional:
             result.append(
                 {"case": "core.option.some", "value": payload}
@@ -58,7 +66,7 @@ def _from_solver(inputs, witness):
     return result
 
 
-def _term(field, kind, optional, value, choices):
+def _term(field, kind, optional, value, choices, exact):
     present = True
     if optional:
         require(
@@ -81,7 +89,11 @@ def _term(field, kind, optional, value, choices):
     if kind == "string":
         require(type(value) is dict and set(value) == {"text"}, "invalid text value")
         raw = value["text"]
-        item = records.Term("string", _text(raw, choices))
+        # _text also enforces the input bound for the exact byte model.
+        text = _text(raw, choices)
+        if exact:
+            text = records.record_results.concrete_text(raw, choices)
+        item = records.Term("string", text)
         rendered = records.quote_text(raw)
     elif kind == "bool":
         require(type(value) is str and value in ("true", "false"), "invalid boolean")
@@ -102,9 +114,11 @@ def _term(field, kind, optional, value, choices):
     return item, rendered
 
 
-def select(nodes, node, inputs, quota, probes, draws):
+def select(nodes, node, inputs, quota, probes, draws, *, exact=False):
     fields = [nodes[key] for key in inputs.row["fields"]]
     lower = records.Lower(nodes, node)
+    if exact:
+        lower.text_choices = inputs.choices
     env = {node["params"][0]["id"]: inputs.term}
     constraints = list(inputs.constraints)
     for clause in node["requires_graph"]:
@@ -132,7 +146,7 @@ def select(nodes, node, inputs, quota, probes, draws):
         offset += 1 + int(kind == "string")
     if length_constraints:
         state, witness, _ = records.solve(
-            constraints + length_constraints, inputs.symbols
+            constraints + length_constraints, inputs.symbols, concrete_text=exact
         )
     if state == "unknown":
         return [], "solver_unknown"
@@ -168,7 +182,7 @@ def select(nodes, node, inputs, quota, probes, draws):
             candidate = list(base)
             candidate[index] = value
             proposals.append((candidate, "field_boundary"))
-    proposals.append((_from_solver(inputs, witness), "solver"))
+    proposals.append((_from_solver(inputs, witness, exact=exact), "solver"))
     if probes is not None:
         proposals = [(values, "reduction") for values in probes]
     elif draws is not None:
@@ -220,7 +234,7 @@ def select(nodes, node, inputs, quota, probes, draws):
         for field, (name, kind, optional), value in zip(
             fields, inputs.fields, values, strict=True
         ):
-            term, rendered = _term(field, kind, optional, value, inputs.choices)
+            term, rendered = _term(field, kind, optional, value, inputs.choices, exact)
             terms[field["id"]] = term
             parts.append(f"{name}: {rendered}")
         literal = inputs.row["name"] + " { " + ", ".join(parts) + " }"
@@ -228,6 +242,8 @@ def select(nodes, node, inputs, quota, probes, draws):
             skipped = "unsupported_record_literal"
             continue
         worker = records.Lower(nodes, node)
+        if exact:
+            worker.text_choices = inputs.choices
         env = {node["params"][0]["id"]: records.Term(inputs.term.kind, terms)}
         admitted = True
         for clause in node["requires_graph"]:
@@ -259,16 +275,10 @@ def select(nodes, node, inputs, quota, probes, draws):
                 and z3.is_true(z3.simplify(post.value)),
                 "postcondition fault",
             )
-        result = z3.simplify(result.value)
-        if z3.is_true(result) or z3.is_false(result):
-            expected = "true" if z3.is_true(result) else "false"
-        else:
-            require(
-                z3.is_int_value(result)
-                and records.LO <= result.as_long() <= records.HI,
-                "nonconcrete result",
-            )
-            expected = str(result.as_long())
+        expected = records.record_results.prediction(result, records.MAX_TEXT)
+        if expected is None:
+            skipped = "unsupported_result_text"
+            continue
         found.append(
             dict(
                 args=[literal],
@@ -282,4 +292,7 @@ def select(nodes, node, inputs, quota, probes, draws):
         )
         if len(found) == quota:
             break
-    return found, None if found else skipped
+    return found, skipped if skipped in (
+        "unsupported_record_literal",
+        "unsupported_result_text",
+    ) else (None if found else skipped)

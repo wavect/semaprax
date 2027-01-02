@@ -95,7 +95,7 @@ impl Audit {
                 }
                 detail
             });
-            if a.steps >= MAX_TOTAL_STEPS {
+            if a.spent() {
                 break;
             }
         }

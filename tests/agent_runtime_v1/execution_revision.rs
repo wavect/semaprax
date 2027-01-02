@@ -566,9 +566,16 @@ fn durable_policy_dispatch_binds_the_constructed_adapter_model_before_start() {
             ModelBudgetLimits::unbounded(),
         )
         .unwrap();
-        let binding =
-            DurablePolicyBinding::bind(&execution, &deployment, &schema, &seed, policy, limits, 0)
-                .unwrap();
+        let binding = DurablePolicyBinding::bind(
+            &execution,
+            &deployment,
+            &schema,
+            &seed,
+            policy.clone(),
+            limits,
+            0,
+        )
+        .unwrap();
         let request = ModelInvocationRequest {
             turn: 0,
             task: seed.task.clone(),
@@ -622,6 +629,65 @@ fn durable_policy_dispatch_binds_the_constructed_adapter_model_before_start() {
             1,
             "exact model identity reaches adapter start"
         );
+
+        // Context alone fits the deployed window; context plus output does
+        // not, even though this adapter itself declares more room.
+        let full_window = intersect(
+            ModelBudgetLimits {
+                max_cost_micros: 0,
+                max_latency_millis: 1_000,
+                ..ModelBudgetLimits::single_call_only(max_context_tokens, 1)
+            },
+            ModelBudgetLimits::unbounded(),
+            ModelBudgetLimits::unbounded(),
+        )
+        .unwrap();
+        let window_binding = DurablePolicyBinding::bind(
+            &execution,
+            &deployment,
+            &schema,
+            &seed,
+            policy,
+            full_window,
+            0,
+        )
+        .unwrap();
+        let window_identity = AdapterModelIdentity {
+            provider_id: selected.provider_id().to_owned(),
+            model_id: selected.model_id().to_owned(),
+            capabilities: selected.capabilities().to_vec(),
+        };
+        for (context, expected_starts) in [(max_context_tokens, 0), (max_context_tokens - 1, 1)] {
+            let starts = Rc::new(Cell::new(0));
+            let counter = starts.clone();
+            let identity = window_identity.clone();
+            let mut window_factory = move |provider: &str| {
+                Ok(Box::new(IdentityProbeAdapter {
+                    capabilities: probe_capabilities(provider, u64::MAX),
+                    model: identity.clone(),
+                    starts: counter.clone(),
+                }) as Box<dyn ProviderAdapter>)
+            };
+            let window_plan = semaprax::model_budget_policy::AdapterAttemptPlan::for_compiled(
+                &schema, &request, context, 1, 0, 1,
+            )
+            .unwrap();
+            let _ = run_durable_policy_invocation(
+                &window_binding,
+                &schema,
+                &request,
+                &window_plan,
+                &clock,
+                &cancellation,
+                AdapterInvocationCapability::grant("fixture"),
+                &mut window_factory,
+                &mut classifier,
+                &mut backoff,
+                &mut PolicyStore,
+                None,
+            );
+            assert_eq!(starts.get(), expected_starts, "context {context}");
+        }
 
         let request_factory_calls = Rc::new(Cell::new(0));
         let request_factory_counter = request_factory_calls.clone();

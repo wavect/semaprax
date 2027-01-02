@@ -1,0 +1,17 @@
+module cash.app;
+use type @id("cash.estimate") from cash.core as Estimate;
+use function @id("cash.npv") from cash.core as npv;
+use function @id("cash.factor") from cash.core as factor;
+use function @id("cash.solve") from cash.core as solve;
+
+@id("cash.app.main")
+fn main() -> i64
+{
+    let series = vec_of<f64>(-100.0, 40.0, 60.0);
+    let zero = npv(series, 0.0);
+    let negative = npv(series, -0.5);
+    let near = npv(series, -0.99);
+    let longer = vec_of<f64>(-10.0, 2.0, 4.0, 6.0, 8.0);
+    let later = npv(longer, 1.0);
+    if zero.status != 0 || zero.value != 0.0 || negative.value != 220.0 || f64_abs(near.value - 603900.0) > 0.000001 || later.value != -6.75 { 1 } else { let payment = factor(0.0, 2); let tiny = factor(0.000000000001, 2); let invalid = npv(series, -1.0); let nan = vec_of<f64>(0.0 / 0.0); let refused = npv(nan, 0.1); let bad = factor(1.0 / 0.0, 4); if payment.value != 0.5 || !(tiny.value > 0.5 && tiny.value < 0.500000000001) || invalid.status != 1 || refused.status != 1 || bad.status != 1 { 2 } else { let one = vec_of<f64>(-100.0, 110.0); let root = solve(one, 0.0, 0.3, 40); let two = vec_of<f64>(-100.0, 230.0, -132.0); let first = solve(two, 0.05, 0.15, 40); let second = solve(two, 0.15, 0.25, 40); if root.status != 0 || first.status != 0 || second.status != 0 { 3 } else { if f64_abs(root.value - 0.1) > 0.000000001 || f64_abs(first.value - 0.1) > 0.000000001 || f64_abs(second.value - 0.2) > 0.000000001 { 4 } else { if f64_abs(root.residual) > 0.00000001 || f64_abs(first.residual) > 0.00000001 || f64_abs(second.residual) > 0.00000001 { 5 } else { let positive = vec_of<f64>(1.0, 1.0); let zeros = vec_of<f64>(0.0, 0.0); let absent = solve(positive, 0.0, 1.0, 40); let ambiguous = solve(zeros, 0.0, 1.0, 40); let exhausted = solve(one, 0.0, 0.3, 1); if absent.status == 3 && ambiguous.status == 2 && exhausted.status == 4 { 0 } else { 6 } } } } } }
+}

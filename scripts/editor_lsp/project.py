@@ -87,7 +87,7 @@ def _projection(sources, report, wide, contracts=False):
         sources,
         request,
         {
-            "schema": "semaprax.editor-module-review.v1",
+            "schema": "semaprax.editor-module-review.v2",
             "request": digest(request),
             "projection": None,
             "diagnostics": report["diagnostics"],

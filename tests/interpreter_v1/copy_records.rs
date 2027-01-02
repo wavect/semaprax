@@ -179,7 +179,7 @@ fn scalar_copy_branch() -> i64 {
 fn main() -> i64 { record_flat() }
 "#;
 
-/// Former admission refusals and a retained owned-carrier boundary. Keep
+/// Former admission refusals for Copy and flat owned records. Keep
 /// record-typed signatures outside the Core-Wasm scalar-export lane.
 const CLOSED_RECORD_FIXTURE: &str = r#"
 module test.interpreter_closed_records;
@@ -319,7 +319,7 @@ fn interpreter_admits_copy_record_construction_projection_and_field_mutation() {
 }
 
 #[test]
-fn record_shapes_outside_the_copy_profile_keep_their_closed_admission_reason() {
+fn interpreter_executes_copy_record_calls_and_copy_and_owned_updates() {
     let path = write_temp(CLOSED_RECORD_FIXTURE);
     let envelope = interpret_case(&path, "case.closed.update", &[]).expect("Copy update");
     let payload: serde_json::Value = serde_json::from_str(&envelope).unwrap();
@@ -327,20 +327,11 @@ fn record_shapes_outside_the_copy_profile_keep_their_closed_admission_reason() {
         payload["payload"]["outcome"],
         serde_json::json!({"kind":"returned", "type":"i64", "value":"12"})
     );
-    // The flat, non-generic owned Bytes update remains outside the profile.
-    let errors = interpret_case(&path, "case.closed.owned", &[])
-        .expect_err("the shape is outside the admitted interpreter profile");
-    assert!(
-        errors
-            .iter()
-            .any(|item| item.code == "SPX-F102" && item.message.contains("record_update")),
-        "case.closed.owned: {errors:?}"
-    );
-    // Admission, never an evaluator guard: a closed reason names the shape,
-    // an `SPX-F105` guard would be a backend accident.
-    assert!(
-        errors.iter().all(|item| item.code != "SPX-F105"),
-        "case.closed.owned: {errors:?}"
+    let envelope = interpret_case(&path, "case.closed.owned", &[]).expect("owned scalar update");
+    let payload: serde_json::Value = serde_json::from_str(&envelope).expect("envelope JSON");
+    assert_eq!(
+        payload["payload"]["outcome"],
+        serde_json::json!({"kind":"returned", "type":"i64", "value":"1"})
     );
     // A call passing a Copy record is now admitted and evaluates exactly.
     let envelope = interpret_case(&path, "case.closed.callee", &[])

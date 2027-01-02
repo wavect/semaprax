@@ -1,0 +1,75 @@
+module release_stream.window;
+
+// Only the prefix ending at position is live. A failed window stays failed.
+@id("release_stream.window")
+record Window {
+    @id("release_stream.window.data")
+    data: Bytes,
+    @id("release_stream.window.position")
+    position: usize,
+}
+
+@id("release_stream.window.open")
+fn open() -> Window
+{
+    let storage = bytes_zeroed(73728usize);
+    Window { data: storage, position: 0usize }
+}
+
+@id("release_stream.window.read")
+fn read(input: borrow Slice<u8>, index: usize) -> u8
+{
+    match byte_get(input, index) { Option::Some { value } => value, Option::None {} => 0u8, }
+}
+
+@id("release_stream.window.peek")
+fn peek(window: borrow Window, index: usize) -> u8
+{
+    match borrow window { Window { data, position } => read(bytes_as_slice(data), index), }
+}
+
+@id("release_stream.window.put")
+fn put(window: own Window, index: usize, value: u8) -> Window
+{
+    match own window { Window { data, position } => { let mut next = data; next = bytes_set(next, index, value); Window { data: next, position: position } }, }
+}
+
+@id("release_stream.window.extent")
+fn extent(window: borrow Window) -> usize
+{
+    match borrow window { Window { data, position } => if byte_len(bytes_as_slice(data)) == 73728usize { position } else { 73729usize }, }
+}
+
+@id("release_stream.window.mark")
+fn mark(window: own Window, end: usize) -> Window
+{
+    match own window { Window { data, position } => Window { data: data, position: end }, }
+}
+
+// Copy forward so an overlapping move never overwrites unread bytes.
+@id("release_stream.window.append")
+fn append(window: own Window, discard: i64, input: borrow Slice<u8>) -> Window
+{
+    let filled = extent(window);
+    let count = byte_len(input);
+    let valid = filled <= 73728usize && discard >= 0 && discard <= i64_from_usize(filled) && count <= 4096usize;
+    let start = if valid { usize_from_i64(discard) } else { 0usize };
+    let kept = if valid { filled - start } else { 0usize };
+    let fits = valid && kept + count <= 73728usize;
+    let mut next = window;
+    let mut index = 0usize;
+    while fits && start > 0usize && index < kept {
+        let byte = peek(next, start + index);
+        next = put(next, index, byte);
+        index = index + 1usize;
+        0
+    }
+    let mut offset = 0usize;
+    while fits && offset < count {
+        let byte = read(input, offset);
+        next = put(next, kept + offset, byte);
+        offset = offset + 1usize;
+        0
+    }
+    mark(next, if fits { kept + count } else { 73729usize })
+}

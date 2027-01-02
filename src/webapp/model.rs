@@ -7,6 +7,11 @@ mod actions;
 mod dashboard;
 mod defaults;
 mod forms;
+mod live;
+mod offline;
+mod permissions;
+mod routes;
+mod uploads;
 mod v3;
 mod views;
 
@@ -33,6 +38,31 @@ pub(super) struct Rollup {
     pub(super) ty: Ty,
 }
 
+/// A declared HTTP path for one view (GET) or action (POST) of an entity.
+#[derive(Debug)]
+pub(super) struct Route {
+    /// The persistent identity of the `route_<name>` function.
+    pub(super) id: String,
+    /// The persistent identity of the view or action function.
+    pub(super) handler: String,
+    pub(super) method: String,
+    /// The template, with exactly one `{id}` segment.
+    pub(super) path: String,
+    /// `public`, `projected`, `signed-in` or `verified:<name>`.
+    pub(super) access: String,
+    /// The action's verb, or `None` for a view.
+    pub(super) action: Option<String>,
+    pub(super) view_fields: Vec<String>,
+}
+
+impl Route {
+    /// Whether the route refuses every session and needs a caller that the
+    /// operator-configured verifier accepts.
+    pub(super) fn verified(&self) -> bool {
+        self.access.starts_with("verified:")
+    }
+}
+
 #[derive(Debug, Default)]
 pub(super) struct Entity {
     pub(super) name: String,
@@ -53,6 +83,8 @@ pub(super) struct Entity {
     pub(super) rule_messages: Vec<String>,
     pub(super) actions: Vec<String>,
     pub(super) action_inputs: Vec<(String, Vec<Field>)>,
+    /// Declared paths. If any entity has one, no action has an automatic URL.
+    pub(super) routes: Vec<Route>,
     pub(super) keys: Vec<String>,
     pub(super) steps: Vec<String>,
     pub(super) constraints: Vec<String>,
@@ -60,9 +92,32 @@ pub(super) struct Entity {
     pub(super) rollups: Vec<Rollup>,
     pub(super) can_read: Option<String>,
     pub(super) can_write: Option<String>,
+    pub(super) can_delete: Option<String>,
+    /// Retained changes for an entity with a live feed.
+    pub(super) live: Option<u32>,
     /// Plain-text facts for `webapp --api`: computed names with types,
     /// key fields, and workflow fields.
     pub(super) summary: Vec<String>,
+}
+
+impl Entity {
+    pub(super) fn projected(&self) -> bool {
+        self.routes.iter().any(|route| route.access == "projected")
+    }
+
+    pub(super) fn has_uploads(&self) -> bool {
+        self.fields.iter().any(|f| matches!(f.ty, Ty::Upload(_)))
+    }
+}
+
+impl Model {
+    pub(super) fn has_uploads(&self) -> bool {
+        self.entities.iter().any(Entity::has_uploads)
+    }
+
+    pub(super) fn has_live(&self) -> bool {
+        self.entities.iter().any(|entity| entity.live.is_some())
+    }
 }
 
 #[derive(Debug)]
@@ -86,6 +141,9 @@ pub(super) struct Model {
     /// The account entity's path and sign-in field, for the API listing.
     pub(super) login: Option<(String, String)>,
     pub(super) helpers: String,
+    pub(super) offline: Option<String>,
+    pub(super) public_helpers: Option<String>,
+    pub(super) server_module: Option<(String, super::Counts)>,
 }
 
 /// What a convention function means, from its name after the entity prefix.
@@ -99,6 +157,7 @@ enum Kind {
     Account,
     CanRead,
     CanWrite,
+    CanDelete,
     Computed,
     Presentation(Presentation),
     Action { verb: String, partial: bool },
@@ -114,6 +173,8 @@ pub(super) enum Presentation {
     Hints,
     Errors,
     Summary,
+    Uploads,
+    Live,
 }
 
 impl Presentation {
@@ -127,6 +188,8 @@ impl Presentation {
             Self::Hints => "hints",
             Self::Errors => "errors",
             Self::Summary => "summary",
+            Self::Uploads => "uploads",
+            Self::Live => "live",
         }
     }
 
@@ -135,6 +198,8 @@ impl Presentation {
             (Self::Form | Self::Table | Self::Controls | Self::Hints | Self::Errors, _) => {
                 Some(Ty::Str)
             }
+            (Self::Uploads, _) | (Self::Live, "events") => Some(Ty::Int),
+            (Self::Live, _) => None,
             (Self::Defaults, _) => None, // matched against the stored declaration
             (_, "title") | (Self::View, "subtitle" | "badge") | (Self::Summary, "detail") => {
                 Some(Ty::Str)
@@ -206,6 +271,7 @@ fn kind(entity: &Entity, suffix: &str) -> Kind {
         "account" => Kind::Account,
         "can_read" => Kind::CanRead,
         "can_write" => Kind::CanWrite,
+        "can_delete" => Kind::CanDelete,
         "constraint" => Kind::Constraint,
         _ if suffix.starts_with("constraint_") => Kind::Constraint,
         _ if suffix.starts_with("migrate_") => Kind::Migration(suffix[8..].to_owned()),
@@ -280,6 +346,15 @@ fn entities_of(
                 ));
                 continue;
             }
+            if field.ty == Type::Bytes {
+                // Zero marks a bound that `<entity>_uploads` must still supply.
+                projected.push(Field {
+                    name: field.name.clone(),
+                    ty: Ty::Upload(0),
+                    reference: None,
+                });
+                continue;
+            }
             match field_type(&field.ty, &field.name, enums, &paths) {
                 Some((ty, reference)) => projected.push(Field {
                     name: field.name.clone(),
@@ -313,7 +388,7 @@ fn entities_of(
     entities
 }
 
-const PARAM_HELP: &str = "a parameter is a field of the entity (same name and type); in `can_read`/`can_write` also `me: i64` or `my_<account field>`; in a computed field also a rollup `count_<child>`, `count_<child>_<bool field>`, or `sum_<child>_<number field>`; a `_step` function takes two values of the field's variant";
+const PARAM_HELP: &str = "a parameter is a field of the entity (same name and type); in `can_read`/`can_write`/`can_delete` also `me: i64` or `my_<account field>`; in a computed field also a rollup `count_<child>`, `count_<child>_<bool field>`, or `sum_<child>_<number field>`; a `_step` function takes two values of the field's variant";
 
 /// Build the whole model, or every diagnostic that prevents it.
 pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagnostic>> {
@@ -334,14 +409,53 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
         return Err(errors);
     }
 
+    let routes = routes::separate(program, &mut entities, &enums)?;
     let changes = actions::changes(program, &entities, &enums)?;
     let presentations = views::separate(program, &mut entities, &enums, &changes)?;
+    uploads::require_bounds(program, &entities)?;
 
     // Classify every entity function and record computed signatures first.
     let mut classified = Vec::new();
     let mut signatures = Vec::new();
     for function in &program.functions {
-        let Some((index, prefix)) = owning_entity(&entities, &function.name) else {
+        // A deletion restriction must never disappear into a helper, route
+        // or computed field because of a misspelled or shadowed prefix.
+        let owner = owning_entity(&entities, &function.name);
+        if function.name == "can_delete"
+            || function.name.ends_with("_can_delete")
+            || function.name.starts_with("can_delete_")
+            || owner.is_some_and(|(_, len)| function.name[len + 1..].starts_with("can_delete_"))
+        {
+            let unique = function
+                .name
+                .strip_suffix("_can_delete")
+                .is_some_and(|prefix| {
+                    entities
+                        .iter()
+                        .filter(|e| e.path == prefix || e.name.to_ascii_lowercase() == prefix)
+                        .count()
+                        == 1
+                        && owner.is_some_and(|(_, len)| len == prefix.len())
+                });
+            if !unique
+                || routes::declares(&routes, function)
+                || presentations.contains_key(function.name.as_str())
+            {
+                errors.push(shape_error(
+                    format!(
+                        "ambiguous or missing entity for deletion policy `{}`",
+                        function.name
+                    ),
+                    function.name_span,
+                    "use exactly one <entity>_can_delete policy per entity",
+                ));
+                continue;
+            }
+        }
+        if routes::declares(&routes, function) {
+            continue;
+        }
+        let Some((index, prefix)) = owner else {
             continue;
         };
         let suffix = function.name[prefix + 1..].to_owned();
@@ -392,6 +506,19 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
         ));
     }
     let account_entity = accounts.first().map(|(_, index, _, _)| *index);
+    if account_entity.is_none() && entities.iter().any(|e| e.live.is_some()) {
+        for function in program
+            .functions
+            .iter()
+            .filter(|f| f.name.ends_with("_live"))
+        {
+            errors.push(shape_error(
+                format!("`{}` needs an `<entity>_account` function", function.name),
+                function.name_span,
+                "live updates require a signed-in account",
+            ));
+        }
+    }
     let mut windows = vec![views::WindowFields::default(); entities.len()];
     for (function, index, suffix, kind) in &classified {
         if let Kind::Step(field) = kind {
@@ -401,7 +528,8 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
             role @ (Presentation::Defaults
             | Presentation::Controls
             | Presentation::Hints
-            | Presentation::Errors),
+            | Presentation::Errors
+            | Presentation::Uploads),
         ) = kind
         {
             if Some(*index) == account_entity {
@@ -499,9 +627,20 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
         .collect();
     let invariants = invariant_rules(program, &entities);
     let mut translator = Translator::new(source, &enums, &functions);
+    let projected: std::collections::BTreeSet<_> = classified
+        .iter()
+        .filter(|(function, ..)| routes::projects(&routes, function))
+        .map(|(_, index, ..)| *index)
+        .collect();
+    let mut private = Translator::new(source, &enums, &functions);
     // Record Invariants v1: a record's `requires` clauses are entity rules
     // over all of its fields, exactly like a `<entity>_valid` function's.
     for (index, context, bound) in &invariants {
+        let translator = if projected.contains(index) {
+            &mut private
+        } else {
+            &mut translator
+        };
         match translator.rules(context, bound) {
             Ok(rules) => entities[*index].rules.extend(rules),
             Err(mut more) => errors.append(&mut more),
@@ -509,8 +648,27 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
     }
     let mut account = None;
     let mut login_field = None;
+    // Whether each entity's effective read policy takes the signed-in account.
+    let mut reads_account = vec![false; entities.len()];
     let mut migration_fields = std::collections::BTreeSet::new();
     for (function, index, suffix, kind) in &classified {
+        let translator = if projected.contains(index) {
+            &mut private
+        } else {
+            &mut translator
+        };
+        if *kind == Kind::CanDelete
+            && (account_entity.is_none()
+                || projected.contains(index)
+                || entities[*index].can_delete.is_some())
+        {
+            errors.push(shape_error(
+                format!("invalid deletion policy `{}`", function.name),
+                function.name_span,
+                "declare accounts and at most one <entity>_can_delete policy on an entity with ordinary row routes",
+            ));
+            continue;
+        }
         if let Kind::Migration(field) = kind {
             if !migration_fields.insert((*index, field.clone())) {
                 errors.push(shape_error(
@@ -523,13 +681,7 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
         }
         if matches!(kind, Kind::Constraint | Kind::Migration(_)) {
             match v3::project(
-                function,
-                *index,
-                suffix,
-                kind,
-                &entities,
-                &enums,
-                &mut translator,
+                function, *index, suffix, kind, &entities, &enums, translator,
             ) {
                 Ok((constraint, value)) => {
                     if constraint {
@@ -553,7 +705,7 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
                 &entities[*index],
                 &signatures,
                 &enums,
-                &mut translator,
+                translator,
             ) {
                 Ok(value) => entities[*index].dashboard = Some(value),
                 Err(mut more) => errors.append(&mut more),
@@ -593,23 +745,31 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
                 Err(vec![shape_error(
                     format!("`{}` must return bool", function.name),
                     function.name_span,
-                    "keys may return any webapp scalar; `_step`, `_account`, `can_read`, and `can_write` return bool",
+                    "keys may return any webapp scalar; `_step`, `_account`, `can_read`, `can_write`, and `can_delete` return bool",
                 )])
             }
         };
+        if *kind == Kind::CanRead {
+            reads_account[*index] = bound.iter().any(|binding| !binding.field);
+        }
         let entity = &mut entities[*index];
         let result = match kind {
             Kind::Constraint | Kind::Migration(_) => unreachable!("v3 conventions handled above"),
             Kind::Action { verb, partial } => translator
                 .action(function, &bound, &entity.fields, *partial)
-                .map(|body| actions::emit(entity, verb, &bound, &body)),
+                .map(|body| {
+                    let route = routes::action_path(&routes, function);
+                    actions::emit(entity, verb, &bound, &body, route);
+                }),
             Kind::Presentation(
                 Presentation::Form
                 | Presentation::Table
                 | Presentation::Defaults
                 | Presentation::Controls
                 | Presentation::Hints
-                | Presentation::Errors,
+                | Presentation::Errors
+                | Presentation::Uploads
+                | Presentation::Live,
             ) => Ok(()),
             Kind::Presentation(Presentation::Summary) => {
                 unreachable!("aggregate binding handled above")
@@ -684,7 +844,7 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
                     ));
                 })
             }),
-            Kind::CanRead | Kind::CanWrite => returns_bool().and_then(|()| {
+            Kind::CanRead | Kind::CanWrite | Kind::CanDelete => returns_bool().and_then(|()| {
                 translator.body(function, &bound).map(|(body, fields)| {
                     let create = if *kind == Kind::CanWrite && !fields.is_empty() {
                         write_metadata(translator.creation(function, &bound), &fields)
@@ -697,6 +857,8 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
                     );
                     if *kind == Kind::CanRead {
                         entity.can_read = Some(test);
+                    } else if *kind == Kind::CanDelete {
+                        entity.can_delete = Some(test);
                     } else {
                         entity.can_write = Some(test);
                     }
@@ -772,53 +934,89 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
             .filter(|b| b.field)
             .map(|b| (b.name.clone(), b.ty.clone()))
             .collect();
+        let actors = permissions::inputs(function, &bound);
+        // Keep the helper bodies of private-only defaults out of schema.js.
+        let translator = if !projected.is_empty()
+            && !entities.iter().enumerate().any(|(i, e)| {
+                !projected.contains(&i)
+                    && row
+                        .iter()
+                        .all(|(name, ty)| e.fields.iter().any(|f| f.name == *name && f.ty == *ty))
+            }) {
+            &mut private
+        } else {
+            &mut translator
+        };
         match translator.body(function, &bound) {
-            Ok((body, fields)) => defaults.push((kind.clone(), row.clone(), {
-                let create = if kind == Kind::CanWrite && !row.is_empty() {
-                    write_metadata(translator.creation(function, &bound), &fields)
-                } else {
-                    String::new()
-                };
-                format!(
-                    "{{ row: {}, test: (r, u) => {body}{create} }}",
-                    !row.is_empty()
-                )
-            })),
+            Ok((body, fields)) => defaults.push((
+                kind.clone(),
+                row.clone(),
+                {
+                    let create = if kind == Kind::CanWrite && !row.is_empty() {
+                        write_metadata(translator.creation(function, &bound), &fields)
+                    } else {
+                        String::new()
+                    };
+                    format!(
+                        "{{ row: {}, test: (r, u) => {body}{create} }}",
+                        !row.is_empty()
+                    )
+                },
+                actors,
+            )),
             Err(mut more) => errors.append(&mut more),
         }
     }
-    for entity in &mut entities {
+    for (entity, reads_account) in entities.iter_mut().zip(&mut reads_account) {
         for kind in [Kind::CanRead, Kind::CanWrite] {
             let applicable = defaults
                 .iter()
-                .filter(|(k, row, _)| {
+                .filter(|(k, row, ..)| {
                     *k == kind
                         && row.iter().all(|(name, ty)| {
                             entity.fields.iter().any(|f| f.name == *name && f.ty == *ty)
                         })
                 })
-                .fold(
-                    None::<&(Kind, Vec<(String, Ty)>, String)>,
-                    |best, candidate| match best {
-                        Some(best) if best.1.len() >= candidate.1.len() => Some(best),
-                        _ => Some(candidate),
-                    },
-                );
+                .fold(None::<&DefaultPolicy>, |best, candidate| match best {
+                    Some(best) if best.1.len() >= candidate.1.len() => Some(best),
+                    _ => Some(candidate),
+                });
             let slot = if kind == Kind::CanRead {
                 &mut entity.can_read
             } else {
                 &mut entity.can_write
             };
-            if let (None, Some((_, _, test))) = (slot.as_ref(), applicable) {
+            if let (None, Some((_, _, test, actors))) = (slot.as_ref(), applicable) {
+                for (name, ty, span) in actors {
+                    if entity.fields.iter().any(|f| f.name == *name && f.ty == *ty) {
+                        errors.push(permissions::ambiguous(&entity.name, name, *span));
+                    }
+                }
                 *slot = Some(test.clone());
+                if kind == Kind::CanRead {
+                    *reads_account = !actors.is_empty();
+                }
             }
         }
     }
+    errors.extend(routes::bind(
+        &routes,
+        &classified,
+        &mut entities,
+        account_entity,
+        &reads_account,
+    ));
+
+    let offline = offline::bind(program, &entities, account_entity, &mut translator)?;
+    let public_helpers = (!projected.is_empty()).then(|| translator.helpers());
+    translator.include_helpers(private);
 
     // A function that is neither an entity function nor reached from one
     // would be silently ignored, which usually means a misspelled prefix.
     for function in &program.functions {
         if function.name != "main"
+            && !(offline.is_some() && function.name.starts_with("offline_"))
+            && !routes::declares(&routes, function)
             && default_policy_kind(&function.name).is_none()
             && owning_entity(&entities, &function.name).is_none()
             && !translator.reached(&function.name)
@@ -848,6 +1046,9 @@ pub(super) fn build(program: &Program, source: &str) -> Result<Model, Vec<Diagno
     }
     views::bind_reference_labels(&mut entities, windows);
     Ok(Model {
+        offline,
+        public_helpers,
+        server_module: None,
         helpers: translator.helpers(),
         enums,
         entities,
@@ -870,8 +1071,9 @@ fn write_metadata(create: String, fields: &[String]) -> String {
     format!(", create: {create}, fields: [{names}]")
 }
 
-/// A default policy: its kind, the row fields it names, and its test object.
-type DefaultPolicy = (Kind, Vec<(String, Ty)>, String);
+/// A default policy: its kind, the row fields it names, its test object, and
+/// the actor inputs to check against the fields of the selected entity.
+type DefaultPolicy = (Kind, Vec<(String, Ty)>, String, Vec<permissions::Input>);
 
 /// `can_read`, `can_write`, `can_read_<name>`, or `can_write_<name>`.
 fn default_policy_kind(name: &str) -> Option<Kind> {
@@ -897,17 +1099,8 @@ fn bind_account(
     for param in &function.params {
         let ty = scalar(&param.ty, enums).filter(|_| param.mode == ParamMode::Value);
         let binding = ty.as_ref().and_then(|ty| {
-            if param.name == "me" && *ty == Ty::Int {
-                return Some(("u.id".to_owned(), false));
-            }
-            if let Some(field) = param.name.strip_prefix("my_") {
-                if entities[account]
-                    .fields
-                    .iter()
-                    .any(|f| f.name == field && f.ty == *ty)
-                {
-                    return Some((format!("u.{field}"), false));
-                }
+            if let Some(js) = permissions::actor(&entities[account], &param.name, ty) {
+                return Some((js, false));
             }
             entities
                 .iter()
@@ -938,6 +1131,11 @@ fn bind_account(
     }
 }
 
+/// Whether `ty` is the plain record or variant called `expected`.
+fn shape_type(ty: &Type, expected: &str) -> bool {
+    matches!(ty, Type::Named { name, arguments } if arguments.is_empty() && name == expected)
+}
+
 fn scalar(ty: &Type, enums: &BTreeMap<String, Vec<String>>) -> Option<Ty> {
     field_type(ty, "", enums, &BTreeMap::new()).map(|(ty, _)| ty)
 }
@@ -957,6 +1155,10 @@ fn bind(
     let mut rollups = Vec::new();
     let mut errors = Vec::new();
     for (position, param) in function.params.iter().enumerate() {
+        if let Some(view) = uploads::bind(param, kind, entity) {
+            bound.push(view);
+            continue;
+        }
         let ty = scalar(&param.ty, enums).filter(|_| param.mode == ParamMode::Value);
         let resolved = ty.and_then(|ty| {
             if let Kind::Step(field) = kind {
@@ -976,6 +1178,28 @@ fn bind(
             }
             let stored = entity.fields.iter().find(|f| f.name == param.name);
             let field = stored.is_some_and(|f| f.ty == ty);
+            if matches!(kind, Kind::CanRead | Kind::CanWrite | Kind::CanDelete) {
+                if let Some(js) =
+                    account.and_then(|i| permissions::actor(&entities[i], &param.name, &ty))
+                {
+                    if field {
+                        errors.push(permissions::ambiguous(
+                            &entity.name,
+                            &param.name,
+                            param.span,
+                        ));
+                    }
+                    return Some((
+                        Bound {
+                            name: param.name.clone(),
+                            js,
+                            ty,
+                            field: false,
+                        },
+                        None,
+                    ));
+                }
+            }
             // A stored action parameter can never become a caller input,
             // even when its declared type mismatches the field.
             let input = matches!(kind, Kind::Action { .. })
@@ -992,36 +1216,6 @@ fn bind(
                     },
                     None,
                 ));
-            }
-            if matches!(kind, Kind::CanRead | Kind::CanWrite) {
-                let account = &entities[account?];
-                if param.name == "me" && ty == Ty::Int {
-                    return Some((
-                        Bound {
-                            name: param.name.clone(),
-                            js: "u.id".to_owned(),
-                            ty,
-                            field: false,
-                        },
-                        None,
-                    ));
-                }
-                let field = param.name.strip_prefix("my_")?;
-                return account
-                    .fields
-                    .iter()
-                    .any(|f| f.name == field && f.ty == ty)
-                    .then(|| {
-                        (
-                            Bound {
-                                name: param.name.clone(),
-                                js: format!("u.{field}"),
-                                ty,
-                                field: false,
-                            },
-                            None,
-                        )
-                    });
             }
             if *kind == Kind::Computed {
                 let rollup = rollup(&param.name, &ty, index, entities, signatures)?;
@@ -1072,9 +1266,11 @@ fn param_help(
     signatures: &[ComputedSignature],
 ) -> String {
     let entity = &entities[index];
+    let borrows = matches!(kind, Kind::Valid | Kind::Computed);
     let typed = |fields: &[Field]| -> Vec<String> {
         fields
             .iter()
+            .filter(|f| borrows || !matches!(f.ty, Ty::Upload(_)))
             .map(|f| match &f.ty {
                 Ty::Enum(name) => format!("{}: {name}", f.name),
                 Ty::Int => format!("{}: i64", f.name),
@@ -1082,6 +1278,10 @@ fn param_help(
                 Ty::Bool => format!("{}: bool", f.name),
                 Ty::Str => format!("{}: string", f.name),
                 Ty::Char => format!("{}: char", f.name),
+                // Stored fields never have an expression-only type.
+                Ty::Upload(_) | Ty::ByteView | Ty::Usize | Ty::Byte | Ty::MaybeByte => {
+                    format!("{}: borrow Slice<u8>", f.name)
+                }
             })
             .collect()
     };
@@ -1103,7 +1303,7 @@ fn param_help(
     if matches!(kind, Kind::Action { .. }) {
         options.push("input_<snake_case_name> by value (webapp scalar or enum, no stored name, id, *_id, actor, me, my_* or password)".to_owned());
     }
-    if matches!(kind, Kind::CanRead | Kind::CanWrite) {
+    if matches!(kind, Kind::CanRead | Kind::CanWrite | Kind::CanDelete) {
         match account {
             Some(account) => {
                 options.push("me: i64".to_owned());
@@ -1227,6 +1427,8 @@ fn invariant_rules(program: &Program, entities: &[Entity]) -> Vec<(usize, Functi
         let bound = entities[index]
             .fields
             .iter()
+            // Use `<entity>_valid` for a rule over the contents of an upload.
+            .filter(|field| !matches!(field.ty, Ty::Upload(_)))
             .map(|field| Bound {
                 name: field.name.clone(),
                 js: format!("r.{}", field.name),

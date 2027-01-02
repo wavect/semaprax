@@ -21,7 +21,7 @@ use semaprax::live_invocation::fixture::StepClock;
 use semaprax::live_invocation::DurablePolicyRun;
 use semaprax::model_budget_policy::{
     intersect, DurablePolicyBindingRefusal, EffectiveModelBudget, ModelBudgetLimits,
-    ProviderPolicy, ProviderSlot,
+    ModelLimitQuery, ModelLimitRefusal, ProviderCeiling, ProviderPolicy, ProviderSlot,
 };
 use semaprax::model_routing::engine::{
     Confidentiality, ConfiguredProvider, DecisionCall, DecisionInvoker, DecisionRequest,
@@ -447,6 +447,31 @@ fn two_tasks_select_different_approved_profiles_through_the_real_adapter_path() 
         assert_ne!(runs[0].deployment_root, runs[1].deployment_root);
         assert_ne!(runs[0].invocation, runs[1].invocation);
         assert_eq!(created.borrow().as_slice(), ["fake.local", "other.local"]);
+    });
+}
+
+#[test]
+fn an_approved_profile_reports_request_limits_by_alias_without_an_adapter() {
+    with_world(|w| {
+        let set = w.set();
+        let clock = StepClock::new(0);
+        let cancel = AgentCancellation::new();
+        let ask = |name: &str| {
+            set.profile("fast").unwrap().request_limits(
+                &ModelLimitQuery::fresh(name, 1),
+                0,
+                &clock,
+                &cancel,
+            )
+        };
+        let report = ask("fast-model").unwrap();
+        assert_eq!(report.provider_id, "fake.local");
+        assert_eq!(report.provider_context_tokens, ProviderCeiling::Known(4096));
+        assert_eq!(report.provider_output_tokens, ProviderCeiling::Unknown);
+        assert_eq!(report.policy_context_tokens, 1);
+        assert_eq!(report.max_context_tokens, 1);
+        // Another approved profile's model is not disclosed through this one.
+        assert_eq!(ask("other.local"), Err(ModelLimitRefusal::NotGranted));
     });
 }
 

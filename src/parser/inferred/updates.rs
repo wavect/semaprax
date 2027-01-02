@@ -48,6 +48,77 @@ pub(super) fn owning_records(program: &Program) -> BTreeSet<String> {
     }
 }
 
+/// Only direct storage affects the generic update spelling. A type argument
+/// that appears in no field must never turn a Copy update into a move.
+pub(super) struct FlatRecord {
+    bytes: bool,
+    stored: Vec<bool>,
+}
+
+fn copy_scalar(ty: &Type) -> bool {
+    matches!(
+        ty,
+        Type::I64
+            | Type::I32
+            | Type::U8
+            | Type::Usize
+            | Type::Char
+            | Type::F32
+            | Type::F64
+            | Type::Bool
+    )
+}
+
+pub(super) fn flat_records(program: &Program) -> std::collections::BTreeMap<String, FlatRecord> {
+    let mut records = std::collections::BTreeMap::new();
+    for declaration in &program.types {
+        let TypeDeclarationKind::Record { fields } = &declaration.kind else {
+            continue;
+        };
+        let params = &declaration.type_parameters;
+        if params.is_empty() {
+            continue;
+        }
+        let mut layout = FlatRecord {
+            bytes: false,
+            stored: vec![false; params.len()],
+        };
+        let flat = fields.iter().all(|field| match &field.ty {
+            Type::Bytes => {
+                layout.bytes = true;
+                true
+            }
+            Type::Named { name, arguments } if arguments.is_empty() => {
+                let Some(i) = params.iter().position(|p| p.name == *name) else {
+                    return false;
+                };
+                layout.stored[i] = true;
+                true
+            }
+            ty => copy_scalar(ty),
+        });
+        if flat {
+            records.insert(declaration.name.clone(), layout);
+        }
+    }
+    records
+}
+
+impl FlatRecord {
+    fn owns(&self, arguments: &[Type]) -> bool {
+        self.stored.len() == arguments.len()
+            && arguments
+                .iter()
+                .all(|ty| *ty == Type::Bytes || copy_scalar(ty))
+            && (self.bytes
+                || self
+                    .stored
+                    .iter()
+                    .zip(arguments)
+                    .any(|(stored, ty)| *stored && *ty == Type::Bytes))
+    }
+}
+
 fn reads(value: &Expr, name: &str) -> bool {
     let mut found = false;
     value.visit_all_nodes(&mut |node| {
@@ -65,7 +136,13 @@ impl Pass<'_> {
             return;
         };
         let owning = match self.certain(base) {
-            Some(Type::Named { name, .. }) => self.owning.contains(&name),
+            Some(Type::Named { name, arguments }) => {
+                self.owning.contains(&name)
+                    || self
+                        .generic_updates
+                        .get(&name)
+                        .is_some_and(|layout| layout.owns(&arguments))
+            }
             _ => false,
         };
         let Some(last) = fields.iter().rposition(|field| reads(&field.value, name)) else {

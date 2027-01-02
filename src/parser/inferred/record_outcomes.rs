@@ -20,9 +20,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::ast::{
-    Expr, ExprKind, FieldDeclaration, FieldInitializer, Function, LexicalExitKind, MatchArm,
-    MatchMode, MatchPattern, MatchPatternField, ParamMode, Program, Span, Statement, Type,
-    TypeDeclaration, TypeDeclarationKind, VariantCaseDeclaration,
+    Expr, ExprKind, FieldDeclaration, FieldInitializer, Function, LetSyntax, LexicalExitKind,
+    MatchArm, MatchMode, MatchPattern, MatchPatternField, ParamMode, Program, Span, Statement,
+    Type, TypeDeclaration, TypeDeclarationKind, VariantCaseDeclaration,
 };
 
 use crate::diagnostic::Diagnostic;
@@ -447,15 +447,21 @@ impl Lowering<'_> {
                 // A statement may put others before it (`carriers`).
                 let mut done = Vec::with_capacity(statements.len());
                 for mut statement in std::mem::take(statements) {
+                    let mut hoisted = false;
                     if let Statement::Let { value, .. } | Statement::Assign { value, .. } =
                         &mut statement
                     {
                         let mut before = self.questions(value);
-                        before.extend(self.hoisted(value));
+                        let left = self.hoisted(value);
+                        hoisted = !left.is_empty();
+                        before.extend(left);
                         for mut first in before {
                             self.statement(&mut first);
                             done.push(first);
                         }
+                    }
+                    if hoisted && nothing_left(&mut statement) {
+                        continue;
                     }
                     self.statement(&mut statement);
                     done.push(statement);
@@ -826,6 +832,32 @@ impl Lowering<'_> {
             }
         }
     }
+}
+
+/// Whether the discarded `match` in `statement` is done once the arm that
+/// leaves stands before it: `if let Some(v) = r { return Ok(v); }` has no
+/// other arm than the `0` that the parser gave it. An arm that does something
+/// takes the place of the `match`, which a discarded value has to name
+/// (`ast::expression_statement`).
+fn nothing_left(statement: &mut Statement) -> bool {
+    fn zero(value: &Expr) -> bool {
+        match &value.kind {
+            ExprKind::Block { statements, tail } => statements.is_empty() && zero(tail),
+            ExprKind::Int(0) => true,
+            _ => false,
+        }
+    }
+    let Statement::Let {
+        syntax: LetSyntax::ExpressionStatement,
+        name_span,
+        value,
+        ..
+    } = statement
+    else {
+        return false;
+    };
+    value.span = *name_span;
+    zero(value)
 }
 
 /// `value` with `first` as the first statement of its block.

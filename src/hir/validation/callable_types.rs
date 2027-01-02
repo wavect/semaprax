@@ -401,6 +401,8 @@ impl HirValidator<'_> {
         ownership: OwnershipMode,
     ) -> Result<(), Diagnostic> {
         self.require_type(&expression.ty, ty, "expression")?;
+        // Every `Binary` finishes here, after its operands were validated.
+        super::super::variant_equality::validate_operands(&self.program.declarations, expression)?;
         if expression.ownership != ownership {
             return Err(hir_error(format!(
                 "expression `{}` has inconsistent ownership",

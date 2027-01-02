@@ -1,0 +1,18 @@
+schema = "semaprax.manifest.v1"
+
+[package]
+name = "std-tar"
+version = "0.1.0"
+profile = "owned-data-api.v1"
+
+[modules]
+entry = "std.tar.examples"
+sources = ["src/examples.spx", "src/tar.spx", "src/tests.spx"]
+tests = ["std.tar.tests"]
+
+[exports]
+web = []
+
+[dependencies]
+std.crypto = "=0.1.0"
+std.zip = "=0.1.0"

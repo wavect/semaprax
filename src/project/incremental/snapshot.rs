@@ -74,6 +74,7 @@ fn check_source_inventory(manifest: &ProjectManifest, paths: &[&str]) -> Result<
     expected.extend(bundled.into_iter().map(|source| source.path));
     let mut previous = None;
     let mut external = 0usize;
+    let mut external_tests = 0usize;
     for path in paths {
         if previous.is_some_and(|last| last >= *path) {
             return Err(invalid(
@@ -82,15 +83,24 @@ fn check_source_inventory(manifest: &ProjectManifest, paths: &[&str]) -> Result<
         }
         previous = Some(*path);
         if !expected.remove(*path) {
-            if !is_external_dependency_path(path) {
+            let test = path.strip_prefix(super::super::test_dependencies::SOURCE_PREFIX);
+            let production = test.map(|rest| format!("dependencies/{rest}"));
+            if !is_external_dependency_path(production.as_deref().unwrap_or(path)) {
                 return Err(invalid(
                     "semantic snapshot source inventory disagrees with its manifest",
                 ));
             }
-            external += 1;
+            if test.is_some() {
+                external_tests += 1;
+            } else {
+                external += 1;
+            }
         }
     }
-    if !expected.is_empty() || external != manifest.dependency_sources().len() {
+    if !expected.is_empty()
+        || external != manifest.dependency_sources().len()
+        || external_tests != manifest.test_dependency_sources().len()
+    {
         return Err(invalid(
             "semantic snapshot source inventory disagrees with its manifest",
         ));

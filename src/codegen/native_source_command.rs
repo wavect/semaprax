@@ -24,14 +24,43 @@ use crate::diagnostic::Diagnostic;
 /// only `process.stdout.write` prints that result after its output instead.
 pub fn emit_c_with_source_command(program: &Program) -> Result<String, Diagnostic> {
     let resolved = crate::hir::resolve(program).map_err(super::first_backend_diagnostic)?;
-    crate::source_command::validate_single_file_authority(&resolved)?;
-    super::reject_native_rust_for_native(&resolved)?;
-    let labels = super::contract_labels(program, &resolved);
+    emit_resolved(program, &resolved)
+}
+
+/// [`emit_c_with_source_command`] of a source that is already verified.
+pub fn emit_verified_c_with_source_command(
+    source: &crate::verify::VerifiedSource,
+) -> Result<String, Diagnostic> {
+    let resolved =
+        crate::hir::resolve_verified_source(source).map_err(super::first_backend_diagnostic)?;
+    emit_resolved(source.program(), &resolved)
+}
+
+/// [`emit_verified_c_with_source_command`] for an executable of `build`, which
+/// is compiled at once. A very small printing program leaves out the runtime
+/// that it cannot reach; every other program gets the same C.
+pub fn emit_verified_build_c_with_source_command(
+    source: &crate::verify::VerifiedSource,
+) -> Result<String, Diagnostic> {
+    let resolved =
+        crate::hir::resolve_verified_source(source).map_err(super::first_backend_diagnostic)?;
+    let c = emit_resolved(source.program(), &resolved)?;
+    Ok(super::native_small_command::compact(&resolved, &c).unwrap_or(c))
+}
+
+/// `resolved` is the resolution of `program`, made by the callers above.
+fn emit_resolved(
+    program: &Program,
+    resolved: &crate::hir::ResolvedProgram,
+) -> Result<String, Diagnostic> {
+    crate::source_command::validate_single_file_authority(resolved)?;
+    super::reject_native_rust_for_native(resolved)?;
+    let labels = super::contract_labels(program, resolved);
     let profile = super::NativeOutputProfile::SourceCommand;
-    let source = super::emit_hir_c_with_labels(&resolved, &labels, profile, None)?;
+    let source = super::emit_hir_c_with_labels(resolved, &labels, profile, None)?;
     let source = single_file_limits(source)?;
     let source = super::native_output_stream::publish_as_written(source)?;
-    super::native_clock::attach(&resolved, source)
+    super::native_clock::attach(resolved, source)
 }
 
 /// What the shared failure table prints for `semaprax.command-output.v1/1`. A

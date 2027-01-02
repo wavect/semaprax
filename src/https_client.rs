@@ -8,6 +8,8 @@
 use std::io::Read as _;
 use std::time::Duration;
 
+mod pinned;
+
 /// Construct a fresh provider without reading or installing a process default.
 /// Rustls 0.23.48 deprecated this constructor because ring lacks post-quantum
 /// algorithms. Changing the native TLS algorithm set needs a separate review.
@@ -225,16 +227,7 @@ impl HttpsClient {
         }
         let tls = match tls {
             Some(tls) => tls,
-            None => {
-                let roots = rustls::RootCertStore::from_iter(
-                    webpki_roots::TLS_SERVER_ROOTS.iter().cloned(),
-                );
-                rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(ring_provider()))
-                    .with_safe_default_protocol_versions()
-                    .map_err(|_| HttpsError::InvalidConfiguration)?
-                    .with_root_certificates(roots)
-                    .with_no_client_auth()
-            }
+            None => Self::default_tls()?,
         };
         let client = Self::build_transport_client(
             config,
@@ -259,6 +252,20 @@ impl HttpsClient {
         })
     }
 
+    /// The default trust policy: Mozilla roots, hostname verification and no
+    /// client certificate.
+    fn default_tls() -> Result<rustls::ClientConfig, HttpsError> {
+        let roots =
+            rustls::RootCertStore::from_iter(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+        Ok(
+            rustls::ClientConfig::builder_with_provider(std::sync::Arc::new(ring_provider()))
+                .with_safe_default_protocol_versions()
+                .map_err(|_| HttpsError::InvalidConfiguration)?
+                .with_root_certificates(roots)
+                .with_no_client_auth(),
+        )
+    }
+
     fn build_transport_client(
         config: HttpsClientConfig,
         tls: rustls::ClientConfig,
@@ -266,6 +273,18 @@ impl HttpsClient {
         redirects: reqwest::redirect::Policy,
         never_retry: bool,
     ) -> Result<reqwest::blocking::Client, HttpsError> {
+        Self::transport_builder(config, tls, https_only, redirects, never_retry)
+            .build()
+            .map_err(|_| HttpsError::TransportFailed)
+    }
+
+    fn transport_builder(
+        config: HttpsClientConfig,
+        tls: rustls::ClientConfig,
+        https_only: bool,
+        redirects: reqwest::redirect::Policy,
+        never_retry: bool,
+    ) -> reqwest::blocking::ClientBuilder {
         let mut builder = reqwest::blocking::Client::builder()
             .no_proxy()
             .tls_backend_preconfigured(tls)
@@ -280,7 +299,7 @@ impl HttpsClient {
         if never_retry {
             builder = builder.retry(reqwest::retry::never());
         }
-        builder.build().map_err(|_| HttpsError::TransportFailed)
+        builder
     }
 
     /// Fetch one HTTPS resource and publish it only after the complete body
@@ -363,6 +382,33 @@ impl HttpsClient {
         Self::collect_response(response, max)
     }
 
+    /// One GET hop for a caller that owns redirect policy. Redirects and
+    /// retries are disabled, `timeout` covers the whole exchange, and the body
+    /// of a redirect is dropped unread.
+    pub fn get_hop(
+        &self,
+        url: reqwest::Url,
+        max: usize,
+        timeout: Duration,
+    ) -> Result<HttpsResponse, HttpsError> {
+        if max == 0 || max > MAX_HTTPS_BODY_BYTES || timeout.is_zero() {
+            return Err(HttpsError::InvalidConfiguration);
+        }
+        if url.scheme() != "https" {
+            return Err(HttpsError::InsecureScheme);
+        }
+        let response = self
+            .post_client
+            .get(url)
+            .timeout(timeout)
+            .send()
+            .map_err(|_| HttpsError::TransportFailed)?;
+        if is_redirect_status(response.status().as_u16()) {
+            return Self::response_head(&response);
+        }
+        Self::collect_response(response, max)
+    }
+
     fn get_parsed(
         &self,
         url: reqwest::Url,
@@ -402,6 +448,22 @@ impl HttpsClient {
         {
             return Err(HttpsError::ResponseTooLarge);
         }
+        let mut collected = Self::response_head(&response)?;
+        let take = u64::try_from(max_body_bytes)
+            .map_err(|_| HttpsError::InvalidConfiguration)?
+            .saturating_add(1);
+        response
+            .take(take)
+            .read_to_end(&mut collected.body)
+            .map_err(|_| HttpsError::TransportFailed)?;
+        if collected.body.len() > max_body_bytes {
+            return Err(HttpsError::ResponseTooLarge);
+        }
+        Ok(collected)
+    }
+
+    /// Status, version and headers, with an empty body.
+    fn response_head(response: &reqwest::blocking::Response) -> Result<HttpsResponse, HttpsError> {
         let status = response.status().as_u16();
         let version = match response.version() {
             reqwest::Version::HTTP_09 => HttpVersion::Http09,
@@ -420,28 +482,23 @@ impl HttpsClient {
         // Preserve receipt order for repeated values of the same name;
         // distinct names remain deterministically ordered (RFC 9110 5.2-5.3).
         headers.sort_by(|a, b| a.0.cmp(&b.0));
-        let take = u64::try_from(max_body_bytes)
-            .map_err(|_| HttpsError::InvalidConfiguration)?
-            .saturating_add(1);
-        let mut body = Vec::new();
-        response
-            .take(take)
-            .read_to_end(&mut body)
-            .map_err(|_| HttpsError::TransportFailed)?;
-        if body.len() > max_body_bytes {
-            return Err(HttpsError::ResponseTooLarge);
-        }
         Ok(HttpsResponse {
             status,
             version,
             final_url,
             headers,
-            body,
+            body: Vec::new(),
         })
     }
 }
 
-fn has_url_userinfo(url: &str) -> bool {
+/// The statuses that redirect a GET through `Location`. Other 3xx statuses,
+/// such as 304, are ordinary responses.
+pub(crate) const fn is_redirect_status(status: u16) -> bool {
+    matches!(status, 301 | 302 | 303 | 307 | 308)
+}
+
+pub(crate) fn has_url_userinfo(url: &str) -> bool {
     let Some((_, authority_and_rest)) = url.split_once("://") else {
         return false;
     };

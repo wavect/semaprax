@@ -1,0 +1,13 @@
+module intake.tests;
+use function @id("intake.batch-limit") from intake.core as batch_limit;
+use function @id("intake.report") from intake.core as report;
+
+@id("intake.tests.main")
+fn main() -> i64
+{
+    let admitted = batch_limit(str"BATCH_LIMIT=64") == 64;
+    let refused = batch_limit(str"BATCH_LIMIT=65") == 0 && batch_limit(str"BATCH_LIMIT") == 0 && batch_limit(str"OTHER=4") == 0;
+    let output = report(str"{\"id\":1,\"qty\":12,\"at\":1709164800}\n{\"id\":", 4, 0);
+    let expected = "accepted=1 malformed=1 invalid=0 repeated=0 over=0\nunits=12 bulk=12 cartons=1 freight=7 audit=0\ndays=1 first=20240229 due=0\n";
+    if admitted && refused && output == expected { 0 } else { 1 }
+}

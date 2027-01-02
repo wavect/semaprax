@@ -77,9 +77,9 @@ mod text_toolkit;
 #[cfg(test)]
 use compiler::write_and_compile_c_with_runner;
 pub(super) use compiler::{
-    write_and_compile_c, write_and_compile_c_with_curl, write_and_compile_c_with_mode,
-    write_compile_and_publish_c, write_compile_and_publish_c_with_curl,
-    write_compile_and_publish_c_with_threads,
+    write_and_compile_c, write_and_compile_c_for_dev, write_and_compile_c_with_curl,
+    write_and_compile_c_with_mode, write_compile_and_publish_c,
+    write_compile_and_publish_c_with_curl, write_compile_and_publish_c_with_threads,
 };
 pub use filesystem_io::{emit_c_with_filesystem_io, emit_hir_c_with_filesystem_io};
 pub use filesystem_io_v2::{emit_c_with_filesystem_io_v2, emit_hir_c_with_filesystem_io_v2};
@@ -1952,7 +1952,7 @@ fn emit_function_with_limits(
         format!("if (spx_ctx->call_depth > SPX_MAX_CALL_DEPTH - UINT32_C({units})) {{")
     });
     emitter.indent += 1;
-    emitter.line("spx_status = spx_rt_call_depth_failure(spx_ctx);");
+    emitter.line(&super::native_scalar_runtime::depth_refusal(function));
     emitter.emit_execution_boundary_failure(
         crate::cleanup_plan::ExecutionBoundaryKind::FunctionEntry,
         &function.body.id,
@@ -1967,6 +1967,7 @@ fn emit_function_with_limits(
     emitter.line("spx_call_entered = true;");
     emitter.enter_self_tail();
     emitter.semantic_metered = semantic_ordinal.is_some();
+    emitter.program_metered = emission.semantic.is_some();
     emitter.semantic_charge(
         crate::cleanup_plan::ExecutionBoundaryKind::FunctionEntry,
         &function.body.id,
@@ -2401,7 +2402,7 @@ struct CEmitter<'a, O: COutput> {
     output_profile: NativeOutputProfile,
     owned_str_views: bool,
     semantic_metered: bool,
-    /// Self tail calls lowered as a jump to `spx_self_tail`.
+    program_metered: bool,
     self_tail: BTreeSet<ExpressionId>,
     owned_strings: Option<owned_strings::OwnedStrings>,
     try_target_enabled: bool,

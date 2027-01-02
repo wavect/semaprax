@@ -71,6 +71,9 @@ semantic input or stage output, including a zero-length write.
 | `process.stderr.write` | `stderr` | Write or append error output |
 | `fs.read` | [`files`](#limit-file-reads-to-named-directories) | Read one file below an allowed directory |
 | `clock.read` | [`clock`](#grant-a-clock) | None; the host supplies one time |
+| `fs.stat` | [`stat`](#inspect-directories-and-create-one-file) | Inspect one entry |
+| `fs.list` | [`list`](#inspect-directories-and-create-one-file) | List one directory |
+| `fs.write` | [`write`](#inspect-directories-and-create-one-file) | Create one new file |
 
 Pass application arguments after `--`. The host refuses supplied arguments
 without a positive argument allowance. It disconnects stdin when stdin
@@ -184,20 +187,134 @@ with the directory count and both limits.
 
 The policy admits `file_read`, `file_read_text` and the Text Toolkit's
 `file_status`, which uses the read provider and returns a status code.
-`file_stat`, `file_list` and every write stay refused, and `calls` cannot
-limit files per function.
+The `fs.read` grant never admits `file_stat`, `file_list` or a write, which
+need [grants of their own](#inspect-directories-and-create-one-file). `calls`
+cannot limit files per function.
 The allowlist decides by name: a hard link or a mount below an allowed
 directory belongs to that directory. Keep untrusted writers out of it.
 
-The interpreter is the only backend with this grant. `--native` and `--wasm`
-refuse it before running anything, because their command profiles have no file
-budget. The host also needs directory-relative opens that do not follow links.
-They exist on Unix hosts. On any other host, such as Windows, every run with
-`fs.read` is refused rather than checked by pathname.
+The host needs directory-relative opens that do not follow links. They exist on
+Unix hosts. On any other host, such as Windows, every run with `fs.read` is
+refused on every engine rather than checked by pathname.
+
+#### File reads on native and Wasm
+
+`--native` and `--wasm` accept the same `files` object for a command of the
+[Filesystem I/O v1](FILESYSTEM-IO-V1.md) profile. The compiled program never
+opens a file. Its host sends each `file_read` over a private pipe to the CLI,
+which answers from the held directories and keeps both counts. Allowed paths,
+limits, refusals and their messages are therefore those of the interpreter,
+without a second run on it. After a refusal the run exits 2, whatever the
+program reports. A language failure such as a missing file also prints its
+`semaprax.filesystem.v1` status.
+
+The profile is narrower than the interpreter's. These are refused before any
+directory is opened:
+
+- a module that permits anything besides `fs.read`, so a compiled command cannot
+  combine file reads with arguments, stdin, output or a clock. Its exit status
+  is its only result;
+- program arguments, a nonempty `calls` list, and a positive `min`;
+- `file_read_text` and `file_status`, which have no callback in this profile.
+
+Recording, replay and `--json` remain on the interpreter. The Wasm host supplies
+only the scalar, byte-buffer and read imports. A module that needs another
+import, such as a string operation of the host, fails without a result. The
+generated program is trusted to use only its pipes: this is no sandbox for
+arbitrary native code. The
+[compiled regressions](../tests/useful_data/command_policy_compiled_files.rs)
+compare the engines at each limit, try links and other escapes, and replace an
+allowed directory after it is held. The gate requires both Clang and Node; it
+does not silently skip a compiled engine. Run it with both installed:
+`cargo test --locked --test useful_data command_policy_compiled_files::`.
+The broker closes its input after the final result before waiting for child
+output EOF. Without `--deadline-ms` a run has no wall-time guarantee; use the
+supervisor when an unresponsive compiled guest must be cancelled.
 
 The hosted Rust route is `execute_language_command_with_access` with a
 `FileReadAllowlist`. The [file regressions](../tests/useful_data/command_policy_files.rs)
 try each escape, including a component that is swapped while reads run.
+
+### Inspect directories and create one file
+
+`fs.stat`, `fs.list` and `fs.write` are separate grants. Each needs the policy
+object of its name and has its own directories and budgets. No grant implies
+another, and none of these three reads file contents.
+
+```json
+{
+  "schema": "semaprax.command-policy.v1",
+  "entry": "line.run",
+  "stat": { "directories": ["data"], "max_calls": 8 },
+  "list": { "directories": ["data"], "max_calls": 2, "max_bytes": 4096 },
+  "write": { "directories": ["out"], "max_calls": 1, "max_bytes": 65536 }
+}
+```
+
+| Grant | Operation | Module permit | Limits |
+| --- | --- | --- | --- |
+| `fs.stat` | `file_stat` | `fs.read` | At most 64 calls |
+| `fs.list` | `file_list` | `fs.read` | At most 64 calls and 1,048,576 returned bytes, 65,536 per call |
+| `fs.write` | `file_write_new` | `fs.write` | At most one call and 65,536 bytes |
+
+All fields are mandatory. Directories follow the rules of
+[file reads](#limit-file-reads-to-named-directories): the host opens each one
+before it acquires input, holds it, and never follows a link below it. A
+listing or stat may name a granted directory itself. A listing holds the names
+of one directory in byte order, each followed by a zero byte, and never
+descends. It includes the names of links, which every operation then refuses.
+All file operations of a run also share the evaluator's ceilings of 64
+operations and 1,048,576 requested bytes.
+
+**A write is staged.** `file_write_new` checks the destination and keeps the
+bytes in memory. The host creates the file only after the command returned
+`true` or `false`, met its minima and passed the publication policy. Any
+failure or refusal before that creates nothing. The bytes go to a temporary
+file in the same directory, and a hard link then adds the final name. The name
+therefore never shows partial contents and never replaces anything. The
+program cannot see its own staged file.
+
+- A destination that exists when the program writes is an ordinary language
+  failure.
+- If the destination or its directory changes before publication, the other
+  file stays as it is. The run exits 2, releases no output and reports the
+  outcome `write_failed` with the kind `conflict`. Any other publication error
+  has the kind `publication`.
+- `file_write_atomic`, `file_write_atomic_checked`, `file_create_dir` and
+  `file_remove` are refused with the kind `unsupported`.
+
+Other refusals have the outcome `budget_denied`. The `failure` names the grant
+as its `effect`, with the kind `ungranted`, `scope`, `maximum` or
+`maximum_bytes`, and never a path. The receipt adds `used.stat`, `used.list`,
+`used.list_bytes`, `used.write`, `used.write_bytes` and `published_files`,
+which is 1 only when the file exists under its name. A preview adds the limits
+and the number of directories of each object.
+
+Limits of this support:
+
+- Only the interpreter has it. `--native`, `--wasm`, recording and replay
+  refuse these grants. `--deadline-ms` refuses `fs.write`, because it could
+  stop a worker between publication and its report.
+- Hosts without directory-relative opens, such as Windows, refuse every live
+  run. A filesystem without hard links, such as exFAT, fails publication.
+- The new file has mode 0600 and is not synced, so this is no durability
+  claim. A crash can leave a `.semaprax-atomic-*` file, which other processes
+  can also see during publication. The held roots, their ancestors and granted
+  directories must remain trusted and protected from concurrent modification by
+  outside authors throughout the run; these checks do not isolate same-user path
+  replacement during publication. Output delivery can still fail after the
+  file exists. On a network filesystem, an error can follow a successful link.
+- A write grant reveals whether its destination exists. A listing of more than
+  1,024 entries is refused, as `maximum_bytes` when less than the requested
+  byte count was left.
+- A [flow policy](COMMAND-FLOW-V1.md) treats metadata and names as `fs.read`
+  input and the write as an `fs.write` sink. Its `confine` mode supports none
+  of these operations and refuses them.
+
+The hosted Rust route is the `updates` field of `HostedCommandAccess` with a
+`FileUpdates`, which cannot be combined with a journal. Run the
+[update regressions](../tests/useful_data/command_policy_updates.rs) with
+`cargo test --locked --test useful_data command_policy_updates_`.
 
 ### Grant a clock
 
@@ -415,7 +532,11 @@ on stderr. The [CLI regressions](../tests/useful_data/command_policy_cli.rs)
 exercise minimum-only frames, empty writes, nested limits, redaction,
 denial, publication limits and ordinary execution.
 
-## Limit the whole command on Unix
+## Limit the whole command
+
+Unix hosts support this option in every CLI. Windows supports it in
+`semaprax-full` only, under [the Windows rules](#windows-job-containment).
+Everything else refuses it before the policy is read.
 
 A supervisor can set one wall-clock deadline for a policy run. For example,
 the following gives the echo command five seconds from worker startup
@@ -436,11 +557,12 @@ The deadline grants no additional authority.
 
 The Unix CLI starts one fresh copy of the trusted executable in a new
 process group. The worker receives only PATH and TMPDIR from the
-environment. It reads the policy and source, takes the usual input
-snapshot and applies the ordinary limits across nested calls. Waiting
-for input, preflight, compilation, the program and the Node adapter
-consume the same monotonic time allowance. The language clock cannot
-change that allowance. The supervisor buffers each pipe up to 256 KiB
+environment, plus a scratch ledger key for a native run. It reads the
+policy and source, takes the usual input snapshot and applies the
+ordinary limits across nested calls. Waiting for input, preflight,
+compilation, the program and the Node adapter consume the same monotonic time
+allowance. Operating-system process creation is synchronous and may itself
+return after that allowance. The language clock cannot change it. The supervisor buffers each pipe up to 256 KiB
 including diagnostics. The smaller language publication limits still
 apply. It releases a completed result only after both pipes close and
 the worker exits. Excess output or abnormal termination fails closed.
@@ -463,19 +585,63 @@ If termination is unconfirmed, text output says so and the JSON deadline
 receipt adds `"termination":"unconfirmed"`. A blocked kernel operation or a
 descendant retaining a pipe can outlive that allowance. The supervisor does
 not send a late signal after reaping and does not remove unreconciled worker
-scratch. Interrupted native compilation or execution can leave private scratch
-for inspection (#3960); settled output delivery can take additional time.
+scratch. Settled output delivery can take additional time.
 For a supervised native run the parent creates an identity-held private TMPDIR
-for that worker. After confirmed termination it removes that root only when its
-identity is unchanged and it is empty. Any inner compiler scratch, unexpected
-entry, changed identity or unconfirmed worker is retained; the supervisor does
-not authenticate or delete child-created files. Retention adds
-`"scratch":"retained_unconfirmed"` to a deadline JSON receipt, or a fixed
-path-free text warning. This conservative boundary does not yet reclaim
-interrupted compiler artifacts whose ownership has not been handed off. Non-Unix hosts refuse the option (#3959).
+for that worker, with a bounded ledger of the scratch the worker creates. The
+worker also receives a fresh ledger key in its environment and does not pass it
+to the compiler or program. After cancellation, the supervisor removes recorded
+artifacts that are unchanged, but only once the worker is reaped, both pipes are
+closed and the process group is gone. This cleanup uses what is left of the same
+250 ms allowance. It keeps whatever it could not verify in time, an unfinished compiler output,
+any changed or unexpected file and all scratch of an unconfirmed worker.
+Retention adds `"scratch":"retained_unconfirmed"` to a deadline JSON receipt, or
+a fixed path-free text warning, and does not replace the selected failure. See
+[supervised ownership](NATIVE-SCRATCH-V1.md#supervised-ownership-and-cancellation)
+for the exact rules and limits.
+The [scratch regressions](../tests/useful_data/command_policy_scratch.rs)
+interrupt compilation and execution through the CLI.
 The [focused regression](../scripts/test-command-deadline.py) exercises
 nested grants, publication denial, blocked input, a loop after a buffered
 write and a stalled Wasm host with a child.
+
+### Windows job containment
+
+The [focused Windows run](https://github.com/wavect/semaprax/actions/runs/53096130527/job/164418435300)
+at `21893ad951` passed eight platform tests, both frontend builds and four
+applicable command regressions on Windows Server 2025 (#3959, #4009).
+Two Unix-only cases were skipped. The unpublished full toolchain exercised
+job containment. The public CLI refused deadlines before reading inputs.
+
+Deadlines, grants, budgets, pipe limits, receipts and exit codes follow the
+rules above. Windows uses the following process controls.
+
+- The worker is created inside a job object, so no process runs before
+  containment. Compilers, programs and Node join the same job and cannot
+  break away. The job also ends if the supervisor itself is killed.
+- After a result, too, the supervisor ends whatever remains in the job and
+  publishes only once the job is empty. A descendant that keeps an output pipe
+  open delays the result until the deadline, as on Unix.
+- The worker receives PATH, SystemRoot, TEMP and TMP. A native run adds the
+  Visual Studio and Windows SDK location variables that Clang reads, and
+  replaces TEMP and TMP with a private directory.
+- There is no scratch ledger. An interrupted native run keeps its scratch and
+  reports `retained_unconfirmed`, and only an already empty private directory
+  is removed.
+- Process creation and resume are synchronous operating-system calls. A blocked
+  call cannot be preempted by this deadline, so total wall time can exceed it;
+  the worker is created suspended and is not deliberately resumed after expiry.
+- The private toolchain supervisor must be single-threaded while it creates the
+  worker: another thread must not spawn a process while inheritable handles exist.
+- A process that an outside service starts on request, such as through WMI or
+  the task scheduler, is not a member of the job. The job is a lifetime
+  boundary for trusted tools, not a sandbox.
+
+The published `semaprax` CLI refuses the option on Windows, because job objects
+need the unpublished audited platform crate. The
+[job regressions](../crates/semaprax-native-rust-interop-platform-sys/src/supervised_command/job/tests.rs)
+cover settlement, the output limit and a descendant of a live or exited
+worker. The focused regression above runs there with `SPX` set to
+`semaprax-full.exe`, and adds a stalled compiler and Node host with a child.
 
 ## Hosted Rust API
 

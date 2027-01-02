@@ -1,0 +1,41 @@
+module grouped
+import std/io (println)
+import std/list (range, foldl)
+import std/map (Map, empty, insert, lookup, size, values)
+import std/option (Option, Some, None)
+
+-- 4,096 events in 16 groups of 61 words, counted by group and word.
+pure func innerOf(counts: Map[string, Map[string, int]], group: string) -> Map[string, int] =
+  match lookup(counts, group) { Some(inner) => inner, None => empty() }
+
+pure func countOf(inner: Map[string, int], word: string, other: int) -> int =
+  match lookup(inner, word) { Some(n) => n, None => other }
+
+pure func put(counts: Map[string, Map[string, int]], group: string, word: string, n: int) -> Map[string, Map[string, int]] =
+  insert(counts, group, insert(innerOf(counts, group), word, n))
+
+pure func step(counts: Map[string, Map[string, int]], i: int) -> Map[string, Map[string, int]] =
+  let group = "g${i % 16}" in
+  let word = "w${i * 7 % 61}" in
+  put(counts, group, word, countOf(innerOf(counts, group), word, 0) + 1)
+
+pure func add(total: int, n: int) -> int = total + n
+
+pure func sum(inner: Map[string, int]) -> int = foldl(add, 0, values(inner))
+
+pure func addSize(total: int, inner: Map[string, int]) -> int = total + size(inner)
+
+pure func addSum(total: int, inner: Map[string, int]) -> int = total + sum(inner)
+
+export func main() -> () ! {IO} {
+  let counted = foldl(step, empty(), range(0, 4096)) in
+  let counts = put(counted, "g3", "w5", 1000) in
+  let entries = foldl(addSize, 0, values(counts)) in
+  let total = foldl(addSum, 0, values(counts)) in
+  let weighted = foldl(\acc g. acc + g * sum(innerOf(counts, "g${g}")), 0, range(0, 16)) in
+  let absent = countOf(innerOf(counts, "g3"), "absent", 0 - 1) in {
+    println("${size(counts)} ${entries}");
+    println("${total} ${weighted}");
+    println(show(absent))
+  }
+}

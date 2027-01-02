@@ -98,9 +98,8 @@ pub const MAX_STABLE_ID_BYTES: usize = 128;
 pub const MAX_SOURCES: usize = 16;
 pub const MAX_WEB_EXPORTS: usize = 32;
 pub const MAX_TOTAL_SOURCE_BYTES: usize = 16 * 1024 * 1024;
-/// One exact manifest. `schema` is the frozen profile contract; a `semaprax.project.v1`-`v13` layout names it
-/// directly, and the extensible `semaprax.manifest.v1` table layout selects it
-/// through `[package] profile`. Every project route reads only the contract.
+/// One exact manifest. `schema` is the frozen profile contract: a `semaprax.project.v1`-`v13` layout
+/// names it, and the table layout selects it through `[package] profile`. Routes read only the contract.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ProjectManifest {
     schema: &'static str,
@@ -121,6 +120,7 @@ pub struct ProjectManifest {
     dependencies: Vec<PackageDependency>,
     dependency_policy: Option<DependencyPolicy>,
     dependency_sources: Vec<PackageDependencySource>,
+    test_dependencies: tables::TestDependencies,
     rust_dependencies: Vec<RustDependency>,
     target_matrix: Option<Vec<String>>,
     interfaces: Vec<(String, String)>,
@@ -155,6 +155,7 @@ impl ProjectManifest {
         let mut interfaces = Vec::new();
         let mut dependency_policy = None;
         let mut dependency_sources = Vec::new();
+        let mut test_dependencies = tables::TestDependencies::default();
         let mut rust_dependencies = Vec::new();
         let mut target_matrix = None;
         let mut law_sources = Vec::new();
@@ -186,6 +187,7 @@ impl ProjectManifest {
             dependency_policy = parts.dependency_policy;
             interfaces = parts.interfaces;
             dependency_sources = parts.dependency_sources;
+            test_dependencies = parts.test_dependencies;
             rust_dependencies = parts.rust_dependencies;
             target_matrix = parts.target_matrix;
             (
@@ -936,6 +938,7 @@ impl ProjectManifest {
             dependency_policy,
             interfaces,
             dependency_sources,
+            test_dependencies,
             rust_dependencies,
             target_matrix,
         };

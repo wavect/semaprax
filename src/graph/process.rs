@@ -105,7 +105,19 @@ pub(super) fn graph_json(
         hir::function_value::walk(function, |expression| {
             if let ResolvedExprKind::HostCommandCall(call) = &expression.kind {
                 if crate::process_ops::is_process(call.operation) {
-                    calls.push(json!({"function":function.id.as_str(),"expression":expression.id.as_str(),"operation":crate::process_ops::ID,"effect":crate::process_ops::EFFECT,"status_domain":crate::process_ops::STATUS_DOMAIN,"status_codes":crate::process_ops::STATUS_CODES}));
+                    let mut fact = json!({
+                        "function": function.id.as_str(),
+                        "expression": expression.id.as_str(),
+                        "operation": crate::command_io_ops::id(call.operation),
+                        "effect": crate::process_ops::EFFECT,
+                        "status_domain": crate::process_ops::STATUS_DOMAIN,
+                        "status_codes": crate::process_ops::STATUS_CODES
+                    });
+                    if call.operation == hir::ResolvedHostCommandOperation::ProcessRunChecked {
+                        fact["timeout"] =
+                            json!("empty-owned-bytes-only-after-confirmed-settlement");
+                    }
+                    calls.push(fact);
                 }
             }
         });

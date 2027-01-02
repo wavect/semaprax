@@ -1,7 +1,7 @@
 //! The inputs a test function declares for itself, and the outputs it expects
 //! (`docs/PROJECT-TEST-CASES-V1.md`, "Declared inputs").
 
-use super::{Expr, ExprKind, Function, SessionProtocolFollowsClause, Span};
+use super::{Expr, ExprKind, Function, SessionProtocolFollowsClause, Span, Type};
 
 /// A rare addition to a function's signature. The variants exclude each other:
 /// a `follows` clause needs an endpoint parameter, a test has none, and a law
@@ -21,6 +21,15 @@ pub enum FunctionAnnex {
     },
     /// A single type parameter constrained by a local protocol name.
     ProtocolBound(String),
+    /// A single type parameter constrained to records with these fields.
+    FieldBound(Vec<FieldRequirement>),
+}
+
+/// One `name: Type` after `has` in `fn f<T: has name: Type>`.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub struct FieldRequirement {
+    pub name: String,
+    pub ty: Type,
 }
 
 /// The `@given_…` and `@expect_…` attributes in source order.
@@ -130,6 +139,14 @@ impl Function {
     pub fn protocol_bound(&self) -> Option<&str> {
         match self.follows.as_deref() {
             Some(FunctionAnnex::ProtocolBound(name)) => Some(name),
+            _ => None,
+        }
+    }
+
+    /// The fields required by `fn f<T: has name: Type>`.
+    pub fn field_bound(&self) -> Option<&[FieldRequirement]> {
+        match self.follows.as_deref() {
+            Some(FunctionAnnex::FieldBound(fields)) => Some(fields),
             _ => None,
         }
     }

@@ -6,7 +6,7 @@ The package surface remains unpublished and unpromoted.
 
 Audience: package-tool authors and compiler contributors.
 
-Lock v3 proves one to four caller-supplied Semantic Package Subject-v3 or v4
+Lock v3 proves one to four caller-supplied Semantic Package Subject-v3, v4, v5 or v6
 envelopes without gaining authority. Each subject authenticates an exact
 Package Report-v2 envelope and a dependency list sorted strictly by package.
 Requirements use only `=x.y.z`, `~x.y.z`, or `^x.y.z`, with canonical `u32`
@@ -51,6 +51,69 @@ order. Target aggregation gives `unproven` precedence over `unavailable` over
 JSON depth is at most 128; logical work is at most 8 Mi units and cumulative
 rendered strings are bounded at 64 MiB. These are content and logical-work
 bounds, not a process heap, CPU, or complete denial-of-service proof.
+
+## Subject-v5 locked producers
+
+The [local author workflow](PACKAGE-PUBLISH-V1.md#publish-a-locked-library)
+emits `semaprax.offline-semantic-package-subject.v5`. It uses that schema in
+both positions and the digest framing above. The compact JSON payload uses
+lexicographically sorted object keys. It binds the coordinate, canonical
+manifest, two canonical `sources` in manifest order, exact leaf subject texts
+in `objects`, and `inputs` containing each package, version and SHA-256 of
+the complete leaf envelope. It also binds `dependencies` with authored ranges,
+`minimum_compiler`, empty `capabilities`, `targets`, `schema` and `report_digest`.
+The two sources and objects together must fit 4 MiB. The encoded envelope
+must independently fit 4 MiB. All ordinary work and report limits apply.
+
+Replay authenticates one to three dependency-free Subject-v3 or v4 inputs.
+Each must satisfy its range and all requested targets. The checker links the
+pure entry and these imports, restores its declared exports and regenerates
+Report v2 over the standalone linked source. Its revision identifies this
+projection. The consumer links the original importing entry, preserving one
+copy of a shared dependency. Replay must reproduce the whole envelope exactly.
+No test execution or publication authority follows from replay.
+
+Resolution intersects the author's range with the tested version. Lock
+generation also requires the tested subject digest, even for an alternative
+with the same version. The lock retains the authored ranges. A newer compatible
+dependency needs a new producer review and release. This is local evidence
+independent of the historical hosted baseline.
+
+## Subject-v6 nested producers
+
+A locked library importing another producer uses
+`semaprax.offline-semantic-package-subject.v6` for both schema fields
+and the digest domain with the usual NUL suffix. Leaf-only inputs still
+use v5. The outer fields match v5. In v6 the manifest orders the entire
+dependency closure by package name in `dependency-sources`. Each object
+has one corresponding input pin.
+
+| Field | Authenticated contents |
+| --- | --- |
+| `dependencies` | Direct imports and their authored version ranges |
+| `objects` | One entry per selected package. A leaf is its exact v3 or v4 envelope string. A producer is an object containing only its canonical `manifest` and two `sources`. |
+| `inputs` | Package name, version and SHA-256 of the full original envelope, plus `requires` listing that package's direct dependency names in sorted order |
+
+Replay uses the manifests to find dependencies. It verifies each leaf,
+then reconstructs each producer after all its inputs are available. The
+result must match the pinned original envelope digest, even for an input
+shared through two paths. A missing input, repeated package, unreachable
+node or cycle fails replay. The linker checks the entry's direct imports
+and includes each reachable module once. The reconstructed root envelope
+must match byte for byte. The lock still checks the exact selected digest
+on each direct edge.
+
+The root and all inputs together may name at most four packages. This
+also bounds the longest path at three edges. Each producer's two sources
+and the full restored input envelopes together must fit 4 MiB. The compact
+producer envelope must independently fit 4 MiB. V6 charges the root bytes
+and each reconstructed input envelope to the work budget. Normal report,
+rendering and lock limits also apply.
+
+Authoring checks the running compiler against each input. A producer
+manifest's minimum is checked when that manifest is parsed, including
+during catalog inspection. A leaf subject's separate v4 declaration is
+checked at selection as described below.
 
 ## Subject-v4 minimum compiler
 

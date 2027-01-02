@@ -260,6 +260,7 @@ fn vector(
             kind: hir::ResolvedTypeDeclarationKind::Record {
                 fields: Vec::new().into(),
             },
+            derives_equality: false,
             span: crate::ast::Span::default(),
         })
     })

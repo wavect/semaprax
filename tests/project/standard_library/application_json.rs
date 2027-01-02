@@ -40,6 +40,21 @@ fn execute(binary: &std::path::Path, input: &[u8]) -> std::process::Output {
     output
 }
 
+// Fix delimiter positions at actual 4096-byte provider boundaries. An open
+// pipe may yield an earlier positive short read. Ordinary acceptance cases
+// still use the pipe, and scripts/test-native-pipe.py keeps its writer open.
+fn execute_at_boundaries(binary: &std::path::Path, input: &[u8]) -> std::process::Output {
+    let dir = crate::temp_dir::TempDir::new("observed-stream-input");
+    let path = dir.join("input");
+    std::fs::write(&path, input).unwrap();
+    let output = Command::new(binary)
+        .stdin(std::fs::File::open(path).unwrap())
+        .output()
+        .unwrap();
+    dir.close().unwrap();
+    output
+}
+
 fn wasm_run(root: &std::path::Path, status: u32, value: i64, refusal: &str) {
     let host = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("tests/owned_data/owned_leaf_vec/host.js");

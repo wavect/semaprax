@@ -1,0 +1,136 @@
+module std.decimal.tests;
+use type @id("std.decimal.value") from std.decimal as Decimal;
+use function @id("std.decimal.add") from std.decimal as add;
+use function @id("std.decimal.divide") from std.decimal as divide;
+use function @id("std.decimal.inspect") from std.decimal as inspect;
+use function @id("std.decimal.is-canonical") from std.decimal as is_canonical;
+use function @id("std.decimal.multiply") from std.decimal as multiply;
+use function @id("std.decimal.order") from std.decimal as order;
+use function @id("std.decimal.parse") from std.decimal as parse;
+use function @id("std.decimal.scale-of") from std.decimal as scale_of;
+use function @id("std.decimal.subtract") from std.decimal as subtract;
+
+@id("std.decimal.tests.same")
+fn same(left: borrow Slice<u8>, right: borrow Slice<u8>) -> bool
+{
+    let length = byte_len(left);
+    let mut index = 0usize;
+    let mut equal = length == byte_len(right);
+    while index < length && equal {
+        let first = match byte_get(left, index) { Option::Some { value } => value, Option::None {} => 0u8, };
+        let second = match byte_get(right, index) { Option::Some { value } => value, Option::None {} => 1u8, };
+        equal = first == second;
+        index = index + 1usize;
+        0
+    }
+    equal
+}
+
+// Exact bytes and fault: a refusal must publish no text.
+@id("std.decimal.tests.gives")
+fn gives(value: borrow Decimal, expected: borrow Slice<u8>, code: usize) -> bool
+{
+    match borrow value { Decimal { text, fault } => fault == code && same(bytes_as_slice(text), expected), }
+}
+
+@id("std.decimal.tests.observers")
+fn observers() -> i64
+{
+    let low_text = str"-18446744073709551616.5";
+    let low = str_as_bytes(low_text);
+    let high_text = str"-18446744073709551616.49";
+    let high = str_as_bytes(high_text);
+    let zero_text = str"-0.0";
+    let zero = str_as_bytes(zero_text);
+    let plain_text = str"0";
+    let plain = str_as_bytes(plain_text);
+    let open_text = str"1.";
+    let open = str_as_bytes(open_text);
+    let ordered = order(low, high) == -1 && order(high, low) == 1 && order(zero, plain) == 0 && order(plain, low) == 1;
+    let shaped = scale_of(high) == 2 && is_canonical(low) && !is_canonical(zero) && is_canonical(plain);
+    if ordered && shaped && inspect(open) == 1usize && inspect(zero) == 0usize { 0 } else { 1 }
+}
+
+@id("std.decimal.tests.sums")
+fn sums() -> i64
+{
+    let large_text = str"18446744073709551615.99";
+    let large = str_as_bytes(large_text);
+    let cent_text = str"0.01";
+    let cent = str_as_bytes(cent_text);
+    let carried_text = str"18446744073709551616.00";
+    let carried = str_as_bytes(carried_text);
+    let crossed_text = str"-18446744073709551615.98";
+    let crossed = str_as_bytes(crossed_text);
+    let total = add(large, cent, 2, 0);
+    let difference = subtract(cent, large, 2, 0);
+    if gives(total, carried, 0usize) && gives(difference, crossed, 0usize) { 0 } else { 2 }
+}
+
+@id("std.decimal.tests.zeros")
+fn zeros() -> i64
+{
+    let tiny_text = str"-0.004";
+    let tiny = str_as_bytes(tiny_text);
+    let zero_text = str"0.00";
+    let zero = str_as_bytes(zero_text);
+    let value = parse(tiny, 2, 4);
+    if gives(value, zero, 0usize) { 0 } else { 4 }
+}
+
+// -1.5 * 0.5 is -0.75: a tie that goes away from zero or to the even digit 8.
+@id("std.decimal.tests.products")
+fn products() -> i64
+{
+    let left_text = str"-1.5";
+    let left = str_as_bytes(left_text);
+    let right_text = str"0.5";
+    let right = str_as_bytes(right_text);
+    let expected_text = str"-0.8";
+    let expected = str_as_bytes(expected_text);
+    let cut_text = str"-0.7";
+    let cut = str_as_bytes(cut_text);
+    let even = multiply(left, right, 1, 4);
+    let short = multiply(left, right, 1, 1);
+    if gives(even, expected, 0usize) && gives(short, cut, 0usize) { 0 } else { 8 }
+}
+
+@id("std.decimal.tests.quotients")
+fn quotients() -> i64
+{
+    let five_text = str"-5";
+    let five = str_as_bytes(five_text);
+    let two_text = str"2";
+    let two = str_as_bytes(two_text);
+    let even_text = str"-2";
+    let even = str_as_bytes(even_text);
+    let away_text = str"-3";
+    let away = str_as_bytes(away_text);
+    let first = divide(five, two, 0, 4);
+    let second = divide(five, two, 0, 3);
+    if gives(first, even, 0usize) && gives(second, away, 0usize) { 0 } else { 16 }
+}
+
+@id("std.decimal.tests.refusals")
+fn refusals() -> i64
+{
+    let one_text = str"1";
+    let one = str_as_bytes(one_text);
+    let three_text = str"3";
+    let three = str_as_bytes(three_text);
+    let zero_text = str"-0.0";
+    let zero = str_as_bytes(zero_text);
+    let none_text = str"";
+    let none = str_as_bytes(none_text);
+    let undefined = divide(one, zero, 2, 4);
+    let inexact = divide(one, three, 2, 0);
+    let unscaled = parse(one, 64, 4);
+    let malformed = parse(none, 2, 4);
+    if gives(undefined, none, 4usize) && gives(inexact, none, 5usize) && gives(unscaled, none, 3usize) && gives(malformed, none, 1usize) { 0 } else { 32 }
+}
+
+@id("std.decimal.tests.main")
+fn main() -> i64
+{
+    observers() + sums() + zeros() + products() + quotients() + refusals()
+}

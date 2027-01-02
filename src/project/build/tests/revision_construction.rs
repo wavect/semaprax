@@ -37,7 +37,7 @@ fn previous(
     let (mut sources, laws, facts) = partition_law_sources(manifest, sources)?;
     let paths = prepare_workspace_sources(manifest, &mut sources)?;
     let preflight = preflight_owned(&paths, sources)?;
-    finish_build(manifest, preflight, None, laws, facts)
+    finish_build(manifest, preflight, None, laws, facts, None)
 }
 
 fn counted<T>(operation: impl FnOnce() -> T) -> (T, Vec<String>) {

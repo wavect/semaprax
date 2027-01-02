@@ -138,7 +138,9 @@ semaprax verify --contracts FILE --solver ABSOLUTE_PYTHON_WITH_Z3 --scratch EXIS
 
 Select a trusted absolute Python executable with `z3-solver==5.5.0.0`
 and an existing private scratch parent. The compiler carries its own
-checker and performs no dependency downloads or PATH lookup. The default
+checker and performs no dependency downloads or PATH lookup. To install the
+solver from a pinned local wheel or diagnose an environment, see
+[solver setup](SOLVER-SETUP.md). The default
 JSON summary lists functions and their verification status. Use `--full`
 for a replayable report and `--replay RECEIPT` to compare a fresh report
 against the exact prior bytes before printing the requested projection.
@@ -201,13 +203,21 @@ covers only the checked module and the listed obligations.
 
 ```sh
 semaprax agent inspect <definition.json> [--profile]
+semaprax agent client <semaprax.toml> --agent <stable-id> [--proposal <file>]
 semaprax agent run <definition.json> <task.json> <transcript.json> [--evidence|--trace]
 semaprax agent replay <definition.json> <task.json> <transcript.json> <evidence.json>
 ```
 
-`agent` is the 1.0 verb for the agent lifecycle. Three subcommands are
-admitted, each a pure function of its input documents that grants no provider,
-tool, filesystem, process, network, clock, approval, or publication authority.
+These commands inspect supplied documents or a selected Project. They
+grant no provider, tool, process, network, clock, approval or publication
+authority to the program.
+
+`client` reads an authenticated Project revision, finds the declared agent
+and derives its Proposal schema from the linked program. The JSON result
+contains the definition, Proposal schema and structured output schema.
+The optional `--proposal` validates the exact bytes with the native decoder
+before emitting the same result. Decoding gives no tool authority. See
+the [browser agent](../examples/browser-agent/README.md).
 
 `inspect` compiles a canonical AgentDefinition v1 document through
 `agent_definition::compile_agent_definition` and prints the deterministic
@@ -314,9 +324,15 @@ Neither route performs writes or grants source authority.
 ## `semaprax package`
 
 ```sh
-semaprax package catalog --out DIR --issued N --expires N SUBJECT...
+semaprax package quality FILE --target <native|wasm> --json
+semaprax package catalog --out DIR --issued N --expires N SUBJECT... [--command FILE]...
+semaprax package command install DEST PACKAGE@X.Y.Z NAME --entry ID --target native64 [--allow-capability NAME]... (--directory DIR | --registry HTTPS_ORIGIN) --pin sha256:HEX --at N [--ca-der FILE] [--allow-network]
+semaprax package command inspect DEST NAME [--receipt sha256:HEX] [(--directory DIR | --registry HTTPS_ORIGIN) --pin sha256:HEX --at N [--ca-der FILE] [--allow-network]]
+semaprax package command upgrade DEST PACKAGE@X.Y.Z NAME [--receipt sha256:HEX] --entry ID --target native64 [--allow-capability NAME]... (--directory DIR | --registry HTTPS_ORIGIN) --pin sha256:HEX --at N [--ca-der FILE] [--allow-network]
+semaprax package command remove DEST NAME [--receipt sha256:HEX]
 semaprax package search QUERY (--directory DIR | --registry HTTPS_ORIGIN) --pin sha256:HEX --at N [--ca-der FILE] [--allow-network]
-semaprax package install PROJECT PACKAGE@X.Y.Z --out NEW_DIR (--directory DIR | --registry HTTPS_ORIGIN) --pin sha256:HEX --at N [--ca-der FILE] [--allow-network]
+semaprax package install PROJECT PACKAGE@X.Y.Z --out NEW_DIR (--directory DIR | --registry HTTPS_ORIGIN) --pin sha256:HEX --at N [--ca-der FILE] [--allow-network] [--advisories DIR --root-pin sha256:HEX]
+semaprax package audit PROJECT --advisories DIR --root-pin sha256:HEX --at N [--first-use]
 semaprax package subject FILE --version X.Y.Z [--minimum-compiler SEMVER]
 semaprax package instances <manifest> <template-id> [--require <instance-id>] [--page-size N] [--cursor <cursor>]
 semaprax package report <file> [--max-bytes N]
@@ -328,6 +344,15 @@ Use the [source catalog workflow](PACKAGE-SOURCE-CATALOG-V1.md) for a
 fresh consumer. Choose an independent raw index digest and a trusted time
 in Unix seconds. Only the HTTPS form requires and accepts `--allow-network`.
 `install` creates a new locked project. It exposes no package executables.
+Only [`package command`](PACKAGE-COMMANDS-V1.md) installs a declared command,
+by name and with an explicit grant.
+[`package audit`](PACKAGE-ADVISORIES-V1.md) checks an existing lock against
+signed advisories offline.
+
+[`package quality`](PACKAGE-PUBLISH-V1.md#inspect-a-package-before-publication)
+reports repeated text prepends and target blockers from a checked source
+package. A successful command emits the decision, including refusals. It
+runs neither tests nor application code.
 
 `package subject` packages one self-contained source file as a verified
 [Subject v3](OFFLINE-SEMANTIC-PACKAGE-LOCK-V3.md). It derives the package

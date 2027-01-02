@@ -1,0 +1,41 @@
+module frame;
+
+@id("frame.update")
+fn update(previous_sequence: i64, previous_elapsed_us: i64, previous_mode: i64, sequence: i64, elapsed_us: i64, delta_us: i64, mode: i64, world: i64) -> i64
+    requires previous_sequence >= -1 && previous_elapsed_us >= 0
+    requires previous_mode == 0 || previous_mode == 1
+    requires previous_sequence >= 0 || previous_elapsed_us == 0 && previous_mode == 0
+    requires sequence >= 0 && sequence - 1 == previous_sequence
+    requires mode >= 0 && mode <= 2
+    requires delta_us >= 0 && delta_us <= 250000
+    requires elapsed_us >= previous_elapsed_us && elapsed_us - previous_elapsed_us == delta_us
+    requires delta_us == 0 || sequence > 0 && previous_mode == 0 && mode == 0
+    requires world >= 0 && world <= 2000001
+    ensures result >= 0 && result <= 2000001
+    ensures delta_us > 0 || result == world
+{
+    let position = world / 2;
+    let direction = world % 2;
+    let moved = if direction == 0 { position + delta_us } else { position - delta_us };
+    let high = if moved > 1000000 { 2000000 - moved } else { moved };
+    let inside = if high < 0 { 0 - high } else { high };
+    let turned = if inside == moved { direction } else { 1 - direction };
+    inside * 2 + turned
+}
+
+@id("frame.position")
+fn position(world: i64) -> i64
+    requires world >= 0 && world <= 2000001
+    ensures result >= 0 && result <= 1000000
+{
+    world / 2
+}
+
+@id("frame.main")
+fn main() -> i64
+    ensures result == 16667
+{
+    let first = update(-1, 0, 0, 0, 0, 0, 0, 0);
+    let second = update(0, 0, 0, 1, 16667, 16667, 0, first);
+    position(second)
+}

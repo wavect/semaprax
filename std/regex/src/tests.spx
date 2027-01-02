@@ -1,0 +1,119 @@
+module std.regex.tests;
+use type @id("std.regex.content") from std.regex as Content;
+use type @id("std.regex.matches") from std.regex as Matches;
+use type @id("std.regex.pattern") from std.regex as Pattern;
+use function @id("std.regex.capture-end") from std.regex as capture_end;
+use function @id("std.regex.capture-start") from std.regex as capture_start;
+use function @id("std.regex.compile") from std.regex as compile;
+use function @id("std.regex.field-count") from std.regex as field_count;
+use function @id("std.regex.field-end") from std.regex as field_end;
+use function @id("std.regex.field-start") from std.regex as field_start;
+use function @id("std.regex.find-all") from std.regex as find_all;
+use function @id("std.regex.group-count") from std.regex as group_count;
+use function @id("std.regex.match-count") from std.regex as match_count;
+use function @id("std.regex.match-fault") from std.regex as match_fault;
+use function @id("std.regex.match-fault-offset") from std.regex as match_fault_offset;
+use function @id("std.regex.pattern-fault") from std.regex as pattern_fault;
+use function @id("std.regex.pattern-fault-offset") from std.regex as pattern_fault_offset;
+use function @id("std.regex.replace-all") from std.regex as replace_all;
+use function @id("std.regex.template-fault") from std.regex as template_fault;
+use function @id("std.regex.work-used") from std.regex as work_used;
+
+@id("std.regex.tests.same")
+fn same(left: borrow Slice<u8>, right: borrow Slice<u8>) -> bool
+{
+    let length = byte_len(left);
+    let mut index = 0usize;
+    let mut equal = length == byte_len(right);
+    while index < length && equal {
+        let first = match byte_get(left, index) { Option::Some { value } => value, Option::None {} => 0u8, };
+        let second = match byte_get(right, index) { Option::Some { value } => value, Option::None {} => 1u8, };
+        equal = first == second;
+        index = index + 1usize;
+        0
+    }
+    equal
+}
+
+@id("std.regex.tests.contains")
+fn contains(content: borrow Content, expected: borrow str) -> bool
+{
+    match borrow content { Content { data, fault } => fault == 0 && same(bytes_as_slice(data), str_as_bytes(expected)), }
+}
+
+// One compiled pattern serves extraction, replacement and a bounded refusal. The
+// second group takes no part in the first match.
+@id("std.regex.tests.reuse")
+fn reuse() -> i64
+{
+    let pattern_text = str"(é|[0-9]+)(☃)?";
+    let text_value = str"é-12☃";
+    let template_text = str"<$1$2>";
+    let expected = str"<é>-<12☃>";
+    let text = str_as_bytes(text_value);
+    let template = str_as_bytes(template_text);
+    let pattern = compile(str_as_bytes(pattern_text));
+    let matches = find_all(pattern, text, 9, 100000);
+    let first = capture_start(matches, 0, 1) == 0 && capture_end(matches, 0, 1) == 2 && capture_start(matches, 0, 2) == -1;
+    let second = capture_start(matches, 1, 0) == 3 && capture_end(matches, 1, 0) == 8 && capture_start(matches, 1, 2) == 5;
+    let absent = capture_start(matches, 2, 0) == -1 && capture_end(matches, 0, 3) == -1;
+    let short = find_all(pattern, text, 9, work_used(matches) - 1);
+    let refused = match_fault(short) == 6 && match_count(short) == 0 && capture_start(short, 0, 0) == -1;
+    let replaced = replace_all(pattern, text, template, 100000);
+    let shape = group_count(pattern) == 2 && match_count(matches) == 2 && match_fault_offset(matches) == -1 && template_fault(pattern, template) == -1;
+    if shape && first && second && absent && refused && contains(replaced, expected) { 0 } else { 1 }
+}
+
+@id("std.regex.tests.fields")
+fn fields() -> i64
+{
+    let pattern_text = str"\\s*,\\s*";
+    let text = str"a , b,";
+    let pattern = compile(str_as_bytes(pattern_text));
+    let matches = find_all(pattern, str_as_bytes(text), 9, 100000);
+    let first = field_start(matches, 0) == 0 && field_end(matches, 0) == 1;
+    let second = field_start(matches, 1) == 4 && field_end(matches, 1) == 5;
+    let last = field_start(matches, 2) == 6 && field_end(matches, 2) == 6 && field_start(matches, 3) == -1;
+    if field_count(matches) == 3 && first && second && last { 0 } else { 2 }
+}
+
+@id("std.regex.tests.refusals")
+fn refusals() -> i64
+{
+    let pattern_text = str"ab(?=c)";
+    let text = str"abc";
+    let pattern = compile(str_as_bytes(pattern_text));
+    let matches = find_all(pattern, str_as_bytes(text), 1, 1000);
+    if pattern_fault(pattern) == 4 && pattern_fault_offset(pattern) == 2 && match_fault(matches) == 9 { 0 } else { 4 }
+}
+
+@id("std.regex.tests.pruned-alternatives")
+fn pruned_alternatives() -> i64
+{
+    let source = str"(a.*z)|(a)";
+    let text = str"aaazaa";
+    let pattern = compile(str_as_bytes(source));
+    let matches = find_all(pattern, str_as_bytes(text), 10, 100000);
+    let first = capture_start(matches, 0, 0) == 0 && capture_end(matches, 0, 0) == 4 && capture_start(matches, 0, 1) == 0 && capture_end(matches, 0, 1) == 4;
+    let later = capture_start(matches, 1, 2) == 4 && capture_start(matches, 2, 2) == 5;
+    let template = str"<$2>";
+    let replaced = replace_all(pattern, str_as_bytes(text), str_as_bytes(template), 100000);
+    if match_fault(matches) == 0 && match_count(matches) == 3 && first && later && contains(replaced, str"<><a><a>") { 0 } else { 16 }
+}
+
+@id("std.regex.tests.empty-alternative")
+fn empty_alternative() -> i64
+{
+    let text = str"aaazaa";
+    let empty_source = str"(a.*z)|";
+    let empty_pattern = compile(str_as_bytes(empty_source));
+    let empty = find_all(empty_pattern, str_as_bytes(text), 10, 100000);
+    let empty_ok = match_fault(empty) == 0 && match_count(empty) == 3 && capture_start(empty, 1, 0) == 5 && capture_start(empty, 2, 0) == 6;
+    if empty_ok { 0 } else { 32 }
+}
+
+@id("std.regex.tests.main")
+fn main() -> i64
+{
+    reuse() + fields() + refusals() + pruned_alternatives() + empty_alternative()
+}

@@ -1,0 +1,21 @@
+module std.bigint.tests;
+use type @id("std.bigint.division") from std.bigint as Division;
+use function @id("std.bigint.compare") from std.bigint as compare;
+use function @id("std.bigint.divrem") from std.bigint as divrem;
+
+@id("std.bigint.tests.split")
+fn split(value: borrow Division) -> bool
+{
+    let q = str"-3";
+    let r = str"-2";
+    match borrow value { Division { quotient, remainder, fault } => fault == 0usize && compare(bytes_as_slice(quotient), str_as_bytes(q)) == 0 && compare(bytes_as_slice(remainder), str_as_bytes(r)) == 0, }
+}
+
+@id("std.bigint.tests.main")
+fn main() -> i64
+{
+    let dividend = str"-017";
+    let divisor = str"5";
+    let pair = divrem(str_as_bytes(dividend), str_as_bytes(divisor));
+    if split(pair) { 0 } else { 1 }
+}

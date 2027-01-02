@@ -1,0 +1,14 @@
+module matrix.app;
+use type @id("std.array.view.view") from std.array.view as View;
+use type @id("matrix.product.product") from matrix.product as Product;
+use function @id("std.array.view.dense") from std.array.view as dense;
+use function @id("matrix.product.matvec") from matrix.product as matvec;
+
+@id("matrix.app.main")
+fn main() -> i64
+{
+    let weights = vec_of<f64>(1.0, 2.0, 3.0, 4.0, 5.0, 6.0);
+    let sample = vec_of<f64>(2.0, 3.0, 4.0);
+    let outcome = matvec(weights, dense(6usize, 1usize, 2usize, 3usize), sample, dense(3usize, 1usize, 3usize, 1usize));
+    if outcome.status == 0 && vec_len<f64>(outcome.values) == 2usize && vec_get<f64>(outcome.values, 0usize) == 20.0 && vec_get<f64>(outcome.values, 1usize) == 47.0 { 0 } else { 1 }
+}

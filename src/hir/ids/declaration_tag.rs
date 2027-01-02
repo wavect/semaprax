@@ -109,6 +109,7 @@ fn all_closed() -> Vec<CompilerDeclaration> {
             crate::hir::ResolvedHostCommandOperation::NetTlsAccept,
             crate::hir::ResolvedHostCommandOperation::HttpsGet,
             crate::hir::ResolvedHostCommandOperation::HttpsPost,
+            crate::hir::ResolvedHostCommandOperation::HttpsGetRedirect,
             crate::hir::ResolvedHostCommandOperation::FileRead,
             crate::hir::ResolvedHostCommandOperation::FileWriteNew,
             crate::hir::ResolvedHostCommandOperation::FileStat,
@@ -121,7 +122,12 @@ fn all_closed() -> Vec<CompilerDeclaration> {
             crate::hir::ResolvedHostCommandOperation::EnvNameUtf8,
             crate::hir::ResolvedHostCommandOperation::EnvValueUtf8,
             crate::hir::ResolvedHostCommandOperation::ProcessRun,
+            crate::hir::ResolvedHostCommandOperation::ProcessRunChecked,
             crate::hir::ResolvedHostCommandOperation::ClockRead,
+            crate::hir::ResolvedHostCommandOperation::HostRandomBytes,
+            crate::hir::ResolvedHostCommandOperation::HostUuidV4,
+            crate::hir::ResolvedHostCommandOperation::FileListChecked,
+            crate::hir::ResolvedHostCommandOperation::HttpsGetPublic,
         ]
         .into_iter()
         .map(Command),

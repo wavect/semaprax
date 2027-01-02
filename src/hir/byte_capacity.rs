@@ -711,7 +711,8 @@ fn byte_capacity_expression_in(
                     }
                     ResolvedExprKind::Invoke { callable, args } => {
                         let alternatives =
-                            super::function_value::candidate_names(program, &callable.ty)
+                            super::function_value::invocation_candidates(program, callable)?
+                                .into_iter()
                                 .map(|id| CapacityFlow::Call {
                                     site: format!(
                                         "{}:candidate:{}:{}",
@@ -719,7 +720,7 @@ fn byte_capacity_expression_in(
                                         id.len(),
                                         id
                                     ),
-                                    callee: id.into_owned(),
+                                    callee: id,
                                 })
                                 .collect();
                         frames.push(Frame::Sequence(args.len() + 2));
@@ -835,7 +836,7 @@ fn byte_capacity_expression_in(
                         }
                     }
                     ResolvedExprKind::HostCommandCall(call) => {
-                        let effect = if call.operation == ResolvedHostCommandOperation::ProcessRun {
+                        let effect = if crate::process_ops::is_process(call.operation) {
                             Some(CapacityFlow::BytesCopy {
                                 site: expression.id.as_str().to_owned(),
                                 operation: crate::command_io_ops::name(call.operation),
@@ -875,20 +876,31 @@ fn byte_capacity_expression_in(
                             call.operation,
                             ResolvedHostCommandOperation::FileRead
                                 | ResolvedHostCommandOperation::FileList
+                                | ResolvedHostCommandOperation::FileListChecked
                         ) {
                             Some(CapacityFlow::BytesCopy {
                                 site: expression.id.as_str().to_owned(),
                                 operation: crate::command_io_ops::name(call.operation),
                                 conservative_payload_bytes: crate::filesystem_ops::MAX_FILE_BYTES,
                             })
-                        } else if call.operation == ResolvedHostCommandOperation::NetRecv {
-                            // One bounded network read is an owned-byte
-                            // allocation site with the conservative chunk
-                            // payload; it is not a stdin read.
+                        } else if call.operation == ResolvedHostCommandOperation::NetRecv
+                            || crate::network_io_ops::is_http(call.operation)
+                        {
+                            // Mirror source admission for owned network bytes.
+                            // Keep the operation name so only net_recv can
+                            // qualify for the loop-local receive exception.
                             Some(CapacityFlow::BytesCopy {
                                 site: expression.id.as_str().to_owned(),
                                 operation: crate::command_io_ops::name(call.operation),
                                 conservative_payload_bytes: crate::network_io_ops::MAX_CHUNK_BYTES,
+                            })
+                        } else if crate::random_ops::is_random(call.operation) {
+                            Some(CapacityFlow::BytesCopy {
+                                site: expression.id.as_str().to_owned(),
+                                operation: crate::command_io_ops::name(call.operation),
+                                conservative_payload_bytes: crate::random_ops::result_capacity(
+                                    call.operation,
+                                ),
                             })
                         } else {
                             None

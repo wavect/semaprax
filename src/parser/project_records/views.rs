@@ -59,9 +59,13 @@ fn parameters(tokens: &[Token], start: usize) -> Vec<bool> {
     found
 }
 
-/// Adds the `wanted` functions of `std.*`. Their files are in the
-/// compiler, so no manifest lists them.
-pub(super) fn bundled(wanted: &BTreeSet<String>, views: &mut Views) {
+/// Adds the `wanted` functions of `std.*`, with the scalars they return. Their
+/// files are in the compiler, so no manifest lists them.
+pub(super) fn bundled(
+    wanted: &BTreeSet<String>,
+    views: &mut Views,
+    results: &mut super::results::Results,
+) {
     if wanted.is_empty() {
         return;
     }
@@ -77,6 +81,10 @@ pub(super) fn bundled(wanted: &BTreeSet<String>, views: &mut Views) {
             declared(&tokens, &mut found);
             found.retain(|id, _| wanted.contains(id));
             views.extend(found);
+            let mut found = super::results::Results::new();
+            super::results::declared(&tokens, &BTreeMap::new(), &mut found);
+            found.retain(|id, _| wanted.contains(id));
+            results.extend(found);
         }
     }
 }

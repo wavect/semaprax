@@ -208,6 +208,7 @@ pub(super) fn acquire<P: Payer>(
         name,
         type_parameters,
         kind,
+        derives_equality: false,
         span: source.span,
     })
 }

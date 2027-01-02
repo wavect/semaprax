@@ -936,45 +936,54 @@ fn collect_expected_edges_impl<const VISIT_EMPTY_CALL_IMPORTS: bool, const EAGER
                 // Type references and all later edge reconstruction still run.
                 if VISIT_EMPTY_CALL_IMPORTS || !function_uses.is_empty() {
                     let mut call_ordinal = 0usize;
-                    visit_ast_call_sites(expression, &root, &mut |name, path| {
-                        let ordinal = call_ordinal;
-                        call_ordinal += 1;
-                        if let Some(module_use) = function_uses.get(name) {
-                            let target = &authored[module_use.persistent_id.as_str()];
-                            let mut emit = |kind, target_path: &str, id: &str| {
-                                use crate::bounded_output::{borrowed_clone_view, budgeted_clone};
-                                push_edge(
-                                    edges,
-                                    WorkspaceEdge {
-                                        caller_path: budgeted_clone(&program.path),
-                                        caller: budgeted_clone(&function.stable_id),
-                                        target_path: budgeted_clone(target_path),
-                                        target: budgeted_clone(id),
-                                        kind,
-                                        site,
-                                        expression: super::edge_expression_identity(
-                                            borrowed_clone_view(&function.stable_id),
-                                            path,
-                                        ),
-                                        ast_path: budgeted_clone(path),
-                                        alias: budgeted_clone(&module_use.alias),
-                                        ordinal,
-                                    },
-                                )
-                            };
-                            emit(
-                                "call",
-                                module_paths[target.module],
-                                &module_use.persistent_id,
-                            )?;
-                            if let Some(target_function) = target.function {
-                                for effect in &target_function.effects {
-                                    emit("effect_requirement", target.path, effect)?;
+                    super::source_callables::visit_import_sites(
+                        expression,
+                        &root,
+                        &function.params,
+                        &function_uses,
+                        false,
+                        &mut |import, path| {
+                            let ordinal = call_ordinal;
+                            call_ordinal += 1;
+                            if let Some(module_use) = import {
+                                let target = &authored[module_use.persistent_id.as_str()];
+                                let mut emit = |kind, target_path: &str, id: &str| {
+                                    use crate::bounded_output::{
+                                        borrowed_clone_view, budgeted_clone,
+                                    };
+                                    push_edge(
+                                        edges,
+                                        WorkspaceEdge {
+                                            caller_path: budgeted_clone(&program.path),
+                                            caller: budgeted_clone(&function.stable_id),
+                                            target_path: budgeted_clone(target_path),
+                                            target: budgeted_clone(id),
+                                            kind,
+                                            site,
+                                            expression: super::edge_expression_identity(
+                                                borrowed_clone_view(&function.stable_id),
+                                                path,
+                                            ),
+                                            ast_path: budgeted_clone(path),
+                                            alias: budgeted_clone(&module_use.alias),
+                                            ordinal,
+                                        },
+                                    )
+                                };
+                                emit(
+                                    "call",
+                                    module_paths[target.module],
+                                    &module_use.persistent_id,
+                                )?;
+                                if let Some(target_function) = target.function {
+                                    for effect in &target_function.effects {
+                                        emit("effect_requirement", target.path, effect)?;
+                                    }
                                 }
                             }
-                        }
-                        Ok(())
-                    })?;
+                            Ok(())
+                        },
+                    )?;
                 }
                 collect_expression_type_edges(
                     program,
@@ -1750,48 +1759,6 @@ pub(super) fn verify_resolved_call_edges(
     let mut expected = Vec::new();
     for (function, _) in authored_callables(program) {
         let owner = crate::bounded_output::borrowed_clone_view(&function.stable_id);
-        // A resolved imported function value is a dependency even before
-        // invocation. Reconstruct direct immutable bindings independently
-        // from the authored block, without manufacturing a call edge.
-        if let ExprKind::Block { statements, .. } = &function.body.kind {
-            let mut shadowed = BTreeSet::new();
-            for param in &function.params {
-                if aliases.contains_key(param.name.as_str()) {
-                    reserve_builder_structure(std::mem::size_of::<&str>())?;
-                    shadowed.insert(param.name.as_str());
-                }
-            }
-            for (index, statement) in statements.iter().enumerate() {
-                let crate::ast::Statement::Let {
-                    name,
-                    mutable,
-                    value,
-                    ..
-                } = statement
-                else {
-                    continue;
-                };
-                if let (false, ExprKind::Var(alias)) = (*mutable, &value.kind) {
-                    if let Some(&target) = aliases
-                        .get(alias.as_str())
-                        .filter(|_| !shadowed.contains(alias.as_str()))
-                    {
-                        reserve_builder_structure(std::mem::size_of::<(&str, String, &str)>())?;
-                        let path = budgeted_format(format_args!("body.s{index}.value"));
-                        expected.push((
-                            function.stable_id.as_str(),
-                            super::edge_expression_identity(owner, &path),
-                            target,
-                        ));
-                    }
-                }
-                // A let takes scope after its initializer.
-                if aliases.contains_key(name.as_str()) {
-                    reserve_builder_structure(std::mem::size_of::<&str>())?;
-                    shadowed.insert(name.as_str());
-                }
-            }
-        }
         for (root, expression) in function
             .requires
             .iter()
@@ -1816,17 +1783,24 @@ pub(super) fn verify_resolved_call_edges(
                     }),
             )
         {
-            visit_ast_call_sites(expression, &root, &mut |name, path| {
-                if let Some(target) = aliases.get(name) {
-                    reserve_builder_structure(std::mem::size_of::<(&str, String, &str)>())?;
-                    expected.push((
-                        function.stable_id.as_str(),
-                        super::edge_expression_identity(owner, path),
-                        *target,
-                    ));
-                }
-                Ok(())
-            })?;
+            super::source_callables::visit_import_sites(
+                expression,
+                &root,
+                &function.params,
+                &aliases,
+                true,
+                &mut |import, path| {
+                    if let Some(target) = import {
+                        reserve_builder_structure(std::mem::size_of::<(&str, String, &str)>())?;
+                        expected.push((
+                            function.stable_id.as_str(),
+                            super::edge_expression_identity(owner, path),
+                            *target,
+                        ));
+                    }
+                    Ok(())
+                },
+            )?;
         }
     }
     let invariants = super::invariant_functions::derive(program)

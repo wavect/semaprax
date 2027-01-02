@@ -1,34 +1,106 @@
-//! Internal collection bodies retain the public scalar-only ABI.
+//! Internal collection and text bodies retain the public scalar-only ABI.
 use super::*;
+use crate::string_ops::StringOp;
 
-fn internal_type(program: &ResolvedProgram, ty: &ResolvedType, ownership: OwnershipMode) -> bool {
-    if hir::is_scalar_resolved_type(ty)
-        || crate::variant_guards::copy_variant(&program.declarations, ty)
-    {
-        ownership == OwnershipMode::Value
-    } else if *ty == ResolvedType::String || crate::map_ops::is_collection(ty) {
-        matches!(ownership, OwnershipMode::Own | OwnershipMode::Borrow)
-    } else {
-        *ty == ResolvedType::Str && ownership == OwnershipMode::Borrow
+/// What a body may own beside its scalars. No owner crosses a signature in
+/// either profile.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum Profile {
+    /// The program uses a map or a set.
+    Collections,
+    /// The function builds a local `string`, without views, maps or calls that
+    /// transport text.
+    Text,
+}
+
+impl Profile {
+    fn admits(
+        self,
+        program: &ResolvedProgram,
+        ty: &ResolvedType,
+        ownership: OwnershipMode,
+    ) -> bool {
+        if self == Self::Text {
+            return if *ty == ResolvedType::String {
+                matches!(ownership, OwnershipMode::Own | OwnershipMode::Borrow)
+            } else {
+                ownership == OwnershipMode::Value && internal_value_type(ty)
+            };
+        }
+        if hir::is_scalar_resolved_type(ty)
+            || crate::variant_guards::copy_variant(&program.declarations, ty)
+        {
+            ownership == OwnershipMode::Value
+        } else if *ty == ResolvedType::String || crate::map_ops::is_collection(ty) {
+            matches!(ownership, OwnershipMode::Own | OwnershipMode::Borrow)
+        } else {
+            *ty == ResolvedType::Str && ownership == OwnershipMode::Borrow
+        }
     }
+
+    /// The text profile takes the closed first three waves and the operations
+    /// that touch no text. Views, files and the text toolkit stay outside.
+    fn admits_string_op(self, operation: StringOp) -> bool {
+        self == Self::Collections
+            || StringOp::ALL.contains(&operation)
+            || !operation.touches_string()
+    }
+
+    fn refuse(
+        self,
+        program: &ResolvedProgram,
+        expression: &ResolvedExpr,
+        function: &DeclarationId,
+    ) -> Diagnostic {
+        let (beside, help) = match self {
+            Self::Collections => (
+                "a map",
+                "beside a map, a body behind `--export` uses scalars, texts and variants of \
+                 scalars; build a program that does more from `main`, without `--export`",
+            ),
+            Self::Text => (
+                "a local text",
+                "beside a local text, a body behind `--export` uses scalars, `Option` and \
+                 `Result` of scalars, `while`, and text operations such as `string_concat`, \
+                 `string_len` and `string_from_char`; use `--profile text-toolkit-v1` for more \
+                 text operations, or build the whole program from `main` without `--export`",
+            ),
+        };
+        admission(format!(
+            "function `{function}` contains {}, which a web export with {beside} does not take",
+            words::form(program, expression)
+        ))
+        .with_help(help)
+        .placed(expression.span)
+    }
+}
+
+/// Whether `function` binds an owned `string` in its body. A text that is only
+/// an operand, as in `"a" == "b"`, does not select the text profile.
+pub(super) fn binds_text(function: &ResolvedFunction) -> bool {
+    let mut pending = vec![&function.body];
+    while let Some(expression) = pending.pop() {
+        if let ResolvedExprKind::Block { statements, .. } = &expression.kind {
+            if statements.iter().any(|statement| {
+                matches!(statement, ResolvedStatement::Let { binding, .. }
+                    if binding.ty == ResolvedType::String
+                        && binding.ownership == OwnershipMode::Own)
+            }) {
+                return true;
+            }
+        }
+        hir::push_resolved_expression_children_in_authored_order(expression, &mut pending);
+    }
+    false
 }
 
 pub(super) fn validate_expression(
     program: &ResolvedProgram,
     expression: &ResolvedExpr,
     function: &DeclarationId,
+    profile: Profile,
 ) -> Result<(), Diagnostic> {
-    let refuse = |expression: &ResolvedExpr| {
-        admission(format!(
-            "function `{function}` contains {}, which a web export with a map does not take",
-            words::form(program, expression)
-        ))
-        .with_help(
-            "beside a map, a body behind `--export` uses scalars, texts and variants of scalars; \
-             build a program that does more from `main`, without `--export`",
-        )
-        .placed(expression.span)
-    };
+    let refuse = |expression: &ResolvedExpr| profile.refuse(program, expression, function);
     // HIR is independently validated before this profile check. Owning locals
     // settle through that exact replayed CleanupPlan; no owner crosses a wrapper.
     let mut pending = vec![expression];
@@ -40,11 +112,20 @@ pub(super) fn validate_expression(
                 "Public Scalar Export Profile v1 collection body exceeds 65536 expression nodes",
             ));
         }
-        if !internal_type(program, &expression.ty, expression.ownership) {
+        if !profile.admits(program, &expression.ty, expression.ownership) {
             return Err(refuse(expression));
         }
         match &expression.kind {
             ResolvedExprKind::VecConstructor { .. } => return Err(refuse(expression)),
+            // Texts compare for equality only: ordering needs another runtime
+            // import, which the text profile does not select.
+            ResolvedExprKind::Binary { op, left, .. }
+                if profile == Profile::Text
+                    && left.ty == ResolvedType::String
+                    && !matches!(op, crate::ast::BinaryOp::Eq | crate::ast::BinaryOp::Ne) =>
+            {
+                return Err(refuse(expression));
+            }
             ResolvedExprKind::Int(_)
             | ResolvedExprKind::Int32(_)
             | ResolvedExprKind::Char(_)
@@ -76,7 +157,9 @@ pub(super) fn validate_expression(
                 } else if !type_arguments.is_empty() {
                     None
                 } else if let Some(operation) = crate::string_ops::by_id(callee.as_str()) {
-                    Some((operation.param_types().to_vec(), operation.return_type()))
+                    profile
+                        .admits_string_op(operation)
+                        .then(|| (operation.param_types().to_vec(), operation.return_type()))
                 } else if let Some(operation) = crate::str_ops::by_id(callee.as_str()) {
                     Some((operation.param_types().to_vec(), operation.return_type()))
                 } else {
@@ -105,7 +188,7 @@ pub(super) fn validate_expression(
                             binding,
                             field: None,
                             ..
-                        } if internal_type(program, &binding.ty, binding.ownership) => {}
+                        } if profile.admits(program, &binding.ty, binding.ownership) => {}
                         ResolvedStatement::While { .. }
                         | ResolvedStatement::LexicalWhile { .. } => {}
                         _ => return Err(refuse(expression)),

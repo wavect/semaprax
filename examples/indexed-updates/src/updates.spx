@@ -1,0 +1,99 @@
+module indexed.updates;
+
+// Status 0: success; 1: length or limit; 2: index; 3: nonfinite.
+@id("indexed.updates.integers")
+record Integers {
+    @id("indexed.updates.integers.status")
+    status: i64,
+    @id("indexed.updates.integers.values")
+    values: Vec<i64>,
+}
+
+@id("indexed.updates.floats")
+record Floats {
+    @id("indexed.updates.floats.status")
+    status: i64,
+    @id("indexed.updates.floats.values")
+    values: Vec<f64>,
+}
+
+// Bounds apply to both vector lengths independently.
+@id("indexed.updates.validate")
+fn validate(base_len: usize, indices: borrow Vec<usize>, value_len: usize) -> i64
+{
+    let count = vec_len<usize>(indices);
+    if base_len > 4096usize || count > 4096usize || count != value_len { 1 } else { let mut valid = true; let mut i = 0usize; while i < count { valid = valid && vec_get<usize>(indices, i) < base_len; i = i + 1usize; 0 } if valid { 0 } else { 2 } }
+}
+
+@id("indexed.updates.copy-i64")
+fn copy_i64(base: borrow Vec<i64>) -> Vec<i64>
+{
+    let n = vec_len<i64>(base);
+    let mut out = vec_with_capacity<i64>(n);
+    let mut i = 0usize;
+    while i < n {
+        out = vec_push<i64>(out, vec_get<i64>(base, i));
+        i = i + 1usize;
+        0
+    }
+    out
+}
+
+@id("indexed.updates.copy-f64")
+fn copy_f64(base: borrow Vec<f64>) -> Vec<f64>
+{
+    let n = vec_len<f64>(base);
+    let mut out = vec_with_capacity<f64>(n);
+    let mut i = 0usize;
+    while i < n {
+        out = vec_push<f64>(out, vec_get<f64>(base, i));
+        i = i + 1usize;
+        0
+    }
+    out
+}
+
+@id("indexed.updates.combine")
+fn combine(base: borrow Vec<i64>, indices: borrow Vec<usize>, values: borrow Vec<i64>, callback: fn(i64, i64) -> i64) -> Integers
+{
+    let status = validate(vec_len<i64>(base), indices, vec_len<i64>(values));
+    if status != 0 { Integers { status: status, values: vec_with_capacity<i64>(0usize) } } else { let mut out = copy_i64(base); let mut i = 0usize; while i < vec_len<usize>(indices) { let destination = vec_get<usize>(indices, i); let next = callback(vec_get<i64>(out, destination), vec_get<i64>(values, i)); out = vec_set<i64>(out, destination, next); i = i + 1usize; 0 } Integers { status: 0, values: out } }
+}
+
+@id("indexed.updates.replace-value")
+fn replace_value(previous: i64, value: i64) -> i64
+{
+    value
+}
+
+@id("indexed.updates.replace")
+fn replace(base: borrow Vec<i64>, indices: borrow Vec<usize>, values: borrow Vec<i64>) -> Integers
+{
+    combine(base, indices, values, replace_value)
+}
+
+@id("indexed.updates.finite")
+fn finite(value: f64) -> bool
+{
+    value - value == 0.0
+}
+
+@id("indexed.updates.all-finite")
+fn all_finite(values: borrow Vec<f64>) -> bool
+{
+    let mut valid = true;
+    let mut i = 0usize;
+    while i < vec_len<f64>(values) {
+        valid = valid && finite(vec_get<f64>(values, i));
+        i = i + 1usize;
+        0
+    }
+    valid
+}
+
+@id("indexed.updates.scatter-add")
+fn scatter_add(base: borrow Vec<f64>, indices: borrow Vec<usize>, values: borrow Vec<f64>) -> Floats
+{
+    let status = validate(vec_len<f64>(base), indices, vec_len<f64>(values));
+    if status != 0 { Floats { status: status, values: vec_with_capacity<f64>(0usize) } } else { if !all_finite(base) || !all_finite(values) { Floats { status: 3, values: vec_with_capacity<f64>(0usize) } } else { let mut out = copy_f64(base); let mut valid = true; let mut i = 0usize; while i < vec_len<usize>(indices) { let destination = vec_get<usize>(indices, i); let next = vec_get<f64>(out, destination) + vec_get<f64>(values, i); valid = valid && finite(next); out = vec_set<f64>(out, destination, next); i = i + 1usize; 0 } let final_status = if valid { 0 } else { 3 }; let kept = if valid { out } else { vec_clear<f64>(out) }; Floats { status: final_status, values: kept } } }
+}

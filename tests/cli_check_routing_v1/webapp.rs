@@ -235,7 +235,11 @@ fn inventory(example: &str, module: &str) -> Value {
         pre["row_match"],
         json!({"header":"X-Semaprax-If-Row","detail_header":"X-Semaprax-Row",
             "required":false,"applies_to":["update","delete","guarded_action"],
-            "required_on":["guarded_action"],"mismatch":412})
+            "required_on":["guarded_action"],"missing":412,"mismatch":412,
+            "serving_policy":{"flag":"--require-row-guards","default":false,
+                "additional_required_on":["update","delete"],"missing":428,
+                "unguarded_action":{"status":428,"even_with_header":true,"use":"guarded_path"},
+                "get_header":"X-Semaprax-Require-Row","value":"1"}})
     );
     unchanged(&root, &source);
     let rust = stable(

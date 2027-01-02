@@ -48,6 +48,7 @@ The result is `3 * 2 * 1 = 6`. The rules:
   function that returns one, is `SPX-T252`. Loop over scalars, then build the
   value after the loop.
 - `net_recv` returns an owned value and is not allowed in a body (`SPX-T270`).
+  Call a helper that receives one chunk and returns Copy state.
   `bytes_zeroed` stays outside. The one buffer write a body may do is
   `buffer = bytes_set(buffer, index, value)`, see [Ownership](ownership.md).
 

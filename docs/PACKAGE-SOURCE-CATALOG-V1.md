@@ -25,6 +25,9 @@ Record the returned `pin` and distribute it independently to approved
 consumers. A catalog operator can serve the directory as static files at the
 root of one HTTPS origin. A new catalog requires a new pin.
 
+To require namespace authorization and passing tests before a version enters
+a catalog, use the [local publishing workflow](PACKAGE-PUBLISH-V1.md).
+
 ## Find and install
 
 Use the `semaprax.toml` and consumer sources from the same example, in
@@ -219,10 +222,20 @@ declared application files, canonical manifest, selected package files,
 policy pins when applicable and new lock. Extra assets, settings and the
 original lock remain in the original directory.
 
+## Prepare reviews for multiple consumers
+
+The [offline proposal workflow](../scripts/package_proposals/README.md)
+uses a pinned release and a separate, time-limited consent index. It finds
+direct and transitive consumers, prepares a fresh locked Project and runs
+its interpreter tests before placing each successful draft in a private
+outbox. A refusal in one consumer leaves the others available for review.
+This workflow has no outbound delivery or merge command.
+
 ## Bounds and trust
 
 - The catalog is compact UTF-8 JSON with ordered fields `schema`, `issued`,
-  `expires`, `packages`. Its schema is `semaprax.source-catalog.v1`.
+  `expires`, `packages` and, when nonempty, [`commands`](PACKAGE-COMMANDS-V1.md).
+  Its schema is `semaprax.source-catalog.v1`. Library installs ignore commands.
   The pin is `sha256:` plus the lowercase digest of the exact
   `index.json` bytes. Times are caller-supplied Unix seconds with
   `issued <= at < expires` and a maximum seven-day window.
@@ -233,7 +246,7 @@ original lock remain in the original directory.
   domain. In a consumer, the first 16 hex digits form a directory
   under `vendor/` and the remaining 48 form the filename stem. This keeps
   every path segment within the portable limit. Search uses a case-sensitive substring and only inspects the index.
-- Installation verifies exact bytes, [Subject v3 or v4](OFFLINE-SEMANTIC-PACKAGE-LOCK-V3.md)
+- Installation verifies exact bytes, [Subject v3, v4, v5 or v6](OFFLINE-SEMANTIC-PACKAGE-LOCK-V3.md)
   and its embedded report before following any dependency. Only the exact
   root and versions of reachable dependencies are read. The [resolver](OFFLINE-PACKAGE-RESOLVER-V2.md)
   checks requirements and capability policy for each declared target.
@@ -244,7 +257,9 @@ original lock remain in the original directory.
   restricts network requests to the explicit origin. This route imports
   source only. The operator pin carries no publisher proof, rolling
   checkpoint, revocation feed or [Registry v3 artifact authority](PACKAGE-REGISTRY-MIRROR-FLOW-V1.md).
-  Offline lock verification says nothing about subsequent revocation.
+  Offline lock verification says nothing about subsequent revocation. Use
+  [package advisories](PACKAGE-ADVISORIES-V1.md) to audit a lock or to gate
+  `install` and `update`.
 - Staging requires Linux or an Apple host. Use ordinary directories without
   symlinks or parent traversal, a fresh destination outside the consumer
   and a user-owned destination parent without group or world write access.

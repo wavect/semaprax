@@ -120,9 +120,10 @@ impl CheckedSource {
             interfaces: ready.interfaces().to_vec(),
             protocols: ready.protocols().to_vec(),
             implementations: ready.implementations().to_vec(),
-            session_protocols: ready.session_protocols().to_vec(),
+            session_protocols: ready.session_protocols().to_vec().into_boxed_slice(),
             agents: ready.agents().to_vec(),
             functions: ready.functions().iter().cloned().collect(),
+            exports: None,
         }
     }
 }

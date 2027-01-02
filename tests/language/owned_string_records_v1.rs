@@ -399,3 +399,76 @@ fn a_field_of_a_record_that_owns_a_text_is_not_assigned() {
         );
     }
 }
+
+#[test]
+fn legacy_interpret_replays_record_to_string_calls_and_contracts() {
+    let source = r#"module replay;
+@id("replay.flag") record Flag { @id("replay.flag.flag") flag: bool, @id("replay.flag.n") n: i64, }
+@id("replay.doc") record Doc { @id("replay.doc.title") title: Option<string>, @id("replay.doc.name") name: string, @id("replay.doc.n") n: i64, }
+@id("replay.word") fn word(f: Flag) -> string
+    ensures if f.flag { result == "é" } else { result == "zz" }
+{ if f.flag { "é" } else { "zz" } }
+@id("replay.name") fn take_name(d: own Doc) -> string
+    ensures string_len(result) >= 0
+{ match own d { Doc { title, name, n } => name, } }
+@id("replay.bad") fn bad(f: Flag) -> string
+    ensures result == "wrong"
+{ if f.flag { "é" } else { "zz" } }
+@id("replay.outside") fn outside(s: string) -> string { s }
+@id("replay.word-case") fn word_case() -> i64 {
+    let value = word(Flag { flag: true, n: 0 });
+    if value == "é" { 1 } else { 0 }
+}
+@id("replay.name-case") fn name_case() -> i64 {
+    let value = take_name(Doc { title: Some("discarded"), name: "ok", n: 3 });
+    if value == "ok" { 1 } else { 0 }
+}
+@id("replay.failure-case") fn failure_case() -> i64 {
+    let value = bad(Flag { flag: true, n: 0 });
+    if value == "é" { 1 } else { 0 }
+}
+@id("replay.outside-case") fn outside_case() -> i64 { string_len(outside("x")) }
+@id("app.main") fn main() -> i64 { 0 }
+"#;
+    let fixture = Fixture::new(source);
+    for id in ["replay.word-case", "replay.name-case"] {
+        let report =
+            interpreter::interpret(&fixture.source, id, &[], &InterpreterOptions::default())
+                .unwrap();
+        let envelope: Value = serde_json::from_str(&report.envelope).unwrap();
+        assert_eq!(envelope["payload"]["outcome"]["value"], "1", "{id}");
+    }
+    let (trace, returned) = interpreter::contract_trace::run(
+        &fixture.source,
+        "replay.failure-case",
+        &InterpreterOptions::default(),
+    )
+    .unwrap();
+    assert!(!returned);
+    let trace: Value = serde_json::from_str(&trace).unwrap();
+    assert_eq!(
+        trace["outcome"]["status"]["domain_id"],
+        "semaprax.contract.v1"
+    );
+    assert!(trace["events"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|event| event["function"] == "replay.bad"
+            && event["phase"] == "ensures"
+            && event["outcome"] == "failed"));
+    let errors = interpreter::interpret(
+        &fixture.source,
+        "replay.outside-case",
+        &[],
+        &InterpreterOptions::default(),
+    )
+    .unwrap_err();
+    assert!(
+        errors
+            .iter()
+            .any(|error| error.code == "SPX-F102" && error.message.contains("unsupported_callee")),
+        "{errors:?}"
+    );
+    fixture.cleanup();
+}

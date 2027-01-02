@@ -299,6 +299,7 @@ fn verify_with_table<'p>(
     );
     diagnostics.extend(crate::session_protocol::source::check(program));
     diagnostics.extend(crate::session_protocol::typestate::check(program));
+    diagnostics.extend(super::provider_mode::check(program));
 
     check_class_methods(program, &types, &mut ids, &mut diagnostics);
 
@@ -309,6 +310,7 @@ fn verify_with_table<'p>(
     check_class_parents(program, &types, &mut class_parents, &mut diagnostics);
     check_class_cycles(program, &class_parents, &mut diagnostics);
     check_class_overrides(program, &types, &class_parents, &mut diagnostics);
+    types.check_derived_equality(program, &mut diagnostics);
 
     let function_value_targets =
         crate::source_verify::function_value_inventory::function_value_targets_in(

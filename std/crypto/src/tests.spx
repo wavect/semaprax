@@ -7,6 +7,11 @@ use function @id("std.crypto.digest_byte") from std.crypto as digest_byte;
 use function @id("std.crypto.matches_hex") from std.crypto as matches_hex;
 use function @id("std.crypto.to_hex") from std.crypto as to_hex;
 use function @id("std.crypto.hex") from std.crypto as hex;
+use function @id("std.crypto.stream_initial") from std.crypto as stream_initial;
+use function @id("std.crypto.stream_zeros") from std.crypto as stream_zeros;
+use function @id("std.crypto.stream_absorb") from std.crypto as stream_absorb;
+use function @id("std.crypto.stream_rest") from std.crypto as stream_rest;
+use function @id("std.crypto.stream_finish") from std.crypto as stream_finish;
 
 @id("std.crypto.tests.empty")
 fn empty() -> i64
@@ -218,8 +223,33 @@ fn rfc4231_case_2() -> i64
     if matches_hex(hmac_sha256(key, data), expected) { 0 } else { 1 }
 }
 
+@id("std.crypto.tests.stream_segments")
+fn stream_segments() -> i64
+{
+    let first_text = str"abcdbcdecdefdefgefghfghighi";
+    let second_text = str"jhijkijkljklmklmnlmnomnopnopq";
+    let first = str_as_bytes(first_text);
+    let second = str_as_bytes(second_text);
+    let empty = stream_zeros();
+    let first_low = stream_rest(empty, empty, 0, first, 0);
+    let first_high = stream_rest(empty, empty, 0, first, 32);
+    let first_hash = stream_absorb(stream_initial(), empty, empty, 0, first);
+    let second_low = stream_rest(first_low, first_high, 27, second, 0);
+    let second_high = stream_rest(first_low, first_high, 27, second, 32);
+    let second_hash = stream_absorb(first_hash, first_low, first_high, 27, second);
+    let expected = str"248d6a61d20638b8e5c026930c3e6039a33ce45964ff2167f6ecedd419db06c1";
+    let third_text = str"abcdefghijk";
+    let third = str_as_bytes(third_text);
+    let last_low = stream_rest(second_low, second_high, 56, third, 0);
+    let last_high = stream_rest(second_low, second_high, 56, third, 32);
+    let last_hash = stream_absorb(second_hash, second_low, second_high, 56, third);
+    let whole_text = str"abcdbcdecdefdefgefghfghighijhijkijkljklmklmnlmnomnopnopqabcdefghijk";
+    let whole = str_as_bytes(whole_text);
+    if matches_hex(stream_finish(second_hash, second_low, second_high, 56), expected) && equal(stream_finish(last_hash, last_low, last_high, 67), sha256(whole)) { 0 } else { 1 }
+}
+
 @id("std.crypto.tests.main")
 fn main() -> i64
 {
-    empty() + abc() + two_blocks() + length_55() + length_56() + length_57() + length_63() + length_64() + length_65() + length_119() + length_120() + length_121() + high_bytes() + hmac_key_64() + hmac_key_65() + comparison() + hex_text() + in_a_loop() + rfc4231_case_2()
+    empty() + abc() + two_blocks() + length_55() + length_56() + length_57() + length_63() + length_64() + length_65() + length_119() + length_120() + length_121() + high_bytes() + hmac_key_64() + hmac_key_65() + comparison() + hex_text() + in_a_loop() + rfc4231_case_2() + stream_segments()
 }

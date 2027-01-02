@@ -61,7 +61,7 @@ runnable examples is in `semaprax help language mistakes-code`.
 | `SPX-T262` | `[1.5, 2.5]` without a declared type | `let v: Vec<f64> = [1.5, 2.5];`; bytes are `[1u8, 2u8]` |
 | `SPX-T263`, `SPX-T266` | `str_as_bytes(text)` on an owned string, `string_as_str("lit")` | `let view = string_as_str(text); str_as_bytes(view)`; bind a literal first |
 | `SPX-T265`, `SPX-T267`, `SPX-T271`, `SPX-T272` | Buffer misuse | No live view across a replacement; `bytes_zeroed` outside loops; do not re-open a named buffer; keep the index in range |
-| `SPX-T270` | `net_recv` in a `while` body | Receive outside the loop |
+| `SPX-T270` | `net_recv` in a `while` body | Receive in a helper that returns Copy state |
 | `SPX-T284` | A `for` over a `let mut` vector | Move the finished vector into an immutable binding first |
 | `SPX-T288`, `SPX-T291` | Nested generic-collection closures; owning closures in generic functions | Name a helper; keep the closure out of the generic |
 | `SPX-O101` | Using a moved `string` or `Bytes` | The callee takes `borrow`, or pass a fresh value or a copy |

@@ -355,6 +355,64 @@ class AuthorityCheckTests(unittest.TestCase):
                          'restoring a manifest pin must preserve already-correct domain hashes')
 
 
+class AdditionFragmentTests(unittest.TestCase):
+    def setUp(self):
+        self.before = dict(rows=[dict(source=f'old/{i}') for i in range(519)])
+        self.ov = dict(V3_ROOTS=('old/2', 'old/74', 'old/518'),
+                       V8_CARRIERS=[(9, 'old/9', 'digest', 16, 'old/16')])
+        self.compact = dict(replacements=[], additions=[
+            dict(source='new/z'), dict(source='new/a'), dict(source='new/m')])
+
+    def test_only_old_roots_reference_additions_in_wire_order(self):
+        def replacement(position):
+            return dict(old519_index=[position, 'pin', [[1, position]], [
+                dict(canonical_source='new/m'),
+                dict(canonical_source='old/5'),
+                dict(canonical_source='new/z'),
+                dict(canonical_source='new/m'),
+                dict(canonical_source='new/a', extra=True),
+                dict(canonical_source='new/a'),
+            ]])
+
+        slots = self.compact['replacements']
+        slots.extend(replacement(i) for i in (9, 518, 2, 74, 16))
+        slots.append(dict(source='old/8', fragments=[dict(canonical_source='new/a')]))
+        slots.append(dict(old519_index=[17, 'pin', [], None]))
+        self.compact['additions'][0]['fragments'] = [dict(canonical_source='new/a')]
+        predecessor = canonical(self.before)
+        expected = json.loads(canonical(self.compact))
+        for slot in expected['replacements'][1:4]:
+            slot['old519_index'][3] = [
+                dict(canonical_source=521), dict(canonical_source='old/5'),
+                dict(canonical_source=519), dict(canonical_source=521),
+                dict(canonical_source='new/a', extra=True), dict(canonical_source=520),
+            ]
+
+        CUSTODY.compact_addition_fragments(self.ov, self.before, self.compact)
+        self.assertEqual(canonical(self.before), predecessor)
+        self.assertEqual(canonical(self.compact), canonical(expected))
+
+    def test_retains_a_repeated_literal_path_for_v27(self):
+        names = ['src/a.rs', 'src/b.rs', 'src/b.rs', 'src/a.rs']
+        self.compact['additions'] = [dict(source=p) for p in names[:2]]
+        fragments = [dict(canonical_source=p) for p in names]
+        self.compact['replacements'] = [dict(old519_index=[2, 'pin', [], fragments])]
+        CUSTODY.compact_addition_fragments(self.ov, self.before, self.compact)
+        self.assertEqual([f['canonical_source'] for f in fragments],
+                         [519, 'src/b.rs', 'src/b.rs', 519])
+
+    def test_rejects_duplicate_additions_and_predecessor_sources(self):
+        for source in ('new/z', 'old/518'):
+            with self.subTest(source=source):
+                compact = json.loads(canonical(self.compact))
+                compact['additions'].append(dict(source=source))
+                with self.assertRaises(AssertionError):
+                    CUSTODY.compact_addition_fragments(self.ov, self.before, compact)
+        self.before['rows'][10]['source'] = 'old/11'
+        with self.assertRaises(AssertionError):
+            CUSTODY.compact_addition_fragments(self.ov, self.before, self.compact)
+
+
 class OverlayArchiveGapTests(unittest.TestCase):
     def test_reports_absent_and_foreign_archives_by_source_view_and_path(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -710,11 +768,11 @@ class OverlayV24Tests(unittest.TestCase):
                 subject = self.page
                 if schema == self.codec['V25_SCHEMA']:
                     subject = subject | {'alias': self.digests[0].hex()}
-                if schema in (self.codec['V26_SCHEMA'], self.codec['V27_SCHEMA'], self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA']):
+                if schema in (self.codec['V26_SCHEMA'], self.codec['V27_SCHEMA'], self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA'], self.codec['V31_SCHEMA'], self.codec['V32_SCHEMA'], self.codec['V33_SCHEMA'], self.codec['V34_SCHEMA'], self.codec['V35_SCHEMA'], self.codec['V36_SCHEMA'], self.codec['V37_SCHEMA']):
                     subject = subject | {'filename': base64.urlsafe_b64encode(self.digests[0]).decode()[:-1] + '.txt'}
-                if schema in (self.codec['V27_SCHEMA'], self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA']):
+                if schema in (self.codec['V27_SCHEMA'], self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA'], self.codec['V31_SCHEMA'], self.codec['V32_SCHEMA'], self.codec['V33_SCHEMA'], self.codec['V34_SCHEMA'], self.codec['V35_SCHEMA'], self.codec['V36_SCHEMA'], self.codec['V37_SCHEMA']):
                     subject['sources'] = ['src/owner.rs'] * 2
-                if schema in (self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA']):
+                if schema in (self.codec['V28_SCHEMA'], self.codec['V29_SCHEMA'], self.codec['V30_SCHEMA'], self.codec['V31_SCHEMA'], self.codec['V32_SCHEMA'], self.codec['V33_SCHEMA'], self.codec['V34_SCHEMA'], self.codec['V35_SCHEMA'], self.codec['V36_SCHEMA'], self.codec['V37_SCHEMA']):
                     subject['numbers'] = [123]
                 wire = self.codec['encode_compressed_page'](subject, schema)
                 self.assertEqual(wire['schema'], schema)
@@ -891,6 +949,144 @@ class OverlayV24Tests(unittest.TestCase):
         ):
             with self.subTest(data=invalid), self.assertRaises(AssertionError):
                 unpack(invalid + (trailer if b"\0" in invalid else b""), 1024)
+
+    def test_dense_v37_retries_only_after_page_overflow(self):
+        self.check_dense_retries("V37_SCHEMA")
+
+    def test_v37_historical_labels_and_rust_table(self):
+        transform = self.codec["_v35_words"]
+        labels = self.codec["_V37_LABELS"]
+        self.assertEqual(len(set(labels)), len(labels))
+        root = Path(__file__).resolve().parents[1]
+        rust = (root / "src/source_reflows_merge/main_e177_overlay_compiled_successor_v19/quoted.rs").read_bytes()
+        table = rust.split(b'const LABELS: &str = "', 1)[1].split(b'";', 1)[0]
+        self.assertEqual(table.replace(b'\\\n', b'').split(), labels)
+        opts = dict(extended=True, labels=True)
+        frame, tail = b'"' * len(labels) + b'\v', b'"\0\x10\xff'
+        source = frame + b'"'.join(labels) + tail
+        packed = transform(source, len(source), **opts)
+        self.assertEqual(len(packed), len(frame) + 3 * len(labels) + len(tail) - 1)
+        self.assertEqual(transform(packed, len(source), restore=True, **opts), source)
+        with self.assertRaises(AssertionError):
+            transform(packed, len(source)-1, restore=True, **opts)
+        for bad in (b'\x10', b'\x10"', b'\x11\xff', b'\x11?'):
+            with self.assertRaises(AssertionError):
+                transform(b'"\v'+bad+tail, 1024, restore=True, **opts)
+
+    def test_dense_v36_retries_only_after_page_overflow(self):
+        self.check_dense_retries("V36_SCHEMA")
+
+    def test_v36_word_column_bounds_and_rust_table(self):
+        transform = self.codec["_v35_words"]
+        words = self.codec["_V36_WORDS"]
+        self.assertEqual(len(set(words)), len(words))
+        root = Path(__file__).resolve().parents[1]
+        rust = (root / "src/source_reflows_merge/main_e177_overlay_compiled_successor_v19/quoted.rs").read_bytes()
+        table = rust.split(b'const EXTENDED: &str = "', 1)[1].split(b'";', 1)[0]
+        self.assertEqual(table.replace(b'\\\n', b'').split(), words)
+        frame, tail = b'"\v', b'"\0\x0c\xff'
+        source = frame + b'-'.join(words) + tail
+        packed = transform(source, len(source), extended=True)
+        self.assertLess(len(packed), len(source))
+        self.assertEqual(transform(packed, len(source), restore=True, extended=True), source)
+        with self.assertRaises(AssertionError):
+            transform(packed, len(source)-1, restore=True, extended=True)
+        for bad in (b'\x0c', b'\x0e"', b'\x0f\xff', b'\x0d?'):
+            with self.assertRaises(AssertionError):
+                transform(frame+bad+tail, 1024, restore=True, extended=True)
+
+    def test_dense_v35_retries_only_after_page_overflow(self):
+        self.check_dense_retries("V35_SCHEMA")
+
+    def test_v35_escaped_dictionary_and_opaque_trailer(self):
+        transform = self.codec["_v35_words"]
+        frame = b'["","]\v'
+        trailer = b'\x00"\v\xff\x80'
+        source = frame + b'source"\x80\xffloan"untouchedsource"' + trailer
+        packed = frame + b'\x80"\xff\x80\xff\xff\xfe"untouchedsource"' + trailer
+        self.assertEqual(transform(source, len(source)), packed)
+        self.assertEqual(transform(packed, len(source), restore=True), source)
+        for bad in (b'', frame+b'""', frame+b'\xff"""', frame+b'\xffa"""',
+                    frame+b'"\v""', frame+b'\0"""', frame+b'\x80"""'):
+            with self.subTest(bad=bad), self.assertRaises(AssertionError):
+                transform(bad, len(bad), restore=True)
+
+    def test_dense_v34_retries_only_after_page_overflow(self):
+        self.check_dense_retries("V34_SCHEMA")
+
+    def test_v34_stable_string_groups_and_opaque_trailer(self):
+        reorder = self.codec["_v34_strings"]
+        frame = b'zzz"aaa"zzz"\v'
+        trailer = b'\x00"\v\xff'
+        source = frame + b'first""last"' + trailer
+        packed = frame + b'"first"last"' + trailer
+        self.assertEqual(reorder(source, len(source)), packed)
+        self.assertEqual(reorder(packed, len(source), restore=True), source)
+        for bad in (b'', frame + b'a"b"', frame + b'a"b"\0"', b'\v""'):
+            with self.subTest(bad=bad), self.assertRaises(AssertionError):
+                reorder(bad, 1024, restore=True)
+        with self.assertRaises(AssertionError):
+            reorder(source, len(source) - 1)
+
+    def test_dense_v33_retries_only_after_page_overflow(self):
+        self.check_dense_retries("V33_SCHEMA")
+
+    def test_v33_width_columns_and_opaque_trailer(self):
+        pack, expand = self.codec["_pack_v33_columns"], self.codec["_expand_v33_columns"]
+        frame = b"[\x06,\x05,\x08,\x05,\x07]\v"
+        plain = frame + b"\x80\x01\x02\xff\x80\x01\x81\x03\x04"
+        columns = frame + b"\x02\x81\x03\x80\x01\x04\xff\x80\x01"
+        trailer = b"\0\x05\v\xff\0"
+        self.assertEqual(pack(plain), columns)
+        self.assertEqual(expand(columns + trailer, len(columns + trailer)), plain + trailer)
+        with self.assertRaises(AssertionError):
+            expand(columns + trailer, len(columns + trailer) - 1)
+        for bad in (b"", b"[]\v\0", frame + b"\x01\0", columns[:-1],
+                    columns[:-1] + b"\x80\0", columns + b"\x01\0", b"[\x05]\v\x81\x81\x81\0"):
+            with self.subTest(bad=bad), self.assertRaises(AssertionError):
+                expand(bad, 1024)
+
+    def test_v32_canonical_blocks(self):
+        encode, decode = self.codec["encode_base93"], self.codec["decode_base93"]
+        for length in range(1, 172):
+            raw = bytes(range(length))
+            self.assertEqual(decode(encode(raw)), raw)
+        zero = encode(b"\0")
+        for bad in (b"", zero[:1], zero[:-1], b"~"+zero[1:], b" "+zero[1:],
+                    zero[:-1]+b"!", zero[:-1]+b'"', zero[:-1]+b"\\",
+                    zero[:1]+b"~"*13, b" "*262146):
+            with self.subTest(length=len(bad)), self.assertRaises(AssertionError):
+                decode(bad)
+
+    def test_dense_v32_retries_only_after_page_overflow(self):
+        self.check_dense_retries("V32_SCHEMA")
+
+    def test_dense_v31_retries_only_after_page_overflow(self):
+        self.check_dense_retries("V31_SCHEMA")
+
+    def test_v31_quote_column_and_opaque_trailer(self):
+        pack = self.codec["_pack_v31_strings"]
+        expand = self.codec["_expand_v31_strings"]
+        opaque = b'\0"\v\xff\1\2\3'
+        raw = b'["abc","","\2.txt"]\v' + opaque
+        packed = pack(raw)
+        self.assertEqual(packed, b'[",","]\vabc""\2.txt"' + opaque)
+        self.assertEqual(expand(packed, len(raw)), raw)
+        with self.assertRaises(AssertionError):
+            expand(packed, len(raw)-1)
+        for malformed in (b'', b'\v', b'"\v', b'"\0\v"', b'"\v\0"', b'"\v\v"', b'""\vx"'):
+            with self.subTest(data=malformed), self.assertRaises(AssertionError):
+                expand(malformed, 256)
+        page = self.page | {"archive": self.page["pins"][0] + ".txt",
+                            "paths": ["src/owner.rs"] * 2, "numbers": [123, 150]}
+        wire = self.codec["try_encode_v31"](page, zlib.compress)
+        self.assertEqual(self.codec["expand_compressed_page"](wire), page)
+        frame = zlib.decompress(self.codec["decode_base92"](wire["payload"].encode()))
+        start = frame.index(b"\v") + 1
+        for bad in (frame[:start], frame[:start]+b"\0"+frame[start+1:], frame[:-1]):
+            payload = self.codec["encode_base92"](zlib.compress(bad)).decode()
+            with self.assertRaises(AssertionError):
+                self.codec["expand_compressed_page"](wire | {"payload": payload})
 
     def test_v30_ordinal_column_and_opaque_trailer(self):
         pack = self.codec["_pack_v30_ordinals"]

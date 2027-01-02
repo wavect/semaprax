@@ -1,0 +1,8 @@
+module column.tests;
+use function @id("column.app.main") from column.app as consumer;
+
+@id("column.tests.main")
+fn main() -> i64
+{
+    consumer()
+}

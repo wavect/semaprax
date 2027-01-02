@@ -115,6 +115,32 @@ requires the [usual replay](call_replay.py). An inconclusive or passing
 input leaves the result incomplete. It cannot prove a universal property.
 This step issues no second solver query.
 
+## Evaluate inputs after an unknown
+
+If body safety or a guarantee is still unknown, ordinary `i64` and `bool`
+functions get one more step. It evaluates the whole counterexample query
+on concrete inputs, without another solver query.
+
+| Domain | Inputs | Possible result |
+| --- | --- | --- |
+| Literal bounds in the preconditions leave at most 64 inputs | All of them | Proof if every input evaluates to false, or a counterexample |
+| Anything else | At most 512 combinations of 0, 1, -1 and the query's literals | A counterexample, or still unknown |
+
+Bounds count only as top-level conjuncts of an established assumption. A
+bound inside `||` is ignored. An input that does not simplify to true or
+false prevents a proof. Failing candidates still need the usual replay.
+`inputs_checked` on a decided obligation records how many inputs ran.
+
+This covers `100 / parts` for `1 <= parts <= 4`, and the year 100 when
+`year % 4 == 0` replaces the Gregorian rule. [The tests](test_input_search.py)
+also cover the caller, a zero divisor, signed overflow and partial searches.
+The [matched division and calendar rerun](../../benchmarks/cross-language-v1/ailang/proof-obligations-v1/MATRIX.md#division-and-calendar-follow-up)
+recorded six proofs and three replayed refutations on the development CLI.
+
+Generic instances, variants, affine folds, recursion and parameters of
+other integer widths do not use this step. A counterexample unrelated to
+the query's literals can remain unknown.
+
 ## Limits
 
 The supported inputs are module graphs v10, v14, v15, v16 and v34, explicit

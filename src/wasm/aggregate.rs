@@ -1311,6 +1311,9 @@ fn emit_byte_exports_profile(
     owned_plans: &[super::owned_data_exports::OwnedDataExportPlan],
     owned_utf8_profile: bool,
 ) -> Result<Vec<u8>, Diagnostic> {
+    if crate::depth_site::active() {
+        return Err(error("call-depth sites do not admit data-export wrappers"));
+    }
     string_runtime::refuse_unimplemented_collections(program)?;
     let uses_owned_buffer = program_uses_owned_buffer(program);
     let private_command = command_io
@@ -1371,11 +1374,12 @@ fn emit_byte_exports_profile(
         });
     let uses_str_ops = program_uses_str_ops(program);
     let text_helper_count = if uses_str_ops { 2_u32 } else { 0 };
+    // A command reserves six pages even when the linked text pool is empty.
+    // Its literals must follow both private transcript staging pages.
+    let command_text = has_owned_utf8 && command_io.is_some();
     let mut owned_utf8_literals = OwnedUtf8Literals {
         static_pool: static_utf8,
-        base: command_io
-            .filter(|plan| static_utf8 || plan.is_environment_command())
-            .map(|_| 393_216),
+        base: command_text.then_some(393_216),
         ..Default::default()
     };
     if (plans.is_empty() && command_io.is_none() && owned_plans.is_empty())
@@ -1845,18 +1849,17 @@ fn emit_byte_exports_profile(
 
     let mut memory = Vec::new();
     write_u32(&mut memory, 1);
-    let base_memory_pages =
-        if has_owned_utf8 && (environment_io || static_utf8 && command_io.is_some()) {
-            7
-        } else if has_owned_utf8 {
-            4
-        } else if command_io.is_some() {
-            6
-        } else if host_output {
-            super::host_output::MEMORY_PAGES
-        } else {
-            super::data_exports::FIXED_MEMORY_PAGES
-        };
+    let base_memory_pages = if command_text {
+        7
+    } else if has_owned_utf8 {
+        4
+    } else if command_io.is_some() {
+        6
+    } else if host_output {
+        super::host_output::MEMORY_PAGES
+    } else {
+        super::data_exports::FIXED_MEMORY_PAGES
+    };
     let memory_pages = declared.map_or(base_memory_pages, super::declared_io::Image::pages);
     // The list heap of a test follows its other memory and grows.
     let list_heap = declared
@@ -1883,7 +1886,7 @@ fn emit_byte_exports_profile(
                     .map_err(|_| error("byte-range private global count overflows u32"))?,
             )
             .and_then(|count| count.checked_add(semantic_work::global_count()))
-            .and_then(|count| count.checked_add(call_admission::GLOBAL_COUNT))
+            .and_then(|count| count.checked_add(call_admission::global_count()))
             .and_then(|count| count.checked_add(u32::from(list_heap.is_some())))
             .ok_or_else(|| error("byte-range global count overflows u32"))?,
     );
@@ -1961,7 +1964,7 @@ fn emit_byte_exports_profile(
                 .map_err(|_| error("too many data exports"))?,
         )
         .and_then(|count| count.checked_add(semantic_work::export_count()))
-        .and_then(|count| count.checked_add(1))
+        .and_then(|count| count.checked_add(1 + call_admission::site_count()))
         .ok_or_else(|| error("Public Useful Data export count overflows u32"))?,
     );
     write_name(&mut exports, super::data_exports::MEMORY_EXPORT);
@@ -2039,6 +2042,7 @@ fn emit_byte_exports_profile(
     }
     semantic_work::append_exports(&mut exports);
     call_admission::append_exports(&mut exports);
+    call_admission::append_site_export(&mut exports);
     section(&mut module, 7, exports);
 
     let closure_adapter_base = function_indexes.values().copied().max().unwrap_or(0)
@@ -2125,7 +2129,7 @@ fn emit_byte_exports_profile(
         None
     };
     for (function, _) in &executable_functions {
-        let body = emit_function_profile(
+        let emitted = emit_function_profile(
             program,
             function,
             &function_indexes,
@@ -2144,10 +2148,14 @@ fn emit_byte_exports_profile(
         )
         .map_err(|refusal| {
             crate::build_refusal::emitted(refusal, "a Web build", program, function)
-        })?;
+        });
+        let Some(body) = crate::backend_blockers::observe(function, emitted)? else {
+            continue;
+        };
         write_u32(&mut code, body.len() as u32);
         code.extend(body);
     }
+    crate::backend_blockers::settle()?;
     for plan in plans {
         let target = function_indexes
             .get(&FunctionExecutionId::Monomorphic(plan.function_id.clone()))
@@ -2264,6 +2272,11 @@ fn emit_profile_with_scalar_exports(
     checked_static_utf8: Option<bool>,
     command: Option<&DeclarationId>,
 ) -> Result<Vec<u8>, Diagnostic> {
+    if crate::depth_site::active() && !adapters.is_empty() {
+        return Err(error(
+            "call-depth sites do not admit owned-resource adapters",
+        ));
+    }
     let _scope = crate::program_scope::enter(program);
     string_runtime::refuse_unimplemented_collections(program)?;
     let uses_string_runtime = string_runtime::program_uses_runtime(program);
@@ -2830,7 +2843,7 @@ fn emit_profile_with_scalar_exports(
                 u32::try_from(private_range_global_count)
                     .map_err(|_| error("byte-range private global count overflows u32"))?,
             )
-            .and_then(|count| count.checked_add(call_admission::GLOBAL_COUNT))
+            .and_then(|count| count.checked_add(call_admission::global_count()))
             .and_then(|count| count.checked_add(u32::from(uses_heap)))
             .ok_or_else(|| error("byte-range global count overflows u32"))?,
     );
@@ -2878,17 +2891,15 @@ fn emit_profile_with_scalar_exports(
         + if host_output { 4 } else { 0 }
         + adapters.len() as u32
         + u32::from(!adapters.is_empty());
-    write_u32(
-        &mut exports,
-        if scalar_exports.is_empty() {
-            legacy_export_count
-        } else {
-            u32::try_from(scalar_exports.len())
-                .map_err(|_| error("too many aggregate scalar exports"))?
-                .checked_add(u32::from(uses_byte_data) + u32::from(exports_region))
-                .ok_or_else(|| error("aggregate scalar export count overflows u32"))?
-        },
-    );
+    let export_count = if scalar_exports.is_empty() {
+        legacy_export_count
+    } else {
+        u32::try_from(scalar_exports.len())
+            .map_err(|_| error("too many aggregate scalar exports"))?
+            .checked_add(u32::from(uses_byte_data) + u32::from(exports_region))
+            .ok_or_else(|| error("aggregate scalar export count overflows u32"))?
+    };
+    write_u32(&mut exports, export_count + call_admission::site_count());
     let wrapper_index = SCALAR_IMPORT_COUNT
         .checked_add(if uses_byte_data { BYTE_IMPORT_COUNT } else { 0 })
         .and_then(|value| {
@@ -2985,6 +2996,7 @@ fn emit_profile_with_scalar_exports(
             write_u32(&mut exports, index);
         }
     }
+    call_admission::append_site_export(&mut exports);
     section(&mut module, 7, exports);
 
     if !function_value_plan.signatures.is_empty() {
@@ -3030,7 +3042,7 @@ fn emit_profile_with_scalar_exports(
     );
     str_helpers::append_bodies(text_helper_count, &mut code);
     for (function, _) in &executable_functions {
-        let body = emit_function(
+        let emitted = emit_function(
             program,
             function,
             &function_indexes,
@@ -3045,10 +3057,14 @@ fn emit_profile_with_scalar_exports(
         )
         .map_err(|refusal| {
             crate::build_refusal::emitted(refusal, "a Web build", program, function)
-        })?;
+        });
+        let Some(body) = crate::backend_blockers::observe(function, emitted)? else {
+            continue;
+        };
         write_u32(&mut code, body.len() as u32);
         code.extend(body);
     }
+    crate::backend_blockers::settle()?;
     let wrapper = emit_wrapper(
         *function_indexes
             .get(&FunctionExecutionId::Monomorphic(main.id.clone()))

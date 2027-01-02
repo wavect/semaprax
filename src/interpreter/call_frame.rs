@@ -3,6 +3,9 @@ use super::provided_text::{Compared, ProvidedText};
 use super::scalar_form::{ScalarForm, ScalarRuns};
 use super::*;
 
+mod byte_parameters;
+use byte_parameters::Exit as ParameterExit;
+
 /// Addresses of the running function's self tail calls, when it has any.
 pub(super) type SelfTailSites = Option<Arc<[usize]>>;
 /// How many frames one activation takes, its self tail calls, the operation of a
@@ -68,6 +71,7 @@ impl Evaluator<'_> {
         loop {
             match self.call_frame_iteration(function, values, depth, entry, sites) {
                 Err(Flow::Lexical(lexical_control::ExitFlow::SelfTail(next))) => {
+                    self.observe_tail_call(function.id.as_str());
                     values = next;
                     entry = false;
                 }
@@ -148,6 +152,9 @@ impl Evaluator<'_> {
         let mut frame = Environment::from(values);
         frame.slot_function = Some(function as *const ResolvedFunction as usize);
         frame.control = lexical_control::frame_control(function)?;
+        if byte_parameters::eligible(function) {
+            frame.byte_cleanup_owner = Some(function.id.clone());
+        }
         frame.self_tail.clone_from(sites);
         if let Err(failure) = self.semantic_charge() {
             self.settle_execution_boundary(
@@ -174,6 +181,9 @@ impl Evaluator<'_> {
                     _ => "aborted",
                 },
             );
+            if matches!(&checked, Err(Flow::Failure(_))) {
+                let _ = byte_parameters::settle(function, &mut frame, ParameterExit::Operation);
+            }
             match checked? {
                 Value::Bool(true) => {}
                 Value::Bool(false) => {
@@ -182,6 +192,11 @@ impl Evaluator<'_> {
                     if entry {
                         self.entry_failure(None);
                     }
+                    let _ = byte_parameters::settle(
+                        function,
+                        &mut frame,
+                        ParameterExit::Contract(&clause.id),
+                    );
                     return Err(failure);
                 }
                 _ => return Err(Flow::Guard("non-boolean requires clause")),
@@ -210,7 +225,13 @@ impl Evaluator<'_> {
                     "lexical control escaped its exact runtime target",
                 ));
             }
-            Err(flow) => return Err(flow),
+            Err(flow) => {
+                if matches!(&flow, Flow::Failure(_)) {
+                    // Cleanup must never replace a selected language failure.
+                    let _ = byte_parameters::settle(function, &mut frame, ParameterExit::Operation);
+                }
+                return Err(flow);
+            }
         };
         let retained_result = !function.ensures.is_empty()
             && (matches!(value, Value::OnceClosure(_))
@@ -250,6 +271,9 @@ impl Evaluator<'_> {
                     _ => "aborted",
                 },
             );
+            if matches!(&checked, Err(Flow::Failure(_))) {
+                let _ = byte_parameters::settle(function, &mut frame, ParameterExit::Operation);
+            }
             match checked? {
                 Value::Bool(true) => {}
                 Value::Bool(false) => {
@@ -274,12 +298,18 @@ impl Evaluator<'_> {
                             Some(&mut value),
                         )?;
                     }
+                    let _ = byte_parameters::settle(
+                        function,
+                        &mut frame,
+                        ParameterExit::Contract(&clause.id),
+                    );
                     return Err(failure);
                 }
                 _ => return Err(Flow::Guard("non-boolean ensures clause")),
             }
         }
         self.settle_lexical_epilogue(function, &mut frame, None, None)?;
+        byte_parameters::settle(function, &mut frame, ParameterExit::Commit)?;
         if retained_result {
             take_owned_place(
                 &mut frame,

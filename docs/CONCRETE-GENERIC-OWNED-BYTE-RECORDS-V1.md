@@ -135,6 +135,37 @@ owned prefix. Failure during update settles completed replacements and the
 staged base exactly once; displaced and retained byte leaves follow the
 authenticated child-region plan. The operation adds no mutation or authority.
 
+### Moving a whole instance into a task
+
+A [task scope](TASK-SCOPES-V1.md#moving-records-into-tasks) may pass a
+fully live flat instance to a pure, nongeneric function taking that exact
+owner and returning `i64`. The caller must be nongeneric. The task names
+the root binding, and the ordinary call commit transfers all of its byte
+fields together. Cleanup follows the checked plans in source order.
+
+### Replacing a moved field
+
+An ordinary function can restore a flat concrete instance after moving a
+buffer out of it. For example, take a `Pair<Bytes, bool>` and write
+
+```text
+let old = pair.left;
+let repaired = pair with { left: replacement };
+```
+
+The same code on `Pair<Bytes, Bytes>` stages the right buffer before
+evaluating the replacement. On the first layout the right field is Copy
+and has no cleanup obligation. Both paths use the original field IDs.
+Each missing field must have moved on every incoming path and must be
+replaced exactly once. A live borrowed sibling blocks consumption of the
+base. Reads of the base in initializers are staged in order, so a swap
+can replace both fields together. Replay independently substitutes each
+field and checks the live transfers against the history of moves.
+
+The [local cases](../tests/language/owned_record_updates/generic_repair.rs)
+exercise these rules in ordinary functions. Repair inside a generic
+function body or through a nested generic record remains outside this rule.
+
 ## Proof surfaces and lowering
 
 This slice reuses the already-versioned identities it composes:

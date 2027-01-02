@@ -58,6 +58,79 @@ semaprax interpret <file> --function name|stable-id [--arg literal]... [--max-by
   bounds the whole envelope. Overflow fails closed with `SPX-F104`; output is
   never truncated.
 
+To evaluate several expressions and named values against one module, use the
+opt-in [expression session](EVAL-SESSION-V1.md). It can also use the
+[imports of one Project source](EVAL-SESSION-V1.md#project-sessions).
+
+## Explain a refused entry
+
+An ordinary `SPX-F102` refusal names the first expression that the interpreter
+does not admit. Use `--explain-admission` to see where that expression is, how
+the entry reaches it, and which other expressions are refused.
+
+```text
+semaprax interpret <file|project> --function <name|stable-id> --explain-admission [--revision <revision>] [--max-bytes N] [--json]
+```
+
+This runs no program, tries no other backend and grants no effect. It takes no
+`--arg`, because it decides about the entry and not about a call. Exit 0 means
+`admitted`, 1 `blocked` or a diagnostic, and 2 a usage error. Without `--json`
+the same facts are printed for a person.
+
+The decision and `primary` come from the admission check of the ordinary route:
+`interpret` for a file, and for a Project the calculation route of `run` on the
+[joined program](PROJECT-PROGRAM-V1.md). That route also tries the internal
+String profile, as `run` does. A function available only to a test module
+cannot be selected on that route. Only after a refusal does the report check
+the remaining reachable expressions.
+
+The `semaprax.interpreter-admission.v1` JSON object has these fields.
+
+- `authority` is `none`. `revision`, `route` (`interpret` or `run`) and `entry`
+  say what was asked.
+- `decision` is `admitted` or `blocked`. `profile` is `canonical` or
+  `internal_strings` for an admitted entry, and null otherwise.
+- `primary` has the `code`, `reason`, `message` and `help` of the ordinary
+  refusal.
+- `blockers` starts with the primary one; the others follow by path length.
+  Each has its `reason`, the `function` that contains it, the revision-scoped
+  `expression` ID and the `location` of that expression. `expression` is null
+  where the signature of the entry is refused.
+- `path` is one shortest call path from the entry, as declaration IDs. Each
+  step after the first has the place of its `call`; a generic one also names
+  its `instance`. At each function, callees are taken in the order of their
+  IDs, which decides between equal lengths. A function value counts as a call
+  of every function it can hold.
+- `path_length` counts all steps. At most 32 are shown. `path_omitted` then
+  gives the `count` that is left out `after` that many steps.
+- `omitted` counts the blockers that did not fit in `--max-bytes`. Paths are
+  shortened before the first blocker is left out. `decision` and `primary`
+  never change with the limit.
+
+Places have `file`, `line`, `column` and the byte interval `[start, end)`. In a
+Project they name the source file of the module. A place is null for code that
+the compiler added.
+
+`--revision` binds the question to a graph revision, such as the one of an
+earlier report. Another source is refused with `SPX-F106`, and a file that
+changes during the command is refused too. `--max-bytes` has the limits of
+`interpret`, includes the final LF and refuses with `SPX-F104` where not even
+`primary` fits.
+
+Limits:
+
+- The body of a refused callee is not searched, which `unobserved` says. Repair
+  the callee and ask again.
+- Unreachable functions are not listed.
+- Programs that `run` starts as commands because of their `permit`, retained
+  calls and Project profiles have other admission checks. This report does not
+  describe them.
+- An admitted call can still fail or exhaust its budget.
+
+The [focused regressions](../tests/interpreter_v1/admission_explanation.rs)
+compare the report with the ordinary refusals. Their two-blocker application
+needs two refused runs with the diagnostic alone and one report here.
+
 ## Locate a failed contract
 
 Use `--failure-site` to find the exact clause and arguments for one
@@ -151,6 +224,10 @@ offset, a refused conversion.
   named `Secret` or the stable identity `std.auth.secret` omit runtime fault
   operands throughout the evaluation because scalar projections can cross
   calls. The fault status and location remain available.
+- When an HTTPS operation itself fails, the fault shows the operation name
+  with `(<redacted>)` and no operands. The interpreter keeps the function and
+  source position. This also covers literal URLs or request data inside the
+  call. A separate failure evaluating an argument has its own diagnostic.
 - When compiler-owned work inside a block failed, only the function is named.
 
 Project `run` and `test` print the same lines, with the path of the module
@@ -232,6 +309,73 @@ the option. A run that fails or exhausts its budget still prints the profile of
 the steps it used; a program that never starts prints none. Steps are not time
 on any backend. `--native`, `--caps` and `--profile` are refused.
 
+## Call trace
+
+```sh
+semaprax run <file> --call-trace N
+```
+
+Use this to tell which of two helpers ran first or which invocation failed.
+After the program finishes, the interpreter writes one JSON line to stderr
+with the first `N` events (1 through 4096). This example adds line breaks for
+readability.
+
+```text
+{"schema":"semaprax.call-trace.v1","source":"sha256:…",
+ "limits":{"events":4096,"bytes":262144},
+ "events":[
+  {"event":"enter","call":1,"depth":0,"function":"app.main"},
+  {"event":"enter","call":2,"depth":1,"function":"app.leaf"},
+  {"event":"fail","call":2,"depth":1,"function":"app.leaf",
+   "reason":"language_failure","domain_id":"semaprax.contract.v1","code":1},
+  {"event":"fail","call":1,"depth":0,"function":"app.main",
+   "reason":"language_failure","domain_id":"semaprax.contract.v1","code":1}],
+ "omitted":0}
+```
+
+- `call` numbers the calls of the evaluation from 1 in order of entry, so two
+  calls of one function differ. `depth` counts the calls around it.
+- `enter` comes after the arguments and before `requires`. `return` comes after
+  `ensures`. A call inside a contract clause is a call like any other.
+- `fail` ends a call without a result. Its `reason` is `language_failure` with
+  the status, `fuel_exhausted`, `call_depth_exceeded`, `cancelled`,
+  `text_limit_exceeded` or `refused`. The first `fail` is the innermost call;
+  its callers follow with the same reason. A call refused by the depth limit
+  never started and has no event.
+- `tail_call` is a [self tail call](SELF-TAIL-CALLS-V1.md). It restarts the
+  running call with the same `call` and `depth`, and that call ends once.
+- `source` is the digest of the evaluated text, in the domain of `interpret`.
+  Program arguments and other inputs are not named, not even by a digest.
+
+Events omit arguments, results, input values and messages. The order and
+number of calls can still reveal information about sensitive inputs. Functions
+without `@id` have an automatic identity, which holds only for that `source`.
+Instances of one generic function share an identity. Identities are written in
+ASCII with JSON escapes.
+
+The report reserves 512 of its 262,144 bytes for the envelope. At the first
+event that would exceed the remaining bytes or the event count, it stops
+recording and counts that event and all later events in `omitted`. A truncated
+trace can end in the middle of a call. The same source, inputs, options and host
+answers give the same bytes.
+
+Nothing runs for the trace alone, and no file is written. Stdout, the exit
+status, `--json` output, `--max-steps` accounting and the first failure are those
+of a run without the option. As with a step profile, every function runs from
+its source, so the one difference of [scalar functions](#scalar-functions), a
+machine stack that ends before 256 frames, applies. Provided text functions
+therefore show as calls; `f64_shortest_text` and `string_to_f64`, whose charge is
+fixed, show without the calls inside them. A program that never starts has no
+trace. If a program leaves its last line on stderr open, a line feed precedes
+the trace. Losing the optional report leaves the program's exit status intact
+and never causes the interpreter to run the program again.
+
+Only an interpreted run of one source file has this trace. Projects, `--native`,
+`--caps`, `--policy`, `--profile` and `--step-profile` are refused with status 2,
+and `test` and `interpret` do not know the option. It has no replay or export
+and is no evidence about another backend.
+[Tests](../tests/interpreter_v1/call_trace.rs) cover the route.
+
 ## Provided text functions
 
 `string_split`, `string_lines`, `string_words`, `string_chars`, `string_count`,
@@ -246,7 +390,7 @@ The source stays the authority. A call that would fail, or that the remaining
 step budget or stage work does not cover, runs the source from its first step,
 so the status, its position and `steps_used` are those of the source. So does
 every call while something watches single steps: a trace, a contract trace, a
-step profile, cancellation, or a materialization budget. Before the first use in
+call trace, a step profile, cancellation, or a materialization budget. Before the first use in
 an evaluation, the operation and the source run on fixed arguments, uncounted;
 if value, steps or work differ, that function keeps its source.
 
@@ -285,7 +429,7 @@ answers only calls that succeed. Where the source would fail, find a clause
 false, or pass the step budget, the stage work or the call-depth limit, the form
 gives up and the source runs from the first step of that call; such a function
 has no effect, so nothing has to be undone. Every status, position and operand is
-therefore that of the source. A trace, a contract trace, a step profile,
+therefore that of the source. A trace, a contract trace, a call trace, a step profile,
 cancellation, a `decreases` check, a decision of a test, or a metered command
 keeps every function on its source.
 
@@ -365,6 +509,12 @@ fields can also project a field when the record owns text. This includes
 `(2, "a").1`. The interpreter evaluates every initializer in order, moves the
 selected value out of the fresh record and drops its siblings.
 
+A field of a temporary Copy record can itself be a bounded Copy record.
+For example, `pair_of(x).spread.low` evaluates the call once and reads
+the two fields in order. The outer record must pass the bounded construction
+check, be Copy and require no cleanup. Each projection checks the actual
+field identity and its declared type. The temporary class rule stays flat.
+
 Other temporary reads, including function and method results such as
 `f(p).x`, require a flat Copy record or class, with or without `@id`.
 The interpreter checks no generic parameters or arguments, one through eight direct scalar fields, and
@@ -387,9 +537,30 @@ values even if a later statement mutates the base or result. Synthesized
 [record invariant checks](RECORD-INVARIANTS-V1.md) also apply to updates
 inside other clauses.
 
-Carriers with owned leaves keep their separate transfer restrictions. For
-example, updating a flat non-generic record with one `Bytes` field and one
-`i64` field still refuses with `SPX-F102` and reason `record_update`.
+A pure internal call may return an owned `string` from a single record
+parameter when that parameter already meets the interpreter's bounded record
+admission and ownership rules. This includes Copy records and admitted owned
+records containing String or sealed Option/Result leaves. The selected public
+entry boundary is unchanged; String-only parameters and other String-returning
+signatures remain in the explicit internal-strings profile. Contracts and
+cleanup are evaluated in their normal order. The focused record replay test
+passed locally for both Copy and owned inputs, a failed postcondition and
+an unsupported direct String parameter.
+
+A [flat byte record](OWNED-BYTE-RECORD-ALGEBRA-V1.md) uses the same
+ownership checks with or without type arguments. An update consumes the
+unique base, carries untouched buffers forward and releases displaced
+buffers once. Replacing just a scalar also consumes the base. A
+[covered field move](OWNED-BYTE-RECORD-ALGEBRA-V1.md#replacing-a-moved-buffer)
+leaves an empty slot in the unique carrier until the update fills it.
+For a [nested repair](NESTED-OWNED-RECORD-UPDATE-V1.md#replacing-a-partially-moved-subtree),
+an empty slot may also represent a moved subtree. Only a direct replacement
+of the containing outer field covers it. The interpreter still validates
+the live siblings and requires complete incoming values. The
+[update tests](../tests/language/owned_record_updates.rs) cover branch-selected
+buffers and a failing scalar initializer after transfer. A record update
+with a fixed byte array remains outside this profile (`SPX-F102`,
+`record_update`).
 The [Copy tests](../tests/interpreter_v1/copy_records.rs) compare field
 values and first failures with native C11 and Core-Wasm. The
 [invariant tests](../tests/language/record_invariants.rs) cover valid and
@@ -495,7 +666,8 @@ Outcomes:
   by the declaration's line and column when available. These identify the
   callee, even through a wrapper. The diagnostic escapes control characters
   and truncates fields after 512 characters. It consumes the recorded site
-  once, without replay. The v1 outcome carries no site.
+  once, without replay. The v1 outcome carries no site. Native C and Core Wasm
+  name the same declaration [on request](CALL-DEPTH-SITES-V1.md).
 
 Evaluation runs on a thread with 512 MiB of reserved stack so that the depth
 ceiling is reachable: 256 calls inside expressions of 100 levels fit even in an

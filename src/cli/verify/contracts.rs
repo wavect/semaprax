@@ -1,6 +1,6 @@
 //! Run the embedded checker with an explicitly selected, trusted Python/Z3 installation.
 //! The caller owns a private, quiescent scratch parent. No tool is selected by source.
-use super::bundle::MODULES;
+use super::bundle::{archive, LOADER};
 use semaprax::digest_hex::LowerHex;
 use sha2::{Digest, Sha256};
 use std::fs;
@@ -17,12 +17,17 @@ mod sampler;
 #[path = "contract_session.rs"]
 mod session;
 
-const USAGE: &str = "verify --contracts <file|semaprax.toml> --solver <absolute-python> --scratch <dir> [--full|--explain] [--session] [--replay <receipt>] [--timeout-ms N] [--list-laws | --variant-induction | --record-rank FUNCTION_ID FIELD_ID ...] [--exercise [--exercise-limit N] [--exercise-seed N] | --faults MANIFEST] [--strict-coverage]";
+#[path = "solver_setup.rs"]
+pub(crate) mod setup;
+
+const USAGE: &str = "verify --contracts <file|semaprax.toml> --solver <absolute-python> --scratch <dir> [--full|--explain] [--session] [--replay <receipt>] [--timeout-ms N] [--list-laws | --variant-induction | --record-rank FUNCTION_ID FIELD_ID ...] [--exercise [--exercise-limit N] [--exercise-seed N] | --faults MANIFEST] [--strict-coverage]\nverify --contracts --batch <file> <file>... --full --solver <absolute-python> --scratch <dir> [--replay <receipt>] [--timeout-ms N]";
 const LIMIT: u64 = 4 << 20;
 const SNAPSHOT: &str = "compiler.snapshot";
 
 struct Options<'a> {
     source: &'a Path,
+    // Empty for a single source. Batch order is part of the receipt.
+    batch: Vec<&'a Path>,
     solver: &'a Path,
     scratch: &'a Path,
     replay: Option<&'a Path>,
@@ -38,9 +43,29 @@ struct Options<'a> {
 }
 
 fn parse(args: &[String]) -> Option<Options<'_>> {
-    let mut args = args.iter().map(String::as_str);
+    let mut args = args.iter().map(String::as_str).peekable();
     let path = |arg: &str| !arg.is_empty() && !arg.starts_with('-');
-    let source = Path::new(args.next().filter(|s| path(s))?);
+    let first = args.next()?;
+    let mut batch = Vec::new();
+    let source = if first == "--batch" {
+        while let Some(file) = args.peek().copied().filter(|s| path(s)) {
+            let file = Path::new(file);
+            if batch.len() >= 64 || file.ends_with("semaprax.toml") || batch.contains(&file) {
+                return None;
+            }
+            batch.push(file);
+            args.next();
+        }
+        if batch.len() < 2 {
+            return None;
+        }
+        batch[0]
+    } else {
+        if !path(first) {
+            return None;
+        }
+        Path::new(first)
+    };
     let (mut solver, mut scratch, mut replay) = (None, None, None);
     let mut projection = "summary";
     let mut timeout = None;
@@ -125,15 +150,23 @@ fn parse(args: &[String]) -> Option<Options<'_>> {
         };
         *slot = Some(Path::new(args.next().filter(|s| path(s))?));
     }
-    if (session
-        && (projection != "full"
-            || source.ends_with("semaprax.toml")
-            || replay.is_some()
-            || exercise
+    if (!batch.is_empty()
+        && (session
+            || projection != "full"
             || faults.is_some()
-            || variant_induction
+            || exercise
             || list_laws
+            || variant_induction
             || !record_ranks.is_empty()))
+        || (session
+            && (projection != "full"
+                || source.ends_with("semaprax.toml")
+                || replay.is_some()
+                || exercise
+                || faults.is_some()
+                || variant_induction
+                || list_laws
+                || !record_ranks.is_empty()))
         || (variant_induction
             && (list_laws
                 || faults.is_some()
@@ -152,6 +185,7 @@ fn parse(args: &[String]) -> Option<Options<'_>> {
         exercise_seed,
         faults: faults.map(|file| (file, strict)),
         source,
+        batch,
         solver: solver?,
         scratch: scratch?,
         replay,
@@ -239,6 +273,7 @@ fn stop(child: &mut Child) {
     let _ = child.wait();
 }
 
+const ARCHIVE: &str = "verifier.bundle";
 const ENTRY: &str = "entry.spx";
 const BINDING: &str = "project.json";
 const DRAWS: &str = "exercise-draws.bin";
@@ -248,9 +283,13 @@ fn invoke(
     work: &Path,
     project: Option<(&str, &serde_json::Value)>,
 ) -> io::Result<(u8, Vec<u8>)> {
-    for (name, contents) in MODULES {
-        fs::File::create_new(work.join(name))?.write_all(contents.as_bytes())?;
-    }
+    // One file replaces a create, two inventory reads, an import and an unlink
+    // for every module. The loader refuses bytes that miss this digest.
+    let archive_digest = {
+        let bytes = archive();
+        fs::File::create_new(work.join(ARCHIVE))?.write_all(&bytes)?;
+        format!("sha256:{:x}", LowerHex(Sha256::digest(&bytes)))
+    };
     let draws_digest = if let Some(seed) = options.exercise_seed {
         // Bound the input independently of source size. A function uses the
         // stream indexed by its first available execution slot.
@@ -276,7 +315,7 @@ fn invoke(
     // executable on every editor launch. Only the original is ever run.
     // The worker unlinks the private copy and checks all live bytes.
     #[cfg(target_os = "macos")]
-    if options.session {
+    if options.session || !options.batch.is_empty() {
         use std::os::unix::fs::PermissionsExt;
         let size = fs::metadata(&compiler)?.len();
         if (1..=320 << 20).contains(&size) {
@@ -294,25 +333,38 @@ fn invoke(
         .env("TMPDIR", work)
         .env("TEMP", work)
         .env("TMP", work)
-        .args(["-I", "-B"])
-        .arg(if options.session {
+        .args(["-I", "-B", "-c", LOADER, ARCHIVE, archive_digest.as_str()])
+        .arg(if !options.batch.is_empty() {
+            "compiler_batch.py"
+        } else if options.session {
             "compiler_session.py"
         } else {
             "compiler_verify.py"
         })
         .arg(compiler);
-    if let Some((source, binding)) = project {
+    if !options.batch.is_empty() {
+        command.arg(
+            options
+                .replay
+                .map(std::path::absolute)
+                .transpose()?
+                .unwrap_or_default(),
+        );
+        for path in &options.batch {
+            command.arg(std::path::absolute(path)?);
+        }
+    } else if let Some((source, binding)) = project {
         fs::File::create_new(work.join(ENTRY))?.write_all(source.as_bytes())?;
         writeln!(fs::File::create_new(work.join(BINDING))?, "{binding}")?;
         command.arg(work.join(ENTRY));
     } else {
         command.arg(std::path::absolute(options.source)?);
     }
-    if !options.session {
+    if !options.session && options.batch.is_empty() {
         command.arg(options.projection);
-    }
-    if let Some(path) = options.replay {
-        command.arg(std::path::absolute(path)?);
+        if let Some(path) = options.replay {
+            command.arg(std::path::absolute(path)?);
+        }
     }
     if project.is_some() {
         command.arg("--project-binding").arg(work.join(BINDING));
@@ -375,7 +427,35 @@ fn invoke(
             return Err(invalid());
         }
     }
-    let schema = if let Some((_, strict)) = options.faults {
+    let schema = if !options.batch.is_empty() {
+        let modules = value["modules"].as_array().ok_or_else(invalid)?;
+        if modules.len() != options.batch.len() {
+            return Err(invalid());
+        }
+        let mut overall = "proved";
+        for (row, path) in modules.iter().zip(&options.batch) {
+            let absolute = std::path::absolute(path)?;
+            let bytes = absolute.to_str().ok_or_else(invalid)?.as_bytes();
+            let receipt = &row["receipt"];
+            if row["path_digest"] != format!("sha256:{:x}", LowerHex(Sha256::digest(bytes)))
+                || receipt["schema"] != "semaprax.contract-verification.v1"
+                || receipt["authority"] != "none"
+                || receipt["runtime_limits_proved"] != false
+            {
+                return Err(invalid());
+            }
+            match receipt["status"].as_str() {
+                Some("refuted") => overall = "refuted",
+                Some("incomplete") if overall == "proved" => overall = "incomplete",
+                Some("proved" | "incomplete") => {}
+                _ => return Err(invalid()),
+            }
+        }
+        if value["status"] != overall {
+            return Err(invalid());
+        }
+        "semaprax.contract-batch.v1"
+    } else if let Some((_, strict)) = options.faults {
         let report = &value["faults"];
         if report["strict"] != strict
             || !matches!(report["status"].as_str(), Some("passed" | "incomplete"))
@@ -497,10 +577,13 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
         return Err(2);
     };
     if !options.solver.is_absolute() || !options.solver.is_file() {
-        eprintln!("select a trusted absolute Python executable with z3-solver==5.5.0.0");
+        eprintln!("select a trusted absolute Python executable with z3-solver==5.5.0.0; diagnose it with verify --check-solver <absolute-python>");
         return Err(2);
     }
-    if !options.source.is_file() || options.replay.is_some_and(|path| !path.is_file()) {
+    if !options.source.is_file()
+        || options.batch.iter().any(|p| !p.is_file())
+        || options.replay.is_some_and(|path| !path.is_file())
+    {
         eprintln!("expected a source file and an optional existing receipt");
         return Err(2);
     }
@@ -532,14 +615,16 @@ pub(crate) fn run(args: &[String]) -> Result<(), u8> {
     } else {
         invoke(&options, &work, None)
     };
-    // Only remove the known bundle leaves. Never recursively delete an
+    // Only remove the known leaves. Never recursively delete an
     // unexpected entry, including one created by an incorrect solver.
-    for name in MODULES
-        .iter()
-        .map(|(name, _)| *name)
+    for name in [ARCHIVE]
+        .into_iter()
         .chain([ENTRY, BINDING].into_iter().filter(|_| locked))
         .chain(options.exercise_seed.map(|_| DRAWS))
-        .chain((cfg!(target_os = "macos") && options.session).then_some(SNAPSHOT))
+        .chain(
+            (cfg!(target_os = "macos") && (options.session || !options.batch.is_empty()))
+                .then_some(SNAPSHOT),
+        )
     {
         match fs::remove_file(work.join(name)) {
             Ok(()) => {}

@@ -4,6 +4,7 @@ use super::{Coordinate, DependencyRequirement};
 
 #[derive(Clone)]
 pub(super) struct Subject {
+    pub(super) project: Option<super::producer::Projection>,
     pub(super) coordinate: Coordinate,
     pub(super) digest: String,
     pub(super) bytes: usize,

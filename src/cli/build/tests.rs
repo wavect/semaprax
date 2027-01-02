@@ -173,6 +173,25 @@ fn rejects_unknown_repeated_and_cross_target_flags() {
 }
 
 #[test]
+fn dev_is_opt_in_and_only_for_native_source_files() {
+    assert!(!parse(&strings(&["app.spx"])).unwrap().dev);
+    let dev = parse(&strings(&["app.spx", "--target", "native", "--dev"])).unwrap();
+    assert!(dev.dev);
+    assert_eq!(dev.target, "native");
+    for arguments in [
+        &["app.spx", "--dev", "--dev"][..],
+        &["app.spx", "--dev", "--target", "web"],
+        &["app.spx", "--dev", "--target", "wasm", "--certify"],
+        &["app.spx", "--dev", "--export", "app.main"],
+        &["app.spx", "--dev", "--profile", "byte-partition-v1"],
+        &["semaprax.toml", "--dev", "--target", "native"],
+        &["app.spx", "--target", "web", "--export", "--dev"],
+    ] {
+        assert_eq!(parse(&strings(arguments)).err(), Some(2), "{arguments:?}");
+    }
+}
+
+#[test]
 fn project_selectors_do_not_confuse_legacy_sources() {
     let implicit = parse(&[]).unwrap();
     assert_eq!(

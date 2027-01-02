@@ -293,3 +293,33 @@ fn other_imported_types_are_refused_with_a_rewrite() {
         assert!(report.contains(help), "{label}: {report}");
     }
 }
+
+#[test]
+fn imported_derived_equality_keeps_opt_in_without_class_parent() {
+    let shapes = SHAPES.replace("record Point {", "record Point : Eq {");
+    let app = APP.replace(
+        "moved.count * 100 + moved.at.x * 10 + moved.at.y",
+        "let expected = Spot { x: 5, y: 4 }; if moved.at == expected { moved.count * 100 + 54 } else { 0 }",
+    );
+    assert_ne!(app, APP);
+    let fixture = project("derived-equality-import", &shapes, &app);
+    let output = crate::cli_fixture::cli(fixture.root.path(), &["run"]);
+    assert!(output.status.success(), "run: {}", stderr(&output));
+    assert_eq!(stdout(&output).trim(), RETURNED.to_string());
+    project::with_authenticated_project(&fixture.root.join("semaprax.toml"), |snapshot| {
+        snapshot.check()?;
+        let graph: serde_json::Value = serde_json::from_str(snapshot.semantic_graph()).unwrap();
+        assert!(graph.to_string().contains("shop.point"));
+        let entry = snapshot.entry_program();
+        let point = entry
+            .types
+            .iter()
+            .find(|ty| ty.id.as_str() == "shop.point")
+            .unwrap();
+        assert!(point.derives_equality);
+        assert!(entry.declarations.derives_equality(&point.id));
+        assert!(entry.declarations.class_parent(&point.id).is_none());
+        Ok(())
+    })
+    .unwrap();
+}

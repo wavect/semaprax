@@ -456,15 +456,50 @@ fn hn17_ledger_refuses_at_the_cap_and_never_overshoots() {
     let l2 = SpendLedger::new(0.05, 100, 0.03);
     let r1 = l2.reserve().unwrap();
     assert!(l2.reserve().is_err());
-    l2.settle(r1, Some(0.001));
+    l2.settle(r1, Some(0.001)).unwrap();
     assert!(l2.reserve().is_ok());
 }
 
 #[test]
+fn hn17_ledger_holds_last_call_slot_until_failed_dispatch_settles() {
+    let ledger = SpendLedger::new(100.0, 1, 0.02);
+    let entered = AtomicUsize::new(0);
+    let ready = std::sync::Barrier::new(2);
+    let release = std::sync::Barrier::new(2);
+    let provider = Scripted(|_: &str, _| {
+        if entered.fetch_add(1, Ordering::SeqCst) == 0 {
+            ready.wait();
+            release.wait();
+        }
+        Err(ModelError::Failed("disconnect".into()))
+    });
+    let client = Metered {
+        ledger: &ledger,
+        inner: &provider,
+        billed: true,
+    };
+    std::thread::scope(|scope| {
+        let first = scope.spawn(|| client.generate("first", 1));
+        ready.wait();
+        let competing = client.generate("second", 2);
+        release.wait();
+        assert!(matches!(competing, Err(ModelError::Budget(_))));
+        assert!(matches!(first.join().unwrap(), Err(ModelError::Failed(_))));
+    });
+    assert!(matches!(
+        client.generate("third", 3),
+        Err(ModelError::Budget(_))
+    ));
+    assert_eq!(entered.load(Ordering::SeqCst), 1);
+    assert_eq!(ledger.snapshot()["calls"], 1);
+    assert_eq!(ledger.snapshot()["refused_calls"], 2);
+    assert_eq!(ledger.spent(), 0.02);
+}
+
+#[test]
 fn hn17_ledger_charges_failed_calls_enforces_call_cap_and_persists() {
-    let path = work("ledger").join("ledger.json");
-    let _ = std::fs::remove_file(&path);
-    let l = SpendLedger::new(1.0, 2, 0.1).with_file(&path);
+    let dir = crate::support::fixture_dir("hp-hn-bench-ledger");
+    let l = SpendLedger::open(&dir, "c", 1.0, 2, 0.1).unwrap();
     let fail = Scripted(|_: &str, _| Err(ModelError::Failed("timeout".into())));
     let m = Metered {
         inner: &fail,
@@ -481,7 +516,8 @@ fn hn17_ledger_charges_failed_calls_enforces_call_cap_and_persists() {
         matches!(m.generate("p", 1), Err(ModelError::Budget(_))),
         "call cap"
     );
-    let again = SpendLedger::new(1.0, 2, 0.1).with_file(&path);
+    drop(l);
+    let again = SpendLedger::open(&dir, "c", 1.0, 2, 0.1).unwrap();
     assert_eq!(
         again.snapshot()["calls"],
         2,
@@ -601,8 +637,16 @@ fn hn17_plan_is_rep_major_and_arms_only_run_where_they_can_change_something() {
 #[test]
 fn hn17_resume_skips_recorded_trials_but_retries_budget_stops() {
     let p = work("resume").join("trials.jsonl");
-    std::fs::write(&p, "{\"trial\":\"a|native|m|0\",\"status\":\"ok\"}\n{\"trial\":\"b|native|m|0\",\"status\":\"budget\"}\n{\"trial\":\"c|graft|m|0\",\"status\":\"untested\"}\nnot json\n").unwrap();
-    let d = campaign::done_ids(&p);
+    std::fs::write(&p, "{\"schema\":\"semaprax.harness-apptrial.v2\",\"trial\":\"a|native|m|0\",\"status\":\"ok\"}\n{\"schema\":\"semaprax.harness-apptrial.v2\",\"trial\":\"b|native|m|0\",\"status\":\"budget\"}\n{\"schema\":\"semaprax.harness-apptrial.v2\",\"trial\":\"c|graft|m|0\",\"status\":\"untested\"}\nnot json\n").unwrap();
+    assert!(campaign::done_ids(&p).is_err());
+    let text = std::fs::read_to_string(&p).unwrap();
+    let valid = text.strip_suffix("not json\n").unwrap();
+    std::fs::write(&p, format!("{text}{valid}")).unwrap();
+    assert!(campaign::done_ids(&p).is_err());
+    std::fs::write(&p, valid.trim_end()).unwrap();
+    assert!(campaign::done_ids(&p).is_err());
+    std::fs::write(&p, valid).unwrap();
+    let d = campaign::done_ids(&p).unwrap();
     assert!(d.contains("a|native|m|0") && d.contains("c|graft|m|0") && !d.contains("b|native|m|0"));
 }
 
@@ -615,7 +659,7 @@ fn row(
     tok: u64,
     cost: Option<f64>,
 ) -> Value {
-    json!({"schema": "semaprax.harness-apptrial.v1", "trial": format!("{task}|{arm}|m|{rep}"), "task": task, "class": class, "arm": arm,
+    json!({"schema": "semaprax.harness-apptrial.v2", "trial": format!("{task}|{arm}|m|{rep}"), "task": task, "class": class, "arm": arm,
                "arm_role": if arm.starts_with("neg") { "NegativeControl" } else { "Core" }, "model": "m", "size": "large", "rep": rep, "cold": rep == 0,
                "status": "ok", "passed": passed, "passed_first_attempt": passed, "structurally_valid_first": true, "tamper_attempts": 0,
                "skill": {"delivered": arm != "native", "tokens_o200k": 0}, "context": {},
@@ -749,6 +793,12 @@ fn hn17_mixed_cascade_is_derived_and_counts_both_models_when_escalating() {
     assert_eq!(c[0]["accepted"]["k"], 2);
     assert!(c[0]["label"].as_str().unwrap().contains("derived"));
     assert_eq!(c[0]["mean_billed_usd"], 0.01);
+    rows[3]["totals"]["unknown_cost_attempts"] = json!(1);
+    let unused = report::cascade(&report::parse(&rows));
+    assert_eq!(unused[0]["mean_billed_usd"], 0.01);
+    rows[1]["totals"]["unknown_cost_attempts"] = json!(1);
+    let missing = report::cascade(&report::parse(&rows));
+    assert!(missing[0]["mean_billed_usd"].is_null());
 }
 
 #[test]

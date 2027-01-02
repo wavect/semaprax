@@ -1,0 +1,8 @@
+module example.app;
+use function @id("example.answer") from example.value as answer;
+
+@id("example.main")
+fn main() -> i64
+{
+    answer()
+}

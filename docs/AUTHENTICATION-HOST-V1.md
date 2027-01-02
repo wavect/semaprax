@@ -21,6 +21,164 @@ Reference stores are bounded and process-local; they do not claim database
 durability, distributed transactions, HTTP middleware,
 rate limiting, or production deployment support.
 
+## Approve one credential use
+
+A checked application can ask its Rust host to perform one operation with
+a credential. In the [receipt example](../tests/interpreter_v1/secret_broker.rs)
+the application names `mail.primary` and asks to send a receipt. The host
+already has a mail sender and keeps the credential inside it. The program
+cannot read it, choose a transport or call the sender.
+
+1. The host calls `authentication::broker::Request::evaluate(source, "app.ask")`.
+   The standalone module may occupy up to 64 KiB. The checker resolves an
+   explicitly identified, pure zero-argument function and the interpreter
+   evaluates it with a 100,000-step budget. A malformed request, contract
+   failure or exhausted budget returns `Invalid` before approval.
+2. The host constructs a `Broker` with a fixed reference, consumer, operation
+   and trusted sink. It passes the request and a trusted clock tick to
+   `approve`. The host's decision must check the caller, purpose, exact
+   reviewed revision and the maximum permitted expiry. A program's
+   `consumer` label is a claim. Authenticate the caller independently.
+3. Before `perform`, evaluate the current source again under the host's
+   normal revision lock and sample a fresh clock tick. Supply that current
+   request and the opaque approval to the same broker. The sink runs only
+   on an exact match. A failed sink may already have performed the operation.
+   Retrying requires a fresh decision.
+
+The following Rust sketch uses host-supplied policy, clock and sender
+functions. The host holds the current revision stable through dispatch.
+
+```rust
+let send = |_: &Request| mailer.send_prepared_receipt().is_ok();
+let broker = Broker::new("mail.primary", "app.receipts", "mail.send", &send)?;
+let request = Request::evaluate(reviewed_source, "app.ask")?;
+let mut approval = broker.approve(&request, clock.now(), |intent| {
+    policy.permits(caller, intent) && operator.approves(intent)
+})?;
+let current = Request::evaluate(locked_source, "app.ask")?;
+broker.perform(&mut approval, &current, clock.now())?;
+```
+
+The result must be a record identified by `secret.request` with exactly
+these explicit field IDs in declaration order. The first four are strings.
+Each must start with an ASCII letter or digit and contain 1 to 96 ASCII
+letters, digits, dots, underscores or hyphens. Use public identifiers only.
+Literals in the source can appear in the graph and generated artifacts.
+
+| Field ID | Example | Meaning |
+| --- | --- | --- |
+| `secret.reference` | `mail.primary` | Host-selected credential label |
+| `secret.purpose` | `receipt` | Purpose presented to the approver |
+| `secret.consumer` | `app.receipts` | Expected caller label |
+| `secret.operation` | `mail.send` | Single permitted operation |
+| `secret.expires` | `20` | Positive i64, first invalid tick |
+
+Approval binds the exact module bytes, entry ID, scope and expiry. Even a
+comment edit requires fresh approval. A broker refuses clock rollback.
+`cancel` invalidates one unused approval. `revoke` permanently disables the
+broker, including approvals in progress. Neither can undo a dispatched
+operation. Reentry during an approval or sink call returns `Busy` before
+consuming a handle. Every other attempt with an active handle consumes it,
+including refusal on a different broker. Handles live in one process on one
+thread. They cannot be serialized or restored from replay data.
+
+An operator can audit the request revision, entry, reviewed scope, expiry
+and closed outcome. Debug output for requests, brokers and handles omits
+their contents. Host callbacks are trusted code. They must keep credentials,
+transport details and provider errors out of logs and replies. The browser
+has no broker. No implicit environment, keychain, filesystem or network
+lookup occurs.
+
+## Verify an external identity before dispatch
+
+For generated Node applications see [verified Web routes](WEBAPP-VERIFIED-ROUTES-V1.md).
+The operator installs that verifier separately from this Rust host.
+
+Use `authentication::identity` when a Rust host accepts a signed identity
+token from a configured external issuer. The host chooses the issuer,
+audience, purpose-specific token type and public keys independently of the
+request. The verifier performs no discovery or network requests. Acquiring
+the trusted configuration and authenticating its updates are separate host
+responsibilities. This flow creates no SEMAPRAX session.
+
+The [checked application policy](../tests/interpreter_v1/external_identity.rs)
+receives only the verified issuer, subject and audience. Compile a pure
+function with an explicit ID and exactly these parameters, in order.
+
+```spx
+@id("app.support.allow")
+fn allow(issuer: string, subject: string, audience: string) -> bool
+{
+    issuer == "https://id.example" && subject == "alice" && audience == "support"
+}
+```
+
+A host can retain this policy and a key snapshot across requests. In this
+sketch `trusted` comes from the operator, `current_generation` comes from
+the active configuration and `now` is trusted Unix time in seconds.
+
+```rust
+use semaprax::authentication::identity::{RequestPolicy, Verifier};
+
+let verifier = Verifier::new(
+    "https://id.example", "support", "semaprax-id+jwt",
+    trusted.generation, trusted.valid_until, &trusted.keys,
+)?;
+let policy = RequestPolicy::compile(source, "app.support.allow")?;
+policy.handle(&verifier, bearer, current_generation, now, |claims| {
+    serve_for(claims.issuer(), claims.subject())
+})?;
+```
+
+Use `handle` at each request boundary. A verified identity still needs
+application authorization. The handler runs only on a checked `true`
+result. A failed contract or exhausted 10,000-step policy budget returns
+`Denied`. The standalone policy module is limited to 64 KiB. Bind the
+issuer and subject together when looking up an account.
+
+### Accepted token profile
+
+The verifier applies [JWT best practices](https://www.rfc-editor.org/rfc/rfc8725.html#section-3)
+to a narrow compact JWS profile. It uses the fully specified
+[Ed25519 algorithm identifier](https://www.rfc-editor.org/rfc/rfc9864.html)
+and the existing `ed25519-dalek` strict verifier on the original signing
+input. The payload is decoded only after signature verification.
+
+- A token occupies at most 1,536 bytes in three canonical unpadded base64url
+  segments of at most 768 encoded bytes each. Header and payload must be
+  UTF-8 JSON objects. Unknown and duplicate fields are refused.
+- The header contains exactly `alg`, `typ` and `kid`. Require `Ed25519`
+  and the configured type. Key IDs and types are 1 to 64 visible ASCII
+  bytes excluding double quote and backslash. A key ID only selects a
+  preconfigured public key.
+- The payload requires `iss`, `sub`, `aud`, `iat` and `exp`. Optional
+  `nbf` must be present as an integer if supplied. Times are unsigned
+  integers. Issuer and audience must match exactly. Each label is a single
+  string of 1 to 256 UTF-8 bytes without control characters. Array audiences,
+  extra claims and alternative algorithms are outside this profile.
+- Accept from the later of issue time and not-before time, inclusive, until
+  expiry, exclusive. There is no clock leeway. Follow
+  [RFC 7519](https://www.rfc-editor.org/rfc/rfc7519.html#section-4.1)
+  for claim meanings.
+
+### Replace a key snapshot
+
+Install 1 to 16 distinct keys with unique IDs. Publish a new immutable
+snapshot and advance the nonzero current generation together for each
+change. During planned rotation the next snapshot can contain both keys.
+Remove the old key in a subsequent generation. Capture the active
+configuration for each dispatch. A generation mismatch or a tick at or
+after the snapshot deadline returns `Stale` before reading the token.
+
+The verifier cannot detect stale host inputs or track individual token
+replay and revocation. Keep credentials, raw errors and verified claims
+out of logs. Token failures return `Invalid` without identifying the
+failed check. This is a local Rust embedding with an interpreted policy.
+The [Node fixture producer](../tests/interpreter_v1/external_identity.mjs)
+generates independent signatures offline with disposable keys. Tests use
+the saved public vectors. No provider credentials or live identity service
+are needed.
+
 ## Signed session service
 
 `authentication::session` provides a host-owned session flow with explicit

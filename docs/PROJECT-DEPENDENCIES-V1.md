@@ -11,12 +11,13 @@ Scalar `semaprax.manifest.v1` projects have two separate dependency routes.
 SEMAPRAX packages are replayed, resolved and linked into the checked semantic
 workspace. Rust crates are exact inputs to the generated Native Rust SDK
 package, available only to Rust host code. Neither route gives the compiler
-ambient network access.
+ambient network access. The package route also supports
+[owned-data stream commands](#owned-data-stream-commands).
 
 ## SEMAPRAX package closure
 
 `[dependencies]` remains the version-range root set. A build consumes ordinary
-packages only when `[dependency-sources]` names project-relative Subject-v3 or v4
+packages only when `[dependency-sources]` names project-relative Subject-v3, v4 or v5
 JSON files:
 
 ```text
@@ -30,8 +31,10 @@ acme.math = "vendor/acme-math.subject.json"
 The table has at most four rows, is strictly byte-sorted by package identity,
 and uses canonical relative `.json` paths. It lists the entire finite dependency closure, including transitive packages,
 not just the roots. Each held file
-must independently replay as a Semantic Package Subject v3 and its embedded
-Semantic Package Report v2. The table key must equal the subject coordinate's
+must independently replay as a Semantic Package Subject and its
+Semantic Package Report v2. [Locked producers](OFFLINE-SEMANTIC-PACKAGE-LOCK-V3.md#subject-v5-locked-producers)
+reconstruct the report and require the exact tested inputs, including
+[shared dependencies of other producers](OFFLINE-SEMANTIC-PACKAGE-LOCK-V3.md#subject-v6-nested-producers). The table key must equal the subject coordinate's
 package name.
 
 For every declared target, or both `native64` and `wasm32` when `[targets]` is
@@ -51,7 +54,15 @@ function is a report anchor and is omitted from the linked application; all
 other stable declarations remain available through normal `use` resolution.
 The synthetic source path includes the exact subject digest, so Project and
 workspace revisions change when any selected envelope changes.
-The scalar Project profile is the admitted package-consumer profile in v1.
+The admitted package consumers in v1 are the scalar Project profile and
+`language-command-io.owned-data.v1`.
+
+A package's backend report describes the provider in isolation. Check the
+linked project against its own export profile and verify the installed
+subjects with `semaprax lock PROJECT --verify` before building. Scalar
+consumers can call pure helpers that [build text locally](WASM-SCALAR-EXPORTS-V1.md#local-text-builders)
+and return a scalar. The installed subject and the same project-local body
+go through the same admission checks.
 
 The additive ScalarV1 internal-body profile is not selected from dependency
 provenance. Any exact reachable body may contain the admitted flat concrete
@@ -73,6 +84,110 @@ the Project's 16 MiB source budget, and declared plus dependency sources share
 the 16-file workspace limit. Check, test, run, image, lock, Web, npm, and native
 routes therefore consume one authenticated dependency closure without a cache,
 registry, subprocess, acquisition step, or source rewrite.
+
+To keep a consumer on a checked provider while another agent edits it, use the
+opt-in [package checkpoint tool](../scripts/package_checkpoints/README.md). It
+writes these subject files from an explicit checkpoint and never from a live
+provider during refresh.
+
+## Owned-data stream commands
+
+The [release verifier regression](../examples/release-inspector/stream/README.md#reuse)
+exercised the same local subject in a scalar consumer and a native stream
+command on macOS arm64. The run covered explicit lock verification, changed
+and truncated subjects, and denied clock access in both subject versions.
+
+A manifest with `profile = "language-command-io.owned-data.v1"` may use
+`[dependency-sources]`. The subject format, replay, offline resolution, exact
+closure, byte limits, held-file rechecks, lock and revision binding are those
+of the scalar profile. No other command profile admits the table.
+
+Run `semaprax lock . --verify` explicitly before building a pinned project.
+Ordinary `check` and `build` do not read the lock. A valid replacement at the
+same coordinate changes the lock even when its signatures are unchanged.
+
+- The stream command rejects both `[rust-dependencies]` and
+  `[test-dependencies]`.
+- The project grants stay the four fixed `process.*` capabilities. A package
+  may declare only a subset of them, and its subject must list every permit of
+  its source. Any other capability fails with `SPX-J123`.
+- `package subject` still takes one source file without imports. It derives
+  the sorted capabilities from the module permits in the checked report
+  with or without `--minimum-compiler`. A pure module has an empty list.
+  Consumers independently check the source against the list and the list
+  against the project grants.
+- Each package function that a root reaches must have a signature that the
+  stream profile admits. A subject can list a wider signature under
+  `unproven_exports`. The profile still checks each reachable signature.
+- The stream linker refuses a package module with interfaces, generic
+  functions or generic types, so the generic import below is scalar only.
+- Without `[targets]` the closure must resolve for `native64` and `wasm32`.
+
+## Test dependencies
+
+Status: implemented for the scalar profile; no hosted evidence yet.
+
+`[test-dependencies]` pins packages for the test module only.
+`[test-dependency-sources]` lists the subject files that the test closure
+adds, transitive packages included:
+
+```text
+[dependencies]
+acme.math = "^1.2.0"
+
+[dependency-sources]
+acme.math = "vendor/acme-math.subject.json"
+
+[test-dependencies]
+acme.testkit = "^1.0.0"
+
+[test-dependency-sources]
+acme.assert = "vendor/acme-assert.subject.json"
+acme.testkit = "vendor/acme-testkit.subject.json"
+```
+
+The production closure is replayed and resolved first, alone. The test closure
+is then resolved over both sets of files with the same targets and the same
+capability limits. Each authenticated package source's permits must also be
+listed in its subject, so subject metadata cannot conceal an effect. Tests
+therefore run against the production versions. A test package that needs
+another version of a production package, asks for a
+capability the project does not grant, or misses a transitive file fails with
+`SPX-J123` and the prefix `test dependency closure:`. A bundled `std.*`
+package can also be a test dependency and needs no source row.
+
+Only the module in `[modules] tests` may import a test package. An import from
+any other module, a production package included, fails with `SPX-J148`. So does
+a production import of the test module. If a persistent function names an
+imported test type in its signature, a second `SPX-J148` names that function.
+
+A project with this table is built twice. The complete revision identifies the
+project and its test evidence. The production revision is built without the
+test packages and with a fixed text in place of the test module. The native
+executable, Web bundle, OCI layout, C and OpenAPI carriers, WIT interface and
+Native Rust SDK all come from the production revision and carry its identity.
+An edit to the test module or to a test package changes the complete revision
+and none of those bytes. `ProjectTargetCache` uses the production revision in
+its keys. `ProjectRevision::production_cache_key` and `test_cache_key` give a
+host one domain-separated key for each side. Project Lock v1 records both in
+`test_dependencies`.
+
+Limits:
+
+- A project without `[test-dependencies]` keeps its single revision, so an
+  edit to its test module still changes the identity inside its artifacts.
+- The path of the test module and its module name are production inputs.
+- The wider [joined program](PROJECT-PROGRAM-V1.md) route does not accept the
+  table. A project that needs that route gets the scalar linker's refusal.
+- `[dependency-policy]` pins do not cover test packages, so the manifest
+  refuses the combination with `[test-dependency-sources]`.
+- `resolve`, `add`, `package update`, `package impact` and `package inspect`
+  read only the production tables. Write and review the test tables by hand.
+- The compiler keeps no store of test results. `test_cache_key` is for a host
+  that has one.
+- A native law about a function of the test module fails the production build.
+- Both closures share the limits of 16 sources and of total subject bytes, and
+  the second build adds to the time of every load.
 
 ## Verify calls to a locked provider
 
@@ -273,13 +388,17 @@ can perform more operations than one adapter method exposes.
 | `SPX-J121` | A dependency without an ordinary subject is not in the bundled standard-library inventory, or its range excludes the bundled version. |
 | `SPX-J147` | A selected dependency or the project requires a newer compiler. |
 | `SPX-J123` | The held ordinary subject inventory, replay, target resolution, selected closure, or package identity fails closed. |
+| `SPX-J148` | A production module imports a test-only package or the test module, or exposes a test-only type. |
 
 ## Evidence and nonclaims
 
 `tests/project.rs::package_manifest_v1` pins canonical parsing and rejection,
 an exact Subject-v3 package linked through check, test, run, project image,
 project lock, and Web build, Rust and SEMAPRAX tables together, and tamper
-failure. The Native Rust builder's unit and effectful integration tests pin the
+failure. `tests/project.rs::test_dependencies_v1` compares production artifacts
+across test-only edits and pins the refusals of the test closure. It compares
+the C translation unit of the executable, not linked executable bytes. The
+Native Rust builder's unit and effectful integration tests pin the
 generated Cargo requirements, deterministic re-exports, offline lock
 generation, and `cargo check --locked --offline`. Repository full quality is
 the local preservation gate.
@@ -298,8 +417,9 @@ promote the broader dependency, publication, or public generic ABI surfaces.
 
 This version does not acquire packages, contact a registry, establish trusted
 publisher provenance, solve license policy, vendor a Cargo closure, or promote
-a stable ecosystem ABI. It does not admit generic or owned cross-package
-signatures, dependency types in Project source, or aggregate public exports.
+a stable ecosystem ABI. For the scalar profile it does not admit generic or
+owned cross-package signatures, dependency types in Project source, or
+aggregate public exports.
 It permits arbitrary declared crates behind explicit
 typed adapters; it does not automatically project arbitrary raw Rust APIs or
 Rust-only types into SEMAPRAX. Those require separate authority, provenance,

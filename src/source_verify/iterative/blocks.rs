@@ -8,12 +8,16 @@ use crate::source_verify::diagnostics::{
     error, is_scalar_source_type, mutable_traversal_refusal, reject_native_unit_value,
 };
 use crate::source_verify::loans::{
-    activate_local_loan, has_active_overlapping_loan, local_borrow_origin,
-    mark_value_sources_moved, merge_moved, release_dead_local_loans,
+    activate_local_loan, local_borrow_origin, mark_value_sources_moved, merge_moved,
+    overlapping_loan, release_dead_local_loans,
 };
 use crate::source_verify::place::same_ownership;
 use crate::source_verify::IterativeVerifier;
 use std::collections::{BTreeSet, HashMap, HashSet};
+
+mod http_tasks;
+mod outer_loans;
+mod task_captures;
 
 impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
     pub(in crate::source_verify) fn check_string_replacement_entry(
@@ -64,6 +68,87 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
             }
         }
     }
+    /// A linear owned task chain has 2 through 32 stages. The first takes an
+    /// outside owned `Bytes` binding, intermediate stages return `Bytes`, and
+    /// the final `fn(own Bytes) -> i64` supplies the join. Each
+    /// stage consumes exactly the result before it, so nothing is borrowed,
+    /// read twice or joined while it still owns storage. The answer depends on
+    /// the whole scope, so every statement of it agrees.
+    fn owned_task_chain(&self, statements: &[Statement], tail: &Expr, scope: usize) -> bool {
+        use crate::ast::{ExprKind, LetSyntax};
+        if !(2..=32).contains(&statements.len()) {
+            return false;
+        }
+        let bindings = &self.scopes[scope].bindings;
+        let mut stages = Vec::with_capacity(statements.len());
+        for statement in statements {
+            let Statement::Let {
+                syntax: LetSyntax::Task,
+                name,
+                mutable: false,
+                declared: None,
+                value,
+                ..
+            } = statement
+            else {
+                return false;
+            };
+            let ExprKind::Call {
+                name: callee,
+                type_arguments,
+                args,
+            } = &value.kind
+            else {
+                return false;
+            };
+            let [Expr {
+                kind: ExprKind::Var(argument),
+                ..
+            }] = args.as_slice()
+            else {
+                return false;
+            };
+            if !type_arguments.is_empty() {
+                return false;
+            }
+            stages.push((name, callee, argument));
+        }
+        let last = stages.len() - 1;
+        let is_task = |word: &String| stages.iter().any(|(task, _, _)| *task == word);
+        matches!(&tail.kind, ExprKind::Var(joined) if joined == stages[last].0)
+            && stages
+                .iter()
+                .enumerate()
+                .all(|(index, (_, callee, argument))| {
+                    let transferred = if index == 0 {
+                        !is_task(*argument)
+                            && bindings.get(argument.as_str()).is_some_and(|owner| {
+                                owner.ty == Type::Bytes && owner.mode == ParamMode::Own
+                            })
+                    } else {
+                        *argument == stages[index - 1].0
+                    };
+                    let result = if index == last {
+                        Type::I64
+                    } else {
+                        Type::Bytes
+                    };
+                    transferred
+                        && !is_task(*callee)
+                        && !bindings.contains_key(callee.as_str())
+                        && self.functions.get(callee.as_str()).is_some_and(|target| {
+                            let f = target.payload();
+                            f.type_parameters.is_empty()
+                                && f.effects.is_empty()
+                                && f.yields.is_none()
+                                && f.session_follows().is_none()
+                                && f.return_type == result
+                                && matches!(f.params.as_slice(), [p]
+                                    if p.mode == ParamMode::Own && p.ty == Type::Bytes)
+                        })
+                })
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn frame_resume_block_statement(
         &mut self,
@@ -99,6 +184,53 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                 value,
                 ..
             } => {
+                if matches!(
+                    &statements[index],
+                    Statement::Let {
+                        syntax: crate::ast::LetSyntax::Task,
+                        ..
+                    }
+                ) {
+                    let allowed = match &value.kind {
+                        crate::ast::ExprKind::Call {
+                            name,
+                            type_arguments,
+                            args,
+                        } => {
+                            !self.scopes[block_scope].bindings.contains_key(name)
+                                && type_arguments.is_empty()
+                                && args.len() <= 8
+                                && !args.iter().any(|arg| {
+                                    matches!(arg.kind, crate::ast::ExprKind::Project { .. })
+                                })
+                                && self.functions.get(name.as_str()).is_some_and(|target| {
+                                    let f = target.payload();
+                                    f.type_parameters.is_empty()
+                                        && f.effects.is_empty()
+                                        && f.yields.is_none()
+                                        && f.session_follows().is_none()
+                                        && is_scalar_source_type(&f.return_type)
+                                        && f.params.iter().all(|p| {
+                                            p.mode == ParamMode::Value
+                                                && is_scalar_source_type(&p.ty)
+                                        })
+                                })
+                        }
+                        _ => false,
+                    };
+                    if !allowed
+                        && !self.owned_task_chain(statements, tail, block_scope)
+                        && !self.http_task_scope(statements, tail, block_scope)
+                        && !self.task_capture(statements, index, block_scope, parent_scope)
+                    {
+                        self.diagnostics.push(error(
+                            self.program,
+                            "SPX-T398",
+                            "a task requires a pure monomorphic scalar call, a pure i64 call with either outer byte views or owned Bytes and admitted byte record captures and optional scalar arguments, a stage of a linear 2-to-32-call owned Bytes pipeline or a row of an all-HTTP scope of `fn() -> bool` calls",
+                            value.span,
+                        ));
+                    }
+                }
                 #[cfg(test)]
                 let check_refused_name = !self.operators_before_799;
                 #[cfg(not(test))]
@@ -398,7 +530,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         (
                             binding.mutable,
                             binding.ty.clone(),
-                            has_active_overlapping_loan(binding, &assigned_projections),
+                            overlapping_loan(binding, &assigned_projections),
                         )
                     });
                 if target.is_none() {
@@ -409,14 +541,17 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         *name_span,
                     ));
                 }
-                if let Some((mutable, binding_ty, has_active_loans)) = target {
-                    if has_active_loans {
-                        self.diagnostics.push(error(
-                            self.program,
-                            "SPX-T265",
-                            "assignment would replace storage held by a lexical byte view",
-                            *name_span,
-                        ));
+                if let Some((mutable, binding_ty, active_loan)) = target {
+                    if let Some(location) = active_loan {
+                        self.diagnostics.push(
+                            error(
+                                self.program,
+                                "SPX-T265",
+                                "assignment would replace storage held by a lexical byte view",
+                                *name_span,
+                            )
+                            .with_related(location),
+                        );
                     }
                     match field {
                         Some(field) => {
@@ -1076,11 +1211,10 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                             root: source.to_owned(),
                             element: binding.ty.clone(),
                             index_inserted: false,
-                            freeze: crate::source_verify::binding::SourceLoanId {
-                                borrower: item.to_owned(),
-                                start: values.span.start,
-                                end: body.span.end,
-                            },
+                            freeze: crate::source_verify::binding::SourceLoanId::at(
+                                item.to_owned(),
+                                values.span.merge(body.span),
+                            ),
                         }));
                 }
             }

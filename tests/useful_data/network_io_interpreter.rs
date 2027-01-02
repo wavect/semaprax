@@ -718,6 +718,70 @@ fn a_credential_bearing_url_never_reaches_a_status_or_transcript() {
 }
 
 #[test]
+fn https_get_redirect_runs_when_hosted_and_every_other_target_refuses_it() {
+    use semaprax::network_provider::redirect::RedirectAuthority;
+
+    const SECRET: &str = "s3cr3t-must-not-appear";
+    let call = |follow: usize, observe: bool| {
+        https_program(b"https://example.test/data", 1024).replace(
+            "https_get(array_as_slice(url), 1024usize)",
+            &format!(
+                "https_get_redirect(array_as_slice(url), {follow}usize, {observe}, 1024usize)"
+            ),
+        )
+    };
+    let fixture = serde_json::json!({
+        "schema": "semaprax.network-fixture.v3", "connections": [],
+        "https": [
+            {"url": "https://example.test/data",
+             "response": format!("HTTP/1.1 302 Found\r\nlocation: /end?token={SECRET}\r\n\r\n")},
+            {"url": format!("https://example.test/end?token={SECRET}"),
+             "response": "HTTP/1.1 200 OK\r\n\r\nok"}
+        ]
+    })
+    .to_string();
+    let provider = || {
+        let mut provider = FixtureNetworkProvider::from_json(&fixture).unwrap();
+        provider.set_https_redirect_authority(
+            RedirectAuthority::new(&["https://example.test"], 1).unwrap(),
+        );
+        provider
+    };
+    expect_true(&run(&call(0, true), &mut provider()));
+    expect_true(&run(&call(1, false), &mut provider()));
+    let refused = run(&call(0, false), &mut provider());
+    assert_eq!(http_failure_code(&refused), 6, "redirect refused");
+    assert!(!format!("{refused:?}").contains(SECRET));
+    let above_ceiling = run(&call(2, false), &mut provider());
+    assert_eq!(http_failure_code(&above_ceiling), 4, "host ceiling");
+    let mut ungranted = FixtureNetworkProvider::from_json(&fixture).unwrap();
+    assert_eq!(
+        http_failure_code(&run(&call(0, true), &mut ungranted)),
+        6,
+        "a fixture grants no redirect authority by itself"
+    );
+
+    let source = call(1, false);
+    let parsed = parse(&source, Path::new("redirect.spx")).unwrap();
+    let canonical = semaprax::format::canonical(&parsed);
+    let reparsed = parse(&canonical, Path::new("redirect.spx")).unwrap();
+    assert_eq!(semaprax::format::canonical(&reparsed), canonical);
+    assert!(semaprax::graph::to_json(&reparsed)
+        .unwrap()
+        .contains("core.host.https-get-redirect"));
+
+    let native = semaprax::codegen::emit_c_with_https_io(&parsed, ENTRY).unwrap_err();
+    let single_file = semaprax::codegen::emit_c_with_source_https(&parsed).unwrap_err();
+    for refusal in [native, single_file] {
+        assert_eq!(refusal.code, "SPX-B103", "{refusal:?}");
+        assert!(
+            refusal.message.contains("https_get_redirect"),
+            "{refusal:?}"
+        );
+    }
+}
+
+#[test]
 fn https_post_checked_source_replays_exact_payload_and_preserves_failure_queue() {
     let source = https_program(b"https://example.test/data", 1024).replace(
         "let response = https_get(array_as_slice(url), 1024usize);",
@@ -747,3 +811,6 @@ fn https_post_checked_source_replays_exact_payload_and_preserves_failure_queue()
         .iter()
         .any(|diagnostic| diagnostic.code == "SPX-E102"));
 }
+
+#[path = "network_io_interpreter/public.rs"]
+mod public;

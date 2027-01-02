@@ -1,0 +1,229 @@
+module matrix.tests;
+use type @id("matrix.product.product") from matrix.product as Product;
+use type @id("std.array.view.view") from std.array.view as View;
+use function @id("matrix.product.matmul") from matrix.product as matmul;
+use function @id("matrix.product.matvec") from matrix.product as matvec;
+
+@id("matrix.tests.main")
+fn main() -> i64
+{
+    let layouts = test_rectangular() + test_transposed() + test_strided() + test_single_column() + test_repeated_row();
+    let numbers = test_empty() + test_accumulation() + test_signed_zero() + test_nonfinite();
+    let refusals = test_invalid_shape() + test_invalid_layout() + test_budget() + test_inputs_preserved();
+    layouts + numbers + refusals
+}
+
+@id("matrix.tests.layout")
+fn layout(offset: usize, rows: usize, columns: usize, row_stride: usize, column_stride: usize) -> View
+{
+    View { offset: offset, depth: 1usize, rows: rows, columns: columns, depth_stride: 0usize, row_stride: row_stride, column_stride: column_stride }
+}
+
+@id("matrix.tests.packed")
+fn packed(rows: usize, columns: usize) -> View
+{
+    layout(0usize, rows, columns, columns, 1usize)
+}
+
+@id("matrix.tests.is-one")
+fn is_one(answer: borrow Product, first: f64) -> bool
+{
+    answer.status == 0 && vec_len<f64>(answer.values) == 1usize && vec_get<f64>(answer.values, 0usize) == first
+}
+
+@id("matrix.tests.is-pair")
+fn is_pair(answer: borrow Product, first: f64, second: f64) -> bool
+{
+    answer.status == 0 && vec_len<f64>(answer.values) == 2usize && vec_get<f64>(answer.values, 0usize) == first && vec_get<f64>(answer.values, 1usize) == second
+}
+
+// (1 2 3; 4 5 6) times (7 8; 9 10; 11 12), worked out by hand.
+@id("matrix.tests.is-rectangular")
+fn is_rectangular(answer: borrow Product) -> bool
+{
+    answer.status == 0 && vec_len<f64>(answer.values) == 4usize && vec_get<f64>(answer.values, 0usize) == 58.0 && vec_get<f64>(answer.values, 1usize) == 64.0 && vec_get<f64>(answer.values, 2usize) == 139.0 && vec_get<f64>(answer.values, 3usize) == 154.0
+}
+
+@id("matrix.tests.refused")
+fn refused(answer: borrow Product, status: i64) -> bool
+{
+    answer.status == status && vec_len<f64>(answer.values) == 0usize
+}
+
+// 2^512, by squaring 2^16 five times. Its square overflows.
+@id("matrix.tests.big")
+fn big() -> f64
+{
+    let p32 = 65536.0 * 65536.0;
+    let p64 = p32 * p32;
+    let p128 = p64 * p64;
+    let p256 = p128 * p128;
+    p256 * p256
+}
+
+@id("matrix.tests.rectangular")
+fn test_rectangular() -> i64
+{
+    let a = vec_of<f64>(1.0, 2.0, 3.0, 4.0, 5.0, 6.0);
+    let b = vec_of<f64>(7.0, 8.0, 9.0, 10.0, 11.0, 12.0);
+    let answer = matmul(a, packed(2usize, 3usize), b, packed(3usize, 2usize));
+    if is_rectangular(answer) { 0 } else { 1 }
+}
+
+// Both operands are stored by column and read through exchanged strides.
+@id("matrix.tests.transposed")
+fn test_transposed() -> i64
+{
+    let a = vec_of<f64>(1.0, 4.0, 2.0, 5.0, 3.0, 6.0);
+    let b = vec_of<f64>(7.0, 9.0, 11.0, 8.0, 10.0, 12.0);
+    let answer = matmul(a, layout(0usize, 2usize, 3usize, 1usize, 2usize), b, layout(0usize, 3usize, 2usize, 1usize, 3usize));
+    if is_rectangular(answer) { 0 } else { 1 }
+}
+
+// The cells outside the layout are infinite, so reading one would be refused.
+@id("matrix.tests.strided")
+fn test_strided() -> i64
+{
+    let gap = big() * big();
+    let a = vec_of<f64>(1.0, 2.0, 3.0, 4.0, 5.0, 6.0);
+    let b = vec_of<f64>(gap, 7.0, 8.0, gap, 9.0, 10.0, gap, 11.0, 12.0);
+    let answer = matmul(a, packed(2usize, 3usize), b, layout(1usize, 3usize, 2usize, 3usize, 1usize));
+    if is_rectangular(answer) { 0 } else { 1 }
+}
+
+@id("matrix.tests.single-column")
+fn test_single_column() -> i64
+{
+    let a = vec_of<f64>(1.0, 2.0, 3.0, 4.0, 5.0, 6.0);
+    let x = vec_of<f64>(1.0, 10.0, 100.0);
+    let spaced = vec_of<f64>(1.0, 0.0, 10.0, 0.0, 100.0);
+    let product = matmul(a, packed(2usize, 3usize), x, packed(3usize, 1usize));
+    let vector = matvec(a, packed(2usize, 3usize), x, packed(3usize, 1usize));
+    let strided = matvec(a, packed(2usize, 3usize), spaced, layout(0usize, 3usize, 1usize, 2usize, 1usize));
+    if is_pair(product, 321.0, 654.0) && is_pair(vector, 321.0, 654.0) && is_pair(strided, 321.0, 654.0) { 0 } else { 1 }
+}
+
+@id("matrix.tests.repeated-row")
+fn test_repeated_row() -> i64
+{
+    let a = vec_of<f64>(1.0, 2.0, 3.0);
+    let x = vec_of<f64>(1.0, 10.0, 100.0);
+    let answer = matvec(a, layout(0usize, 2usize, 3usize, 0usize, 1usize), x, packed(3usize, 1usize));
+    if is_pair(answer, 321.0, 321.0) { 0 } else { 1 }
+}
+
+// An empty outer axis gives no cells. An empty inner axis gives zeros.
+@id("matrix.tests.empty")
+fn test_empty() -> i64
+{
+    let none = vec_with_capacity<f64>(0usize);
+    let b = vec_of<f64>(1.0, 2.0, 3.0);
+    let no_rows = matmul(none, packed(0usize, 3usize), b, packed(3usize, 1usize));
+    let no_columns = matmul(b, packed(1usize, 3usize), none, packed(3usize, 0usize));
+    let no_inner = matmul(none, packed(2usize, 0usize), none, packed(0usize, 1usize));
+    let no_vector = matvec(none, packed(2usize, 0usize), none, packed(0usize, 1usize));
+    if refused(no_rows, 0) && refused(no_columns, 0) && is_pair(no_inner, 0.0, 0.0) && is_pair(no_vector, 0.0, 0.0) { 0 } else { 1 }
+}
+
+// 2^53 absorbs a one that follows it, so the order of the terms is visible.
+// In the last case a fused multiply-add would leave 2^-54 instead of zero.
+@id("matrix.tests.accumulation")
+fn test_accumulation() -> i64
+{
+    let ones = vec_of<f64>(1.0, 1.0, 1.0);
+    let absorbed = vec_of<f64>(9007199254740992.0, 1.0, -9007199254740992.0);
+    let kept = vec_of<f64>(9007199254740992.0, -9007199254740992.0, 1.0);
+    let first = matvec(absorbed, packed(1usize, 3usize), ones, packed(3usize, 1usize));
+    let second = matvec(kept, packed(1usize, 3usize), ones, packed(3usize, 1usize));
+    let near = 1.0 + 1.0 / 134217728.0;
+    let rounded = 1.0 + 1.0 / 67108864.0;
+    let left = vec_of<f64>(0.0 - rounded, near);
+    let right = vec_of<f64>(1.0, near);
+    let third = matvec(left, packed(1usize, 2usize), right, packed(2usize, 1usize));
+    if is_one(first, 0.0) && is_one(second, 1.0) && is_one(third, 0.0) { 0 } else { 1 }
+}
+
+// The only product is -0. Added to the initial +0 it gives +0, whose
+// reciprocal is positive infinity.
+@id("matrix.tests.signed-zero")
+fn test_signed_zero() -> i64
+{
+    let a = vec_of<f64>(-1.0);
+    let b = vec_of<f64>(0.0);
+    let answer = matmul(a, packed(1usize, 1usize), b, packed(1usize, 1usize));
+    if is_one(answer, 0.0) && 1.0 / vec_get<f64>(answer.values, 0usize) > 0.0 { 0 } else { 1 }
+}
+
+// The first case has a finite first cell, which must not be returned either.
+@id("matrix.tests.nonfinite")
+fn test_nonfinite() -> i64
+{
+    let step = big();
+    let half = step * (step / 2.0);
+    let scale = vec_of<f64>(step);
+    let column = vec_of<f64>(1.0, step);
+    let halves = vec_of<f64>(half, half);
+    let ones = vec_of<f64>(1.0, 1.0);
+    let infinite = vec_of<f64>(step * step);
+    let zero = vec_of<f64>(0.0);
+    let product = matmul(column, packed(2usize, 1usize), scale, packed(1usize, 1usize));
+    let sum = matvec(halves, packed(1usize, 2usize), ones, packed(2usize, 1usize));
+    let undefined = matvec(infinite, packed(1usize, 1usize), zero, packed(1usize, 1usize));
+    if refused(product, 3) && refused(sum, 3) && refused(undefined, 3) { 0 } else { 1 }
+}
+
+@id("matrix.tests.invalid-shape")
+fn test_invalid_shape() -> i64
+{
+    let a = vec_of<f64>(1.0, 2.0, 3.0, 4.0);
+    let square = packed(2usize, 2usize);
+    let deep = View { offset: 0usize, depth: 2usize, rows: 1usize, columns: 2usize, depth_stride: 2usize, row_stride: 2usize, column_stride: 1usize };
+    let flat = View { offset: 0usize, depth: 0usize, rows: 2usize, columns: 2usize, depth_stride: 0usize, row_stride: 2usize, column_stride: 1usize };
+    let inner = matmul(a, square, a, packed(1usize, 2usize));
+    let left = matmul(a, deep, a, square);
+    let right = matmul(a, packed(2usize, 1usize), a, deep);
+    let missing = matmul(a, flat, a, square);
+    let wide = matvec(a, square, a, square);
+    if refused(inner, 1) && refused(left, 1) && refused(right, 1) && refused(missing, 1) && refused(wide, 1) { 0 } else { 1 }
+}
+
+// Storage that is too short, an offset past the end and a stride that would
+// wrap around are all refused before anything is read.
+@id("matrix.tests.invalid-layout")
+fn test_invalid_layout() -> i64
+{
+    let a = vec_of<f64>(1.0, 2.0, 3.0, 4.0);
+    let short = vec_of<f64>(1.0, 2.0, 3.0);
+    let square = packed(2usize, 2usize);
+    let left = matmul(short, square, a, square);
+    let right = matmul(a, square, short, square);
+    let late = matmul(a, layout(1usize, 2usize, 2usize, 2usize, 1usize), a, square);
+    let wrapping = matmul(a, layout(1usize, 2usize, 2usize, 18446744073709551615usize, 1usize), a, square);
+    let past = matmul(a, layout(5usize, 0usize, 2usize, 2usize, 1usize), a, square);
+    if refused(left, 1) && refused(right, 1) && refused(late, 1) && refused(wrapping, 1) && refused(past, 1) { 0 } else { 1 }
+}
+
+// Zero strides repeat one stored cell, so large shapes need no large input.
+// Cells: 1025 * 1024 is over 2^20. Work: 257 * 256 * 256 is over 2^24.
+@id("matrix.tests.budget")
+fn test_budget() -> i64
+{
+    let none = vec_with_capacity<f64>(0usize);
+    let one = vec_of<f64>(1.0);
+    let cells = matmul(none, packed(1025usize, 0usize), none, packed(0usize, 1024usize));
+    let extreme = matmul(none, packed(1048576usize, 0usize), none, packed(0usize, 1048576usize));
+    let work = matmul(one, layout(0usize, 257usize, 256usize, 0usize, 0usize), one, layout(0usize, 256usize, 256usize, 0usize, 0usize));
+    if refused(cells, 2) && refused(extreme, 2) && refused(work, 2) { 0 } else { 1 }
+}
+
+// A refusal leaves both inputs usable, and one vector may serve as both.
+@id("matrix.tests.inputs-preserved")
+fn test_inputs_preserved() -> i64
+{
+    let a = vec_of<f64>(3.0, 4.0);
+    let refusal = matmul(a, packed(1usize, 2usize), a, packed(1usize, 2usize));
+    let first = matmul(a, packed(1usize, 2usize), a, packed(2usize, 1usize));
+    let second = matmul(a, packed(1usize, 2usize), a, packed(2usize, 1usize));
+    let same = vec_len<f64>(a) == 2usize && vec_get<f64>(a, 0usize) == 3.0 && vec_get<f64>(a, 1usize) == 4.0;
+    if refused(refusal, 1) && is_one(first, 25.0) && is_one(second, 25.0) && same { 0 } else { 1 }
+}

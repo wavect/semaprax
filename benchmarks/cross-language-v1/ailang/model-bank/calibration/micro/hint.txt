@@ -1,0 +1,1 @@
+Choose the fragment that fits the expected type, checked arithmetic, ownership and contracts; follow diagnostics and preserve the intended behavior.

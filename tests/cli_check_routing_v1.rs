@@ -1232,6 +1232,8 @@ fn project_overlay_wire_contract_is_closed_and_bounded() {
     fs::remove_dir_all(root).unwrap();
 }
 
+#[path = "cli_check_routing_v1/closed_pipe.rs"]
+mod closed_pipe;
 #[path = "cli_check_routing_v1/contract_certificates.rs"]
 mod contract_certificates;
 #[path = "cli_check_routing_v1/diagnostic_edits.rs"]
@@ -1258,16 +1260,24 @@ mod lint_copies;
 mod lint_effects;
 #[path = "cli_check_routing_v1/lint_endless.rs"]
 mod lint_endless;
+#[path = "cli_check_routing_v1/lint_fallbacks.rs"]
+mod lint_fallbacks;
 #[path = "cli_check_routing_v1/lint_flow.rs"]
 mod lint_flow;
+#[path = "cli_check_routing_v1/lint_frames.rs"]
+mod lint_frames;
 #[path = "cli_check_routing_v1/lint_generated.rs"]
 mod lint_generated;
 #[path = "cli_check_routing_v1/lint_hostile.rs"]
 mod lint_hostile;
 #[path = "cli_check_routing_v1/lint_input.rs"]
 mod lint_input;
+#[path = "cli_check_routing_v1/lint_joined.rs"]
+mod lint_joined;
 #[path = "cli_check_routing_v1/lint_names.rs"]
 mod lint_names;
+#[path = "cli_check_routing_v1/lint_prepends.rs"]
+mod lint_prepends;
 #[path = "cli_check_routing_v1/lint_project.rs"]
 mod lint_project;
 #[path = "cli_check_routing_v1/lint_rename.rs"]

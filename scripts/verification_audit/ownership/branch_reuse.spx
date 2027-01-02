@@ -1,0 +1,41 @@
+module audit.ownership_branch_reuse;
+
+@id("audit.leaf")
+record Leaf {
+    @id("audit.leaf.payload")
+    payload: Bytes,
+    @id("audit.leaf.marker")
+    marker: i64,
+}
+
+@id("audit.envelope")
+record Envelope {
+    @id("audit.envelope.left")
+    left: Leaf,
+    @id("audit.envelope.right")
+    right: Leaf,
+}
+
+@id("audit.consume")
+fn consume(value: own Bytes) -> i64
+{
+    1
+}
+
+@id("audit.branch-reuse")
+fn branch_reuse(flag: bool, packet: own Envelope) -> i64
+{
+    let first = if flag {
+        consume(packet.left.payload)
+    } else {
+        0
+    };
+    let again = consume(packet.left.payload);
+    first + again
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    0
+}

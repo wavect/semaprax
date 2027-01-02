@@ -1,0 +1,295 @@
+module example.terminal_events;
+
+permit { process.stdin.read, process.stdout.write }
+
+@id("terminal.event")
+variant TerminalEvent {
+    @id("terminal.event.character")
+    Character {
+        @id("terminal.event.character.text")
+        text: string,
+    },
+    @id("terminal.event.control")
+    Control {
+        @id("terminal.event.control.letter")
+        letter: string,
+    },
+    @id("terminal.event.up")
+    Up,
+    @id("terminal.event.down")
+    Down,
+    @id("terminal.event.left")
+    Left,
+    @id("terminal.event.right")
+    Right,
+    @id("terminal.event.enter")
+    Enter,
+    @id("terminal.event.backspace")
+    Backspace,
+    @id("terminal.event.escape")
+    Escape,
+    @id("terminal.event.paste")
+    Paste {
+        @id("terminal.event.paste.text")
+        text: string,
+    },
+    @id("terminal.event.resize")
+    Resize {
+        @id("terminal.event.resize.rows")
+        rows: i64,
+        @id("terminal.event.resize.columns")
+        columns: i64,
+    },
+    @id("terminal.event.reply")
+    Reply {
+        @id("terminal.event.reply.sequence")
+        sequence: string,
+    },
+    @id("terminal.event.end")
+    End,
+    @id("terminal.event.invalid")
+    Invalid,
+}
+
+@id("terminal.decimal")
+fn decimal(text: borrow str) -> i64
+{
+    let bytes = str_as_bytes(text);
+    let length = byte_len(bytes);
+    let mut value = 0;
+    let mut index = 0usize;
+    let mut valid = length > 0 && length <= 5;
+    while valid && index < length {
+        let digit = match byte_get(bytes, index) {
+            Some(byte) => i64_from_u8(byte) - 48,
+            None => -1,
+        };
+        let canonical = digit != 0 || index > 0 || length == 1;
+        valid = digit >= 0 && digit <= 9 && canonical;
+        value = value * 10 + digit;
+        index += 1;
+    }
+    if valid { value } else { -1 }
+}
+
+@id("terminal.byte_at")
+fn byte_at(text: borrow str, index: usize) -> i64
+{
+    let bytes = str_as_bytes(text);
+    match byte_get(bytes, index) { Some(byte) => i64_from_u8(byte), None => -1, }
+}
+
+@id("terminal.scalar_count")
+fn scalar_count(body: borrow str) -> i64
+{
+    let text = string_from_str(body);
+    string_len_chars(text)
+}
+
+@id("terminal.dimension")
+fn dimension(body: borrow str, second: bool) -> i64
+{
+    let text = string_from_str(body);
+    let cross = string_find(text, "x", 0);
+    let first_end = if cross < 0 { 0 } else { cross };
+    let start = if second { cross + 1 } else { 0 };
+    let end = if second { string_len(text) } else { first_end };
+    let digits = string_slice(text, start, end);
+    let view = string_as_str(digits);
+    let number = decimal(view);
+    if number >= 1 && number <= 65535 { number } else { -1 }
+}
+
+@id("terminal.decode_resize")
+fn decode_resize(body: borrow str) -> TerminalEvent
+{
+    let rows = dimension(body, false);
+    let columns = dimension(body, true);
+    if rows < 0 || columns < 0 {
+        TerminalEvent::Invalid {}
+    } else {
+        TerminalEvent::Resize { rows: rows, columns: columns }
+    }
+}
+
+@id("terminal.decode_plain")
+fn decode_plain(tag: i64) -> TerminalEvent
+{
+    if tag == 117 {
+        TerminalEvent::Up {}
+    } else if tag == 100 {
+        TerminalEvent::Down {}
+    } else if tag == 108 {
+        TerminalEvent::Left {}
+    } else if tag == 114 {
+        TerminalEvent::Right {}
+    } else if tag == 110 {
+        TerminalEvent::Enter {}
+    } else if tag == 98 {
+        TerminalEvent::Backspace {}
+    } else if tag == 120 {
+        TerminalEvent::Escape {}
+    } else if tag == 101 {
+        TerminalEvent::End {}
+    } else {
+        TerminalEvent::Invalid {}
+    }
+}
+
+@id("terminal.valid_reply")
+fn valid_reply(body: borrow str) -> bool
+{
+    let bytes = str_as_bytes(body);
+    let length = byte_len(bytes);
+    let kind = byte_at(body, 1);
+    let osc = kind == 93;
+    let csi = kind == 91;
+    let bell = osc && length >= 3 && byte_at(body, length - 1) == 7;
+    let st = length >= 4 && byte_at(body, length - 2) == 27 && byte_at(body, length - 1) == 92;
+    let complete = if csi {
+        let last = if length >= 3 { byte_at(body, length - 1) } else { -1 };
+        last >= 64 && last <= 126
+    } else {
+        (osc || kind == 80 || kind == 95) && (bell || st)
+    };
+    let mut valid = complete && byte_at(body, 0) == 27;
+    let mut index = 2usize;
+    let suffix = if csi || bell { 1usize } else { 2usize };
+    while valid && index + suffix < length {
+        let code = byte_at(body, index);
+        valid = code >= 32 && code != 127 && (!csi || code <= 63);
+        index += 1usize;
+    }
+    valid
+}
+
+@id("terminal.decode")
+fn decode(tag: i64, body: borrow str) -> TerminalEvent
+{
+    let length = string_len(body);
+    let first = byte_at(body, 0);
+    if tag == 122 {
+        decode_resize(body)
+    } else if tag == 112 {
+        TerminalEvent::Paste { text: body }
+    } else if tag == 113 && valid_reply(body) {
+        TerminalEvent::Reply { sequence: body }
+    } else if tag == 116 && length == 1 && first >= 97 && first <= 122 {
+        TerminalEvent::Control { letter: body }
+    } else if tag == 99 && length <= 4 && scalar_count(body) == 1 {
+        TerminalEvent::Character { text: body }
+    } else if length > 0 {
+        TerminalEvent::Invalid {}
+    } else {
+        decode_plain(tag)
+    }
+}
+
+@id("terminal.digest")
+fn digest(text: borrow str) -> i64
+{
+    let bytes = str_as_bytes(text);
+    let length = byte_len(bytes);
+    let mut value = 7;
+    let mut index = 0usize;
+    while index < length {
+        let next = match byte_get(bytes, index) { Some(byte) => i64_from_u8(byte), None => 0, };
+        value = (value * 257 + next + 1) % 1000003;
+        index += 1;
+    }
+    value
+}
+
+@id("terminal.describe")
+fn describe(label: string, text: string) -> string
+{
+    let length = string_len(text);
+    let view = string_as_str(text);
+    let checksum = digest(view);
+    string_format("{} bytes={} digest={}\n", label, length, checksum)
+}
+
+@id("terminal.describe_resize")
+fn describe_resize(rows: i64, columns: i64) -> string
+{
+    string_format("resize rows={} columns={}\n", rows, columns)
+}
+
+@id("terminal.render")
+fn render(event: own TerminalEvent) -> string
+{
+    let mut _if1: string = "";
+    match event {
+        TerminalEvent::Character { text } => _if1 = describe("character", text),
+        TerminalEvent::Control { letter } => _if1 = describe("control", letter),
+        TerminalEvent::Up {} => _if1 = "up\n",
+        TerminalEvent::Down {} => _if1 = "down\n",
+        TerminalEvent::Left {} => _if1 = "left\n",
+        TerminalEvent::Right {} => _if1 = "right\n",
+        TerminalEvent::Enter {} => _if1 = "enter\n",
+        TerminalEvent::Backspace {} => _if1 = "backspace\n",
+        TerminalEvent::Escape {} => _if1 = "escape\n",
+        TerminalEvent::Paste { text } => _if1 = describe("paste", text),
+        TerminalEvent::Resize { rows, columns } => _if1 = describe_resize(rows, columns),
+        TerminalEvent::Reply { sequence } => _if1 = describe("reply", sequence),
+        TerminalEvent::End {} => _if1 = "end\n",
+        TerminalEvent::Invalid {} => _if1 = "",
+    }
+    _if1
+}
+
+@id("terminal.render_record")
+fn render_record(tag: i64, body: borrow str) -> string
+{
+    render(decode(tag, body))
+}
+
+@id("terminal.replay")
+fn replay(transcript: string) -> string
+{
+    let length = string_len(transcript);
+    let mut valid = transcript.starts_with("semaprax.terminal-events.v1\n");
+    let mut ended = false;
+    let mut events = 0;
+    let mut at = 28;
+    let mut output = "";
+    while valid && !ended && at < length {
+        let tag = string_byte_at(transcript, at);
+        let colon = string_find(transcript, ":", at);
+        let digits_end = if colon > at + 1 && colon <= at + 6 { colon } else { at + 1 };
+        let digits = string_slice(transcript, at + 1, digits_end);
+        let digits_view = string_as_str(digits);
+        let size = decimal(digits_view);
+        let end = colon + 1 + size;
+        let bounded = size >= 0 && size <= 4096 && end < length && events < 4096;
+        let framed = if bounded { string_byte_at(transcript, end) == 10 } else { false };
+        let start = if framed { colon + 1 } else { at };
+        let stop = if framed { end } else { at };
+        let body = string_slice(transcript, start, stop);
+        let body_view = string_as_str(body);
+        let line = render_record(tag, body_view);
+        valid = framed && !string_is_empty(line);
+        output += line;
+        ended = tag == 101;
+        events += 1;
+        at = end + 1;
+    }
+    if !valid || !ended || at != length { "" } else { output }
+}
+
+@id("terminal.read_transcript")
+fn read_transcript() -> string
+{
+    let input = stdin_read();
+    string_from_utf8(bytes_as_slice(input))
+}
+
+@id("app.main")
+fn main() -> i64
+{
+    let report = replay(read_transcript());
+    if string_is_empty(report) { return 2; }
+    let view = string_as_str(report);
+    let written = stdout_write(str_as_bytes(view));
+    if written > 0 { 0 } else { 1 }
+}

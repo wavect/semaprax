@@ -150,7 +150,7 @@ fn subject(
     scalar.interfaces.clear();
     scalar.protocols.clear();
     scalar.implementations.clear();
-    scalar.session_protocols.clear();
+    scalar.session_protocols = Box::default();
     scalar.agents.clear();
     scalar.functions = vec![lowered.scalar.clone()];
     let scalar_revision = crate::graph::revision(&scalar);

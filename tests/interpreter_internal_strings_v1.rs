@@ -16,6 +16,8 @@ use support::Fixture;
 
 #[path = "interpreter_internal_strings_v1/protocol.rs"]
 mod protocol;
+#[path = "interpreter_internal_strings_v1/trace_guidance.rs"]
+mod trace_guidance;
 
 const SOURCE: &str = include_str!("interpreter_internal_strings_v1/source.spx");
 const SCHEMA: &str = "semaprax.interpret.internal-strings.v1";

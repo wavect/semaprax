@@ -34,7 +34,8 @@ repository's existing machinery and adds no new authority:
 
 | Requirement (decoded intent) | Bound adapter |
 | --- | --- |
-| `snapshot` | Durable snapshot store under `--state-dir`. `sqlite` and `postgresql` are refused with stable adapter-specific diagnostics during both configuration and independent request decoding; non-null `dsn_secret_ref` is refused rather than reinterpreted as a state path. |
+| `snapshot` | Durable snapshot store under `--state-dir`. `postgresql` is refused with a stable diagnostic during both configuration and independent request decoding; non-null `dsn_secret_ref` is refused rather than reinterpreted as a state path. |
+| `sqlite` | One SQLite file under `--state-dir`, only when the operator also passes `--sqlite-database`. See [SQLite state](#sqlite-state). |
 | `native` + `modern` TLS + listen origin | Loopback HTTP/1.1 on `--port`, plaintext by default. The listen origin is intent only and never itself provisions TLS; `--tls-certificate-secret`/`--tls-private-key-secret` opt in (see below). |
 | Three secret refs | Exact files under `--secrets-dir`, resolved before serving. |
 | `semaprax-json-events` + endpoint origin | Canonical `semaprax.json-event.v1` HTTPS POST to `<origin>/v1/events` through `deliver_http_durable`. The closed completion envelope carries `schema`, `event: "job.completed"`, `job_id`, `owner`, `desc`, and an HMAC commitment; its `x-semaprax-event-schema` header repeats the schema identifier. An operator may separately select one held private provider root with `--telemetry-root-certificate-secret`; absent that flag, the adapter retains its public-root TLS policy. |
@@ -98,10 +99,10 @@ The `mark_job_succeeded` wrapper is contract-free and explicitly selects the
 same successful status as `std.jobs.retry.next_state_after_outcome(0, …)`;
 the standard helper remains outside this public seam because its declared
 postcondition is not admitted there. The only scaffold decision that remains
-fixture-only is `migration_is_admitted`: the accepted `snapshot` profile
-supplies no SQL migration history, while every SQL adapter label is refused
-before host binding. It is therefore outside this host's claimed route
-vocabulary. `method_is_rejected` is covered by the checked
+fixture-only is `migration_is_admitted`: the `snapshot` profile supplies no
+SQL migration history, and the `sqlite` adapter checks its own compiled-in
+history before any route is served. It is therefore outside this host's claimed
+route vocabulary. `method_is_rejected` is covered by the checked
 `request_is_admitted` decision on every exchange and by its direct
 decision-engine unit assertion; it does not need a second host route
 invocation.
@@ -164,6 +165,95 @@ body conflict preserves Pending without redispatch. V1 bytes remain unchanged.
 Older v1/OTLP projects may omit the new source adapter; selecting v2 without
 that decision fails before any delivery mutation.
 
+## SQLite state
+
+This opt-in adapter passed the focused driver, generated-service and
+two-process tests below on macOS with system SQLite. Linux and power-loss
+recovery remain unverified in this run.
+
+Use this profile when service state must live in a database file, or when two
+service processes on one machine share it. Build the host with the
+`system-sqlite` feature on Linux or macOS. It links the operating system's
+`sqlite3` library (3.31 or newer) and adds no Cargo dependency; Linux also
+needs the library's development files. Other builds refuse `sqlite`.
+
+1. Set `database.adapter` to `sqlite` in the host configuration.
+2. Start once with migration authority, which creates the file with owner-only
+   permissions:
+
+   ```sh
+   semaprax-reference-service serve ... --state-dir <dir> \
+     --sqlite-database service.sqlite --sqlite-migrate
+   ```
+
+3. Afterwards, start without `--sqlite-migrate`. A missing database or a
+   pending migration is then refused instead of being created or changed.
+
+The database name is one file name ending in `.sqlite`, directly inside
+`--state-dir`. Paths, symbolic links and files with more than one hard link are
+refused. The configuration cannot name a database, and the name does not appear
+in the run bundle, HTTP responses or refusals. The file holds password hashes
+and session identifiers. The state directory and its ancestors must remain
+trusted and protected from outside modification for the entire service lifetime.
+The state directory must belong to the current user and have mode 0700.
+The operator must also control ACLs and ancestor permissions.
+SQLite's `-journal`, `-wal` and `-shm` names must be absent or single-link
+regular files. The host checks these names before opening and before each read
+or write; legitimate journals are left for SQLite recovery. These path-based
+checks do not isolate concurrent replacement by another process with the same
+user's authority. Keep those processes trusted, and protect and back up the
+directory accordingly.
+
+No `--state` digest is needed after a restart, because the database selects its
+own current state. If you pass one, it must match.
+
+### What a write does
+
+Each exchange first reads the current state. A mutation then takes SQLite's
+writer lock, checks that the state has not changed since that read, and writes
+only the changed rows. All values are bound parameters.
+
+| Response | Meaning |
+| --- | --- |
+| `409 state_conflict` | Another process committed first. Nothing was written. Read again and retry. |
+| `503 store_busy` | The lock was unavailable for 2 seconds. Nothing was written. |
+| `503 store_unavailable` | The database failed and any write was rolled back. |
+| `503 store_uncertain` | `COMMIT` failed without proving either outcome. Read the state before retrying. |
+
+Migrations run in one transaction and record a name and checksum. A changed or
+unknown history, tables from another application, and rows that do not match the
+stored state digest are all refused.
+
+### SQLite limits
+
+- **One machine.** SQLite serializes processes that share a local file. Do not
+  put the file on a network filesystem. Replication, failover and coordinating
+  writers across machines are separate work, tracked in #3826.
+- **Conflicts are service-wide.** Two writes to unrelated rows can still
+  conflict. A client that read an old value and then writes is not detected;
+  the last write wins, as with snapshots.
+- **Same size bounds.** State is still limited to 192 KiB and the existing row
+  counts, and is held in memory.
+- **Webhooks are outside the transaction.** Processes sharing a database must
+  also share `--outbound-dir` and `--deployment`, or a job can be delivered
+  twice. If two processes complete the same job together, the recorded result
+  can be `uncertain` although delivery succeeded.
+- **No snapshot import, and no online backup command.** Stop every process
+  before copying the file.
+- The journal mode is left as SQLite's default. Power-loss durability has not
+  been tested.
+- Packaged OCI images are built without this feature and refuse `sqlite`.
+
+```sh
+cargo test --locked -p semaprax-native-host --features system-sqlite --lib sqlite -- --test-threads=1
+cargo test --locked -p semaprax-native-host --features system-sqlite --test runtime_host reference_service_acceptance::sqlite -- --test-threads=1
+```
+
+The first command covers authority refusals, migration rollback, corruption,
+parameter binding, a conflicting update, an injected write failure, lock
+contention and restart. The second runs two real processes against one file,
+then stops one between its row writes and `COMMIT`.
+
 ## Run bundle
 
 `serve` (and the standalone `bundle` subcommand) writes a digest-bound
@@ -184,9 +274,87 @@ semaprax-reference-service serve --project examples/task-service-project \
 ```
 
 The server prints `bundle <digest>` then `ready port=... state=... seq=...
-tls=on|off` and serves until stopped. There is no graceful shutdown;
-crash-safety comes from the store. All directories must already exist; all
-secrets must resolve; the port must be explicit and loopback-only.
+tls=on|off` and serves until stopped. The default serial loop relies on
+the durable store for crash recovery. All directories must already exist.
+Secrets must resolve and the port must be explicit and loopback-only.
+
+### Concurrent serving and shutdown
+
+On macOS and Linux, add these flags to the command above to keep a slow
+client from occupying the whole listener.
+
+```sh
+--workers 4 --queue-capacity 8 --request-timeout-ms 5000 --drain-timeout-ms 2000
+```
+
+| Operator option | Range | Default |
+| --- | --- | --- |
+| `--workers` | 1–16 | Omit for the serial loop |
+| `--queue-capacity` | 1–64 | Worker count |
+| `--request-timeout-ms` | 1–30000 | 5000 |
+| `--drain-timeout-ms` | 1–30000 | 5000 |
+
+The last three options require `--workers`. Values are canonical decimal
+integers. A repeated option is an error. The concurrent CLI needs Unix
+stop signals. The library takes a caller-owned atomic stop flag. A signal
+handler only sets that flag. The server announces readiness after starting
+the pool, and joins any workers already started if startup fails.
+
+**Admission and overload.** One acceptor queues at most the selected
+number of sockets. Each connection carries the server's original TLS
+policy. The acceptor closes excess peers before starting a handshake,
+parsing headers or running a handler. Clients can see EOF or reset. No
+plaintext status line is sent to a TLS peer. A queue slot contains no
+parsed body. The kernel's listen backlog and socket buffers are separate.
+Each worker can hold one request, including at most a 16 KiB header block,
+32 headers and 64 KiB of body. A response over 256 KiB is withheld.
+The bounded state mailbox holds at most one command per configured worker
+slot and one command can be executing. At most one outbound delivery can
+also be in progress. This bounds concurrent buffers and interpreter
+instances. It does not impose a process RSS limit. Allow two descriptors
+per queued or active peer for the socket and its shutdown handle, plus
+capacity for the listener, delivery, directories and store.
+
+**State and delivery.** Workers evaluate the checked request-line and
+trace decisions against the retained revision. They get no database or
+signing credentials. Each exchange uses its own cancellation state and a
+single-use reply channel. Snapshot health reads return a coherent pair
+of sequence number and digest. SQLite health reads go through the state
+owner so changes from other processes are visible. One owner serializes
+authentication, password work and durable mutations. A slow password
+operation can therefore delay other mutations.
+
+A checked job completion lends one scoped thread the outbound grants it
+needs. No state transaction or store lock spans the network wait. The
+owner continues processing other requests. After authorization, a second
+completion of the active job gets `409 completion_in_progress`. A different
+job gets `503 delivery_busy` while the delivery slot is occupied. The
+owner records the original delivery outcome on the latest state before
+releasing the slot. The existing durable marker prevents redispatch on
+restart. Losing a response does not imply a write or delivery was undone.
+
+**Deadlines and shutdown.** Queue residence, TLS handshake, request
+framing, handler work and response writes share one request deadline.
+The outbound deadline is also capped by the prepared provider budget.
+Until an outbound socket can be interrupted, DNS, connect and TLS setup
+are additionally capped by the drain interval. Once connected, a slow
+response can use the rest of the original request and provider budgets.
+Expired peers close without a guaranteed status. Cancellation is checked
+before starting new durable work. Already started commits and the
+settlement of a dispatched call can finish after the deadline.
+
+Send `SIGINT` or `SIGTERM` to stop admission. Already accepted work may
+finish during the drain interval. On expiry the acceptor interrupts
+remaining client and delivery sockets and cancels queued work. The server
+joins workers and finishes settlement before returning. Checked code has
+its ordinary step limit. Local hashing, filesystem sync and SQLite calls
+are cooperative boundaries, so the drain interval is not a hard bound on
+process exit. After a successful stop the process exits 0. Snapshot
+operators still need the exact committed digest to restart. SQLite can
+recover its own current state.
+
+See the [loopback measurements](../benchmarks/reference-service-concurrency-v1/README.md)
+and [process regressions](../crates/semaprax-native-host/tests/runtime_host/reference_service_acceptance/concurrent.rs).
 
 ## Outbound provider TLS trust (optional, operator-held material only)
 
@@ -224,10 +392,11 @@ secrets, holding one leaf certificate (DER) and its PKCS#8 private key
 (DER). Naming only one of the pair is a usage error; naming both without a
 held file under either name refuses before any listener binds, so
 configuration intent alone never mints TLS authority. When TLS is
-configured, the host serves *only* under `TcpNetworkProvider::accept_tls`
-(TLS 1.2/1.3 via Rustls) for the whole process lifetime; there is no
-plaintext fallback, and a plaintext client dialing a TLS-configured
-listener gets at most a raw TLS alert record, never a downgraded HTTP
+configured, the host uses TLS 1.2/1.3 via Rustls for the whole process
+lifetime. The serial loop uses `TcpNetworkProvider::accept_tls`. Concurrent
+workers perform the same handshake on the transferred socket under the
+original TLS policy. There is no plaintext fallback. A plaintext client dialing a
+TLS-configured listener gets at most a raw TLS alert record, never a downgraded HTTP
 exchange. Restarting a TLS-configured deployment requires passing the
 same two flags again.
 
@@ -244,8 +413,8 @@ material only.
 
 ## Non-claims
 
-No SQL adapter label is accepted, no hosted/public/production support, no
-graceful shutdown, and no per-request decisions outside the
+No PostgreSQL or remote database adapter, no hosted/public/production support,
+and no per-request decisions outside the
 frozen invocation vocabulary. TLS server provisioning is now available but
 only from operator-held certificate/key material named on the command
 line, not from configuration intent, and not chained beyond the one leaf

@@ -36,8 +36,11 @@ fn declared_owners() -> Vec<(&'static str, Owner)> {
     use Owner::Test;
     vec![
         ("std.agent", Test("testing::agent_package_and_bundled_consumer_execute_across_engines")),
+        ("std.array.view", Test("array_view::array_view_executes_on_all_three_backends")),
         ("std.async", Test("async_net_backend_audit::async_http_net_execute_on_all_three_backends")),
+        ("std.audio", Test("audio::audio_executes_on_all_three_backends")),
         ("std.auth", Test("auth_backend_audit::auth_executes_on_all_three_backends")),
+        ("std.bigint", Test("bigint::signed_bigint_executes_on_all_three_backends")),
         ("std.bytes", Test("byte_spans::byte_spans_execute_on_all_three_backends")),
         ("std.collections", Test("collections_mem_text_backend_audit::collections_mem_text_execute_on_all_three_backends")),
         ("std.core", Test("core_num_backend_audit::core_num_random_time_test_execute_on_all_three_backends")),
@@ -55,6 +58,7 @@ fn declared_owners() -> Vec<(&'static str, Owner)> {
         ("std.data.ndjson", Test("ndjson::bounded_ndjson_framing_and_structured_faults_execute_on_all_three_backends")),
         ("std.data.toml", Test("toml_cursors::toml_cursors_execute_on_all_three_backends")),
         ("std.db", Test("db_jobs_backend_audit::db_and_jobs_execute_on_all_three_backends")),
+        ("std.decimal", Test("decimal::signed_decimal_executes_on_all_three_backends")),
         ("std.email", Test("email_backend_audit::email_executes_on_all_three_backends")),
         ("std.encoding", Test("data_encoding_backend_audit::data_encoding_url_path_execute_on_all_three_backends")),
         ("std.encoding.base64", Test("base64::base64_encoding_executes_on_all_three_backends")),
@@ -83,6 +87,9 @@ fn declared_owners() -> Vec<(&'static str, Owner)> {
         ("std.pattern", Test("pattern_executes_on_all_three_backends")),
         ("std.process", Test("process::process_package_executes_all_functions_with_registered_request_shape")),
         ("std.random", Test("core_num_backend_audit::core_num_random_time_test_execute_on_all_three_backends")),
+        ("std.regex", Test("regex::regex_executes_on_all_three_backends")),
+        ("std.simhash", Test("simhash::simhash_executes_on_all_three_backends")),
+        ("std.tar", Test("tar::tar_executes_on_all_three_backends")),
         ("std.test", Test("core_num_backend_audit::core_num_random_time_test_execute_on_all_three_backends")),
         ("std.test.bytes", Test("testing::test_bytes_package_and_bundled_consumer_execute_across_engines")),
         ("std.text", Test("collections_mem_text_backend_audit::collections_mem_text_execute_on_all_three_backends")),
@@ -91,6 +98,9 @@ fn declared_owners() -> Vec<(&'static str, Owner)> {
         ("std.tracing", Test("tracing_backend_audit::tracing_executes_on_all_three_backends")),
         ("std.url", Test("data_encoding_backend_audit::data_encoding_url_path_execute_on_all_three_backends")),
         ("std.webhook", Test("webhook_backend_audit::webhook_executes_on_all_three_backends")),
+        ("std.xml", Test("xml::xml_executes_on_all_three_backends")),
+        ("std.yaml", Test("yaml::yaml_executes_on_all_three_backends")),
+        ("std.zip", Test("zip::zip_executes_on_all_three_backends")),
     ]
 }
 

@@ -12,6 +12,8 @@
 //! its file explicitly, and a relocated body reaches shared fixtures through
 //! `../`.
 
+#[path = "wasm/backend_blockers.rs"]
+mod backend_blockers;
 #[path = "support/backend_tools.rs"]
 mod backend_tools;
 #[path = "wasm/build_wording.rs"]

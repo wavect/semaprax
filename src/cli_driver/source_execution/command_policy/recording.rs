@@ -1,5 +1,5 @@
 //! Private command recordings. Only explicit v2 flags require terminal denial evidence.
-use super::{refuse, EFFECTS};
+use super::{refuse, Grants, EFFECTS};
 use semaprax::filesystem_provider::{validate_path, FileFailure, MAX_TEXT_FILE_BYTES};
 use semaprax::interpreter::command_journal::{
     Attempt, CommandJournal, JournalCall, MAX_JOURNAL_BYTES, MAX_JOURNAL_CALLS,
@@ -165,7 +165,7 @@ pub(super) struct Recording {
     terminal: Terminal,
 }
 
-fn granted_names(granted: [bool; 6]) -> Vec<String> {
+fn granted_names(granted: Grants) -> Vec<String> {
     EFFECTS
         .into_iter()
         .zip(granted)
@@ -188,7 +188,7 @@ impl Recording {
     pub(super) fn new(
         source_digest: String,
         policy_digest: String,
-        granted: [bool; 6],
+        granted: Grants,
         max_steps: usize,
         arguments: Vec<String>,
         stdin: Vec<u8>,
@@ -307,7 +307,7 @@ impl Recording {
     pub(super) fn load(
         path: &Path,
         policy_digest: &str,
-        granted: [bool; 6],
+        granted: Grants,
         denials: bool,
     ) -> Result<Self, u8> {
         let recording = Self::read_version(path, denials)?;

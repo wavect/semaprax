@@ -93,7 +93,7 @@ impl Walk<'_> {
             H::StdinRead | H::StdinStreamOpen | H::StdinStreamNext => {
                 labels.insert(Source::Stdin);
             }
-            H::FileRead | H::FileStat | H::FileList => {
+            H::FileRead | H::FileStat | H::FileList | H::FileListChecked => {
                 labels.insert(Source::File);
             }
             H::EnvLen | H::EnvNameUtf8 | H::EnvValueUtf8 => {
@@ -120,12 +120,16 @@ impl Walk<'_> {
                 labels.insert(Source::Network);
                 self.sink(labels, Sink::Stdout)?;
             }
-            H::HttpsGet | H::HttpsPost => {
+            H::HttpsGet | H::HttpsPost | H::HttpsGetRedirect | H::HttpsGetPublic => {
                 self.sink(labels, Sink::Network)?;
                 labels.insert(Source::Network);
             }
 
-            H::ProcessRun | H::ClockRead => return Err(Denial::Incomplete),
+            H::ProcessRun
+            | H::ProcessRunChecked
+            | H::ClockRead
+            | H::HostRandomBytes
+            | H::HostUuidV4 => return Err(Denial::Incomplete),
         }
         Ok(())
     }

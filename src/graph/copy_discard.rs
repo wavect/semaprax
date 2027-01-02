@@ -23,6 +23,11 @@ pub(crate) fn legacy_graph_schema(program: &ResolvedProgram) -> Result<&'static 
             "lexical Copy discard requires Graph v84",
         ));
     }
+    // The current renderer shares the inner nested selector, so the frozen
+    // boundary refuses its additive v87 and v88 results here.
+    if let Some(refusal) = super::nested_owned::direct_byte_read_refusal(program) {
+        return Err(refusal);
+    }
     super::byte_traversal::legacy_graph_schema(program)
 }
 pub(super) fn graph_json(

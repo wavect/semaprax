@@ -20,7 +20,6 @@ fn current_pin(value: &Value) -> Result<(usize, &str), &'static str> {
     );
     Ok((length, sha))
 }
-
 fn tuple_entry(value: &Value) -> Result<Value, &'static str> {
     let values = value.as_array().ok_or("v19 successor tuple")?;
     require!(
@@ -62,7 +61,6 @@ fn tuple_entry(value: &Value) -> Result<Value, &'static str> {
         "registration":{"owner":OWNER,"current":{"length":owner_length,"sha256":values[5],"archive":format!("e/{}",values[5].as_str().unwrap())},"start":start,"text":DECLARATION}
     }))
 }
-
 fn header(page: &Value) -> Result<Cow<'_, Value>, &'static str> {
     require!(canonical(page).len() <= PAGE_CAP, "v19 same one-page cap");
     require!(
@@ -123,11 +121,9 @@ fn header(page: &Value) -> Result<Cow<'_, Value>, &'static str> {
     );
     Ok(successor)
 }
-
 fn current_row(source: &str, current: &Value) -> Value {
     serde_json::json!({"source":source,"compiled":true,"current":current,"views":[]})
 }
-
 // The fixed ordinary readers acquire all three source channels. The wire only
 // supplies checked descriptors; it cannot choose a source or grant a role.
 fn authenticate_with<'a>(
@@ -324,24 +320,24 @@ const SCHEMA_V27: &str = "semaprax.finite-source-overlay-page.v27";
 const SCHEMA_V28: &str = "semaprax.finite-source-overlay-page.v28";
 const SCHEMA_V29: &str = "semaprax.finite-source-overlay-page.v29";
 const SCHEMA_V30: &str = "semaprax.finite-source-overlay-page.v30";
+const SCHEMA_V31: &str = "semaprax.finite-source-overlay-page.v31";
+const SCHEMA_V32: &str = "semaprax.finite-source-overlay-page.v32";
+const SCHEMA_V33: &str = "semaprax.finite-source-overlay-page.v33";
+const SCHEMA_V34: &str = "semaprax.finite-source-overlay-page.v34";
+const SCHEMA_V35: &str = "semaprax.finite-source-overlay-page.v35";
+const SCHEMA_V36: &str = "semaprax.finite-source-overlay-page.v36";
+const SCHEMA_V37: &str = "semaprax.finite-source-overlay-page.v37";
 const V21_OUTPUT_CAP: usize = 524_288;
 
 fn is_compressed(page: &Value) -> bool {
-    matches!(
-        page["schema"].as_str(),
-        Some(
-            SCHEMA_V21
-                | SCHEMA_V22
-                | SCHEMA_V23
-                | SCHEMA_V24
-                | SCHEMA_V25
-                | SCHEMA_V26
-                | SCHEMA_V27
-                | SCHEMA_V28
-                | SCHEMA_V29
-                | SCHEMA_V30
-        )
-    )
+    const SCHEMAS: &[&str] = &[
+        SCHEMA_V21, SCHEMA_V22, SCHEMA_V23, SCHEMA_V24, SCHEMA_V25, SCHEMA_V26, SCHEMA_V27,
+        SCHEMA_V28, SCHEMA_V29, SCHEMA_V30, SCHEMA_V31, SCHEMA_V32, SCHEMA_V33, SCHEMA_V34,
+        SCHEMA_V35, SCHEMA_V36, SCHEMA_V37,
+    ];
+    page["schema"]
+        .as_str()
+        .is_some_and(|s| SCHEMAS.contains(&s))
 }
 
 const BASE85_ALPHABET: &[u8; 85] =
@@ -435,22 +431,7 @@ fn decode_base92(encoded: &str) -> Result<Vec<u8>, &'static str> {
 }
 
 pub(super) fn is_successor20(page: &Value) -> bool {
-    matches!(
-        page["schema"].as_str(),
-        Some(
-            SCHEMA_V20
-                | SCHEMA_V21
-                | SCHEMA_V22
-                | SCHEMA_V23
-                | SCHEMA_V24
-                | SCHEMA_V25
-                | SCHEMA_V26
-                | SCHEMA_V27
-                | SCHEMA_V28
-                | SCHEMA_V29
-                | SCHEMA_V30
-        )
-    )
+    page["schema"] == SCHEMA_V20 || is_compressed(page)
 }
 
 // NUL ends the skeleton. Each SOH in that skeleton replaces one complete
@@ -583,7 +564,9 @@ fn expand_references(raw: &[u8], length: usize, filenames: bool) -> Result<Vec<u
     framed.extend_from_slice(trailer);
     expand_digest_trailer(&framed, length)
 }
-
+#[path = "main_e177_overlay_compiled_successor_v19/quoted.rs"]
+mod quoted;
+use quoted::expand_quoted_columns;
 // V30 moves reference ordinals to a per-marker wrapping delta column.
 fn expand_ordinals(raw: &[u8], length: usize) -> Result<Vec<u8>, &'static str> {
     const INVALID: &str = "v30 ordinal column";
@@ -832,17 +815,11 @@ pub(super) fn decoded20(page: &Value) -> Result<(Cow<'_, Value>, usize), &'stati
         decode_base85(encoded)?
     } else if matches!(
         page["schema"].as_str(),
-        Some(
-            SCHEMA_V23
-                | SCHEMA_V24
-                | SCHEMA_V25
-                | SCHEMA_V26
-                | SCHEMA_V27
-                | SCHEMA_V28
-                | SCHEMA_V29
-                | SCHEMA_V30
-        )
+        Some(SCHEMA_V32 | SCHEMA_V33 | SCHEMA_V34 | SCHEMA_V35 | SCHEMA_V36 | SCHEMA_V37)
     ) {
+        quoted::decode_base93(encoded)?
+    } else if page["schema"] != SCHEMA_V21 {
+        // is_compressed above admits only the enumerated wire formats.
         decode_base92(encoded)?
     } else {
         let engine = base64::engine::general_purpose::STANDARD;
@@ -862,22 +839,47 @@ pub(super) fn decoded20(page: &Value) -> Result<(Cow<'_, Value>, usize), &'stati
         status == Status::StreamEnd && decoder.total_in() == compressed.len() as u64,
         "v21 complete single stream"
     );
-    if page["schema"] == SCHEMA_V27
-        || page["schema"] == SCHEMA_V28
-        || page["schema"] == SCHEMA_V29
-        || page["schema"] == SCHEMA_V30
-    {
-        raw.truncate(decoder.total_out() as usize);
-        if page["schema"] == SCHEMA_V30 {
-            raw = expand_ordinals(&raw, length)?;
+    let schema = match page["schema"].as_str() {
+        Some(SCHEMA_V32 | SCHEMA_V33 | SCHEMA_V34 | SCHEMA_V35 | SCHEMA_V36 | SCHEMA_V37) => {
+            SCHEMA_V31
         }
-        if page["schema"] == SCHEMA_V29 || page["schema"] == SCHEMA_V30 {
+        Some(schema) => schema,
+        None => return Err("v21 schema"),
+    };
+    if matches!(
+        schema,
+        SCHEMA_V27 | SCHEMA_V28 | SCHEMA_V29 | SCHEMA_V30 | SCHEMA_V31
+    ) {
+        raw.truncate(decoder.total_out() as usize);
+        if schema == SCHEMA_V31 {
+            if page["schema"] == SCHEMA_V37 {
+                raw = quoted::expand_labels(&raw, length)?;
+            } else if page["schema"] == SCHEMA_V36 {
+                raw = quoted::expand_extended(&raw, length)?;
+            } else if page["schema"] == SCHEMA_V35 {
+                raw = quoted::expand_words(&raw, length)?;
+            }
+            if matches!(
+                page["schema"].as_str(),
+                Some(SCHEMA_V34 | SCHEMA_V35 | SCHEMA_V36 | SCHEMA_V37)
+            ) {
+                raw = quoted::restore_string_order(&raw, length)?;
+            }
+            raw = expand_quoted_columns(&raw, length)?;
+        }
+        if matches!(schema, SCHEMA_V30 | SCHEMA_V31) {
+            raw = expand_ordinals(&raw, length)?;
+            if matches!(
+                page["schema"].as_str(),
+                Some(SCHEMA_V33 | SCHEMA_V34 | SCHEMA_V35 | SCHEMA_V36 | SCHEMA_V37)
+            ) {
+                raw = quoted::expand_delta_columns(&raw, length)?;
+            }
+        }
+        if matches!(schema, SCHEMA_V29 | SCHEMA_V30 | SCHEMA_V31) {
             raw = expand_deltas(&raw, length)?;
         }
-        if page["schema"] == SCHEMA_V28
-            || page["schema"] == SCHEMA_V29
-            || page["schema"] == SCHEMA_V30
-        {
+        if schema != SCHEMA_V27 {
             raw = expand_decimals(&raw, length)?;
         }
         let frame = expand_paths(&raw, length)?;

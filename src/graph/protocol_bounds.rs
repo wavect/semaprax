@@ -41,6 +41,12 @@ pub(super) fn attach(program: &Program, mut graph: String) -> String {
             rows.budgeted_join(",")
         ));
     }
+    let fields = crate::parser::protocol_bounds::field_instances(program);
+    if !fields.is_empty() && graph.pop() == Some('}') {
+        graph.push_str(",\"field_bounds\":");
+        graph.push_str(&serde_json::to_string(&fields).expect("JSON values serialize"));
+        graph.push('}');
+    }
     let options = crate::parser::protocol_bounds::option_instances(program);
     if !options.is_empty() && graph.pop() == Some('}') {
         graph.push_str(",\"option_instances\":");

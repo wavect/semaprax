@@ -18,6 +18,14 @@ static HOST: driver::PrivateHost = driver::PrivateHost {
     // built-in offline Sigstore verifier as the public executable.
     offline_release_verifier: None,
     #[cfg(windows)]
+    supervise_command: Some(|command, end, limit, shutdown| {
+        semaprax_native_rust_interop_platform::run_supervised_command(command, end, limit, shutdown)
+            .map_err(|failure| (failure.error, failure.settled))
+    }),
+    // The driver supervises Unix process groups itself; other hosts refuse.
+    #[cfg(not(windows))]
+    supervise_command: None,
+    #[cfg(windows)]
     build_owned_npm: semaprax_toolchain::build_owned_npm,
 };
 

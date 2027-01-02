@@ -1,11 +1,13 @@
 use std::{fmt, mem};
 
+mod derived_equality;
 #[cfg(test)]
 #[path = "ast/drop_method_original.rs"]
 mod drop_method_original;
 #[path = "ast/drop_method_roots.rs"]
 mod drop_method_roots;
 
+pub mod package_exports;
 pub(crate) mod program_source;
 
 #[path = "ast/drop_frontier.rs"]
@@ -46,7 +48,7 @@ pub use session_protocol::{
     SessionProtocolName, SessionProtocolNext, SessionProtocolTerminal, SessionProtocolTransition,
 };
 pub use statement_if::{AuditedCall, BranchTail, LetSyntax, ScopedPairSyntax, StatementIfSyntax};
-pub use test_inputs::{FunctionAnnex, TestInput, TestInputKind, TestInputs};
+pub use test_inputs::{FieldRequirement, FunctionAnnex, TestInput, TestInputKind, TestInputs};
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct Span {
@@ -182,13 +184,12 @@ pub struct Program {
     /// Static method requirements; no runtime dispatch representation.
     pub protocols: Vec<ProtocolDeclaration>,
     pub implementations: Vec<ProtocolImplementation>,
-    /// Declared session protocols (issue #297): checked, erased, no
-    /// runtime representation and no authority.
-    pub session_protocols: Vec<SessionProtocolDeclaration>,
-    /// Language-native Agent declarations. Frontend admission fixes all six
-    /// roles and operation kinds before semantic lowering.
+    /// Declared session protocols (issue #297): checked and erased.
+    pub session_protocols: Box<[SessionProtocolDeclaration]>,
+    /// Agents, with all six roles and operation kinds fixed by the frontend.
     pub agents: Vec<AgentDeclaration>,
     pub functions: Vec<Function>,
+    pub exports: Option<Box<package_exports::PackageExports>>,
 }
 
 impl Drop for Program {
@@ -692,7 +693,8 @@ pub struct TypeDeclaration {
     pub type_parameters: Vec<TypeParameterDeclaration>,
     pub kind: TypeDeclarationKind,
     /// Class Inheritance v1: the single named parent of a `class C : P` block.
-    /// `None` for every other declaration and for parentless classes.
+    /// On a record or variant it is the `: Eq` opt-in to structural equality,
+    /// which names no declaration. `None` everywhere else.
     pub extends: Option<Type>,
     /// Record Invariants v1: the `requires` clauses after a record's closing
     /// brace, each a bool expression over the record's fields by bare name.

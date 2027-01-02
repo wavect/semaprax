@@ -4,6 +4,8 @@ from pathlib import Path
 import tempfile
 
 from record_contracts import MAX_TEXT, OPTION
+import exercise_record_result
+import record_results
 import regression
 import review
 
@@ -109,6 +111,8 @@ def run(compiler, work, data, binary, graph, node, case):
         "invalid record source",
     )
     require(regression.file_digest(compiler) == binary, "compiler changed")
+    result_type = node.get("return_type_id") if type(node) is dict else None
+    structured = type(result_type) is str and record_results.admitted(result_type)
     require(
         type(graph) is dict
         and type(graph.get("nodes")) is list
@@ -117,7 +121,7 @@ def run(compiler, work, data, binary, graph, node, case):
         and node.get("identity_origin") == "explicit"
         and node.get("persistent") is True
         and node.get("effects") == []
-        and node.get("return_type_id") in ("i64", "bool")
+        and (structured or result_type in ("i64", "bool"))
         and type(node.get("params")) is list
         and len(node["params"]) == 1,
         "unsupported record exercise function",
@@ -128,7 +132,7 @@ def run(compiler, work, data, binary, graph, node, case):
         and type(case["args"]) is list
         and len(case["args"]) == 1
         and type(case["args"][0]) is str
-        and type(case["expected"]) is str
+        and type(case["expected"]) is (dict if structured else str)
         and type(case["origin"]) is str
         and bool(case["origin"])
         and type(case["fields"]) is list,
@@ -228,7 +232,10 @@ def run(compiler, work, data, binary, graph, node, case):
         "record literal differs from fields",
     )
     expected = case["expected"]
-    if node["return_type_id"] == "bool":
+    if structured:
+        # Validate the bounded shape before using any of it in source.
+        _literal(result_type, expected)
+    elif node["return_type_id"] == "bool":
         require(expected in ("true", "false"), "invalid expected boolean")
     else:
         try:
@@ -241,7 +248,13 @@ def run(compiler, work, data, binary, graph, node, case):
         )
     suffix_id = review.digest(data + literal.encode())[7:23]
     selector = f"proof.record.exercise.{suffix_id}"
-    wrapper_suffix = f'\n@id("{selector}") fn spxRecordExercise{suffix_id}() -> {node["return_type_id"]} {{ {name}({literal}) }}\n'
+    invocation, wrapper_type = f"{name}({literal})", result_type
+    if structured:
+        wrapper_type = "i64"
+        invocation = exercise_record_result.body(
+            result_type, invocation, expected, _literal
+        )
+    wrapper_suffix = f'\n@id("{selector}") fn spxRecordExercise{suffix_id}() -> {wrapper_type} {{ {invocation} }}\n'
     wrapper = data + wrapper_suffix.encode()
     require(
         len(wrapper) <= review.MAX_SOURCE and selector not in indexed, "invalid wrapper"
@@ -273,18 +286,21 @@ def run(compiler, work, data, binary, graph, node, case):
         and helper.get("identity_origin") == "explicit"
         and helper.get("persistent") is True
         and helper.get("params") == []
-        and helper.get("return_type_id") == node["return_type_id"]
+        and helper.get("return_type_id") == wrapper_type
         and helper.get("effects") == []
         and helper.get("requires_graph") == []
         and helper.get("ensures_graph") == [],
         "invalid wrapper signature",
     )
     body = helper["body"]
-    require(
-        body.get("kind") == "block" and body.get("statements") == [],
-        "invalid wrapper body",
-    )
-    call = body.get("tail")
+    if structured:
+        call = exercise_record_result.checked_call(body, node, expected)
+    else:
+        require(
+            body.get("kind") == "block" and body.get("statements") == [],
+            "invalid wrapper body",
+        )
+        call = body.get("tail")
     require(
         type(call) is dict
         and call.get("kind") == "call"
@@ -321,6 +337,7 @@ def run(compiler, work, data, binary, graph, node, case):
         )
     require(regression.file_digest(compiler) == binary, "compiler changed")
     return dict(
+        **(exercise_record_result.observation(result["outcome"]) if structured else {}),
         outcome=result["outcome"],
         interpreter=result["interpreter"],
         wrapper=review.digest(wrapper),

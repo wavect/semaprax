@@ -10,12 +10,24 @@ use semaprax::properties::{sample_laws, LawSample};
 #[path = "declared_tests/boundary.rs"]
 pub(crate) mod boundary;
 
+#[path = "declared_tests/case_timeout.rs"]
+pub(super) mod case_timeout;
+
+#[path = "declared_tests/examples.rs"]
+pub(super) mod examples;
+
+#[path = "declared_tests/private_project.rs"]
+mod private_project;
+
 type Mode = fn(&[String]) -> Result<(), u8>;
 
 /// The run that an option of `semaprax test` selects in place of the tests'
 /// own. Each one reads its other options itself.
 pub(super) fn mode(args: &[String]) -> Option<Mode> {
-    let modes: [(&str, Mode); 6] = [
+    let modes: [(&str, Mode); 8] = [
+        // First, so that it refuses every other mode beside it.
+        (case_timeout::OPTION, case_timeout::run),
+        ("--private-files", private_project::run),
         ("--only", edit_scope::run),
         ("--only-file", edit_scope::run),
         ("--from-recording", print_case),
@@ -185,14 +197,33 @@ fn node(module: &Path) -> std::process::Command {
 /// `semaprax test <file.spx>`: every `test_` case and, on the interpreter,
 /// every law of one file.
 pub(super) fn run_source(path: &Path, options: &ExecutionOptions) -> Result<(), u8> {
-    let (program, text) = source_execution::checked_with_text(path, options.json)?;
-    let tests =
+    let (mut program, text) = source_execution::checked_with_text(path, options.json)?;
+    let (expanded, examples) =
+        examples::checked(&text, &program, path).map_err(|errors| report(&errors, options.json))?;
+    if let Some(expanded) = expanded {
+        program = expanded;
+    }
+    let mut tests =
         declared_inputs::tests(&program, false).map_err(|errors| report(&errors, options.json))?;
+    if let Some(selection) = &options.test_selection {
+        for id in &selection.cases {
+            if !tests.iter().any(|test| test.stable_id() == id) {
+                return Err(report(
+                    &[Diagnostic::io(
+                        "SPX-P131",
+                        format!("unknown test case {id}"),
+                    )],
+                    options.json,
+                ));
+            }
+        }
+        tests.retain(|test| selection.cases.iter().any(|id| id == test.stable_id()));
+    }
     let mut laws = Vec::new();
     let declares_laws = program.functions.iter().any(|function| function.is_law());
-    if options.native_test.is_none() {
+    if options.native_test.is_none() && options.test_selection.is_none() {
         laws = sample_laws(&program, &[]);
-    } else if declares_laws {
+    } else if declares_laws && options.native_test.is_some() {
         eprintln!("note: the laws of this file are sampled only without --target");
     }
     if tests.is_empty() && laws.is_empty() {
@@ -221,7 +252,7 @@ pub(super) fn run_source(path: &Path, options: &ExecutionOptions) -> Result<(), 
         |detail| contract_detail::single_file(path, &text, Some(detail)),
     )
     .map_err(|errors| report(&errors, options.json))?;
-    publish(&finished, &laws, options)
+    publish_cases(&finished, &laws, options, &examples)
 }
 
 /// `--fail-undecided`: a law that is neither proved nor refuted fails.
@@ -275,6 +306,15 @@ pub(crate) fn publish(
     finished: &[Finished],
     laws: &[LawSample],
     options: &ExecutionOptions,
+) -> Result<(), u8> {
+    publish_cases(finished, laws, options, &[])
+}
+
+fn publish_cases(
+    finished: &[Finished],
+    laws: &[LawSample],
+    options: &ExecutionOptions,
+    examples: &[serde_json::Value],
 ) -> Result<(), u8> {
     let laws_held = laws.iter().all(|law| law.failure().is_none());
     let target = match options.native_test {
@@ -330,6 +370,9 @@ pub(crate) fn publish(
                     "stderr": String::from_utf8_lossy(&item.run.stderr),
                     "files": files,
                 });
+                if let Some(example) = examples.iter().find(|e| e["id"] == item.test.stable_id()) {
+                    row["example"] = example.clone();
+                }
                 if !item.test.given().is_empty() {
                     row["given"] = serde_json::json!(item.test.given());
                 }
@@ -372,6 +415,14 @@ pub(crate) fn publish(
         for (item, failure) in finished.iter().zip(&failures) {
             if let Some(failure) = failure {
                 eprintln!("failed {}: {failure}", item.test.stable_id());
+                if let Some(example) = examples.iter().find(|e| e["id"] == item.test.stable_id()) {
+                    eprintln!(
+                        "  inputs {} expected {} (rerun with --case {} --json)",
+                        example["inputs"],
+                        example["expected"],
+                        item.test.stable_id()
+                    );
+                }
                 if !item.test.given().is_empty() {
                     let given = item.test.given().iter();
                     let given: Vec<_> = given

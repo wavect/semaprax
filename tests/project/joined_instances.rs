@@ -3,6 +3,17 @@ use crate::standalone_cli::{cli, stderr};
 use serde_json::Value;
 use std::{fs, path::Path};
 
+#[path = "joined_instances/computed.rs"]
+mod computed;
+
+/// A binding that names its target directly.
+fn exact(argument: usize, target: &str) -> Value {
+    serde_json::json!({
+        "argument":argument, "target":target, "target_kind":"function",
+        "resolution":"exact", "reason":null, "producers":[],
+    })
+}
+
 fn fixture() -> crate::image_project::ProjectFixture {
     let source =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("benchmarks/cross-language-v1/ailang/pipeline");
@@ -44,7 +55,7 @@ fn joined_callback_instances_are_bound_to_entry_and_test_roots() {
             String::from_utf8_lossy(&output.stderr)
         );
         let value: Value = serde_json::from_slice(&output.stdout).unwrap();
-        assert_eq!(value["schema"], "semaprax.program-instances.v1");
+        assert_eq!(value["schema"], "semaprax.program-instances.v2");
         assert_eq!(value["template_id"], template);
         assert_eq!(value["module"], "acme.pipeline");
         assert!(value["next_cursor"].is_null());
@@ -58,7 +69,7 @@ fn joined_callback_instances_are_bound_to_entry_and_test_roots() {
             item["callback_targets"],
             serde_json::json!([{
                 "root": "entry",
-                "bindings":[{"argument": if template == "gc.fold" { 2 } else { 1 }, "target":callback}]
+                "bindings":[exact(if template == "gc.fold" { 2 } else { 1 }, callback)]
             }])
         );
         assert_eq!(value["lock_digest"], lock["digest"]);
@@ -109,8 +120,8 @@ use function @id("gc.map") from acme.pipeline as map;
     assert_eq!(
         shared["callback_targets"],
         serde_json::json!([
-            {"root":"entry","bindings":[{"argument":1,"target":"consumer.increment"}]},
-            {"root":"test","bindings":[{"argument":1,"target":"consumer.tests.decrement"}]}
+            {"root":"entry","bindings":[exact(1, "consumer.increment")]},
+            {"root":"test","bindings":[exact(1, "consumer.tests.decrement")]}
         ])
     );
     let test_only = rows

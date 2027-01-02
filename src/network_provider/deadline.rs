@@ -10,6 +10,10 @@
 //!   provider operation — name resolution, every candidate address, the TLS
 //!   handshake, every partial write, and every retried read — must finish. It
 //!   is what this module implements, and it is the bound a host selects;
+//! - an **invocation deadline** is the same budget started once for a whole
+//!   program invocation ([`super::NetworkProvider::start_invocation`]). Every
+//!   stream operation of that invocation then shares it, so a receive loop
+//!   cannot renew its time one operation at a time;
 //! - an **invocation budget** is the evaluator's own accounting: dense
 //!   handles, chunk capacities, and the cumulative byte total for one
 //!   invocation. It bounds how much a program may transfer, not how long a
@@ -99,7 +103,11 @@ impl ScriptedClock {
     /// Move the clock forward. Time never moves backwards.
     pub fn advance(&self, step: Duration) {
         let step = u64::try_from(step.as_nanos()).unwrap_or(u64::MAX);
-        self.nanos.fetch_add(step, Ordering::SeqCst);
+        let _ = self
+            .nanos
+            .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |now| {
+                Some(now.saturating_add(step))
+            });
     }
 }
 
@@ -111,9 +119,10 @@ impl MonotonicClock for ScriptedClock {
 
 /// One caller-selected aggregate deadline policy.
 ///
-/// The policy is chosen once by the host that constructs the provider. Every
-/// provider operation starts a fresh [`Deadline`] from it; the policy itself
-/// never mutates, so one slow operation cannot shorten the next.
+/// The policy is chosen once by the host that constructs the provider. A
+/// program invocation starts one [`Deadline`] from it for all its stream
+/// operations. A host that calls a provider directly, outside an invocation,
+/// gets a fresh [`Deadline`] per operation. The policy itself never mutates.
 #[derive(Clone, Debug)]
 pub struct DeadlinePolicy {
     budget: Duration,
@@ -154,7 +163,10 @@ impl DeadlinePolicy {
     pub fn start(&self) -> Deadline {
         Deadline {
             clock: Arc::clone(&self.clock),
-            expires_at_nanos: self.clock.elapsed_nanos() + self.budget.as_nanos(),
+            expires_at_nanos: self
+                .clock
+                .elapsed_nanos()
+                .saturating_add(self.budget.as_nanos()),
         }
     }
 }
@@ -182,6 +194,14 @@ impl Deadline {
         Some(Duration::from_nanos(
             u64::try_from(left).unwrap_or(u64::MAX),
         ))
+    }
+
+    /// The remaining whole milliseconds, rounded up so a wait of this length
+    /// reaches the deadline, or `None` once it has passed.
+    #[must_use]
+    pub fn remaining_millis(&self) -> Option<u64> {
+        let millis = self.remaining()?.as_nanos().div_ceil(1_000_000);
+        Some(u64::try_from(millis).unwrap_or(u64::MAX))
     }
 
     /// Whether the deadline has passed.
@@ -259,6 +279,16 @@ mod tests {
     use super::*;
 
     #[test]
+    fn scripted_clock_saturates_instead_of_wrapping() {
+        let clock = ScriptedClock::new();
+        clock.advance(Duration::from_secs(u64::MAX));
+        let before = clock.elapsed_nanos();
+        clock.advance(Duration::from_secs(1));
+        assert_eq!(clock.elapsed_nanos(), before);
+        assert_eq!(before, u128::from(u64::MAX));
+    }
+
+    #[test]
     fn a_caller_budget_is_clamped_to_the_fixed_maximum() {
         let policy = DeadlinePolicy::new(Duration::from_secs(3_600));
         assert_eq!(policy.budget(), MAX_OPERATION_DEADLINE);
@@ -303,13 +333,16 @@ mod tests {
             deadline.slice_capped(Duration::from_secs(30)),
             Some(Duration::from_millis(10))
         );
+        assert_eq!(deadline.remaining_millis(), Some(10));
         clock.advance(Duration::from_micros(9_999));
+        assert_eq!(deadline.remaining_millis(), Some(1));
         assert_eq!(deadline.slice(), Some(MIN_SYSCALL_SLICE));
         assert_eq!(
             deadline.slice_capped(Duration::ZERO),
             Some(MIN_SYSCALL_SLICE)
         );
         clock.advance(Duration::from_micros(1));
+        assert_eq!(deadline.remaining_millis(), None);
         assert_eq!(deadline.slice(), None);
         assert_eq!(deadline.slice_capped(Duration::from_secs(1)), None);
     }

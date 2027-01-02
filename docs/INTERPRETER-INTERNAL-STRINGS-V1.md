@@ -28,7 +28,8 @@ The API returns no final LF; the CLI adds one.
 
 The existing `interpret` command/API, source-report verifier, legacy Project entry
 and test execution, source traces, stdout, and command evaluators do not opt in.
-Their admission, wire bytes, and diagnostics remain unchanged. Explicit
+Their admission, wire bytes, and diagnostics remain unchanged, except for the
+[contract trace help](#contract-trace). Explicit
 `owned-data-api.v1` Project entry/test closures retain their separately admitted
 internal owned-String helpers, including prepared evaluation, as required by
 [the decimal library](STANDARD-LIBRARY-V1.md#exact-unsigned-decimal-integers).
@@ -51,6 +52,19 @@ No `--arg` is admitted. The schema is
 ordinary interpretation domain. The [focused check](../scripts/test-map-text-call.py)
 covers successful lookup, ordinary trace refusal and a failed postcondition.
 This route does not establish a bound on total heap use.
+
+When `interpret --contract-trace` refuses a call because a
+reachable function takes or returns an owned `string`, the `SPX-F102` help gives
+the exact `interpret-strings` command and names the schema above. The ordinary
+route still refuses the call, with the same code and message, and runs nothing.
+
+The help appears only if this trace admits the whole selection. Any
+other refusal keeps its own help, including a selection that also calls a
+function without `@id`. The suggested trace can still report a failed contract, run out of fuel or exceed
+`--max-bytes`. The command uses POSIX shell quoting. A path that is not UTF-8 or
+contains control or text-direction characters gets the ordinary help. The
+[regression](../tests/interpreter_internal_strings_v1/trace_guidance.rs) covers
+both outcomes and the unrelated refusals.
 
 ## Admission and evaluation
 

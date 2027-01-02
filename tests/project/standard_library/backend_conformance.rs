@@ -187,8 +187,11 @@ fn run_examples_and_conformance_on_compiler_stack(
                             && (cursor_case
                                 || matches!(
                                     package.module.as_str(),
-                                    "std.data.json.dec"
+                                    "std.audio"
+                                        | "std.data.json.dec"
                                         | "std.data.csv"
+                                        | "std.bigint"
+                                        | "std.decimal"
                                         | "std.encoding.base64"
                                         | "std.io"
                                         | "std.io.lines"
@@ -201,6 +204,11 @@ fn run_examples_and_conformance_on_compiler_stack(
                                         | "std.tracing"
                                         | "std.metrics"
                                         | "std.http"
+                                        | "std.regex"
+                                        | "std.tar"
+                                        | "std.xml"
+                                        | "std.yaml"
+                                        | "std.zip"
                                 )
                                 || (package.module == "std.format"
                                     && formatting::uses_byte_arena(&manifest))
@@ -264,6 +272,8 @@ fn run_examples_and_conformance_on_compiler_stack(
                                 snapshot.entry_program()
                             },
                         )
+                    } else if package.module == "std.audio" {
+                        2
                     } else if role == "examples" {
                         4096
                     } else if package.module == "std.log" {
@@ -283,6 +293,32 @@ fn run_examples_and_conformance_on_compiler_stack(
                         || package.module == "std.encoding.base64"
                     {
                         3
+                    } else if package.module == "std.bigint" {
+                        // One division workspace and both canonical outputs.
+                        3
+                    } else if package.module == "std.decimal" {
+                        // Three settled refusals beside the digits and text of
+                        // the fourth operation.
+                        5
+                    } else if package.module == "std.regex" {
+                        // One pattern and two retained span tables beside the
+                        // replacement's search result and working buffer.
+                        5
+                    } else if package.module == "std.xml" {
+                        // One node table and the two decoded values under test.
+                        3
+                    } else if package.module == "std.yaml" {
+                        // The outer and replaced node tables, two written
+                        // documents, and the third call's empty result.
+                        5
+                    } else if package.module == "std.zip" {
+                        // The corrupted archive, one settled empty result, and
+                        // the second read's output and decoder tables.
+                        4
+                    } else if package.module == "std.tar" {
+                        // The archive, two settled members, and the third
+                        // decode's output and decoder tables.
+                        5
                     } else if arena {
                         1
                     } else {

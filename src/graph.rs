@@ -4,6 +4,7 @@
 //! identity and fact in graph v10-v14; spans and display names are metadata only.
 mod agent_block;
 mod call_inventory;
+mod task_scopes;
 use crate::ast::{BinaryOp, Program, UnaryOp};
 use crate::bounded_output::BudgetedJoin as _;
 use crate::call_index::PersistentCallIndex;
@@ -47,6 +48,7 @@ mod owned_text_record_loans;
 mod process;
 mod retained_authority;
 pub(crate) use retained_authority::RetainedAuthority;
+mod derived_equality;
 mod laws;
 mod protocol_bounds;
 mod session_protocol_decl;
@@ -130,6 +132,19 @@ pub(crate) fn revision_from_canonical_source(source: &str) -> String {
 /// Resolve source and serialize its selected canonical semantic graph.
 pub fn to_json(program: &Program) -> Result<String, Vec<Diagnostic>> {
     let revision = revision(program);
+    if crate::inline_views::present(program) {
+        let mut views = serde_json::Value::Null;
+        let analysis = crate::inline_views::analyze(program, Some(&mut views));
+        let resolved = analysis.resolved.ok_or(analysis.diagnostics)?;
+        let mut graph = attach_source(program, &resolved, to_hir_json(&resolved, &revision))?;
+        if graph.pop() != Some('}') {
+            return Err(vec![Diagnostic::io("SPX-G004", "invalid inline view graph")]);
+        }
+        graph.push_str(",\"inline_views\":");
+        graph.push_str(&views.to_string());
+        graph.push('}');
+        return Ok(graph);
+    }
     let resolved = hir::resolve(program)?;
     attach_source(program, &resolved, to_hir_json(&resolved, &revision))
 }
@@ -178,6 +193,7 @@ fn attach_source(
         .map(|graph| audited_calls::attach(program, graph))
         .map(|graph| test_inputs::attach(program, graph))
         .map(|graph| laws::attach(program, graph))
+        .map(|graph| derived_equality::attach(program, graph))
         .map(|graph| protocol_bounds::attach(program, graph))
         .map_err(|diagnostic| vec![diagnostic])
 }
@@ -966,6 +982,12 @@ fn agent_template_json(
         type_parameters_json(&template.id, &template.type_parameters),
         instances,
         agent_contract_expr_json(&template.body)?
+    );
+    task_scopes::append(
+        &mut output,
+        &template.requires,
+        &template.body,
+        &template.ensures,
     );
     if filters.contains(&AgentContextFilter::Contracts) {
         write!(
@@ -4096,9 +4118,7 @@ fn render_graph_json(
                         "null".to_owned(),
                     )
                 };
-                // Class Inheritance v1: the declared parent is an additive
-                // graph fact; parentless classes omit the key entirely so
-                // pre-inheritance projections stay byte-identical.
+                // Additive Class Inheritance v1 fact; a parentless class has no key.
                 let extends = program
                     .declarations
                     .class_parent(&declaration.id)
@@ -4465,6 +4485,12 @@ fn render_graph_json(
             cleanup
         )
         .expect("writing to a string cannot fail");
+        task_scopes::append(
+            &mut output,
+            &function.requires,
+            &function.body,
+            &function.ensures,
+        );
         if graph_schema_includes_loans(schema) {
             write!(
                 output,
@@ -4517,7 +4543,7 @@ fn render_graph_json(
         let identity_origin = identity_origin(program, &template.id)?;
         write!(
             output,
-            "{{\"id\":{},\"kind\":\"function_template\",\"name\":{},\"identity_origin\":{},\"persistent\":{},\"type_parameters\":[{}],\"params\":[{}],\"result_id\":{},\"return_type\":{},\"effects\":{},\"requires_graph\":[{}],\"ensures_graph\":[{}],\"body\":{}}}",
+            "{{\"id\":{},\"kind\":\"function_template\",\"name\":{},\"identity_origin\":{},\"persistent\":{},\"type_parameters\":[{}],\"params\":[{}],\"result_id\":{},\"return_type\":{},\"effects\":{},\"requires_graph\":[{}],\"ensures_graph\":[{}],\"body\":{}",
             quote_json(template.id.as_str()),
             quote_json(&template.name),
             quote_json(identity_origin.text()),
@@ -4532,6 +4558,13 @@ fn render_graph_json(
             expr_json(program, &template.body)?
         )
         .expect("writing to a string cannot fail");
+        task_scopes::append(
+            &mut output,
+            &template.requires,
+            &template.body,
+            &template.ensures,
+        );
+        output.push('}');
     }
     for instance in &program.function_instances {
         if !selected_functions.contains(&instance.template) {
@@ -4589,6 +4622,12 @@ fn render_graph_json(
             crate::graph_cleanup::cleanup_plan_json(&function.cleanup_plan)
         )
         .expect("writing to a string cannot fail");
+        task_scopes::append(
+            &mut output,
+            &function.requires,
+            &function.body,
+            &function.ensures,
+        );
         if graph_schema_includes_loans(schema) {
             write!(
                 output,

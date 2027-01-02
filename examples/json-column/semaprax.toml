@@ -1,0 +1,6 @@
+schema = "semaprax.project.v1"
+name = "json-column"
+entry = "column.app"
+sources = ["src/app.spx", "src/column.spx", "src/tests.spx"]
+web_exports = ["column.app.main"]
+tests = ["column.tests"]

@@ -1,5 +1,6 @@
 //! Replay and reduce a single checked postcondition failure. No target execution.
 use super::*;
+use crate::declared_inputs::CaseBudget;
 mod guided;
 mod targeted;
 use serde_json::{json, Value as Json};
@@ -286,7 +287,28 @@ pub fn reduce_counterexample(
         max_cases,
         max_probes,
         Search::Witness,
+        None,
     )
+}
+
+/// [`reduce_guided`], or [`mutate_results`] with `mutate`, as one case of
+/// `budget`: its samples, its probes and the reduction share one limit. A
+/// search that exceeds it reports that and no witness.
+pub fn guided_within(
+    path: &Path,
+    stable_id: &str,
+    seed: u64,
+    max_cases: usize,
+    max_probes: usize,
+    mutate: bool,
+    budget: Option<&CaseBudget>,
+) -> Result<String, Vec<Diagnostic>> {
+    let mode = if mutate {
+        Search::Mutations
+    } else {
+        Search::Guided
+    };
+    run_witness(path, stable_id, seed, max_cases, max_probes, mode, budget)
 }
 
 /// Infer candidate domains from the checked function's own preconditions.
@@ -297,7 +319,7 @@ pub fn reduce_guided(
     max_cases: usize,
     max_probes: usize,
 ) -> Result<String, Vec<Diagnostic>> {
-    run_witness(path, stable_id, seed, max_cases, max_probes, Search::Guided)
+    guided_within(path, stable_id, seed, max_cases, max_probes, false, None)
 }
 
 /// Check whether authored postconditions reject a bounded set of alternate
@@ -309,14 +331,7 @@ pub fn mutate_results(
     max_cases: usize,
     max_probes: usize,
 ) -> Result<String, Vec<Diagnostic>> {
-    run_witness(
-        path,
-        stable_id,
-        seed,
-        max_cases,
-        max_probes,
-        Search::Mutations,
-    )
+    guided_within(path, stable_id, seed, max_cases, max_probes, true, None)
 }
 
 enum Search {
@@ -332,6 +347,7 @@ fn run_witness(
     max_cases: usize,
     max_probes: usize,
     mode: Search,
+    budget: Option<&CaseBudget>,
 ) -> Result<String, Vec<Diagnostic>> {
     let options =
         PropertyTestOptions::new(max_cases, 1, DEFAULT_MAX_BYTES, seed).map_err(|d| vec![d])?;
@@ -357,20 +373,29 @@ fn run_witness(
     let revision = graph::revision(&program);
     let mut analyzer = Analyzer::new(&program);
     analyzer.strict_nested = true;
-    let (schema, details) = match mode {
-        Search::Witness => (
-            "semaprax.property-witness.v1",
-            json!({"observation":search(&mut analyzer,index,f,&options,max_probes)}),
-        ),
-        Search::Guided => (
-            "semaprax.property-guided.v1",
-            guided::search(&mut analyzer, index, f, &options, max_probes, false),
-        ),
-        Search::Mutations => (
-            "semaprax.property-mutations.v1",
-            guided::search(&mut analyzer, index, f, &options, max_probes, true),
-        ),
+    let (schema, mutate) = match mode {
+        Search::Witness => ("semaprax.property-witness.v1", false),
+        Search::Guided => ("semaprax.property-guided.v1", false),
+        Search::Mutations => ("semaprax.property-mutations.v1", true),
     };
+    let analyze = || match mode {
+        Search::Witness => {
+            json!({"observation":search(&mut analyzer,index,f,&options,max_probes)})
+        }
+        Search::Guided | Search::Mutations => {
+            guided::search(&mut analyzer, index, f, &options, max_probes, mutate)
+        }
+    };
+    let details = timed::bounded(budget, analyze).unwrap_or_else(|(outcome, reason)| {
+        // What the search had counted is discarded with its result.
+        let mut details = json!({"mode":outcome,"complete":false,
+            "case_timeout_ms":timed::limit_ms(budget),"attempted":null,"passed":null,
+            "filtered":null,"runtime":null,"observation":{"outcome":outcome,"reason":reason}});
+        if mutate {
+            details["mutations"] = Json::Null;
+        }
+        details
+    });
     let mut report = json!({"schema":schema,"authority":"none",
         "source_sha256":source_digest(snapshot.source()),"revision":revision,"stable_id":stable_id,
         "seed":seed.to_string(),"max_cases":max_cases,"max_probes":max_probes,

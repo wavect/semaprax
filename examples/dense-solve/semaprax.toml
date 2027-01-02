@@ -1,0 +1,13 @@
+schema = "semaprax.manifest.v1"
+
+[package]
+name = "dense-solve"
+version = "0.1.0"
+
+[modules]
+entry = "dense.app"
+sources = ["src/app.spx", "src/cases.spx", "src/solve.spx", "src/tests.spx"]
+tests = ["dense.tests"]
+
+[exports]
+web = ["dense.app.main"]

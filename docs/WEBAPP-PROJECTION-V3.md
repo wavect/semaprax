@@ -151,6 +151,205 @@ change URLs. Use `--require-projection` independently to reject stale
 API clients. [Chromium checks](../platform-tests/webapp-browser-v1/README.md#repeat-visits-with-pinned-assets)
 cover a second visit after a write and a same-origin rollout.
 
+### Keep an offline copy of the application shell
+
+Add `--offline-shell` to let people save the public application files and
+open them without a connection. The saved copy contains no records and
+cannot sign in, read data or queue changes. It is off by default. The field work
+example exercises this on loopback in headless Chromium.
+
+```sh
+node server.mjs --host 127.0.0.1 --port 8080 --data DIR --pin-assets --offline-shell
+```
+
+The option requires `--pin-assets` and either a loopback `--host`
+(`127.0.0.1`, `::1` or `localhost`) or [direct HTTPS](#direct-https).
+`--setup`, `--render-dashboard` and commands that do not serve the app
+refuse it. An invalid combination stops startup before a listener opens
+or application data changes. Use a dedicated origin and a fixed port.
+Browsers treat each scheme, host and port as a separate origin with its
+own saved copy.
+
+1. Open `/offline/` while online. It serves the same pinned page as `/`
+   with an added control. The page at `/` is unchanged and never offers
+   or registers a worker.
+2. Choose **Save offline copy**. The page registers no worker before this choice.
+   Wait for **Offline copy ready**. If **Could not save offline copy**
+   appears, check the connection and try again.
+3. Open the same `/offline/` address when disconnected. Requests for
+   account or application data fail until the server is reachable.
+
+#### What is saved
+
+The [service worker](https://developer.mozilla.org/en-US/docs/Web/API/Service_Worker_API)
+at `/offline/worker.js` has the scope `/offline/`. It stores five public
+files, namely the page and the pinned `app.js`, `style.css`, `runtime.js`
+and `schema.js`. It checks the size and SHA-256 digest of each file at
+installation and before serving its cached bytes. The cache name is `semaprax-offline-v1-`
+followed by 64 hexadecimal digits derived from those files.
+
+The worker answers only exact GET requests for `/offline/` and those four
+asset URLs. Requests with a query string, `Range` or conditional headers
+go to the network. The worker never caches API responses, sessions, uploads, changes or
+rendered dashboards. The digests detect mixed or damaged files.
+They cannot authenticate the server that supplied the worker.
+
+Opening `/offline/` tries the network first. The saved page appears only
+when that request fails to reach a server. An HTTP refusal such as 404 or
+503, including one from a proxy, is shown as received.
+
+#### Deploy a replacement
+
+A new deployment installs as a separate complete copy. If any file is
+missing or does not match, the installation fails and the earlier copy
+stays usable. A complete replacement waits until every open `/offline/`
+page is closed. Until then, an offline visit opens the earlier copy.
+**Offline copy ready** therefore does not mean the copy is the latest
+deployment. The [projection check](#application-source-changes) still
+applies when an older page reaches the server again.
+
+#### Remove the copy
+
+Choose **Remove offline copy** on `/offline/` and wait for **Offline copy
+removed**. This works offline too. It removes only the registration for
+`/offline/` and the matching `semaprax-offline-v1-` caches in this browser
+profile. It does not sign out, end a session or delete server data.
+
+Ask people to remove their copies before withdrawing the option. Saved
+copies persist after a restart without `--offline-shell`. The server
+cannot delete them, and an online visit to `/offline/` then shows the
+server's refusal instead of the removal control. At that point, clear the
+site's data in the browser settings. This can also sign the person out
+and delete other local data for the origin.
+
+#### Persistence and shared profiles
+
+- The browser can evict the copy at any time, and private windows usually
+  discard it on closing. Reconnect and save it again.
+- Anyone using the same browser profile can open the copy. It identifies
+  no account, but `schema.js` exposes the same application structure and
+  rules that the server already publishes. Use separate profiles and
+  remove the copy from shared devices.
+- Other code on the same origin can read or change these caches.
+
+The [field work example](../examples/field-work/README.md#check-the-offline-shell)
+describes the browser check.
+
+### Private device records
+
+The generated `runtime.js` also provides an explicit browser storage
+operation for a client that needs to resume with no network. Importing
+the module, signing in or saving the public shell opens no database.
+The [offline queue](#offline-queue) uses this operation after explicit
+setup or unlock.
+
+1. Choose a stable, public scope specific to the application, account,
+   device and record. Use 1 to 160 ASCII letters, digits or `._:-`.
+   Avoid names, email addresses and other sensitive values.
+2. Call `newDeviceKey()` in a secure context. Keep the 64 lowercase
+   hexadecimal digits in a separate trusted location. Use a fresh key
+   for each scope. Never derive one from a password, send it to the
+   server or save it alongside the record.
+3. Call `await createDeviceRecord(scope, key, text)` once. It refuses to
+   overwrite an occupied scope. The text must be well-formed Unicode
+   and fit in 65,536 UTF-8 bytes.
+4. To resume, supply the key again and call
+   `await openDeviceRecord(scope, key)`. A missing, malformed or
+   unauthenticated record stops the operation. Do not initialize a new
+   queue after an open failure. Check the origin, profile, scope and
+   key before attempting recovery.
+5. Both operations return a snapshot. Validate its `text`, including
+   owner, schema and application invariants. Use
+   `await snapshot.replace(nextText)` for a complete update or migration.
+   Keep the returned snapshot for the next write. If another tab won,
+   reopen the record and review the change before trying again.
+
+IndexedDB database `spx-device-v1` stores a single string per scope in
+`records`. The string encodes a random 96-bit IV followed by the
+ciphertext and 128-bit tag in lowercase hex. [Web Crypto AES-GCM](https://developer.mozilla.org/en-US/docs/Web/API/AesGcmParams)
+authenticates the format and scope along with the payload. Every write
+uses a fresh IV, including a rewrite with identical text. One
+[IndexedDB transaction](https://developer.mozilla.org/en-US/docs/Web/API/IDBTransaction)
+compares the prior stored bytes and writes the replacement. It requests
+strict durability and reports success only on completion. An abort
+leaves the previous record intact. If a tab exits before it sees the
+result, reopen and inspect the record before repeating an operation.
+
+The scope, size and presence of a record are visible. Anyone with the
+key can read it. Local decryption gives no server permissions. A hostile
+same-origin script can capture keys during use, delete data or replay a
+previous valid record. Use a dedicated origin and separate profiles.
+Removing the offline shell leaves these records in place. Clearing site
+data, eviction, device failure or losing the only key can permanently
+lose unsynced work. Keep recoverable backups where the application
+requires them.
+
+### Offline queue
+
+[Field work](../examples/field-work/dashboard.spx) opts in with an
+explicitly identified `offline_queue() -> string`. The client mounts
+only on the operator-enabled `/offline/` page. No ordinary visit creates
+a record, obtains a device key or submits queued work. It uses the same
+source, projection, account, session pin, CSRF, create-ticket and row
+checks as an online create. Local state grants no HTTP access.
+
+The following declarations are pure, monomorphic and have explicit
+`@id`s. While opted in, the `offline_` prefix belongs to the queue.
+Omitting a required callback, colliding with an entity function or adding
+an unknown callback is a projection error (`SPX-WA102`). The compiler
+uses the ordinary [checked expression subset](WEBAPP-PROJECTION-V1.md#expression-subset-and-semantics)
+for their bodies and contracts.
+
+- `offline_queue`, `offline_choices` and `offline_devices` return distinct
+  entity paths as literal strings. All three require read rules. The
+  queue requires a write rule, a form and a key over the device reference
+  and sequence. The device references the signed-in account. The queue
+  references the account, device and choice. Projected routes are excluded.
+- `offline_group` names a shared integer field on those entities and the
+  account. `offline_sequence` names the queue's integer sequence field.
+  `offline_label` names a text field on the choice. The form supplies
+  order and labels. The client fills identity, group, sequence and initial
+  workflow values. The user selects a choice and enters the remaining
+  integers and payload-free variants. All wire integers must fit the
+  browser's safe integer range.
+- `offline_text(key: string) -> string` supplies the messages and buttons.
+  The [example](../examples/field-work/dashboard.spx) lists the keys.
+  The host displays text via DOM nodes. It keeps keys in memory and
+  discards the unlocked view on a session change or page exit.
+- `offline_revision(format, revision)` checks the stored format and
+  revision. `offline_advance(revision)` yields the next revision.
+  The first encrypted document format has no revision. The host checks
+  it with revision zero, validates every row and publishes format 2
+  atomically on unlock. Each update advances the revision. The browser
+  must support Web Locks. A cooperating tab takes a lock for one device,
+  compares the encrypted record before dispatch and compares it again
+  within the replacing IndexedDB transaction.
+- `offline_valid`, `offline_first`, `offline_next`, `offline_can_capture`,
+  `offline_capture`, `offline_acknowledge` and `offline_requeue` govern
+  one integer outbox state. Its first and next numbers delimit the
+  pending rows. A transition and the corresponding rows commit together.
+- `offline_identity`, `offline_row`, `offline_refresh`, `offline_publish`,
+  `offline_hold`, `offline_may_capture`, `offline_snapshot_valid` and
+  `offline_access` check the choice snapshot. Access 1 admits capture.
+  Refresh 0 publishes, 1 holds and 2 retries. Other outcomes stop for
+  review. The host checks a complete response before replacing a snapshot.
+- `offline_preflight` returns the status passed on from credential
+  discovery. Only 200 permits submission. `offline_reply` and
+  `offline_reconcile` map the write and lookup responses respectively
+  to acknowledge (0), look up (1), hold (2), review (3), retry (4) or
+  conflict (5). The host requires a 201 with matching fields from the
+  write, or a 200 with a matching row from the lookup, before removing
+  a reading. Keeping both checks the conflict again.
+
+The [binder](../src/webapp/model/offline.rs) lists positional signatures.
+The [operator guide](../examples/field-work/README.md#record-and-sync-offline)
+covers setup and recovery. Server responses are bounded to 256 KiB,
+choice lists to 32 entries and the whole encrypted document's plaintext
+to 64 KiB. A lookup reads a device's visible history. Histories exceeding
+the response bound need operator review. Offline operation cannot detect
+remote revocation. A failed storage write can leave a previous authorized
+snapshot available until the next successful contact.
+
 ## Initialize the first account offline
 
 On a fresh deployment with accounts, provision the first user before
@@ -410,7 +609,9 @@ and the [guarded action builder](WEBAPP-CLIENT-V1.md#guard-an-action-from-rust).
 Forward every generated header. An ordinary action still gets 428 even
 with a digest. After a [428 or row mismatch](WEBAPP-PROJECTION-V1.md#output),
 read the current row and review the intended change before resubmitting.
-The guard covers only stored values on that row. Keep access, session,
+For a [projected entity](WEBAPP-ROUTES-V1.md#keep-stored-fields-on-the-server),
+the guard covers the published row, including its ID. Private changes can
+leave it unchanged. For ordinary entities it covers stored values on that row. Keep access, session,
 CSRF and deployment checks in place.
 
 ## Check readiness
@@ -473,6 +674,20 @@ A 503 after the rename has different consequences. The snapshot already
 contains the change. [Review the stored data](#review-a-write-after-an-interrupted-request)
 or [check the active account](#when-sign-out-cannot-be-confirmed) before
 deciding what to do next.
+
+### Audit sequence limits
+
+The server reads audit sequence numbers as positive decimal integers
+through 9,007,199,254,740,991. A string, fraction, exponent or larger
+number in a stored entry stops startup. For a file snapshot the check
+precedes mirror repair. Preserve the directory and restore a verified
+backup if the counter is damaged. Renumbering entries can obscure gaps.
+
+A write can use the last valid number. Further audited writes return
+HTTP 503 with `{"error":"audit sequence exhausted"}` before publication,
+including after restart. Reads and sign-in can continue. Retrying cannot
+advance the counter. This differs from a post-publication 503 carrying
+`committed:true`.
 
 ### Recover an unfinished storage stage
 
@@ -1162,6 +1377,8 @@ before displaying the result. It indicates when more matches exist.
 A 404 discards the staged row. Actor and outgoing labels load
 independently because those rows may have no link to the current
 parent. The row, links and history can reflect different moments in time.
+The [history read policy](WEBAPP-PROJECTION-V2.md#history-after-a-change-of-reader)
+checks earlier versions separately from the current row.
 
 Choose **View all** in a populated group to open the corresponding list
 with only that reference selected. For example, on milestone 7, the task

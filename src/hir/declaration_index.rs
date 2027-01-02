@@ -44,6 +44,8 @@ pub struct DeclarationIndex {
     /// Class Inheritance v1: the declared parent of each extending class.
     /// Classes without `extends` have no entry.
     pub(super) class_parents: BTreeMap<DeclarationId, DeclarationId>,
+    /// The records and variants that opt in to `==` and `!=` with `: Eq`.
+    pub(super) derived_equality: BTreeSet<DeclarationId>,
     pub(super) byte_slice_roots: BTreeMap<ValueId, ByteSliceProvenance>,
 }
 impl DeclarationIndex {
@@ -225,6 +227,11 @@ impl DeclarationIndex {
             + variant_case_map
             + type_parameter_map
             + byte_slice_provenance_map
+            + self
+                .derived_equality
+                .iter()
+                .map(|id| std::mem::size_of::<DeclarationId>() + id.as_str().len())
+                .sum::<usize>()
             + declaration_bytes
             + field_bytes
             + case_bytes
@@ -846,7 +853,7 @@ impl DeclarationIndex {
         program: &dyn ProgramSource,
     ) -> Result<(), Diagnostic> {
         for declaration in program.types() {
-            let Some(extends) = &declaration.extends else {
+            let Some(extends) = declaration.class_parent() else {
                 continue;
             };
             let child = self.inserted_identity(&declaration.stable_id);

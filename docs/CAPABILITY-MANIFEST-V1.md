@@ -66,13 +66,14 @@ The payload inventories, each deterministic and bytewise sorted:
 The `ambient_authority` object asserts, for each of the five domains in fixed
 order, `"declared"` when any required inventory token names that domain and
 `"none"` otherwise. `fs.read` and `fs.write` name `filesystem`. `clock.read`
-names no domain and appears only in its language effect row. A completely effect-free module therefore emits the
+and `random.read` name no domain and appear only in their language effect rows. A completely effect-free module therefore emits the
 explicit empty-by-default assertion with all five domains set to `"none"`:
 absence of evidence becomes explicit evidence of absence.
 
 ## Language effects and targets
 
-These are all effects that an operation of the language can need. When the
+The inventory includes effects and [provider restrictions](DETERMINISTIC-PROVIDERS-V1.md).
+A restriction grants no access on its own. When the
 required inventories contain one, `language_effects` has a row for it:
 
 ```json
@@ -81,16 +82,20 @@ required inventories contain one, `language_effects` has a row for it:
 
 | Effect | `interpreter` | `native` | `wasm` |
 | --- | --- | --- | --- |
+| `clock.pinned` | host-bound | unsupported | unsupported |
 | `clock.read` | provided | provided | host-bound |
+| `fs.isolated` | host-bound | unsupported | unsupported |
 | `fs.read` | provided | provided | host-bound |
 | `fs.write` | host-bound | host-bound | host-bound |
 | `network.accept`, `network.listen`, `network.tls` | host-bound | unsupported | unsupported |
 | `network.connect`, `network.read`, `network.write` | host-bound | provided | host-bound |
 | `network.http` | host-bound | provided | host-bound |
+| `network.http.recorded` | host-bound | host-bound | unsupported |
 | `process.args.read` | provided | provided | host-bound |
 | `process.environment.read` | host-bound | host-bound | host-bound |
 | `process.execute` | host-bound | host-bound | host-bound |
 | `process.stderr.write`, `process.stdin.read`, `process.stdout.write` | provided | provided | host-bound |
+| [`random.read`](HOST-RANDOMNESS-V1.md) | host-bound | unsupported | host-bound |
 
 - `provided`: `semaprax run`, or the generated C11 program, performs the effect
   itself. `network.http` in C11 needs libcurl.

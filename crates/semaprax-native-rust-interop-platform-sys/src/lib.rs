@@ -6,6 +6,8 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 mod doctor;
+#[cfg(any(windows, test))]
+mod supervised_command;
 /// The macOS Seatbelt confinement and settlement primitive of
 /// `docs/DOCTOR-PRODUCTION-PROVISIONER-MACOS-V1.md`. Exported so the
 /// doctor lifecycle can adopt it; it is a primitive, not yet a route.
@@ -29,6 +31,9 @@ pub use doctor::{
     provisioned_doctor_provisioner_entry, provisioned_doctor_worker_entry,
     ProbeError as DoctorProbeError,
 };
+#[cfg(windows)]
+#[doc(hidden)]
+pub use supervised_command::{run_supervised_command, SupervisedCommandFailure};
 
 #[cfg(unix)]
 use std::ffi::CString;

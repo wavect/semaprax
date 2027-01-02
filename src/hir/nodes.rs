@@ -602,6 +602,7 @@ pub enum ResolvedHostCommandOperation {
     NetTlsAccept,
     HttpsGet,
     HttpsPost,
+    HttpsGetRedirect,
     FileRead,
     FileWriteNew,
     FileStat,
@@ -614,7 +615,12 @@ pub enum ResolvedHostCommandOperation {
     EnvNameUtf8,
     EnvValueUtf8,
     ProcessRun,
+    ProcessRunChecked,
     ClockRead,
+    HostRandomBytes,
+    HostUuidV4,
+    FileListChecked,
+    HttpsGetPublic,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -630,6 +636,9 @@ pub struct ResolvedTypeDeclaration {
     pub name: String,
     pub type_parameters: super::NominalPayload<ResolvedTypeParameterDeclaration>,
     pub kind: ResolvedTypeDeclarationKind,
+    /// Whether the record or variant opts in to `==` and `!=` with `: Eq`.
+    /// `validate` requires the declaration index to agree.
+    pub derives_equality: bool,
     pub span: Span,
 }
 

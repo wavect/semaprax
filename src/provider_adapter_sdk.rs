@@ -61,9 +61,12 @@ pub mod capability;
 pub mod conformance;
 pub mod fixture_adapters;
 pub mod hostile;
+pub mod media;
 pub mod observation;
+pub mod progress;
 pub mod report;
 pub mod source_bridge;
+pub mod speech;
 /// Concrete protocol adapters whose endpoint and credentials remain in a
 /// host-supplied transport.  These adapters do not open sockets themselves.
 pub mod vendor;
@@ -85,6 +88,7 @@ pub use observation::{
     ATTEMPT_OBSERVATION_SCHEMA, MAX_OBSERVATION_RENDER_BYTES, MAX_OBSERVED_EVENTS,
     MAX_OBSERVED_METADATA_BYTES, MAX_REPLAY_RESPONSE_BYTES,
 };
+pub use progress::{DisplayControl, DisplayGrant, ProgressPoll};
 pub use report::{ConformanceReport, ReportCaseResult};
 pub use source_bridge::{
     SourceAdapterFactory, SourceModelAttemptQuoter, StreamingSourceProposalAdapter,

@@ -95,8 +95,14 @@ impl Emitter<'_> {
             self.output.extend([0x37, 0x03, 0x00]);
         }
         match call.operation {
-            Op::ProcessRun => {
-                return self.emit_process_command_call(expr, &arguments, local, pointer)
+            Op::ProcessRun | Op::ProcessRunChecked => {
+                return self.emit_process_command_call(
+                    expr,
+                    &arguments,
+                    local,
+                    pointer,
+                    call.operation == Op::ProcessRunChecked,
+                )
             }
             Op::EnvLen => {
                 self.emit_pointer(pointer);

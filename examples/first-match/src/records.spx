@@ -1,0 +1,20 @@
+module first.records;
+
+// A batch size that splits 100 rows into more than 20 batches. Zero fails.
+@id("first.records.too-many-batches")
+fn too_many_batches(size: i64) -> bool
+{
+    100 / size > 20
+}
+
+@id("first.records.negative")
+fn negative(value: i64) -> bool
+{
+    value < 0
+}
+
+@id("first.records.position")
+fn position(found: Option<usize>) -> i64
+{
+    match found { Option::Some { value: at } => i64_from_usize(at), Option::None {} => -1, }
+}

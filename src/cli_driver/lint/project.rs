@@ -4,9 +4,10 @@ use super::*;
 use semaprax::ast::TypeDeclarationKind;
 use semaprax::project::{
     observing_checked_modules, sampled_counterexamples, with_authenticated_project_reporting,
-    ProjectDecidedClause, ProjectDecidedClauses, ProjectManifest, ProjectRevision,
+    ProjectDecidedClause, ProjectDecidedClauses, ProjectManifest, ProjectProgram, ProjectRevision,
 };
 use semaprax::properties::LawSample;
+use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::path::PathBuf;
@@ -25,7 +26,7 @@ pub(in super::super) fn manifest_of(path: &Path) -> Option<PathBuf> {
 
 /// The sources whose findings belong to the Project: those that the manifest
 /// lists, without its native laws.
-fn listed(manifest: &ProjectManifest, path: &str) -> bool {
+pub(super) fn listed(manifest: &ProjectManifest, path: &str) -> bool {
     let named = |paths: &[String]| paths.iter().any(|listed| listed == path);
     named(manifest.sources()) && !named(manifest.law_sources())
 }
@@ -38,37 +39,64 @@ fn judge(
 ) -> Result<(), Vec<Diagnostic>> {
     let checked = revision.checked_modules()?;
     let modules = checked.modules();
+    let sources = texts(revision);
+    let sources = borrowed(&sources).filter(|(path, _)| chosen(path));
     judge_modules(
         revision.manifest(),
-        &texts(revision),
+        sources,
         &modules,
-        chosen,
+        &Joining::default(),
         each,
     )
 }
 
+/// What the modules of a joined program have that linked ones have not.
+#[derive(Default)]
+struct Joining {
+    /// The line breaks in front of each module. The spans count them.
+    lines: Vec<usize>,
+    /// The effects that the entry module, which is the first, permits for the
+    /// functions of the others.
+    lent: Vec<String>,
+}
+
+/// `sources` as [`judge_modules`] takes them.
+fn borrowed<'a>(
+    sources: &'a [(&'a str, &'a str)],
+) -> impl Iterator<Item = (&'a str, Cow<'a, str>)> {
+    let sources = sources.iter();
+    sources.map(|&(path, text)| (path, Cow::Borrowed(text)))
+}
+
 /// [`judge`] over the checked `modules` of a Project and the paths and texts
-/// of its sources.
-fn judge_modules(
+/// of the chosen sources. Each text is taken when its turn comes.
+fn judge_modules<'s>(
     manifest: &ProjectManifest,
-    sources: &[(&str, &str)],
+    sources: impl Iterator<Item = (&'s str, Cow<'s, str>)>,
     modules: &[CheckedModule<'_>],
-    chosen: impl Fn(&str) -> bool,
+    joining: &Joining,
     mut each: impl FnMut(&str, &str, &Judged<'_, '_>),
 ) -> Result<(), Vec<Diagnostic>> {
     let names: Vec<_> = modules.iter().map(|module| module.path).collect();
-    let flows = flow::collect_all(modules);
+    let mut flows = flow::collect_all(modules);
+    for flows in &mut flows {
+        flows.relocate(&joining.lines);
+    }
     let functions = unread::Functions::new(modules);
-    let sources = sources.iter().copied();
-    for (path, text) in sources.filter(|&(path, _)| listed(manifest, path) && chosen(path)) {
+    for (path, text) in sources.filter(|(path, _)| listed(manifest, path)) {
+        let text: &str = &text;
         let index = names.iter().position(|name| *name == path).ok_or_else(|| {
             let message = "a Project source has no checked module";
             vec![Diagnostic::io("SPX-G173", message)]
         })?;
         let program = semaprax::parse(text, Path::new(path)).map_err(|error| vec![error])?;
-        let required = Some(manifest.capabilities());
+        let mut required = manifest.capabilities().to_vec();
+        if index == 0 {
+            required.extend(joining.lent.iter().cloned());
+        }
+        let before = joining.lines.get(index).copied().unwrap_or_default();
         let module = &modules[index];
-        let advice = advise(&program, module, &functions, text, required);
+        let advice = advise(&program, module, &functions, text, Some(&required), before);
         let findings = findings(&program, &modules[index], &flows[index], &advice);
         each(
             path,
@@ -264,13 +292,15 @@ fn states_contracts(source: &str) -> bool {
 const SAMPLE_STEPS: usize = 1_000_000;
 
 /// The sampled counterexamples of the source at `path`, taking from `budget`.
+/// Without its parsed `program`, the source is parsed here.
 fn samples(
     path: &str,
     source: &str,
+    program: Option<&Program>,
     budget: &mut usize,
 ) -> impl Iterator<Item = (String, usize, String)> {
     let found = if source.contains("ensures") {
-        sampled_counterexamples(path, source, budget)
+        sampled_counterexamples(path, source, program, budget)
     } else {
         Vec::new()
     };
@@ -286,13 +316,30 @@ pub(in super::super) fn file_refutations(
     source: &str,
     program: &hir::ResolvedProgram,
 ) -> Vec<Diagnostic> {
+    refutations_of(path, source, None, program)
+}
+
+/// [`file_refutations`] of a joined Project, in the terms of its sources. Its
+/// text holds several modules and does not parse, so its program is sampled.
+pub(in super::super) fn joined_refutations(linked: &ProjectProgram) -> Vec<Diagnostic> {
+    let parsed = linked.joined();
+    let found = refutations_of(&parsed.path, linked.text(), Some(parsed), linked.whole());
+    linked.locate(found)
+}
+
+fn refutations_of(
+    path: &str,
+    source: &str,
+    parsed: Option<&Program>,
+    program: &hir::ResolvedProgram,
+) -> Vec<Diagnostic> {
     let mut module = CheckedModule::from(program);
     module.path = path;
     let modules = [module];
     let mut found = certain_stops(&modules, |_| true);
     if states_contracts(source) {
         let mut budget = SAMPLE_STEPS;
-        let sampled = samples(path, source, &mut budget).collect();
+        let sampled = samples(path, source, parsed, &mut budget).collect();
         found.extend(refutation_warnings(&modules, |_| true, sampled));
     }
     found
@@ -387,7 +434,7 @@ fn listed_refutations(
     let mut sampled = Vec::new();
     for &(path, text) in sources {
         if chosen(path) {
-            sampled.extend(samples(path, text, &mut budget));
+            sampled.extend(samples(path, text, None, &mut budget));
         }
     }
     let mut found = certain_stops(modules, chosen);
@@ -454,7 +501,9 @@ pub(in super::super) fn observing<T>(
                 };
                 if let Some((chosen, limit)) = &lint {
                     rows.retain(|warning| warning.path.as_deref().is_none_or(chosen));
-                    let (more, ..) = module_warnings(manifest, &sources, &modules, chosen, *limit)?;
+                    let chosen = borrowed(&sources).filter(|(path, _)| chosen(path));
+                    let joining = Joining::default();
+                    let (more, ..) = module_warnings(manifest, chosen, &modules, &joining, *limit)?;
                     rows.extend(more);
                 }
                 let owned = |&(path, text): &(&str, &str)| (path.to_owned(), text.to_owned());
@@ -528,21 +577,23 @@ pub(in super::super) fn warnings(
     let checked = revision.checked_modules()?;
     let modules = checked.modules();
     let sources = texts(revision);
-    module_warnings(revision.manifest(), &sources, &modules, chosen, limit)
+    let sources = borrowed(&sources).filter(|(path, _)| chosen(path));
+    let joining = Joining::default();
+    module_warnings(revision.manifest(), sources, &modules, &joining, limit)
 }
 
-/// [`warnings`] over checked `modules`.
-fn module_warnings(
+/// [`warnings`] over the chosen `sources` of checked `modules`.
+fn module_warnings<'s>(
     manifest: &ProjectManifest,
-    sources: &[(&str, &str)],
+    sources: impl Iterator<Item = (&'s str, Cow<'s, str>)>,
     modules: &[CheckedModule<'_>],
-    chosen: impl Fn(&str) -> bool,
+    joining: &Joining,
     limit: usize,
 ) -> Result<(Vec<Diagnostic>, Totals, usize), Vec<Diagnostic>> {
     let mut shown = Vec::new();
     let mut totals = Vec::new();
     let mut unfollowed = 0;
-    judge_modules(manifest, sources, modules, chosen, |path, _, judged| {
+    judge_modules(manifest, sources, modules, joining, |path, _, judged| {
         totals.push((path.to_owned(), judged.findings.len()));
         unfollowed += judged.flows.ends.len();
         shown.extend(super::warnings(
@@ -636,15 +687,26 @@ pub(super) fn run(manifest: &Path, only: Option<&Path>, json: bool, fatal: bool)
         )
     };
     let (checked, refuted) = with_refutations(load_project);
-    let checked = checked.map_err(|failure| report_workspace(&failure, json))?;
+    let named = only.as_ref().map_or(manifest, |(path, _)| *path);
+    let checked = match checked {
+        Ok(checked) => checked,
+        // `check` joins the modules after the same refusals.
+        Err(failure) if failure.reported().is_some_and(ProjectProgram::may_follow) => {
+            let errors = failure.into_legacy_unfunded();
+            let file = only.as_ref().map(|(_, file)| file.as_deref());
+            let found = ProjectProgram::with_after_refusal(manifest, errors, |linked| {
+                joined(&linked, file, MAX_SHOWN)
+            })
+            .map_err(|errors| report(&errors, json))?;
+            return match found {
+                Some(found) => publish(named, &found, json, fatal),
+                None => Err(unlisted(named, json)),
+            };
+        }
+        Err(failure) => return Err(report_workspace(&failure, json)),
+    };
     let Some((revision, shown, totals, unfollowed, paths)) = checked else {
-        // The file belongs to no Project, so its imports have no meaning here.
-        let (path, _) = only.unwrap_or((manifest, None));
-        let program = load(path).map_err(|errors| report(&errors, json))?;
-        return Err(report(
-            &semaprax::verify::analyze(&program).diagnostics,
-            json,
-        ));
+        return Err(unlisted(named, json));
     };
     let mut refuted = refuted.map_err(|errors| report(&errors, json))?;
     if only.is_some() {
@@ -653,12 +715,118 @@ pub(super) fn run(manifest: &Path, only: Option<&Path>, json: bool, fatal: bool)
             paths.iter().any(|source| Some(source.as_str()) == path)
         });
     }
-    report_all(&refuted, json);
-    report_all(&shown, json);
+    let found = Found {
+        revision,
+        refuted,
+        shown,
+        totals,
+        unfollowed,
+    };
+    publish(named, &found, json, fatal)
+}
+
+/// Refuse a file that belongs to no Project, so its imports have no meaning.
+pub(super) fn unlisted(path: &Path, json: bool) -> u8 {
+    match load(path) {
+        Ok(program) => report(&semaprax::verify::analyze(&program).diagnostics, json),
+        Err(errors) => report(&errors, json),
+    }
+}
+
+/// The report on a Project.
+struct Found {
+    revision: String,
+    refuted: Vec<Diagnostic>,
+    shown: Vec<Diagnostic>,
+    totals: Totals,
+    unfollowed: usize,
+}
+
+/// The same diagnostics in the editor and SARIF as on the command line.
+/// A selected file must be a canonical path listed by this project. A caller
+/// that needs to signal truncation can ask for one more than its limit.
+pub(in super::super) fn joined_warnings(
+    linked: &ProjectProgram,
+    only: Option<&Path>,
+    limit: usize,
+) -> Result<Vec<Diagnostic>, Vec<Diagnostic>> {
+    let Some(found) = joined(linked, only.map(Some), limit)? else {
+        return Err(vec![Diagnostic::io(
+            "SPX-G172",
+            "the selected source does not belong to this Project",
+        )]);
+    };
+    Ok(found
+        .refuted
+        .into_iter()
+        .chain(found.shown)
+        .take(limit)
+        .collect())
+}
+
+/// The findings of a Project that runs as one joined program, for every source
+/// that its manifest lists or only for `file`. `None` where the manifest does
+/// not list that file. The checked program and the texts are those of `linked`.
+fn joined(
+    linked: &ProjectProgram,
+    file: Option<Option<&Path>>,
+    limit: usize,
+) -> Result<Option<Found>, Vec<Diagnostic>> {
+    let manifest = linked.manifest();
+    let chosen = |path: &str| {
+        listed(manifest, path)
+            && file.is_none_or(|file| {
+                let source = linked.root().join(path).canonicalize().ok();
+                source.as_deref() == file
+            })
+    };
+    let all = linked.joined_sources();
+    let mut sources: Vec<_> = all.iter().filter(|source| chosen(source.path)).collect();
+    if file.is_some() && sources.is_empty() {
+        return Ok(None);
+    }
+    sources.sort_unstable_by_key(|source| source.path);
+    let modules = linked.checked_modules();
+    let others = modules.iter().skip(1).flat_map(|module| &module.functions);
+    let lent: BTreeSet<_> = others.flat_map(|function| &function.effects).collect();
+    let joining = Joining {
+        lines: all.iter().map(|source| source.lines).collect(),
+        lent: lent.into_iter().cloned().collect(),
+    };
+    let texts = sources
+        .iter()
+        .map(|source| (source.path, Cow::Owned(source.placed())));
+    let (shown, totals, unfollowed) = module_warnings(manifest, texts, &modules, &joining, limit)?;
+    // The same reading as in `check` of this Project.
+    let mut refuted = joined_refutations(linked);
+    refuted.retain(|warning| {
+        let path = warning.path.as_deref();
+        sources.iter().any(|source| Some(source.path) == path)
+    });
+    Ok(Some(Found {
+        revision: linked.revision().to_owned(),
+        refuted,
+        shown: linked.locate(shown),
+        totals,
+        unfollowed,
+    }))
+}
+
+/// Write the report on the Project or file that the command names.
+fn publish(path: &Path, found: &Found, json: bool, fatal: bool) -> Result<(), u8> {
+    let Found {
+        revision,
+        refuted,
+        shown,
+        totals,
+        unfollowed,
+    } = found;
+    let unfollowed = *unfollowed;
+    publish_diagnostics(refuted, json).map_err(lost_report)?;
+    publish_diagnostics(shown, json).map_err(lost_report)?;
     let shown = shown.len();
     let total: usize = totals.iter().map(|(_, count)| count).sum();
     let omitted = total - shown;
-    let path = only.map_or(manifest, |(path, _)| path);
     let path = path.display().to_string();
     if json {
         let modules: Vec<_> = totals
@@ -670,20 +838,32 @@ pub(super) fn run(manifest: &Path, only: Option<&Path>, json: bool, fatal: bool)
         if unfollowed != 0 {
             lint["unfollowed"] = unfollowed.into();
         }
-        println!(
+        publish_line(format_args!(
             "{}",
             serde_json::json!({
                 "status":"verified", "path":path, "revision":revision, "lint":lint
             })
-        );
+        ))
+        .map_err(lost_report)?;
     } else {
-        println!("verified {} ({revision})", terminal_field(&path));
+        publish_line(format_args!(
+            "verified {} ({revision})",
+            terminal_field(&path)
+        ))
+        .map_err(lost_report)?;
         for (path, total) in totals.iter().filter(|(_, total)| *total != 0) {
-            println!("  {} lint warnings {total}", terminal_field(path));
+            publish_line(format_args!(
+                "  {} lint warnings {total}",
+                terminal_field(path)
+            ))
+            .map_err(lost_report)?;
         }
-        println!("lint warnings {total}, shown {shown}, omitted {omitted}");
+        publish_line(format_args!(
+            "lint warnings {total}, shown {shown}, omitted {omitted}"
+        ))
+        .map_err(lost_report)?;
         if unfollowed != 0 {
-            println!("{}", unfollowed_line(unfollowed));
+            publish_line(format_args!("{}", unfollowed_line(unfollowed))).map_err(lost_report)?;
         }
     }
     if fatal && (total != 0 || !refuted.is_empty()) {

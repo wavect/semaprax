@@ -133,6 +133,114 @@ contract.
 Serialized plans and graphs are proof data. They grant no execution, source,
 filesystem, process, publication, or ABI authority.
 
+## Graph v87 and a separate byte reader
+
+Graph v87 covers a single-file program that moves a nested byte payload into
+a helper and reads it there (#4011). The [example](../scripts/verification_audit/ownership/flat_helper.spx)
+uses `byte_get(bytes_as_slice(value), 0usize)`. The helper owns `value`.
+Its read does not borrow from the caller after the transfer. No view escapes.
+
+The selector in [direct_byte_read.rs](../src/graph/nested_owned/direct_byte_read.rs)
+requires nested owned storage and at least one separate reader. Every
+loan-bearing function must have one owned `Bytes` parameter, optional
+scalar parameters, a scalar result and no nested storage or contracts.
+The borrowed call at argument zero and the slice view must have the same
+unprojected root and no parent. The view must be the actual operand of
+the byte read. A named view, unrelated loan or additional projected loan
+falls outside this profile.
+
+Only the complete ordered functions of the retained program may select
+this profile. Full HIR, loan, byte-capacity and cleanup checks apply. The
+graph contains the existing loan and cleanup plans, including guards and
+exit order. Detached parts, foreign function lists, generic instances,
+imports and effectful functions cannot use this selector. Frozen evidence
+and legacy projection routes refuse v87. Ordinary projected nested reads
+retain v27. The new selector grants no workspace or host ABI authority.
+
+### Graph v88 and local array ranges
+
+Graph v88 admits the [sized workload](../scripts/verification_audit/ownership/sized.spx)
+under the same nested storage and direct reader restrictions as v87.
+A loan-free constructor returning a nested byte record may initialize a
+field directly with `bytes_copy(byte_range(view, start, end))`. The named
+view must come directly from `array_as_slice` on an immutable local array
+literal or repeat. Literal bounds must satisfy `start <= end <= length`.
+This profile also allows `i64_from_u8` for the checked arithmetic example.
+
+The graph records the root, extent and producer of the view, the range
+bounds and the cleanup status source. A named intermediate range, a
+computed end or bounds outside the array cannot select v88. Frozen
+evidence and legacy projections refuse v88. Execution rules are unchanged.
+
+### Graph v89 and mixed task scopes
+
+A program that combines the direct reader with a [mixed task scope](TASK-SCOPES-V1.md)
+can select Graph v89. In each nested function with loans, the loans must
+form one chain from the same nested byte field, through its named views
+and optional ranges, to the first argument of a reader task. That scope
+must also contain a consuming task. Every range in the function must
+belong to the chain. Separate array-range construction remains outside
+this profile. Reader helpers can borrow a byte slice and convert its
+length with `i64_from_usize`.
+
+The complete current program must pass HIR, loan, byte-capacity and
+cleanup replay. The HIR validator checks the borrowed path against
+every moved path at scope entry. Serial execution respects the same
+source order as other mixed scopes. Frozen evidence and legacy graph
+routes refuse this composition.
+
+### Graph v90 and sibling views
+
+An [inline view helper](INLINE-BYTE-VIEWS-V1.md#select-a-field-of-an-owned-record)
+can select one of two named slices of a record. The other field may move
+after its own last use. Testing the record root alone would conflate the
+two loans.
+
+Graph v90 extends the mixed task profile when a nested function has two
+chains on distinct nested byte fields of one root. It tracks the most
+recent loan separately for each ordered path. Each slice must name the
+previous loan on its own path as parent, starting without a parent.
+The reader's first argument must borrow the final loan on the selected
+path. Other nested functions with loans may still have one chain. All
+ranges must belong to those chains. A reader can widen a byte with
+`i64_from_u8`. The usual HIR and plan checks still verify the complete
+program before emission. This adds no dispatch or lifetime authority.
+
+[Two field selections](../tests/language/printing_web/inline_views/records.rs)
+exercise the authored graph, graph replay, the lowered report and execution.
+A changed field path fails replay. Legacy and frozen evidence routes
+refuse this graph.
+
+### Graph v91 and task record transfers
+
+When a mixed scope in the direct-reader profile passes a whole byte
+record or a complete record subtree to a consuming task, it selects
+`semaprax.graph.v91`. The reader still needs the checked projected
+loan chain from v89 or the sibling chains from v90. Those profiles
+retain their existing limits on helper bodies and ranges. An ordinary
+record move alone does not select this composition.
+
+The [task facts](TASK-SCOPES-V1.md#moving-records-into-tasks) name the
+root and each field down to the record being transferred. The commit
+names the consuming call. The callee's plan determines how its live
+leaves are settled. The program must pass HIR and plan replay before
+projection. The [graph cases](../tests/language/printing_web/task_captures.rs)
+exercise both task orders, a redirected path, a forged overlap at last
+use, the bounded context and refusal by legacy evidence routes.
+
+### Graph v92 and scalar arguments
+
+In a mixed projected scope from v89 through v91, a reader or consuming
+task that also takes scalar arguments selects `semaprax.graph.v92`.
+The reader's loan names the actual argument position of the borrowed
+slice. The consuming call records the parameter where ownership transfers.
+A preceding task can supply a scalar without changing either capture.
+A consuming task that [takes several owners](TASK-SCOPES-V1.md#moving-several-owners-into-one-task)
+also selects v92, with one commit parameter per owner. The profile keeps the same origin, parent-chain and disjointness checks.
+Legacy projections and frozen evidence routes refuse this composition.
+[The focused cases](../tests/language/printing_web/task_captures.rs) also
+check a forged schema and a transfer directed at the wrong argument.
+
 ## Runtime lowering
 
 The reference interpreter, native C11 backend, and Core Wasm backend consume
@@ -146,6 +254,18 @@ bounded owner-token model. An invalid path, missing carrier, flag disagreement,
 or impossible shallow move is an invariant failure before payload access,
 cleanup, or result publication; it is never normalized to an ordinary source
 failure.
+
+For ordinary byte record parameters with scalar results, the interpreter
+can execute a terminal plan after the body exits if every action refers to
+a parameter byte leaf. If the plan also names an ordinary local
+`Bytes` binding, the interpreter can execute the complete vector in the
+root block on operation failure or on success without postconditions.
+The local must still be live when the plan runs.
+It checks the entire vector first. A moved prefix
+has no remaining payload. A failed operation selects its own frame's exit,
+so an error in a callee selects the caller's call site on propagation.
+The [observed releases](../scripts/verification_audit/OWNERSHIP-WORKLOAD.md#interpreter-release-order)
+cover this subset. They do not establish parity for arbitrary exit plans.
 
 ## Evidence gate
 

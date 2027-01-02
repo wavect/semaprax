@@ -241,11 +241,13 @@ impl Cases {
         let Some(entry) = admitted.get(function).copied() else {
             return (0, CaseOutcome::Refused);
         };
+        let deadline = private_deadline::current();
         std::thread::scope(|scope| {
             std::thread::Builder::new()
                 .name("semaprax-property-case".to_owned())
                 .stack_size(evaluation_stack_bytes())
                 .spawn_scoped(scope, || {
+                    private_deadline::adopt(deadline);
                     let (evaluated, measure) = measures::watch(&self.measures, || {
                         function_values::evaluate_using(
                             &admitted,

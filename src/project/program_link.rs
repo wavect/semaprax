@@ -16,7 +16,9 @@
 //!   before it. Its spans are therefore those of the concatenated text, no two
 //!   modules share one, and a line names its file.
 //! - **Authority.** A module may use only what it permits itself, and the
-//!   program permits what its entry module permits. Nothing is added.
+//!   program permits what its entry module permits. Nothing is added. A
+//!   provider mode in the `permit` of a dependency is not dropped with that
+//!   row: the program must permit it too.
 //!
 //! The modules of a dependency are joined like those of the Project, from the
 //! authenticated sources that the ordinary link takes. Only the functions that
@@ -37,15 +39,38 @@ use crate::diagnostic::Diagnostic;
 use crate::hir::ResolvedProgram;
 use crate::lexer::{lex, TokenKind};
 use crate::semantic_workspace::SemanticWorkspaceSource;
+use crate::source_verify::provider_mode;
 
+mod producer;
+pub(crate) use producer::producer_projection;
 pub(super) mod contracts;
 pub(super) mod evidence;
 mod exports;
+mod handoff;
 mod inventory;
+mod modules;
 mod names;
+mod overlay;
+mod readable;
+mod session;
 mod testing;
 mod unreached;
+pub use modules::JoinedSource;
 use names::Names;
+pub use overlay::overlay_sources;
+pub use readable::{with_readable_project, ReadablePlaces};
+pub use session::{with_session_inputs, ProjectSessionEntry, ProjectSessionInputs};
+
+/// Conservative function dependencies of a checked expression entry, in source order.
+/// The linker keeps the complete module when protocol dispatch requires it.
+pub fn session_dependencies(program: &crate::ast::Program, entry: &str) -> Vec<String> {
+    exports::selected(program, &[entry.to_owned()], false)
+        .functions
+        .iter()
+        .filter(|f| f.stable_id != entry)
+        .map(|f| f.stable_id.clone())
+        .collect()
+}
 pub use unreached::{reached_yield, without_unreached, without_untested};
 
 /// The refusals of the scalar profile. Another code is an error in the Project
@@ -60,6 +85,8 @@ const PERMITS_HELP: &str = "a Project without a `profile` runs as one program wh
 
 /// The checked program of a Project, with the places its reports need.
 pub struct ProjectProgram {
+    checked_revision: Option<String>,
+    manifest: ProjectManifest,
     name: String,
     root: PathBuf,
     revision: String,
@@ -135,22 +162,61 @@ impl ProjectProgram {
     /// profile would link it. A Project with another profile has its own entry
     /// and is refused.
     pub fn load(manifest_path: &Path) -> Result<Self, Vec<Diagnostic>> {
+        Self::with_loaded(manifest_path, Ok)
+    }
+
+    /// Like [Self::load], holding and rechecking the inputs around the operation.
+    pub(crate) fn with_loaded<T>(
+        manifest_path: &Path,
+        operation: impl FnOnce(Self) -> Result<T, Vec<Diagnostic>>,
+    ) -> Result<T, Vec<Diagnostic>> {
         match super::with_authenticated_project(manifest_path, |_| Ok(())) {
-            Err(errors) => Self::after_refusal(manifest_path, errors),
-            Ok(()) => link(manifest_path).map_err(|errors| {
-                if !errors.is_empty() {
-                    return errors;
-                }
-                vec![Diagnostic::io(
-                    "SPX-G172",
-                    "this Project does not run as one program, so it takes no program option",
-                )
-                .with_help(
-                    "a Project without a `profile`, native law sources, interfaces and agents \
+            Err(errors) => Self::with_after_refusal(manifest_path, errors, operation),
+            Ok(()) => with_held_program(manifest_path, |_, program| operation(program)).map_err(
+                |errors| {
+                    if !errors.is_empty() {
+                        return errors;
+                    }
+                    vec![Diagnostic::io(
+                        "SPX-G172",
+                        "this Project does not run as one program, so it takes no program option",
+                    )
+                    .with_help(
+                        "a Project without a `profile`, native law sources, interfaces and agents \
                      does; run this one without `--native`, `--allow-*` and arguments",
-                )]
-            }),
+                    )]
+                },
+            ),
         }
+    }
+
+    /// Join exactly the sources held by a checked snapshot, including its
+    /// resolved dependencies. A second load by pathname could bind a different
+    /// set of inputs to the revision of the first load.
+    pub fn join_checked(
+        snapshot: &super::ProjectSnapshot,
+        unjoined: impl FnOnce() -> Diagnostic,
+    ) -> Result<Self, Vec<Diagnostic>> {
+        let manifest = snapshot.manifest();
+        if !joinable(manifest) {
+            return Err(vec![unjoined()]);
+        }
+        let sources = snapshot
+            .sources()
+            .iter()
+            .map(|source| SemanticWorkspaceSource {
+                path: source.path().to_owned(),
+                source: source.source().to_owned(),
+            })
+            .collect::<Vec<_>>();
+        let mut linked = link_sources(manifest, &sources, snapshot.root().to_owned())?;
+        linked.checked_revision = Some(snapshot.project_revision().to_owned());
+        Ok(linked)
+    }
+
+    /// The revision emitted by a checked Project report, or the join revision when no snapshot exists.
+    pub fn report_revision(&self) -> &str {
+        self.checked_revision.as_deref().unwrap_or(&self.revision)
     }
 
     /// The Project as one program, after the ordinary link gave `errors`. They
@@ -160,10 +226,21 @@ impl ProjectProgram {
         manifest_path: &Path,
         errors: Vec<Diagnostic>,
     ) -> Result<Self, Vec<Diagnostic>> {
+        Self::with_after_refusal(manifest_path, errors, Ok)
+    }
+
+    /// [`Self::after_refusal`], and `operation` on the program while its inputs
+    /// are held. They are rechecked when it returns, so no result describes
+    /// sources that changed in the meantime.
+    pub fn with_after_refusal<T>(
+        manifest_path: &Path,
+        errors: Vec<Diagnostic>,
+        operation: impl FnOnce(Self) -> Result<T, Vec<Diagnostic>>,
+    ) -> Result<T, Vec<Diagnostic>> {
         if !Self::may_follow(&errors) {
             return Err(errors);
         }
-        link(manifest_path).map_err(|refusal| {
+        with_held_program(manifest_path, |_, program| operation(program)).map_err(|refusal| {
             if refusal.is_empty() {
                 errors.into_iter().map(explain_permits).collect()
             } else {
@@ -192,6 +269,16 @@ impl ProjectProgram {
     /// The revision of all modules of the Project, joined.
     pub fn revision(&self) -> &str {
         &self.revision
+    }
+
+    /// The manifest that was read with the sources.
+    pub fn manifest(&self) -> &ProjectManifest {
+        &self.manifest
+    }
+
+    /// The file of `span`, which points into [`Self::text`], and its place there.
+    pub fn place_span(&self, span: Span) -> Option<(String, Span)> {
+        self.layout.placed(span)
     }
 
     /// The entry module and the modules it reaches, verified.
@@ -278,10 +365,14 @@ fn explain_permits(error: Diagnostic) -> Diagnostic {
 }
 
 impl Layout {
-    /// The part that holds `line`, which counts from 1.
-    fn part(&self, line: usize) -> &Part {
+    /// The index of the part that holds `line`, which counts from 1.
+    fn index(&self, line: usize) -> usize {
         let after = self.parts.partition_point(|part| part.lines < line);
-        &self.parts[after.saturating_sub(1)]
+        after.saturating_sub(1)
+    }
+
+    fn part(&self, line: usize) -> &Part {
+        &self.parts[self.index(line)]
     }
 
     fn authored(&self, text: &str) -> String {
@@ -374,16 +465,18 @@ impl Layout {
     }
 }
 
-/// Read the sources once more and join them. The scalar link has already
-/// checked their paths and their canonical text; the program is verified from
-/// the bytes read here.
-fn link(manifest_path: &Path) -> Result<ProjectProgram, Refusal> {
-    with_held_program(manifest_path, |_, program| Ok(program))
-}
-
 struct Inputs {
     manifest: ProjectManifest,
     sources: Vec<SemanticWorkspaceSource>,
+}
+
+/// Whether the joined linker takes a Project with this manifest. It joins the
+/// test module with the rest, so it cannot keep test packages out of artifacts.
+fn joinable(manifest: &ProjectManifest) -> bool {
+    manifest.project_profile() == ProjectProfile::ScalarV1
+        && manifest.test_dependencies().is_empty()
+        && manifest.law_sources().is_empty()
+        && manifest.rust_async_exports().is_empty()
 }
 
 fn with_held_program<T>(
@@ -394,10 +487,7 @@ fn with_held_program<T>(
         manifest_path,
         ProjectHostAccess::Generic,
         |manifest, mut sources, _| {
-            if manifest.project_profile() != ProjectProfile::ScalarV1
-                || !manifest.law_sources().is_empty()
-                || !manifest.rust_async_exports().is_empty()
-            {
+            if !joinable(&manifest) {
                 return Err(Refusal::new());
             }
             // The modules of `std.*` are in the compiler, those of other packages in
@@ -406,6 +496,14 @@ fn with_held_program<T>(
             Ok::<_, Refusal>((Arc::new(Inputs { manifest, sources }), ()))
         },
     )?;
+    operate(snapshot, operation)
+}
+
+/// Join the held inputs and lend them to `operation` between two rechecks.
+fn operate<T>(
+    snapshot: super::ProjectSnapshot<Inputs>,
+    operation: impl FnOnce(&mut super::ProjectSnapshot<Inputs>, ProjectProgram) -> Result<T, Refusal>,
+) -> Result<T, Refusal> {
     super::with_snapshot_operation(snapshot, |held| {
         let inputs = &held.revision;
         let program = link_sources(&inputs.manifest, &inputs.sources, held.root.clone())?;
@@ -427,6 +525,15 @@ fn link_sources(
     let targets = targets(&modules);
     check_modules(manifest, &modules)?;
     check_exports(manifest, &modules, &targets)?;
+    // The joined program keeps no `permit` of a dependency, so the verifier
+    // would not see a mistake in it.
+    let misplaced: Vec<_> = modules
+        .iter()
+        .flat_map(|module| provider_mode::check(&module.program))
+        .collect();
+    if !misplaced.is_empty() {
+        return Err(layout.locate(misplaced));
+    }
     let providers = modules
         .iter()
         .enumerate()
@@ -437,6 +544,9 @@ fn link_sources(
     reached.retain(|index| modules[*index].own);
     let needed = used(&modules, &targets, &reached);
     check_authority(&modules, &reached, &needed).map_err(|errors| layout.locate(errors))?;
+    let entry = &modules[0].program;
+    check_provider_modes(&modules, &needed, &entry.permits.iter().collect(), entry)
+        .map_err(|errors| layout.locate(errors))?;
 
     let test_main = check_test_main(manifest, &modules).map_err(|errors| layout.locate(errors))?;
     let (names, respelled) = spellings(&modules, &targets, &layout.text);
@@ -450,11 +560,20 @@ fn link_sources(
         .filter(|module| module.own)
         .flat_map(|module| &module.program.permits)
         .collect();
+    let needed_by_all = used(&modules, &targets, &all);
+    // What the entry module does not reach, the test module does.
+    let tests = modules
+        .iter()
+        .map(|module| &module.program)
+        .find(|program| program.module == manifest.test_module())
+        .unwrap_or(entry);
+    check_provider_modes(&modules, &needed_by_all, &permitted, tests)
+        .map_err(|errors| layout.locate(errors))?;
     let whole = join(
         &modules,
         &names,
         &all,
-        &used(&modules, &targets, &all),
+        &needed_by_all,
         permitted.into_iter().cloned().collect(),
     );
     let program = join(
@@ -471,11 +590,21 @@ fn link_sources(
         return Err(layout.locate_calls(analysis.diagnostics, &names));
     }
     let checked = analysis.resolved.ok_or_else(Refusal::new)?;
+    // The checked whole applies its helpers, perhaps only from the test module.
+    // A smaller entry join may keep a helper and no call: that projection alone
+    // drops it, checked, before the ordinary verification. `whole` is untouched.
+    let mut program = program;
+    if reached.len() < all.len() && crate::inline_views::present(&whole) {
+        crate::inline_views::prune_unused_selection(&mut program)
+            .map_err(|errors| layout.locate_calls(errors, &names))?;
+    }
     let selected = crate::verify::verify(&program);
     if failed(&selected) {
         return Err(layout.locate_calls(selected, &names));
     }
     Ok(ProjectProgram {
+        checked_revision: None,
+        manifest: manifest.clone(),
         name: manifest.name().to_owned(),
         root,
         revision: crate::graph::revision(&whole),
@@ -556,6 +685,16 @@ fn imported<'a>(
         .collect())
 }
 
+/// `source` behind blank text of `bytes` bytes with `lines` line breaks. Every
+/// module ends with a line break, so there are never more line breaks than
+/// bytes, and the first module has neither before it.
+fn placed_source(bytes: usize, lines: usize, source: &str) -> String {
+    let mut placed = " ".repeat(bytes - lines);
+    placed.extend(std::iter::repeat_n('\n', lines));
+    placed.push_str(source);
+    placed
+}
+
 /// The own modules of the Project, the entry module first, so that its spans
 /// are those of its file, then those of the dependencies.
 fn parse<'a>(
@@ -579,11 +718,7 @@ fn parse<'a>(
     let mut lines = 0;
     for source in ordered {
         let bytes = layout.text.len();
-        // Every module ends with a line break, so there are never more line
-        // breaks than bytes, and the first module has neither before it.
-        let mut placed = " ".repeat(bytes - lines);
-        placed.extend(std::iter::repeat_n('\n', lines));
-        placed.push_str(&source.source);
+        let placed = placed_source(bytes, lines, &source.source);
         let program = crate::parse(&placed, &source.path).map_err(|_| Refusal::new())?;
         let words = lex(&source.source, &source.path)
             .map_err(|_| Refusal::new())?
@@ -697,11 +832,17 @@ fn check_test_main(
     }
 }
 
-/// Whether a single file with these permits runs.
+/// Whether a single file with these permits runs. A provider mode is no
+/// capability, so it does not decide this; the program keeps it for the host.
 fn single_file_permits(permits: &[String]) -> bool {
+    let permits: Vec<String> = permits
+        .iter()
+        .filter(|effect| provider_mode::restricted(effect).is_none())
+        .cloned()
+        .collect();
     permits.is_empty()
-        || crate::source_command::runs_as_command(permits)
-        || crate::source_grants::selects(permits)
+        || crate::source_command::runs_as_command(&permits)
+        || crate::source_grants::selects(&permits)
 }
 
 /// A Web export keeps the signature that the host boundary takes.
@@ -745,6 +886,14 @@ fn check_uses(
     let mut aliases = BTreeSet::new();
     let mut identities = BTreeSet::new();
     for import in &program.module_uses {
+        // The index holds every written identity. A package may hide some.
+        if let Some(provider) = modules
+            .iter()
+            .find(|module| module.program.module == import.target_module)
+        {
+            crate::package_interface::check_import(program, import, &provider.program)
+                .map_err(|error| vec![error])?;
+        }
         let known = targets.get(import.persistent_id.as_str()).filter(|target| {
             target.declared.kind() == import.kind
                 && target.module != index
@@ -1097,6 +1246,56 @@ fn check_authority(
     Ok(())
 }
 
+/// A dependency may state a provider mode for its whole module, and not in each
+/// `uses`. Where the program reaches a capability that the mode restricts,
+/// `permitted` must hold the mode too. Joining would otherwise lift it.
+fn check_provider_modes(
+    modules: &[Module],
+    used: &[Option<BTreeSet<String>>],
+    permitted: &BTreeSet<&String>,
+    holder: &Program,
+) -> Result<(), Refusal> {
+    for (module, names) in modules.iter().zip(used) {
+        let Some(names) = names else {
+            continue;
+        };
+        let program = &module.program;
+        let effects: BTreeSet<&str> = program
+            .functions
+            .iter()
+            .filter(|function| names.contains(&function.name))
+            .chain(methods(program))
+            .flat_map(|function| function.effects.iter().map(String::as_str))
+            .collect();
+        let missing = program.permits.iter().find(|effect| {
+            !permitted.contains(effect)
+                && provider_mode::applies(effect, |base| effects.contains(base))
+        });
+        if let Some(mode) = missing {
+            let span = holder
+                .functions
+                .first()
+                .map_or(Span::default(), |function| function.name_span);
+            return Err(vec![Diagnostic::error(
+                provider_mode::CODE,
+                format!(
+                    "the dependency `{}` requires provider mode `{mode}`, which module `{}` does \
+                     not permit",
+                    program.module, holder.module
+                ),
+                span,
+            )
+            .at_path(&holder.path)
+            .with_help(format!(
+                "add `{mode}` to the `permit {{ … }}` of `{}`, or do not call what the mode \
+                 restricts",
+                holder.module
+            ))]);
+        }
+    }
+    Ok(())
+}
+
 /// The names that change in each module, and each new spelling with the
 /// authored one.
 fn spellings(
@@ -1118,7 +1317,14 @@ fn spellings(
             let module = program.module.replace('.', "_");
             let base = match name.strip_prefix(TEST_CASE_PREFIX) {
                 Some(rest) => format!("{TEST_CASE_PREFIX}{module}_{rest}"),
-                None if ["test", "spx"].contains(&module.split('_').next().unwrap_or("")) => {
+                // Joined helpers are still source-level views. Neither a
+                // collision nor a module named view.* may change that fact.
+                None if name.starts_with("view_") && name != "view_" => {
+                    format!("view_{module}_{name}")
+                }
+                None if ["test", "spx", "view"]
+                    .contains(&module.split('_').next().unwrap_or("")) =>
+                {
                     format!("in_{module}_{name}")
                 }
                 None => format!("{module}_{name}"),
@@ -1243,19 +1449,21 @@ fn join(
     };
     let mut joined = renamed(0);
     joined.module_uses.clear();
+    // Package boundaries end here, and the joined program is no package.
+    joined.exports = None;
     joined.permits = permits;
     let dependencies = (0..modules.len()).filter(|index| used[*index].is_some());
     let own = selected.iter().copied().filter(|index| *index != 0);
+    let mut session_protocols = std::mem::take(&mut joined.session_protocols).into_vec();
     for index in own.chain(dependencies) {
         let mut program = renamed(index);
         joined.types.append(&mut program.types);
         joined.protocols.append(&mut program.protocols);
         joined.implementations.append(&mut program.implementations);
-        joined
-            .session_protocols
-            .append(&mut program.session_protocols);
+        session_protocols.extend(std::mem::take(&mut program.session_protocols).into_vec());
         joined.functions.append(&mut program.functions);
     }
+    joined.session_protocols = session_protocols.into_boxed_slice();
     joined
 }
 

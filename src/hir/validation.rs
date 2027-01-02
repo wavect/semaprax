@@ -6,6 +6,7 @@ mod continuation_frame;
 mod frame_reuse;
 mod function_lookup;
 mod function_scope;
+mod task_scope;
 use continuation_frame::Frame;
 mod identity_directory;
 mod identity_insert;
@@ -78,6 +79,7 @@ use unsafe_scan::contains_unsafe_boundary;
 pub(super) struct HirValidator<'a> {
     program: &'a ResolvedProgram,
     static_text: std::cell::Cell<(bool, usize)>,
+    update_holes: Option<&'a std::cell::RefCell<UpdateHoles>>,
     row_loan_observer: Option<&'a std::cell::Cell<bool>>,
     byte_traversal_observer: Option<&'a std::cell::Cell<bool>>,
     byte_helpers: Option<&'a crate::loop_calls::byte_writer::ModuleIndex<'a>>,
@@ -186,6 +188,7 @@ impl<'a> HirValidator<'a> {
         Ok(Self {
             program: seed.program,
             static_text: std::cell::Cell::new((false, 0)),
+            update_holes: None,
             row_loan_observer: None,
             byte_traversal_observer: None,
             byte_helpers: None,
@@ -1595,6 +1598,7 @@ impl<'a> HirValidator<'a> {
                 statements, tail, ..
             } => {
                 super::vec_constructor::authenticate(expression)?;
+                task_scope::authenticate_template(self, expression, statements, tail)?;
                 let mut block_values = values.checkpoint()?;
                 for (index, statement) in statements.iter().enumerate() {
                     self.validate_template_statement(
@@ -2508,6 +2512,7 @@ impl<'a> HirValidator<'a> {
         #[inline(never)]
         fn enter_phase_2<'a: 'e, 'e>(
             validator: &mut HirValidator<'a>,
+            function: &FunctionExecutionId,
             expression: &'e ResolvedExpr,
             scope: scope_checkpoint::Scope,
             path: &'e str,
@@ -2602,6 +2607,9 @@ impl<'a> HirValidator<'a> {
                     statements, tail, ..
                 } => {
                     super::vec_constructor::authenticate(expression)?;
+                    task_scope::authenticate(
+                        validator, function, expression, statements, tail, &scope,
+                    )?;
                     validator.validate_record_traversal(expression, &scope)?;
                     let outer_ids = scope.ids();
                     let outer = scope.clone();
@@ -2744,6 +2752,8 @@ impl<'a> HirValidator<'a> {
                     record,
                     fields,
                 } => {
+                    let mut scope = scope;
+                    validator.prepare_update_base(base, record, fields, &mut scope)?;
                     frames.push(Frame::UpdateBase {
                         expression,
                         record,
@@ -5538,6 +5548,7 @@ impl<'a> HirValidator<'a> {
                         | ResolvedExprKind::Upcast { .. }
                         | ResolvedExprKind::Yield { .. } => enter_phase_2(
                             validator,
+                            function,
                             expression,
                             scope,
                             path,
@@ -6662,6 +6673,7 @@ impl<'a> HirValidator<'a> {
                 statements, tail, ..
             } => {
                 super::vec_constructor::authenticate(expression)?;
+                task_scope::authenticate(self, function, expression, statements, tail, scope)?;
                 self.validate_record_traversal(expression, scope)?;
                 let mut block_scope = scope.clone();
                 for (index, statement) in statements.iter().enumerate() {
@@ -8079,6 +8091,7 @@ impl<'a> HirValidator<'a> {
                 record,
                 fields,
             } => {
+                self.prepare_update_base(base, record, fields, scope)?;
                 self.validate_expr_recursive_reference(
                     function,
                     base,
@@ -8619,5 +8632,89 @@ mod generic_variant;
 mod iterator_loops;
 mod place_resolution;
 mod string_replacement;
+mod update_holes;
 mod variant_guard_state;
 mod variant_or;
+
+impl HirValidator<'_> {
+    /// Only the immediate, projection-free Place child can use this transition.
+    /// Forget the covered holes for that leaf so the ordinary base validation
+    /// and move walker check its identity, type and loans and consume the root
+    /// before entering any initializer. No replacement is evaluated here.
+    fn prepare_update_base(
+        &self,
+        base: &ResolvedExpr,
+        record: &DeclarationId,
+        fields: &[ResolvedFieldInitializer],
+        scope: &mut dyn ScopeWrite,
+    ) -> Result<(), Diagnostic> {
+        let ResolvedExprKind::Place(place) = &base.kind else {
+            return Ok(());
+        };
+        let Some(binding) = scope.get(&place.root) else {
+            return Ok(());
+        };
+        if !place.projections.is_empty()
+            || binding.availability != Availability::Available
+            || binding.moved_places.is_empty()
+            || binding.ownership != OwnershipMode::Own
+            || base.ownership != OwnershipMode::Own
+            // Every template body is validated under a proof return before its
+            // instances, so refusing a generic root here closes both.
+            || !matches!(&binding.ty, ResolvedType::Nominal { declaration, arguments }
+                if declaration == record
+                    && (arguments.is_empty() || self.proof_return.is_none()))
+            || !super::is_repairable_update(&self.program.declarations, &binding.ty)
+        {
+            return Ok(());
+        }
+        // A definitely partial root can still have different holes on
+        // different branches. Require exact agreement for every projection.
+        for (path, state) in &binding.moved_places {
+            if *state != Availability::Moved
+                || !update_holes::covers(&self.program.declarations, &binding.ty, fields, path)
+            {
+                return Ok(());
+            }
+        }
+        if let Some(observed) = self.update_holes {
+            let holes = update_holes::collect(&binding.moved_places)?;
+            observed.borrow_mut().insert(base.id.clone(), holes);
+        }
+        let binding = scope
+            .get_mut(&place.root)?
+            .ok_or_else(|| hir_error("record update base disappeared during validation"))?;
+        binding.moved_places.clear();
+        binding.definitely_partial.clear();
+        Ok(())
+    }
+}
+
+/// Full field paths from each update root. A whole missing subtree is the one
+/// path of that subtree, never the paths of its leaves.
+type UpdateHoles = BTreeMap<ExpressionId, BTreeSet<Vec<DeclarationId>>>;
+
+/// Reconstruct exact update holes from function ownership flow alone. Never
+/// consult the cleanup plan that this evidence will be used to replay.
+pub(crate) fn record_update_holes(
+    program: &ResolvedProgram,
+    function: &ResolvedFunction,
+) -> Result<UpdateHoles, Diagnostic> {
+    let observed = std::cell::RefCell::new(UpdateHoles::new());
+    let helpers = crate::loop_calls::byte_writer::ModuleIndex::new(program)?;
+    let seed = constructor_seed::ConstructorSeed::authenticate(program, None)?;
+    let loans = canonical_loans::Lookup::current(&seed)?;
+    let mut validator = HirValidator::from_constructor(seed, loans, None)?.with_helpers(&helpers);
+    validator.update_holes = Some(&observed);
+    let execution = program
+        .function_instances
+        .iter()
+        .find(|instance| instance.function.body.id == function.body.id)
+        .map_or_else(
+            || FunctionExecutionId::Monomorphic(function.id.clone()),
+            |instance| FunctionExecutionId::Generic(instance.id.clone()),
+        );
+    validator.validate_function(function, &execution)?;
+    drop(validator);
+    Ok(observed.into_inner())
+}

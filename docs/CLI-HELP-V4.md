@@ -181,11 +181,14 @@ and 94 units. Scoped help for `help` lists all eleven shapes.
 ## Standard-library catalog
 
 `semaprax help library` is the sixth `help` shape. For either executable it
-returns status zero, empty stderr, and a compact index of all 50 bundled module
-identities with exact-lookup and full-catalog syntax. The index comes from the
-same generated `std/catalog.json` as declaration lookup, so each listed module
-is shipped by the compiler. The current index is 872 bytes and 237 lexical
-units; the executable gate caps it at 2,048 bytes and 256 units.
+returns status zero, empty stderr, and a compact index of every bundled module
+in `std/catalog.json` order. The first line gives the module count. The second
+gives the common `std.` prefix and a complete lookup example. Each two-space
+indented line gives one suffix. For example, `data.json.scan` expands to
+`std.data.json.scan`. Use the expanded name for imports and exact lookup.
+The last two lines show the exact and full-catalog commands. The executable
+gate compares every expanded name with the catalog and enforces both limits
+of 2,048 bytes and 256 repository lexical units.
 
 `semaprax help library all` is the seventh shape. It returns status zero, empty
 stderr, and exactly the bytes of the repository's generated [standard library

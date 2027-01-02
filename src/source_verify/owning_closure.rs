@@ -16,7 +16,7 @@
 //! Bytes capture is settled by the canonical retained-closure cleanup plan.
 use super::binding::{Availability, Binding, CheckedValue};
 use super::diagnostics::error;
-use super::loans::has_active_overlapping_loan;
+use super::loans::overlapping_loan;
 use super::type_table::TypeTable;
 use crate::ast::program_source::ProgramSource;
 use crate::ast::{Expr, ExprKind, Function, ParamMode, Span, Type};
@@ -251,13 +251,16 @@ pub(super) fn check_construction(
         }
         Availability::Available => {}
     }
-    if has_active_overlapping_loan(binding, &[]) {
-        diagnostics.push(error(
-            program,
-            "SPX-T265",
-            "move or call transfer would invalidate a lexical byte view",
-            args[0].span,
-        ));
+    if let Some(location) = overlapping_loan(binding, &[]) {
+        diagnostics.push(
+            error(
+                program,
+                "SPX-T265",
+                "move or call transfer would invalidate a lexical byte view",
+                args[0].span,
+            )
+            .with_related(location),
+        );
         return None;
     }
     variables

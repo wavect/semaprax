@@ -1,0 +1,2214 @@
+{
+  "authority": "none",
+  "cases": 34,
+  "decision_counts": {
+    "bounded_proof": 2,
+    "refuted_replayed": 16,
+    "static_proof": 34
+  },
+  "first_observation": "first scheduled process; filesystem caches are not cleared",
+  "median_batch_tree_peak_kib": 196080,
+  "median_batch_wall_ns": 2577803834,
+  "median_replay_wall_ns": 2558369333,
+  "median_standalone_tree_peak_kib": 212592,
+  "median_standalone_wall_ns": 9568279333,
+  "phase_probe": {
+    "calls": {
+      "analysis_including_replay": 34,
+      "graph_including_identity": 50,
+      "interpreter_process": 30,
+      "inventory": 69,
+      "solver_check": 224
+    },
+    "elapsed_ns": {
+      "analysis_including_replay": 1126480625,
+      "graph_including_identity": 1235603291,
+      "interpreter_process": 291365835,
+      "inventory": 974417122,
+      "solver_check": 179751336,
+      "worker_after_imports": 2572854416,
+      "worker_imports": 104263375
+    },
+    "exact_cli_match": true,
+    "final_digests": {
+      "compiler": {
+        "calls": 1,
+        "cpu_ns": 10659000
+      },
+      "python": {
+        "calls": 1,
+        "cpu_ns": 56917
+      },
+      "review_modules": {
+        "calls": 111,
+        "cpu_ns": 3610582
+      },
+      "solver_bindings": {
+        "calls": 11,
+        "cpu_ns": 588585
+      },
+      "solver_library": {
+        "calls": 1,
+        "cpu_ns": 2780625
+      }
+    },
+    "module_digests": [
+      {
+        "compiler": {
+          "calls": 2,
+          "cpu_ns": 20420584
+        },
+        "python": {
+          "calls": 2,
+          "cpu_ns": 112751
+        },
+        "review_modules": {
+          "calls": 222,
+          "cpu_ns": 7195173
+        },
+        "solver_bindings": {
+          "calls": 22,
+          "cpu_ns": 1145165
+        },
+        "solver_library": {
+          "calls": 2,
+          "cpu_ns": 17343416
+        }
+      },
+      {
+        "compiler": {
+          "calls": 5,
+          "cpu_ns": 47619125
+        },
+        "python": {
+          "calls": 2,
+          "cpu_ns": 116083
+        },
+        "review_modules": {
+          "calls": 222,
+          "cpu_ns": 7321083
+        },
+        "solver_bindings": {
+          "calls": 22,
+          "cpu_ns": 1241665
+        },
+        "solver_library": {
+          "calls": 2,
+          "cpu_ns": 5516709
+        }
+      },
+      {
+        "compiler": {
+          "calls": 2,
+          "cpu_ns": 21164207
+        },
+        "python": {
+          "calls": 2,
+          "cpu_ns": 113583
+        },
+        "review_modules": {
+          "calls": 222,
+          "cpu_ns": 7350445
+        },
+        "solver_bindings": {
+          "calls": 22,
+          "cpu_ns": 1165458
+        },
+        "solver_library": {
+          "calls": 2,
+          "cpu_ns": 5587249
+        }
+      },
+      {
+        "compiler": {
+          "calls": 2,
+          "cpu_ns": 21343583
+        },
+        "python": {
+          "calls": 2,
+          "cpu_ns": 135250
+        },
+        "review_modules": {
+          "calls": 222,
+          "cpu_ns": 7308206
+        },
+        "solver_bindings": {
+          "calls": 22,
+          "cpu_ns": 1239750
+        },
+        "solver_library": {
+          "calls": 2,
+          "cpu_ns": 5616291
+        }
+      },
+      {
+        "compiler": {
+          "calls": 3,
+          "cpu_ns": 30060418
+        },
+        "python": {
+          "calls": 2,
+          "cpu_ns": 122125
+        },
+        "review_modules": {
+          "calls": 222,
+          "cpu_ns": 7247988
+        },
+        "solver_bindings": {
+          "calls": 22,
+          "cpu_ns": 1212872
+        },
+        "solver_library": {
+          "calls": 2,
+          "cpu_ns": 5676958
+        }
+      },
+      {
+        "compiler": {
+          "calls": 2,
+          "cpu_ns": 21302917
+        },
+        "python": {
+          "calls": 2,
+          "cpu_ns": 124625
+        },
+        "review_modules": {
+          "calls": 222,
+          "cpu_ns": 7327712
+        },
+        "solver_bindings": {
+          "calls": 22,
+          "cpu_ns": 1230415
+        },
+        "solver_library": {
+          "calls": 2,
+          "cpu_ns": 5676375
+        }
+      },
+      {
+        "compiler": {
+          "calls": 2,
+          "cpu_ns": 20980000
+        },
+        "python": {
+          "calls": 2,
+          "cpu_ns": 120208
+        },
+        "review_modules": {
+          "calls": 222,
+          "cpu_ns": 7339747
+        },
+        "solver_bindings": {
+          "calls": 22,
+          "cpu_ns": 1241874
+        },
+        "solver_library": {
+          "calls": 2,
+          "cpu_ns": 5609458
+        }
+      },
+      {
+        "compiler": {
+          "calls": 5,
+          "cpu_ns": 48364542
+        },
+        "python": {
+          "calls": 2,
+          "cpu_ns": 125334
+        },
+        "review_modules": {
+          "calls": 222,
+          "cpu_ns": 7288074
+        },
+        "solver_bindings": {
+          "calls": 22,
+          "cpu_ns": 1236916
+        },
+        "solver_library": {
+          "calls": 2,
+          "cpu_ns": 5532626
+        }
+      },
+      {
+        "compiler": {
+          "calls": 2,
+          "cpu_ns": 20777375
+        },
+        "python": {
+          "calls": 2,
+          "cpu_ns": 124666
+        },
+        "review_modules": {
+          "calls": 222,
+          "cpu_ns": 7091758
+        },
+        "solver_bindings": {
+          "calls": 22,
+          "cpu_ns": 1189376
+        },
+        "solver_library": {
+          "calls": 2,
+          "cpu_ns": 5469708
+        }
+      },
+      {
+        "compiler": {
+          "calls": 8,
+          "cpu_ns": 74353834
+        },
+        "python": {
+          "calls": 2,
+          "cpu_ns": 121126
+        },
+        "review_modules": {
+          "calls": 222,
+          "cpu_ns": 7223961
+        },
+        "solver_bindings": {
+          "calls": 22,
+          "cpu_ns": 1199459
+        },
+        "solver_library": {
+          "calls": 2,
+          "cpu_ns": 5611917
+        }
+      },
+      {
+        "compiler": {
+          "calls": 2,
+          "cpu_ns": 21384209
+        },
+        "python": {
+          "calls": 2,
+          "cpu_ns": 117750
+        },
+        "review_modules": {
+          "calls": 222,
+          "cpu_ns": 7333543
+        },
+        "solver_bindings": {
+          "calls": 22,
+          "cpu_ns": 1260000
+        },
+        "solver_library": {
+          "calls": 2,
+          "cpu_ns": 5690958
+        }
+      },
+      {
+        "compiler": {
+          "calls": 2,
+          "cpu_ns": 21077209
+        },
+        "python": {
+          "calls": 2,
+          "cpu_ns": 124374
+        },
+        "review_modules": {
+          "calls": 222,
+          "cpu_ns": 7234084
+        },
+        "solver_bindings": {
+          "calls": 22,
+          "cpu_ns": 1166332
+        },
+        "solver_library": {
+          "calls": 2,
+          "cpu_ns": 5623250
+        }
+      },
+      {
+        "compiler": {
+          "calls": 2,
+          "cpu_ns": 20910042
+        },
+        "python": {
+          "calls": 2,
+          "cpu_ns": 114167
+        },
+        "review_modules": {
+          "calls": 222,
+          "cpu_ns": 7152204
+        },
+        "solver_bindings": {
+          "calls": 22,
+          "cpu_ns": 1177833
+        },
+        "solver_library": {
+          "calls": 2,
+          "cpu_ns": 5571292
+        }
+      },
+      {
+        "compiler": {
+          "calls": 5,
+          "cpu_ns": 47718209
+        },
+        "python": {
+          "calls": 2,
+          "cpu_ns": 123792
+        },
+        "review_modules": {
+          "calls": 222,
+          "cpu_ns": 7242665
+        },
+        "solver_bindings": {
+          "calls": 22,
+          "cpu_ns": 1243666
+        },
+        "solver_library": {
+          "calls": 2,
+          "cpu_ns": 5519166
+        }
+      },
+      {
+        "compiler": {
+          "calls": 2,
+          "cpu_ns": 21033334
+        },
+        "python": {
+          "calls": 2,
+          "cpu_ns": 130542
+        },
+        "review_modules": {
+          "calls": 222,
+          "cpu_ns": 7265007
+        },
+        "solver_bindings": {
+          "calls": 22,
+          "cpu_ns": 1203000
+        },
+        "solver_library": {
+          "calls": 2,
+          "cpu_ns": 5614084
+        }
+      },
+      {
+        "compiler": {
+          "calls": 2,
+          "cpu_ns": 21047041
+        },
+        "python": {
+          "calls": 2,
+          "cpu_ns": 124916
+        },
+        "review_modules": {
+          "calls": 222,
+          "cpu_ns": 7145167
+        },
+        "solver_bindings": {
+          "calls": 22,
+          "cpu_ns": 1194960
+        },
+        "solver_library": {
+          "calls": 2,
+          "cpu_ns": 5608667
+        }
+      },
+      {
+        "compiler": {
+          "calls": 5,
+          "cpu_ns": 48460792
+        },
+        "python": {
+          "calls": 2,
+          "cpu_ns": 127167
+        },
+        "review_modules": {
+          "calls": 222,
+          "cpu_ns": 7214670
+        },
+        "solver_bindings": {
+          "calls": 22,
+          "cpu_ns": 1248833
+        },
+        "solver_library": {
+          "calls": 2,
+          "cpu_ns": 5631750
+        }
+      },
+      {
+        "compiler": {
+          "calls": 2,
+          "cpu_ns": 21593667
+        },
+        "python": {
+          "calls": 2,
+          "cpu_ns": 133500
+        },
+        "review_modules": {
+          "calls": 222,
+          "cpu_ns": 7401331
+        },
+        "solver_bindings": {
+          "calls": 22,
+          "cpu_ns": 1264499
+        },
+        "solver_library": {
+          "calls": 2,
+          "cpu_ns": 5623333
+        }
+      },
+      {
+        "compiler": {
+          "calls": 2,
+          "cpu_ns": 21147541
+        },
+        "python": {
+          "calls": 2,
+          "cpu_ns": 115792
+        },
+        "review_modules": {
+          "calls": 222,
+          "cpu_ns": 7330297
+        },
+        "solver_bindings": {
+          "calls": 22,
+          "cpu_ns": 1236164
+        },
+        "solver_library": {
+          "calls": 2,
+          "cpu_ns": 5541208
+        }
+      },
+      {
+        "compiler": {
+          "calls": 2,
+          "cpu_ns": 21131542
+        },
+        "python": {
+          "calls": 2,
+          "cpu_ns": 127541
+        },
+        "review_modules": {
+          "calls": 222,
+          "cpu_ns": 7250782
+        },
+        "solver_bindings": {
+          "calls": 22,
+          "cpu_ns": 1198710
+        },
+        "solver_library": {
+          "calls": 2,
+          "cpu_ns": 5585583
+        }
+      },
+      {
+        "compiler": {
+          "calls": 4,
+          "cpu_ns": 38731125
+        },
+        "python": {
+          "calls": 2,
+          "cpu_ns": 147167
+        },
+        "review_modules": {
+          "calls": 222,
+          "cpu_ns": 6996077
+        },
+        "solver_bindings": {
+          "calls": 22,
+          "cpu_ns": 1204916
+        },
+        "solver_library": {
+          "calls": 2,
+          "cpu_ns": 5612417
+        }
+      },
+      {
+        "compiler": {
+          "calls": 2,
+          "cpu_ns": 21154125
+        },
+        "python": {
+          "calls": 2,
+          "cpu_ns": 121666
+        },
+        "review_modules": {
+          "calls": 222,
+          "cpu_ns": 7307958
+        },
+        "solver_bindings": {
+          "calls": 22,
+          "cpu_ns": 1242418
+        },
+        "solver_library": {
+          "calls": 2,
+          "cpu_ns": 5556167
+        }
+      },
+      {
+        "compiler": {
+          "calls": 2,
+          "cpu_ns": 21281125
+        },
+        "python": {
+          "calls": 2,
+          "cpu_ns": 116374
+        },
+        "review_modules": {
+          "calls": 222,
+          "cpu_ns": 7417999
+        },
+        "solver_bindings": {
+          "calls": 22,
+          "cpu_ns": 1224374
+        },
+        "solver_library": {
+          "calls": 2,
+          "cpu_ns": 5525750
+        }
+      },
+      {
+        "compiler": {
+          "calls": 3,
+          "cpu_ns": 29658041
+        },
+        "python": {
+          "calls": 2,
+          "cpu_ns": 133041
+        },
+        "review_modules": {
+          "calls": 222,
+          "cpu_ns": 7259621
+        },
+        "solver_bindings": {
+          "calls": 22,
+          "cpu_ns": 1207088
+        },
+        "solver_library": {
+          "calls": 2,
+          "cpu_ns": 5655333
+        }
+      },
+      {
+        "compiler": {
+          "calls": 2,
+          "cpu_ns": 21397542
+        },
+        "python": {
+          "calls": 2,
+          "cpu_ns": 117624
+        },
+        "review_modules": {
+          "calls": 222,
+          "cpu_ns": 7410125
+        },
+        "solver_bindings": {
+          "calls": 22,
+          "cpu_ns": 1231291
+        },
+        "solver_library": {
+          "calls": 2,
+          "cpu_ns": 5634917
+        }
+      },
+      {
+        "compiler": {
+          "calls": 2,
+          "cpu_ns": 21425750
+        },
+        "python": {
+          "calls": 2,
+          "cpu_ns": 124791
+        },
+        "review_modules": {
+          "calls": 222,
+          "cpu_ns": 7236874
+        },
+        "solver_bindings": {
+          "calls": 22,
+          "cpu_ns": 1262333
+        },
+        "solver_library": {
+          "calls": 2,
+          "cpu_ns": 5670417
+        }
+      },
+      {
+        "compiler": {
+          "calls": 3,
+          "cpu_ns": 29647042
+        },
+        "python": {
+          "calls": 2,
+          "cpu_ns": 128876
+        },
+        "review_modules": {
+          "calls": 222,
+          "cpu_ns": 6711002
+        },
+        "solver_bindings": {
+          "calls": 22,
+          "cpu_ns": 1224167
+        },
+        "solver_library": {
+          "calls": 2,
+          "cpu_ns": 5595459
+        }
+      },
+      {
+        "compiler": {
+          "calls": 2,
+          "cpu_ns": 21617875
+        },
+        "python": {
+          "calls": 2,
+          "cpu_ns": 119667
+        },
+        "review_modules": {
+          "calls": 222,
+          "cpu_ns": 7485706
+        },
+        "solver_bindings": {
+          "calls": 22,
+          "cpu_ns": 1253791
+        },
+        "solver_library": {
+          "calls": 2,
+          "cpu_ns": 5672333
+        }
+      },
+      {
+        "compiler": {
+          "calls": 2,
+          "cpu_ns": 21583708
+        },
+        "python": {
+          "calls": 2,
+          "cpu_ns": 134916
+        },
+        "review_modules": {
+          "calls": 222,
+          "cpu_ns": 7307120
+        },
+        "solver_bindings": {
+          "calls": 22,
+          "cpu_ns": 1267375
+        },
+        "solver_library": {
+          "calls": 2,
+          "cpu_ns": 5679000
+        }
+      },
+      {
+        "compiler": {
+          "calls": 4,
+          "cpu_ns": 38715709
+        },
+        "python": {
+          "calls": 2,
+          "cpu_ns": 129125
+        },
+        "review_modules": {
+          "calls": 222,
+          "cpu_ns": 6956071
+        },
+        "solver_bindings": {
+          "calls": 22,
+          "cpu_ns": 1184042
+        },
+        "solver_library": {
+          "calls": 2,
+          "cpu_ns": 5588834
+        }
+      },
+      {
+        "compiler": {
+          "calls": 2,
+          "cpu_ns": 21251374
+        },
+        "python": {
+          "calls": 2,
+          "cpu_ns": 121875
+        },
+        "review_modules": {
+          "calls": 222,
+          "cpu_ns": 7372949
+        },
+        "solver_bindings": {
+          "calls": 22,
+          "cpu_ns": 1272668
+        },
+        "solver_library": {
+          "calls": 2,
+          "cpu_ns": 5549333
+        }
+      },
+      {
+        "compiler": {
+          "calls": 2,
+          "cpu_ns": 21172291
+        },
+        "python": {
+          "calls": 2,
+          "cpu_ns": 140167
+        },
+        "review_modules": {
+          "calls": 222,
+          "cpu_ns": 7161542
+        },
+        "solver_bindings": {
+          "calls": 22,
+          "cpu_ns": 1223334
+        },
+        "solver_library": {
+          "calls": 2,
+          "cpu_ns": 5625291
+        }
+      },
+      {
+        "compiler": {
+          "calls": 5,
+          "cpu_ns": 47740793
+        },
+        "python": {
+          "calls": 2,
+          "cpu_ns": 123874
+        },
+        "review_modules": {
+          "calls": 222,
+          "cpu_ns": 6995447
+        },
+        "solver_bindings": {
+          "calls": 22,
+          "cpu_ns": 1195292
+        },
+        "solver_library": {
+          "calls": 2,
+          "cpu_ns": 5643709
+        }
+      },
+      {
+        "compiler": {
+          "calls": 2,
+          "cpu_ns": 21232750
+        },
+        "python": {
+          "calls": 2,
+          "cpu_ns": 126375
+        },
+        "review_modules": {
+          "calls": 222,
+          "cpu_ns": 7305514
+        },
+        "solver_bindings": {
+          "calls": 22,
+          "cpu_ns": 1211585
+        },
+        "solver_library": {
+          "calls": 2,
+          "cpu_ns": 5539291
+        }
+      }
+    ],
+    "receipt": "sha256:580bebc957ecd304a146b365da0825884b7719bfefcfd30281c2343a028949e3"
+  },
+  "repetitions": 3,
+  "samples": [
+    {
+      "batch": {
+        "exit": 3,
+        "leader_wait4_peak_kib": 176400,
+        "sampled_tree_peak_kib": 196080,
+        "stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "sha256:580bebc957ecd304a146b365da0825884b7719bfefcfd30281c2343a028949e3",
+        "wall_ns": 2679126917
+      },
+      "classifications": {
+        "application_calendar.false": {
+          "days": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": "declaration:9:date.leap:expression:9:ensures.0",
+                "code": 2,
+                "domain": "semaprax.contract.v1",
+                "trace": "sha256:0834dd2d084d23dd62a9812f8db1f42c293a81e4aa5cb6b0f0bbe44dd620aaa9"
+              }
+            ]
+          },
+          "leap": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": "declaration:9:date.leap:expression:9:ensures.0",
+                "code": 2,
+                "domain": "semaprax.contract.v1",
+                "trace": "sha256:ec90394caae62a94a8a74fa5b2ab835b7e61ad58ab0d8cce13f01f4cf265b72e"
+              }
+            ]
+          }
+        },
+        "application_calendar.true": {
+          "days": {
+            "category": "static_proof"
+          },
+          "leap": {
+            "category": "static_proof"
+          }
+        },
+        "application_calendar.weak": {
+          "days": {
+            "category": "static_proof"
+          },
+          "leap": {
+            "category": "static_proof"
+          }
+        },
+        "application_checkout.false": {
+          "adult": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": "declaration:14:checkout.adult:expression:9:ensures.0",
+                "code": 2,
+                "domain": "semaprax.contract.v1",
+                "trace": "sha256:ef097dfae39e52a4fe18369327cbb8041e94f86443d095d73cb55371d4cfa991"
+              }
+            ]
+          },
+          "checkout_flags": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": "declaration:14:checkout.adult:expression:9:ensures.0",
+                "code": 2,
+                "domain": "semaprax.contract.v1",
+                "trace": "sha256:465d627347b72d0c96b23e50de2848aa4fcf2545c926b489d8b4468f7b4ee531"
+              }
+            ]
+          },
+          "discounted": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": "declaration:19:checkout.discounted:expression:9:ensures.0",
+                "code": 2,
+                "domain": "semaprax.contract.v1",
+                "trace": "sha256:434e42ea529a0f27499bb28703b5e57f6d696f0da5c0816274d420878da4b40a"
+              }
+            ]
+          }
+        },
+        "application_checkout.true": {
+          "adult": {
+            "category": "static_proof"
+          },
+          "checkout_flags": {
+            "category": "static_proof"
+          },
+          "discounted": {
+            "category": "static_proof"
+          }
+        },
+        "application_checkout.weak": {
+          "adult": {
+            "category": "static_proof"
+          },
+          "checkout_flags": {
+            "category": "static_proof"
+          },
+          "discounted": {
+            "category": "static_proof"
+          }
+        },
+        "collections.false": {
+          "valid": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": "declaration:45:quantifier:ensures:manifest.valid#forall_1_at:expression:9:ensures.0",
+                "code": 2,
+                "domain": "semaprax.contract.v1",
+                "trace": "sha256:20113f038ae97f5845ce5b964eca2d093c11372a6ad266994c6443b1bc6a898d"
+              }
+            ]
+          }
+        },
+        "collections.true": {
+          "valid": {
+            "category": "bounded_proof"
+          }
+        },
+        "collections.weak": {
+          "valid": {
+            "category": "bounded_proof"
+          }
+        },
+        "failure_path.false": {
+          "share": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": null,
+                "code": 4,
+                "domain": "semaprax.arithmetic.v1",
+                "trace": "sha256:4647425b6b717015f1a6bb755a3e5c4e22baa7bc77a0151cf404de98fee21da2"
+              }
+            ]
+          }
+        },
+        "failure_path.true": {
+          "share": {
+            "category": "static_proof"
+          }
+        },
+        "failure_path.weak": {
+          "share": {
+            "category": "static_proof"
+          }
+        },
+        "generics.false": {
+          "choose": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": "function-execution:97:semaprax.function-execution.v1:generic:55:semaprax.function-instance.v1:14:generic.choose:1:3:i64:expression:9:ensures.0",
+                "code": 2,
+                "domain": "semaprax.contract.v1",
+                "trace": "sha256:b9dd0088d35ac25cce384b7c0b26a9c3144ede6c5bf7651facf1decb37583802"
+              }
+            ]
+          },
+          "pick": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": "function-execution:97:semaprax.function-execution.v1:generic:55:semaprax.function-instance.v1:14:generic.choose:1:3:i64:expression:9:ensures.0",
+                "code": 2,
+                "domain": "semaprax.contract.v1",
+                "trace": "sha256:36a166e27ad823611e060167e1f7b159398b9b66445a1f1de997aa462dcd5b66"
+              }
+            ]
+          }
+        },
+        "generics.true": {
+          "choose": {
+            "category": "static_proof"
+          },
+          "pick": {
+            "category": "static_proof"
+          }
+        },
+        "generics.weak": {
+          "choose": {
+            "category": "static_proof"
+          },
+          "pick": {
+            "category": "static_proof"
+          }
+        },
+        "nested_calls.false": {
+          "plan": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": "declaration:13:shipping.step:expression:10:requires.0",
+                "code": 1,
+                "domain": "semaprax.contract.v1",
+                "trace": "sha256:53990243f0b815acf51c953368d703724d1874c816b3b20c0c84b0e02b3bf6a4"
+              }
+            ]
+          },
+          "step": {
+            "category": "static_proof"
+          },
+          "total": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": "declaration:13:shipping.step:expression:10:requires.0",
+                "code": 1,
+                "domain": "semaprax.contract.v1",
+                "trace": "sha256:d10eaffe2e7fa8b1a85b5d2fcfaf75fa21003a74ea9e14a89a4e41f0f9006fe7"
+              }
+            ]
+          }
+        },
+        "nested_calls.true": {
+          "plan": {
+            "category": "static_proof"
+          },
+          "step": {
+            "category": "static_proof"
+          },
+          "total": {
+            "category": "static_proof"
+          }
+        },
+        "nested_calls.weak": {
+          "plan": {
+            "category": "static_proof"
+          },
+          "step": {
+            "category": "static_proof"
+          },
+          "total": {
+            "category": "static_proof"
+          }
+        },
+        "overflow.false": {
+          "increment": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": null,
+                "code": 1,
+                "domain": "semaprax.arithmetic.v1",
+                "trace": "sha256:16abab67b9add73a5608a65113a1105bc76dd1313690ae512813b5e251886181"
+              }
+            ]
+          }
+        },
+        "overflow.true": {
+          "increment": {
+            "category": "static_proof"
+          }
+        },
+        "overflow.weak": {
+          "increment": {
+            "category": "static_proof"
+          }
+        },
+        "records.false": {
+          "bounded": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": "declaration:14:square.bounded:expression:9:ensures.0",
+                "code": 2,
+                "domain": "semaprax.contract.v1",
+                "trace": "sha256:5880d0ce524a614a79b39e5aca79f1e8b97fc7b6c49eb0cfe8c168bc61dc3eab"
+              }
+            ]
+          }
+        },
+        "records.true": {
+          "bounded": {
+            "category": "static_proof"
+          }
+        },
+        "records.weak": {
+          "bounded": {
+            "category": "static_proof"
+          }
+        },
+        "recursion.false": {
+          "down": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": "declaration:14:countdown.down:expression:9:ensures.0",
+                "code": 2,
+                "domain": "semaprax.contract.v1",
+                "trace": "sha256:55daff8710846151bb5a867e5189b6a22d3b11b58122f253dbd2ef6a83db5aa4"
+              }
+            ]
+          }
+        },
+        "recursion.true": {
+          "down": {
+            "category": "static_proof"
+          }
+        },
+        "recursion.weak": {
+          "down": {
+            "category": "static_proof"
+          }
+        },
+        "recursion_bounded.true": {
+          "down": {
+            "category": "static_proof"
+          }
+        },
+        "utf8.false": {
+          "faulty": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": "declaration:18:record_text.faulty:expression:9:ensures.0",
+                "code": 2,
+                "domain": "semaprax.contract.v1",
+                "trace": "sha256:3b86b522533417a1c7c873dda320d9b14c4bd0cde743e48201335313fd637ca9"
+              }
+            ]
+          }
+        },
+        "utf8.true": {
+          "control": {
+            "category": "static_proof"
+          }
+        },
+        "utf8.weak": {
+          "faulty": {
+            "category": "static_proof"
+          }
+        },
+        "variants.false": {
+          "step": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": "declaration:11:choice.step:expression:9:ensures.0",
+                "code": 2,
+                "domain": "semaprax.contract.v1",
+                "trace": "sha256:7eef91ef93ebeab5a8a5b57c14cb626bb4e324d53e588719fec66bdd1e805ee6"
+              }
+            ]
+          }
+        },
+        "variants.true": {
+          "step": {
+            "category": "static_proof"
+          }
+        },
+        "variants.weak": {
+          "step": {
+            "category": "static_proof"
+          }
+        }
+      },
+      "order": [
+        "standalone",
+        "batch"
+      ],
+      "receipt_differences": [],
+      "replay": {
+        "exit": 3,
+        "leader_wait4_peak_kib": 177120,
+        "sampled_tree_peak_kib": 203104,
+        "stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "sha256:580bebc957ecd304a146b365da0825884b7719bfefcfd30281c2343a028949e3",
+        "wall_ns": 2556405708
+      },
+      "standalone_first_process_ns": 298311750,
+      "standalone_leader_peak_kib": 185824,
+      "standalone_peak_tree_kib": 212592,
+      "standalone_per_case_ns": {
+        "application_calendar.false": 378828167,
+        "application_calendar.true": 288541458,
+        "application_calendar.weak": 250633334,
+        "application_checkout.false": 382086625,
+        "application_checkout.true": 253556500,
+        "application_checkout.weak": 250189042,
+        "collections.false": 302446083,
+        "collections.true": 280371333,
+        "collections.weak": 264441917,
+        "failure_path.false": 282017041,
+        "failure_path.true": 266096416,
+        "failure_path.weak": 250732166,
+        "generics.false": 314253167,
+        "generics.true": 245323250,
+        "generics.weak": 244820500,
+        "nested_calls.false": 359817042,
+        "nested_calls.true": 265176250,
+        "nested_calls.weak": 263744834,
+        "overflow.false": 278804375,
+        "overflow.true": 248251375,
+        "overflow.weak": 245479750,
+        "records.false": 342773583,
+        "records.true": 298311750,
+        "records.weak": 280440583,
+        "recursion.false": 316686291,
+        "recursion.true": 261577333,
+        "recursion.weak": 260374166,
+        "recursion_bounded.true": 262806792,
+        "utf8.false": 313050667,
+        "utf8.true": 261945625,
+        "utf8.weak": 261109167,
+        "variants.false": 318427792,
+        "variants.true": 271353750,
+        "variants.weak": 245995458
+      },
+      "standalone_wall_ns": 9610463582,
+      "witness_differences": []
+    },
+    {
+      "batch": {
+        "exit": 3,
+        "leader_wait4_peak_kib": 176240,
+        "sampled_tree_peak_kib": 203184,
+        "stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "sha256:580bebc957ecd304a146b365da0825884b7719bfefcfd30281c2343a028949e3",
+        "wall_ns": 2554307584
+      },
+      "classifications": {
+        "application_calendar.false": {
+          "days": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": "declaration:9:date.leap:expression:9:ensures.0",
+                "code": 2,
+                "domain": "semaprax.contract.v1",
+                "trace": "sha256:0834dd2d084d23dd62a9812f8db1f42c293a81e4aa5cb6b0f0bbe44dd620aaa9"
+              }
+            ]
+          },
+          "leap": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": "declaration:9:date.leap:expression:9:ensures.0",
+                "code": 2,
+                "domain": "semaprax.contract.v1",
+                "trace": "sha256:ec90394caae62a94a8a74fa5b2ab835b7e61ad58ab0d8cce13f01f4cf265b72e"
+              }
+            ]
+          }
+        },
+        "application_calendar.true": {
+          "days": {
+            "category": "static_proof"
+          },
+          "leap": {
+            "category": "static_proof"
+          }
+        },
+        "application_calendar.weak": {
+          "days": {
+            "category": "static_proof"
+          },
+          "leap": {
+            "category": "static_proof"
+          }
+        },
+        "application_checkout.false": {
+          "adult": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": "declaration:14:checkout.adult:expression:9:ensures.0",
+                "code": 2,
+                "domain": "semaprax.contract.v1",
+                "trace": "sha256:ef097dfae39e52a4fe18369327cbb8041e94f86443d095d73cb55371d4cfa991"
+              }
+            ]
+          },
+          "checkout_flags": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": "declaration:14:checkout.adult:expression:9:ensures.0",
+                "code": 2,
+                "domain": "semaprax.contract.v1",
+                "trace": "sha256:465d627347b72d0c96b23e50de2848aa4fcf2545c926b489d8b4468f7b4ee531"
+              }
+            ]
+          },
+          "discounted": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": "declaration:19:checkout.discounted:expression:9:ensures.0",
+                "code": 2,
+                "domain": "semaprax.contract.v1",
+                "trace": "sha256:434e42ea529a0f27499bb28703b5e57f6d696f0da5c0816274d420878da4b40a"
+              }
+            ]
+          }
+        },
+        "application_checkout.true": {
+          "adult": {
+            "category": "static_proof"
+          },
+          "checkout_flags": {
+            "category": "static_proof"
+          },
+          "discounted": {
+            "category": "static_proof"
+          }
+        },
+        "application_checkout.weak": {
+          "adult": {
+            "category": "static_proof"
+          },
+          "checkout_flags": {
+            "category": "static_proof"
+          },
+          "discounted": {
+            "category": "static_proof"
+          }
+        },
+        "collections.false": {
+          "valid": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": "declaration:45:quantifier:ensures:manifest.valid#forall_1_at:expression:9:ensures.0",
+                "code": 2,
+                "domain": "semaprax.contract.v1",
+                "trace": "sha256:20113f038ae97f5845ce5b964eca2d093c11372a6ad266994c6443b1bc6a898d"
+              }
+            ]
+          }
+        },
+        "collections.true": {
+          "valid": {
+            "category": "bounded_proof"
+          }
+        },
+        "collections.weak": {
+          "valid": {
+            "category": "bounded_proof"
+          }
+        },
+        "failure_path.false": {
+          "share": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": null,
+                "code": 4,
+                "domain": "semaprax.arithmetic.v1",
+                "trace": "sha256:4647425b6b717015f1a6bb755a3e5c4e22baa7bc77a0151cf404de98fee21da2"
+              }
+            ]
+          }
+        },
+        "failure_path.true": {
+          "share": {
+            "category": "static_proof"
+          }
+        },
+        "failure_path.weak": {
+          "share": {
+            "category": "static_proof"
+          }
+        },
+        "generics.false": {
+          "choose": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": "function-execution:97:semaprax.function-execution.v1:generic:55:semaprax.function-instance.v1:14:generic.choose:1:3:i64:expression:9:ensures.0",
+                "code": 2,
+                "domain": "semaprax.contract.v1",
+                "trace": "sha256:b9dd0088d35ac25cce384b7c0b26a9c3144ede6c5bf7651facf1decb37583802"
+              }
+            ]
+          },
+          "pick": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": "function-execution:97:semaprax.function-execution.v1:generic:55:semaprax.function-instance.v1:14:generic.choose:1:3:i64:expression:9:ensures.0",
+                "code": 2,
+                "domain": "semaprax.contract.v1",
+                "trace": "sha256:36a166e27ad823611e060167e1f7b159398b9b66445a1f1de997aa462dcd5b66"
+              }
+            ]
+          }
+        },
+        "generics.true": {
+          "choose": {
+            "category": "static_proof"
+          },
+          "pick": {
+            "category": "static_proof"
+          }
+        },
+        "generics.weak": {
+          "choose": {
+            "category": "static_proof"
+          },
+          "pick": {
+            "category": "static_proof"
+          }
+        },
+        "nested_calls.false": {
+          "plan": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": "declaration:13:shipping.step:expression:10:requires.0",
+                "code": 1,
+                "domain": "semaprax.contract.v1",
+                "trace": "sha256:53990243f0b815acf51c953368d703724d1874c816b3b20c0c84b0e02b3bf6a4"
+              }
+            ]
+          },
+          "step": {
+            "category": "static_proof"
+          },
+          "total": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": "declaration:13:shipping.step:expression:10:requires.0",
+                "code": 1,
+                "domain": "semaprax.contract.v1",
+                "trace": "sha256:d10eaffe2e7fa8b1a85b5d2fcfaf75fa21003a74ea9e14a89a4e41f0f9006fe7"
+              }
+            ]
+          }
+        },
+        "nested_calls.true": {
+          "plan": {
+            "category": "static_proof"
+          },
+          "step": {
+            "category": "static_proof"
+          },
+          "total": {
+            "category": "static_proof"
+          }
+        },
+        "nested_calls.weak": {
+          "plan": {
+            "category": "static_proof"
+          },
+          "step": {
+            "category": "static_proof"
+          },
+          "total": {
+            "category": "static_proof"
+          }
+        },
+        "overflow.false": {
+          "increment": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": null,
+                "code": 1,
+                "domain": "semaprax.arithmetic.v1",
+                "trace": "sha256:16abab67b9add73a5608a65113a1105bc76dd1313690ae512813b5e251886181"
+              }
+            ]
+          }
+        },
+        "overflow.true": {
+          "increment": {
+            "category": "static_proof"
+          }
+        },
+        "overflow.weak": {
+          "increment": {
+            "category": "static_proof"
+          }
+        },
+        "records.false": {
+          "bounded": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": "declaration:14:square.bounded:expression:9:ensures.0",
+                "code": 2,
+                "domain": "semaprax.contract.v1",
+                "trace": "sha256:5880d0ce524a614a79b39e5aca79f1e8b97fc7b6c49eb0cfe8c168bc61dc3eab"
+              }
+            ]
+          }
+        },
+        "records.true": {
+          "bounded": {
+            "category": "static_proof"
+          }
+        },
+        "records.weak": {
+          "bounded": {
+            "category": "static_proof"
+          }
+        },
+        "recursion.false": {
+          "down": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": "declaration:14:countdown.down:expression:9:ensures.0",
+                "code": 2,
+                "domain": "semaprax.contract.v1",
+                "trace": "sha256:55daff8710846151bb5a867e5189b6a22d3b11b58122f253dbd2ef6a83db5aa4"
+              }
+            ]
+          }
+        },
+        "recursion.true": {
+          "down": {
+            "category": "static_proof"
+          }
+        },
+        "recursion.weak": {
+          "down": {
+            "category": "static_proof"
+          }
+        },
+        "recursion_bounded.true": {
+          "down": {
+            "category": "static_proof"
+          }
+        },
+        "utf8.false": {
+          "faulty": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": "declaration:18:record_text.faulty:expression:9:ensures.0",
+                "code": 2,
+                "domain": "semaprax.contract.v1",
+                "trace": "sha256:3b86b522533417a1c7c873dda320d9b14c4bd0cde743e48201335313fd637ca9"
+              }
+            ]
+          }
+        },
+        "utf8.true": {
+          "control": {
+            "category": "static_proof"
+          }
+        },
+        "utf8.weak": {
+          "faulty": {
+            "category": "static_proof"
+          }
+        },
+        "variants.false": {
+          "step": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": "declaration:11:choice.step:expression:9:ensures.0",
+                "code": 2,
+                "domain": "semaprax.contract.v1",
+                "trace": "sha256:7eef91ef93ebeab5a8a5b57c14cb626bb4e324d53e588719fec66bdd1e805ee6"
+              }
+            ]
+          }
+        },
+        "variants.true": {
+          "step": {
+            "category": "static_proof"
+          }
+        },
+        "variants.weak": {
+          "step": {
+            "category": "static_proof"
+          }
+        }
+      },
+      "order": [
+        "batch",
+        "standalone"
+      ],
+      "receipt_differences": [],
+      "replay": {
+        "exit": 3,
+        "leader_wait4_peak_kib": 176848,
+        "sampled_tree_peak_kib": 213488,
+        "stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "sha256:580bebc957ecd304a146b365da0825884b7719bfefcfd30281c2343a028949e3",
+        "wall_ns": 2632807042
+      },
+      "standalone_first_process_ns": 263226958,
+      "standalone_leader_peak_kib": 185584,
+      "standalone_peak_tree_kib": 216560,
+      "standalone_per_case_ns": {
+        "application_calendar.false": 379783708,
+        "application_calendar.true": 291043417,
+        "application_calendar.weak": 253186792,
+        "application_checkout.false": 380660042,
+        "application_checkout.true": 253665709,
+        "application_checkout.weak": 251812625,
+        "collections.false": 304856375,
+        "collections.true": 279019625,
+        "collections.weak": 269597708,
+        "failure_path.false": 283966208,
+        "failure_path.true": 323563084,
+        "failure_path.weak": 251731708,
+        "generics.false": 316652375,
+        "generics.true": 244287417,
+        "generics.weak": 255301334,
+        "nested_calls.false": 358452875,
+        "nested_calls.true": 265276416,
+        "nested_calls.weak": 263912083,
+        "overflow.false": 282873083,
+        "overflow.true": 256976667,
+        "overflow.weak": 249246500,
+        "records.false": 314942583,
+        "records.true": 263226958,
+        "records.weak": 262257917,
+        "recursion.false": 310146708,
+        "recursion.true": 263328375,
+        "recursion.weak": 262082250,
+        "recursion_bounded.true": 260184750,
+        "utf8.false": 314440583,
+        "utf8.true": 262072959,
+        "utf8.weak": 261568125,
+        "variants.false": 288154292,
+        "variants.true": 245512416,
+        "variants.weak": 244495666
+      },
+      "standalone_wall_ns": 9568279333,
+      "witness_differences": []
+    },
+    {
+      "batch": {
+        "exit": 3,
+        "leader_wait4_peak_kib": 176992,
+        "sampled_tree_peak_kib": 194480,
+        "stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "sha256:580bebc957ecd304a146b365da0825884b7719bfefcfd30281c2343a028949e3",
+        "wall_ns": 2577803834
+      },
+      "classifications": {
+        "application_calendar.false": {
+          "days": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": "declaration:9:date.leap:expression:9:ensures.0",
+                "code": 2,
+                "domain": "semaprax.contract.v1",
+                "trace": "sha256:0834dd2d084d23dd62a9812f8db1f42c293a81e4aa5cb6b0f0bbe44dd620aaa9"
+              }
+            ]
+          },
+          "leap": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": "declaration:9:date.leap:expression:9:ensures.0",
+                "code": 2,
+                "domain": "semaprax.contract.v1",
+                "trace": "sha256:ec90394caae62a94a8a74fa5b2ab835b7e61ad58ab0d8cce13f01f4cf265b72e"
+              }
+            ]
+          }
+        },
+        "application_calendar.true": {
+          "days": {
+            "category": "static_proof"
+          },
+          "leap": {
+            "category": "static_proof"
+          }
+        },
+        "application_calendar.weak": {
+          "days": {
+            "category": "static_proof"
+          },
+          "leap": {
+            "category": "static_proof"
+          }
+        },
+        "application_checkout.false": {
+          "adult": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": "declaration:14:checkout.adult:expression:9:ensures.0",
+                "code": 2,
+                "domain": "semaprax.contract.v1",
+                "trace": "sha256:ef097dfae39e52a4fe18369327cbb8041e94f86443d095d73cb55371d4cfa991"
+              }
+            ]
+          },
+          "checkout_flags": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": "declaration:14:checkout.adult:expression:9:ensures.0",
+                "code": 2,
+                "domain": "semaprax.contract.v1",
+                "trace": "sha256:465d627347b72d0c96b23e50de2848aa4fcf2545c926b489d8b4468f7b4ee531"
+              }
+            ]
+          },
+          "discounted": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": "declaration:19:checkout.discounted:expression:9:ensures.0",
+                "code": 2,
+                "domain": "semaprax.contract.v1",
+                "trace": "sha256:434e42ea529a0f27499bb28703b5e57f6d696f0da5c0816274d420878da4b40a"
+              }
+            ]
+          }
+        },
+        "application_checkout.true": {
+          "adult": {
+            "category": "static_proof"
+          },
+          "checkout_flags": {
+            "category": "static_proof"
+          },
+          "discounted": {
+            "category": "static_proof"
+          }
+        },
+        "application_checkout.weak": {
+          "adult": {
+            "category": "static_proof"
+          },
+          "checkout_flags": {
+            "category": "static_proof"
+          },
+          "discounted": {
+            "category": "static_proof"
+          }
+        },
+        "collections.false": {
+          "valid": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": "declaration:45:quantifier:ensures:manifest.valid#forall_1_at:expression:9:ensures.0",
+                "code": 2,
+                "domain": "semaprax.contract.v1",
+                "trace": "sha256:20113f038ae97f5845ce5b964eca2d093c11372a6ad266994c6443b1bc6a898d"
+              }
+            ]
+          }
+        },
+        "collections.true": {
+          "valid": {
+            "category": "bounded_proof"
+          }
+        },
+        "collections.weak": {
+          "valid": {
+            "category": "bounded_proof"
+          }
+        },
+        "failure_path.false": {
+          "share": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": null,
+                "code": 4,
+                "domain": "semaprax.arithmetic.v1",
+                "trace": "sha256:4647425b6b717015f1a6bb755a3e5c4e22baa7bc77a0151cf404de98fee21da2"
+              }
+            ]
+          }
+        },
+        "failure_path.true": {
+          "share": {
+            "category": "static_proof"
+          }
+        },
+        "failure_path.weak": {
+          "share": {
+            "category": "static_proof"
+          }
+        },
+        "generics.false": {
+          "choose": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": "function-execution:97:semaprax.function-execution.v1:generic:55:semaprax.function-instance.v1:14:generic.choose:1:3:i64:expression:9:ensures.0",
+                "code": 2,
+                "domain": "semaprax.contract.v1",
+                "trace": "sha256:b9dd0088d35ac25cce384b7c0b26a9c3144ede6c5bf7651facf1decb37583802"
+              }
+            ]
+          },
+          "pick": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": "function-execution:97:semaprax.function-execution.v1:generic:55:semaprax.function-instance.v1:14:generic.choose:1:3:i64:expression:9:ensures.0",
+                "code": 2,
+                "domain": "semaprax.contract.v1",
+                "trace": "sha256:36a166e27ad823611e060167e1f7b159398b9b66445a1f1de997aa462dcd5b66"
+              }
+            ]
+          }
+        },
+        "generics.true": {
+          "choose": {
+            "category": "static_proof"
+          },
+          "pick": {
+            "category": "static_proof"
+          }
+        },
+        "generics.weak": {
+          "choose": {
+            "category": "static_proof"
+          },
+          "pick": {
+            "category": "static_proof"
+          }
+        },
+        "nested_calls.false": {
+          "plan": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": "declaration:13:shipping.step:expression:10:requires.0",
+                "code": 1,
+                "domain": "semaprax.contract.v1",
+                "trace": "sha256:53990243f0b815acf51c953368d703724d1874c816b3b20c0c84b0e02b3bf6a4"
+              }
+            ]
+          },
+          "step": {
+            "category": "static_proof"
+          },
+          "total": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": "declaration:13:shipping.step:expression:10:requires.0",
+                "code": 1,
+                "domain": "semaprax.contract.v1",
+                "trace": "sha256:d10eaffe2e7fa8b1a85b5d2fcfaf75fa21003a74ea9e14a89a4e41f0f9006fe7"
+              }
+            ]
+          }
+        },
+        "nested_calls.true": {
+          "plan": {
+            "category": "static_proof"
+          },
+          "step": {
+            "category": "static_proof"
+          },
+          "total": {
+            "category": "static_proof"
+          }
+        },
+        "nested_calls.weak": {
+          "plan": {
+            "category": "static_proof"
+          },
+          "step": {
+            "category": "static_proof"
+          },
+          "total": {
+            "category": "static_proof"
+          }
+        },
+        "overflow.false": {
+          "increment": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": null,
+                "code": 1,
+                "domain": "semaprax.arithmetic.v1",
+                "trace": "sha256:16abab67b9add73a5608a65113a1105bc76dd1313690ae512813b5e251886181"
+              }
+            ]
+          }
+        },
+        "overflow.true": {
+          "increment": {
+            "category": "static_proof"
+          }
+        },
+        "overflow.weak": {
+          "increment": {
+            "category": "static_proof"
+          }
+        },
+        "records.false": {
+          "bounded": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": "declaration:14:square.bounded:expression:9:ensures.0",
+                "code": 2,
+                "domain": "semaprax.contract.v1",
+                "trace": "sha256:5880d0ce524a614a79b39e5aca79f1e8b97fc7b6c49eb0cfe8c168bc61dc3eab"
+              }
+            ]
+          }
+        },
+        "records.true": {
+          "bounded": {
+            "category": "static_proof"
+          }
+        },
+        "records.weak": {
+          "bounded": {
+            "category": "static_proof"
+          }
+        },
+        "recursion.false": {
+          "down": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": "declaration:14:countdown.down:expression:9:ensures.0",
+                "code": 2,
+                "domain": "semaprax.contract.v1",
+                "trace": "sha256:55daff8710846151bb5a867e5189b6a22d3b11b58122f253dbd2ef6a83db5aa4"
+              }
+            ]
+          }
+        },
+        "recursion.true": {
+          "down": {
+            "category": "static_proof"
+          }
+        },
+        "recursion.weak": {
+          "down": {
+            "category": "static_proof"
+          }
+        },
+        "recursion_bounded.true": {
+          "down": {
+            "category": "static_proof"
+          }
+        },
+        "utf8.false": {
+          "faulty": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": "declaration:18:record_text.faulty:expression:9:ensures.0",
+                "code": 2,
+                "domain": "semaprax.contract.v1",
+                "trace": "sha256:3b86b522533417a1c7c873dda320d9b14c4bd0cde743e48201335313fd637ca9"
+              }
+            ]
+          }
+        },
+        "utf8.true": {
+          "control": {
+            "category": "static_proof"
+          }
+        },
+        "utf8.weak": {
+          "faulty": {
+            "category": "static_proof"
+          }
+        },
+        "variants.false": {
+          "step": {
+            "category": "refuted_replayed",
+            "replay": [
+              {
+                "clause": "declaration:11:choice.step:expression:9:ensures.0",
+                "code": 2,
+                "domain": "semaprax.contract.v1",
+                "trace": "sha256:7eef91ef93ebeab5a8a5b57c14cb626bb4e324d53e588719fec66bdd1e805ee6"
+              }
+            ]
+          }
+        },
+        "variants.true": {
+          "step": {
+            "category": "static_proof"
+          }
+        },
+        "variants.weak": {
+          "step": {
+            "category": "static_proof"
+          }
+        }
+      },
+      "order": [
+        "standalone",
+        "batch"
+      ],
+      "receipt_differences": [],
+      "replay": {
+        "exit": 3,
+        "leader_wait4_peak_kib": 176480,
+        "sampled_tree_peak_kib": 214256,
+        "stderr_sha256": "sha256:e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stdout_sha256": "sha256:580bebc957ecd304a146b365da0825884b7719bfefcfd30281c2343a028949e3",
+        "wall_ns": 2558369333
+      },
+      "standalone_first_process_ns": 262438125,
+      "standalone_leader_peak_kib": 185856,
+      "standalone_peak_tree_kib": 209344,
+      "standalone_per_case_ns": {
+        "application_calendar.false": 380382833,
+        "application_calendar.true": 290809958,
+        "application_calendar.weak": 250438916,
+        "application_checkout.false": 379593750,
+        "application_checkout.true": 254407375,
+        "application_checkout.weak": 252485833,
+        "collections.false": 305785958,
+        "collections.true": 281856833,
+        "collections.weak": 310322875,
+        "failure_path.false": 282028959,
+        "failure_path.true": 268307958,
+        "failure_path.weak": 253983375,
+        "generics.false": 316375000,
+        "generics.true": 253424291,
+        "generics.weak": 248142125,
+        "nested_calls.false": 361292541,
+        "nested_calls.true": 265475667,
+        "nested_calls.weak": 264512959,
+        "overflow.false": 279634166,
+        "overflow.true": 248388042,
+        "overflow.weak": 248603209,
+        "records.false": 309115250,
+        "records.true": 262438125,
+        "records.weak": 260956334,
+        "recursion.false": 311207750,
+        "recursion.true": 262950459,
+        "recursion.weak": 262519834,
+        "recursion_bounded.true": 263609500,
+        "utf8.false": 312457750,
+        "utf8.true": 261105375,
+        "utf8.weak": 263461708,
+        "variants.false": 284942583,
+        "variants.true": 246746750,
+        "variants.weak": 244917000
+      },
+      "standalone_wall_ns": 9542681041,
+      "witness_differences": []
+    }
+  ],
+  "schema": "semaprax.contract-batch-matrix-measurement.v1",
+  "sources": [
+    {
+      "case": "records.true",
+      "sha256": "sha256:6ae381362a0ba662cc5aac914f0d9bfd93ed64e8c1353c230463ee16890f5f3f"
+    },
+    {
+      "case": "records.false",
+      "sha256": "sha256:e6c8969e7670b73ec7e21e7673fc5cd1a505fd2c87f5ef8ce24bcf73fac9ea71"
+    },
+    {
+      "case": "records.weak",
+      "sha256": "sha256:f3c9f26d10b8aa9c5fc8c7640b658ed3769bfac70771f8d215677a85ba92c49d"
+    },
+    {
+      "case": "variants.true",
+      "sha256": "sha256:29db74d6e7a5f31f7523878b8e51fffa80fa8a0fbb9f927cfe3a2c0b3647778c"
+    },
+    {
+      "case": "variants.false",
+      "sha256": "sha256:2a7dfff69077283429b0aa4bc68687d951af6028b9f34ff9a3557af9904573ce"
+    },
+    {
+      "case": "variants.weak",
+      "sha256": "sha256:ca7d568003dac654e3d1e42ebef2c20fe9077334bb7d92be59f9b28c55b758d5"
+    },
+    {
+      "case": "utf8.true",
+      "sha256": "sha256:494f1e333841abd2411b77ffd533be6355223d2e7159882e4c622874cea99118"
+    },
+    {
+      "case": "utf8.false",
+      "sha256": "sha256:0fcbbcf63c1bd49cff26e9421db65ad1152a2255f450757b9539045f3b9ed928"
+    },
+    {
+      "case": "utf8.weak",
+      "sha256": "sha256:65455b9fc3a048f5c5016159c02fd808e063df82109fc9dca48c999e85121b61"
+    },
+    {
+      "case": "nested_calls.false",
+      "sha256": "sha256:6d57953c0b19f38efc4fbe8760f4739783ee9c92c7a1ba6212d5f0886865a247"
+    },
+    {
+      "case": "nested_calls.weak",
+      "sha256": "sha256:7bdd2f1960ff72218fdc6a2c8ddc27d2095e60e6affe1cc5dc0abe1c50ecf90f"
+    },
+    {
+      "case": "nested_calls.true",
+      "sha256": "sha256:1762706c86067bf6235f7fd89fc34e58af5b5c7403c383d95d184d4e96562823"
+    },
+    {
+      "case": "recursion.true",
+      "sha256": "sha256:8d9bfdcaec5d628ff1f20e469e5e0008bafe10c3d87ac5a2c01e849091365158"
+    },
+    {
+      "case": "recursion.false",
+      "sha256": "sha256:084f7e89deafab7cc36e0a63dc812ca748a139329025eba70d6bd131aa1c8080"
+    },
+    {
+      "case": "recursion.weak",
+      "sha256": "sha256:97eb76abfb35324ca30bc38d1efa95cf0089539da59bee4029394a7a606c290f"
+    },
+    {
+      "case": "recursion_bounded.true",
+      "sha256": "sha256:79bb5f123e05d99d2f09c65073a420f66bcd8e37a622d41d47ad2ae893e2e69d"
+    },
+    {
+      "case": "collections.false",
+      "sha256": "sha256:2c2d5dc765b6a8f1248148fd6f9159d2236cc587f7a99c716ecbb69c502ccb53"
+    },
+    {
+      "case": "collections.true",
+      "sha256": "sha256:1ccce9830625e76388701437002088590096df966381d8900bbb7cb12edeb85a"
+    },
+    {
+      "case": "collections.weak",
+      "sha256": "sha256:b765e8de2f40c1836e9d645d8cff408c53a0f0c07ff5db8d2933d0c78e4330cc"
+    },
+    {
+      "case": "generics.true",
+      "sha256": "sha256:aafde8db2eecbbda6f472ee5e8a89f4db26e7c1dc13c5bcf05a228a018704694"
+    },
+    {
+      "case": "generics.false",
+      "sha256": "sha256:f2c509e098de63d46330c594a5cb966c3a73af4ef5e5b3aede40d241d1ba9255"
+    },
+    {
+      "case": "generics.weak",
+      "sha256": "sha256:94f987a0fbb3f2344b86a2b2bd41f7a572ea615f879138531dfc72a734c08278"
+    },
+    {
+      "case": "overflow.true",
+      "sha256": "sha256:3e6cef677bf3101d263c6bef867d85b728c0f657b6e70e2f2708fe5dfc8b4833"
+    },
+    {
+      "case": "overflow.false",
+      "sha256": "sha256:e7b65c762615eff9d952ebf9859d7b78f0c8e6f098f7f55cd6376857630e85da"
+    },
+    {
+      "case": "overflow.weak",
+      "sha256": "sha256:e79f2c070143b9e5afc988dc68f71762fdb30c7d9f19d3197a2f998e7e672c1c"
+    },
+    {
+      "case": "failure_path.true",
+      "sha256": "sha256:cea272a6e66d4fd6389f7154040b3e06d9f3e7c1a92b38b583c204b31f0cbc76"
+    },
+    {
+      "case": "failure_path.false",
+      "sha256": "sha256:5c2f5db734ba49bf4795adfe01902f30134a944cc1f2efec50d3dba01f69f944"
+    },
+    {
+      "case": "failure_path.weak",
+      "sha256": "sha256:873b16dd1570986cba644fb654cadcdfae619c9bd907b48270c2d6fadbe429e4"
+    },
+    {
+      "case": "application_calendar.true",
+      "sha256": "sha256:6c06fcffc156d634612a5fb4d3adcd132a55bb685380f67fe9a4312d3e4e0ab2"
+    },
+    {
+      "case": "application_calendar.false",
+      "sha256": "sha256:6802a1eee3f72827137c5e1b5994b30cfd0cbf7314b099cdd38b0b7c6249e856"
+    },
+    {
+      "case": "application_calendar.weak",
+      "sha256": "sha256:e1cd648e2cf3f0599d2b544d95fc04d0dc862a4da6da4b1fbc40cf16d609465c"
+    },
+    {
+      "case": "application_checkout.true",
+      "sha256": "sha256:e627a213752a4ae917636986b1046b842948b172343bdb83c6d4abe0a89d0d13"
+    },
+    {
+      "case": "application_checkout.false",
+      "sha256": "sha256:065313b9280a95db61317c42df442f8d348e75c879d44d991383d6c701a298d5"
+    },
+    {
+      "case": "application_checkout.weak",
+      "sha256": "sha256:f6971723cec27dacb2ba65bdaa8721e7b5ff9e559ec6e7c09c97aa65757ece1f"
+    }
+  ],
+  "targets": 52,
+  "tools": {
+    "cases": "sha256:b65851229a7291fd50945140353e6dacc33a2a6cf58b364d9b26b4d16e7344c9",
+    "compare": "sha256:d796c6ab3a246e680e8cd2cb172311dc9bd8fdd3a2a6844cbf31b1ba9e122533",
+    "compiler": "sha256:4d2df827a69115d727f390ab1fc7534393663acd04b410cb26d5d427f1aa4347",
+    "driver": "sha256:dbd15334f4ec1773eb14e881e6374feffc97dfc0184974126535460e5834dfbf",
+    "matrix": "sha256:c7de2189fe9272a547ba7ca2f3a6ac8f36b8ef325afc0af31ba9d5eeb98688ec",
+    "meter": "sha256:0dd703c0c071988b5ea33f61dc7084facc0e64a614593b0729601d5777b056a3",
+    "profile": "sha256:31e400c0d3bea7596704626e85ef373b562ae44d7bf5d7f412c75f80c16a4511",
+    "python": "sha256:4be5bd974c413ea1817a33d091f9470bb8735355d182db7fb852977e266d647e"
+  }
+}

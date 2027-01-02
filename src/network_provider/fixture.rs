@@ -25,13 +25,21 @@
 //! pending. After the last chunk a read observes end of stream and a wait
 //! observes `Closed`. `ready: false` makes the first wait time out once before
 //! the connection reports readable.
+//!
+//! Time is virtual. Only a wait that times out takes any, exactly its timeout,
+//! so an invocation deadline expires at the same operation on every run. V1
+//! and v2 documents may select the budget with `deadline_ms`, from 0 to the
+//! default 30000.
 
 use std::collections::VecDeque;
+use std::sync::Arc;
+use std::time::Duration;
 
 use serde_json::Value;
 
 use super::{
-    HttpFailure, NetworkFailure, NetworkProvider, ProviderConnection, ProviderListener, WaitState,
+    Deadline, DeadlinePolicy, HttpFailure, NetworkFailure, NetworkProvider, ProviderConnection,
+    ProviderListener, ScriptedClock, WaitState,
 };
 use crate::diagnostic::Diagnostic;
 
@@ -77,8 +85,11 @@ struct FixtureHttpsRequest {
 
 /// A replaying [`NetworkProvider`] driven by a fixture document. It performs
 /// no I/O and is fully deterministic.
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct FixtureNetworkProvider {
+    deadline_ms: u64,
+    /// The running invocation's virtual clock.
+    clock: Option<Arc<ScriptedClock>>,
     connections: Vec<FixtureConnection>,
     /// Index of the fixture connection the next successful connect binds.
     next_connection: usize,
@@ -86,6 +97,8 @@ pub struct FixtureNetworkProvider {
     next_listener: usize,
     https: VecDeque<FixtureHttpsRequest>,
     https_post: Option<VecDeque<FixtureHttpsPost>>,
+    #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+    https_redirect: Option<super::redirect::RedirectAuthority>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -118,6 +131,7 @@ impl FixtureNetworkProvider {
                 && key != "listeners"
                 && key != "https"
                 && key != "https_post"
+                && key != "deadline_ms"
             {
                 return Err(fixture_error(format!(
                     "network fixture has unknown key `{key}`"
@@ -133,6 +147,18 @@ impl FixtureNetworkProvider {
                 return Err(fixture_error(format!(
                     "network fixture must declare `schema`: \"{FIXTURE_SCHEMA}\", \"{FIXTURE_SCHEMA_V2}\", or \"{FIXTURE_SCHEMA_V3}\""
                 )))
+            }
+        };
+        let deadline_ms = match root.get("deadline_ms") {
+            None => crate::network_io_ops::MAX_WAIT_MILLIS,
+            Some(value) if matches!(schema, FIXTURE_SCHEMA | FIXTURE_SCHEMA_V2) => value
+                .as_u64()
+                .filter(|budget| *budget <= crate::network_io_ops::MAX_WAIT_MILLIS)
+                .ok_or_else(|| fixture_error("network fixture `deadline_ms` must be 0 to 30000"))?,
+            Some(_) => {
+                return Err(fixture_error(
+                    "only network fixture v1 or v2 can carry `deadline_ms`",
+                ))
             }
         };
         if schema == FIXTURE_SCHEMA && root.contains_key("listeners") {
@@ -223,13 +249,24 @@ impl FixtureNetworkProvider {
             Some(_) => return Err(fixture_error("network fixture `https` must be an array")),
         };
         Ok(Self {
+            deadline_ms,
+            clock: None,
             connections,
             next_connection: 0,
             listeners,
             next_listener: 0,
             https,
             https_post,
+            #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+            https_redirect: None,
         })
+    }
+
+    /// Authorize `https_get_redirect` destinations. A fixture document cannot
+    /// grant this itself; without it every such request is denied.
+    #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+    pub fn set_https_redirect_authority(&mut self, authority: super::redirect::RedirectAuthority) {
+        self.https_redirect = Some(authority);
     }
 
     fn connection_mut(
@@ -492,6 +529,66 @@ impl FixtureConnection {
 }
 
 impl NetworkProvider for FixtureNetworkProvider {
+    fn start_invocation(&mut self) -> Option<Deadline> {
+        let clock = Arc::new(ScriptedClock::new());
+        self.clock = Some(Arc::clone(&clock));
+        Some(DeadlinePolicy::with_clock(Duration::from_millis(self.deadline_ms), clock).start())
+    }
+
+    fn is_recorded_fixture(&self) -> bool {
+        true
+    }
+
+    /// Offline fixtures have no name resolver. Only public IP literals
+    /// pass the same destination check used for live requests.
+    #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+    fn https_get_public(
+        &mut self,
+        url: &str,
+        follow: usize,
+        observe: bool,
+        max: usize,
+    ) -> Result<Vec<u8>, HttpFailure> {
+        let authority = self
+            .https_redirect
+            .clone()
+            .ok_or(HttpFailure::AuthorityDenied)?;
+        let policy = super::redirect::RedirectPolicy { follow, observe };
+        let deadline = super::DeadlinePolicy::default().start();
+        super::public::fetch_with(
+            url,
+            policy,
+            max,
+            &authority,
+            &deadline,
+            None,
+            |url, _, max, _| super::redirect::fixture_response(&self.https_get(url.as_str(), max)?),
+        )?
+        .canonical_http1_bytes(max)
+    }
+
+    /// Each hop consumes one matching `https` entry.
+    #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+    fn https_get_redirect(
+        &mut self,
+        url: &str,
+        follow: usize,
+        observe: bool,
+        max: usize,
+    ) -> Result<Vec<u8>, HttpFailure> {
+        use super::redirect::{fetch, fixture_response, RedirectPolicy};
+        let authority = self
+            .https_redirect
+            .clone()
+            .ok_or(HttpFailure::AuthorityDenied)?;
+        let policy = RedirectPolicy { follow, observe };
+        let deadline = super::DeadlinePolicy::default().start();
+        fetch(url, policy, max, &authority, &deadline, |url, max, _| {
+            fixture_response(&self.https_get(url.as_str(), max)?)
+        })?
+        .canonical_http1_bytes(max)
+    }
+
     fn https_post(&mut self, url: &str, body: &[u8], max: usize) -> Result<Vec<u8>, HttpFailure> {
         let queue = self
             .https_post
@@ -574,6 +671,26 @@ impl NetworkProvider for FixtureNetworkProvider {
         Ok(ProviderListener::new(index as u64))
     }
 
+    /// A queued peer is ready at once. An empty queue takes the whole timeout.
+    fn wait_listener(
+        &mut self,
+        listener: ProviderListener,
+        timeout_ms: u32,
+    ) -> Result<WaitState, NetworkFailure> {
+        let listener = usize::try_from(listener.token())
+            .ok()
+            .and_then(|index| self.listeners.get(index))
+            .filter(|listener| listener.open)
+            .ok_or(NetworkFailure::UnknownHandle)?;
+        if !listener.accepted.is_empty() {
+            return Ok(WaitState::Readable);
+        }
+        if let Some(clock) = &self.clock {
+            clock.advance(Duration::from_millis(u64::from(timeout_ms)));
+        }
+        Ok(WaitState::Timeout)
+    }
+
     fn accept(&mut self, listener: ProviderListener) -> Result<ProviderConnection, NetworkFailure> {
         self.accept_with_tls(listener, false)
     }
@@ -631,11 +748,14 @@ impl NetworkProvider for FixtureNetworkProvider {
     fn wait(
         &mut self,
         connection: ProviderConnection,
-        _timeout_ms: u32,
+        timeout_ms: u32,
     ) -> Result<WaitState, NetworkFailure> {
         let connection = self.connection_mut(connection)?;
         if !connection.ready {
             connection.ready = true;
+            if let Some(clock) = &self.clock {
+                clock.advance(Duration::from_millis(u64::from(timeout_ms)));
+            }
             return Ok(WaitState::Timeout);
         }
         if connection.pending.is_empty() {
@@ -653,6 +773,7 @@ impl NetworkProvider for FixtureNetworkProvider {
     }
 
     fn settle(&mut self) {
+        self.clock = None;
         for connection in &mut self.connections {
             connection.open = false;
         }
@@ -758,6 +879,7 @@ mod tests {
             r#"{"schema": "other", "connections": []}"#,
             r#"{"schema": "semaprax.network-fixture.v1"}"#,
             r#"{"schema": "semaprax.network-fixture.v1", "connections": [], "extra": 1}"#,
+            r#"{"schema": "semaprax.network-fixture.v3", "connections": [], "https": [], "deadline_ms": 1}"#,
             r#"{"schema": "semaprax.network-fixture.v1", "connections": [{"host": "a", "port": 0}]}"#,
             r#"{"schema": "semaprax.network-fixture.v1", "connections": [{"host": "a", "port": 65536}]}"#,
             r#"{"schema": "semaprax.network-fixture.v1", "connections": [{"host": "a", "port": 1, "recv": "x"}]}"#,

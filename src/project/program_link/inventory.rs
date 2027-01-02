@@ -1,23 +1,30 @@
-//! Reachable joined generic instances and their exact direct callback targets.
+//! Reachable joined generic instances and the callback targets they receive.
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::rc::Rc;
 
 use crate::diagnostic::Diagnostic;
-use crate::hir::{
-    self, ResolvedExpr, ResolvedExprKind, ResolvedFunction, ResolvedProgram, ResolvedType, ValueId,
-};
+use crate::hir::{ResolvedExprKind, ResolvedProgram};
 use serde_json::{json, Value};
 
+mod flow;
+use flow::{callable, Analysis, Environment, Flow, Target};
+
 const MAX_STATES: usize = 4096;
-const MAX_EVENTS: usize = 131_072;
 
 type Error = Vec<Diagnostic>;
-type Environment = BTreeMap<ValueId, String>;
-type CallbackBindings = Vec<(usize, String)>;
+type CallbackBindings = Vec<(usize, Flow)>;
 
 fn refusal() -> Error {
     vec![Diagnostic::io(
         "SPX-G227",
         "joined instance inventory has unsupported or ambiguous call targets",
+    )]
+}
+
+fn exhausted() -> Error {
+    vec![Diagnostic::io(
+        "SPX-G228",
+        "joined callback flow analysis exceeds its bound",
     )]
 }
 
@@ -33,14 +40,27 @@ struct Row {
     callbacks: BTreeSet<(bool, CallbackBindings)>,
 }
 
-fn target(expr: &ResolvedExpr, env: &Environment) -> Result<String, Error> {
-    match &expr.kind {
-        ResolvedExprKind::FunctionReference { target } => Ok(target.as_str().to_owned()),
-        ResolvedExprKind::Place(place) if place.projections.is_empty() => {
-            env.get(&place.root).cloned().ok_or_else(refusal)
-        }
-        _ => Err(refusal()),
-    }
+/// A reachable callable use whose target set is not known.
+#[derive(Eq, Ord, PartialEq, PartialOrd)]
+struct Unresolved {
+    test: bool,
+    line: usize,
+    column: usize,
+    reason: &'static str,
+}
+
+#[derive(Default)]
+struct Found {
+    rows: BTreeMap<String, Row>,
+    unresolved: BTreeSet<Unresolved>,
+}
+
+/// The joined inventory. An open root may reach instances it does not list.
+pub(super) struct Inventory {
+    pub(super) rows: Vec<Value>,
+    pub(super) unresolved: Vec<Value>,
+    pub(super) entry_open: bool,
+    pub(super) test_open: bool,
 }
 
 fn intrinsic(id: &str) -> bool {
@@ -53,224 +73,186 @@ fn intrinsic(id: &str) -> bool {
 fn walk(
     program: &ResolvedProgram,
     roots: impl IntoIterator<Item = String>,
-    is_test: bool,
-    rows: &mut BTreeMap<String, Row>,
+    test: bool,
+    found: &mut Found,
 ) -> Result<(), Error> {
     if program.function_instances.len() > MAX_STATES {
-        return Err(vec![Diagnostic::io(
-            "SPX-G228",
-            "joined instance inventory exceeds its bound",
-        )]);
+        return Err(exhausted());
     }
-    let functions: BTreeMap<_, _> = program
-        .functions
-        .iter()
-        .map(|f| (f.id.as_str().to_owned(), f))
-        .collect();
-    if functions.len() != program.functions.len() {
-        return Err(refusal());
-    }
-    let instances: BTreeMap<_, _> = program
-        .function_instances
-        .iter()
-        .map(|i| (i.id.as_str().to_owned(), i))
-        .collect();
-    if instances.len() != program.function_instances.len() {
-        return Err(refusal());
-    }
-    if instances.keys().any(|id| functions.contains_key(id)) {
-        return Err(refusal());
-    }
-    let mut queue: VecDeque<(String, Environment)> = roots
-        .into_iter()
-        .map(|id| (id, Environment::new()))
-        .collect();
+    let mut analysis = Analysis::new(program)?;
+    let empty = Rc::new(Environment::new());
+    let mut queue = VecDeque::new();
     let mut seen = BTreeSet::new();
-    let mut events = 0usize;
-    while let Some((id, mut env)) = queue.pop_front() {
-        let identity = (id.clone(), env.clone());
-        if !seen.insert(identity) {
-            continue;
+    let mut pending: Vec<_> = roots.into_iter().map(|id| (id, empty.clone())).collect();
+    loop {
+        for state in pending.drain(..) {
+            if seen.insert(state.clone()) {
+                queue.push_back(state);
+            }
         }
         if seen.len() > MAX_STATES {
-            return Err(vec![Diagnostic::io(
-                "SPX-G228",
-                "joined callback state budget exceeded",
-            )]);
+            return Err(exhausted());
         }
-        let function: &ResolvedFunction = if let Some(instance) = instances.get(&id) {
-            if instance.function.id != instance.template
-                || hir::FunctionInstanceId::derive(&instance.template, &instance.type_arguments)
-                    != instance.id
-            {
-                return Err(refusal());
-            }
-            let arguments: Vec<_> = instance
-                .type_arguments
-                .iter()
-                .map(|ty| ty.identity_key())
-                .collect();
-            let row = rows.entry(id.clone()).or_insert_with(|| Row {
+        let Some((id, env)) = queue.pop_front() else {
+            return Ok(());
+        };
+        if let Some(instance) = analysis.instance(&id) {
+            let row = found.rows.entry(id.clone()).or_insert_with(|| Row {
                 template: instance.template.as_str().to_owned(),
-                arguments: arguments.clone(),
+                arguments: instance
+                    .type_arguments
+                    .iter()
+                    .map(|ty| ty.identity_key())
+                    .collect(),
                 effects: instance.function.effects.clone(),
                 ..Row::default()
             });
-            if row.template != instance.template.as_str()
-                || row.arguments != arguments
-                || row.effects != instance.function.effects
-            {
+            // The derived ID fixes the template and arguments, not the effects.
+            if row.effects != instance.function.effects {
                 return Err(refusal());
             }
-            if is_test {
+            if test {
                 row.test = true;
             } else {
                 row.entry = true;
             }
-            let mut bindings = Vec::new();
-            for (index, param) in instance.function.params.iter().enumerate() {
-                if matches!(param.ty, ResolvedType::Function { .. }) {
-                    let value = env.get(&param.id).ok_or_else(refusal)?;
-                    bindings.push((index, value.clone()));
-                }
-            }
+            let bindings: CallbackBindings = instance
+                .function
+                .params
+                .iter()
+                .enumerate()
+                .filter(|(_, param)| callable(&param.ty))
+                .map(|(index, param)| {
+                    let flow = env.get(&param.id).cloned();
+                    (
+                        index,
+                        flow.unwrap_or_else(|| Flow::unknown("untracked_binding")),
+                    )
+                })
+                .collect();
             if !bindings.is_empty() {
-                row.callbacks.insert((is_test, bindings));
+                row.callbacks.insert((test, bindings));
             }
-            &instance.function
-        } else {
-            *functions.get(&id).ok_or_else(refusal)?
-        };
-        let mut failure = false;
-        let mut pending = Vec::new();
-        hir::function_value::walk(function, |expr| {
-            events += 1;
-            if failure || events > MAX_EVENTS || pending.len() + queue.len() >= MAX_STATES {
-                failure = true;
-                return;
-            }
+        }
+        let roots = analysis.roots(&id)?;
+        for (expr, env) in analysis.scan(roots, &env, 0)? {
+            let mut unknown = |reason| {
+                found.unresolved.insert(Unresolved {
+                    test,
+                    line: expr.span.line,
+                    column: expr.span.column,
+                    reason,
+                });
+            };
             match &expr.kind {
-                ResolvedExprKind::Block { statements, .. } => {
-                    // HIR binding IDs are lexical and unique. Resolve immutable
-                    // aliases in source order before descending to their uses.
-                    for statement in statements {
-                        if let hir::ResolvedStatement::Let {
-                            binding,
-                            mutable: false,
-                            value,
-                            ..
-                        } = statement
-                        {
-                            if matches!(binding.ty, ResolvedType::Function { .. }) {
-                                if let Ok(value) = target(value, &env) {
-                                    env.insert(binding.id.clone(), value);
-                                }
+                ResolvedExprKind::Invoke { callable, .. } => {
+                    for flow in analysis.value(callable, &env, 0)? {
+                        match flow.target {
+                            Target::Function(id) | Target::Closure(id) => {
+                                pending.push((id, empty.clone()));
                             }
+                            Target::Unknown(reason) => unknown(reason),
                         }
                     }
                 }
-                ResolvedExprKind::Closure { .. } => failure = true,
-                ResolvedExprKind::Invoke { callable, .. } => match target(callable, &env) {
-                    Ok(value) if functions.contains_key(&value) => {
-                        pending.push((value, Environment::new()))
-                    }
-                    _ => failure = true,
-                },
                 ResolvedExprKind::Call {
                     callee,
                     instance,
                     args,
                     ..
-                } => {
-                    let destination = instance
-                        .as_ref()
-                        .map(|i| i.as_str())
-                        .unwrap_or_else(|| callee.as_str());
-                    let called = if let Some(value) = instances.get(destination) {
-                        if value.template != *callee {
-                            failure = true;
-                            return;
-                        }
-                        &value.function
-                    } else if let Some(value) = functions.get(destination) {
-                        *value
-                    } else if instance.is_none() && intrinsic(callee.as_str()) {
-                        if args
-                            .iter()
-                            .any(|arg| matches!(arg.ty, ResolvedType::Function { .. }))
-                        {
-                            failure = true;
-                        }
-                        return;
-                    } else {
-                        failure = true;
-                        return;
-                    };
-                    if called.params.len() != args.len() {
-                        failure = true;
-                        return;
-                    }
-                    let mut next = Environment::new();
-                    for (param, arg) in called.params.iter().zip(args) {
-                        if matches!(param.ty, ResolvedType::Function { .. }) {
-                            match target(arg, &env) {
-                                Ok(value)
-                                    if functions
-                                        .get(&value)
-                                        .and_then(|f| hir::function_value::signature(f))
-                                        .as_ref()
-                                        == Some(&param.ty) =>
-                                {
-                                    next.insert(param.id.clone(), value);
-                                }
-                                _ => {
-                                    failure = true;
-                                    return;
-                                }
-                            }
+                } => match analysis.callee(callee, instance.as_ref())? {
+                    Some((id, function)) => {
+                        for next in analysis.arguments(function, args, &env, 0)? {
+                            pending.push((id.to_owned(), next));
                         }
                     }
-                    pending.push((destination.to_owned(), next));
-                }
+                    None if args.iter().any(|arg| callable(&arg.ty)) => {
+                        unknown("compiler_operation_callback");
+                    }
+                    None => {}
+                },
                 _ => {}
             }
-        });
-        if failure {
-            return Err(refusal());
         }
-        queue.extend(pending);
     }
-    Ok(())
+}
+
+fn binding(project: &super::ProjectProgram, argument: usize, flow: Flow) -> Value {
+    let resolution = flow.resolution();
+    let (kind, target, reason) = match flow.target {
+        Target::Function(id) => ("function", Some(id), None),
+        Target::Closure(id) => ("closure", Some(id), None),
+        Target::Unknown(reason) => ("unknown", None, Some(reason)),
+    };
+    let producers: Vec<_> = flow
+        .producers
+        .into_iter()
+        .map(|producer| {
+            let (path, line) = project.place(producer.line);
+            json!({
+                "callee":producer.callee, "instance":producer.instance,
+                "path":path, "line":line, "column":producer.column,
+            })
+        })
+        .collect();
+    json!({
+        "argument":argument, "target":target, "target_kind":kind,
+        "resolution":resolution, "reason":reason, "producers":producers,
+    })
 }
 
 pub(super) fn inventory(
     project: &super::ProjectProgram,
     entry: &ResolvedProgram,
-) -> Result<Vec<Value>, Error> {
-    let mut rows = BTreeMap::new();
+) -> Result<Inventory, Error> {
+    let mut found = Found::default();
     let entry_roots = std::iter::once(entry.entrypoint.as_str().to_owned())
         .chain(project.web_exports.iter().cloned());
-    walk(entry, entry_roots, false, &mut rows)?;
+    walk(entry, entry_roots, false, &mut found)?;
     let test_roots = project
         .test_main()
         .map(str::to_owned)
         .into_iter()
         .chain(project.case_functions().map(|f| f.stable_id.clone()))
         .chain(project.law_functions().map(|f| f.stable_id.clone()));
-    walk(project.whole(), test_roots, true, &mut rows)?;
-    Ok(rows
+    walk(project.whole(), test_roots, true, &mut found)?;
+    let root = |test: bool| if test { "test" } else { "entry" };
+    let open = |test: bool| found.unresolved.iter().any(|item| item.test == test);
+    let (entry_open, test_open) = (open(false), open(true));
+    let unresolved = found
+        .unresolved
+        .iter()
+        .map(|item| {
+            let (path, line) = project.place(item.line);
+            json!({
+                "root":root(item.test), "path":path, "line":line,
+                "column":item.column, "reason":item.reason,
+            })
+        })
+        .collect();
+    let rows = found
+        .rows
         .into_iter()
         .map(|(id, row)| {
             json!({
                 "template_id": row.template, "instance_id": id, "type_arguments": row.arguments,
                 "entry": row.entry, "test": row.test, "effects": row.effects,
                 "callback_targets": row.callbacks.into_iter().map(|(test, bindings)| json!({
-                    "root": if test { "test" } else { "entry" },
-                    "bindings":bindings.into_iter().map(|(argument,target)| json!({
-                        "argument":argument, "target":target,
-                    })).collect::<Vec<_>>(),
+                    "root": root(test),
+                    "bindings":bindings.into_iter()
+                        .map(|(argument, flow)| binding(project, argument, flow))
+                        .collect::<Vec<_>>(),
                 })).collect::<Vec<_>>()
             })
         })
-        .collect())
+        .collect();
+    Ok(Inventory {
+        rows,
+        unresolved,
+        entry_open,
+        test_open,
+    })
 }
+
+#[cfg(test)]
+mod tests;

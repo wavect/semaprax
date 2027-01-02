@@ -7,7 +7,8 @@ import subprocess
 import sys
 import tempfile
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+if "bundle_loader" not in sys.modules:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
 import review  # noqa: E402
 
 LIMIT = 65536
@@ -34,6 +35,10 @@ def framed(domain, data):
 
 
 def file_digest(path):
+    if review._bundle is not None:
+        bundled = review._bundle.digest(path)
+        if bundled is not None:
+            return bundled
     require(path.is_absolute() and path.is_file(), "absolute executable required")
     return review._file_digest(path)
 
@@ -44,18 +49,9 @@ def run(work, cmd):
         code, data = worker.interpret(work, cmd)
     else:
         with tempfile.TemporaryFile() as output:
-            proc = subprocess.run(
-                cmd,
-                cwd=work,
-                env={"LC_ALL": "C"},
-                timeout=60,
-                stdin=subprocess.DEVNULL,
-                stdout=output,
-                stderr=subprocess.DEVNULL,
-            )
+            code = review.run_child(cmd, cwd=work, output=output, timeout=60)
             output.seek(0)
             data = output.read(LIMIT + 2)
-        code = proc.returncode
     require(len(data) <= LIMIT + 1, "oversized tool response")
     return code, data
 

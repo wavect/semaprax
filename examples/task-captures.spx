@@ -1,0 +1,56 @@
+module task_captures;
+
+@id("task_captures.sum")
+fn sum(view: borrow Slice<u8>) -> i64
+{
+    let mut index = 0usize;
+    let mut total = 0;
+    while index < byte_len(view) {
+        let value = match byte_get(view, index) { Option::Some { value: byte } => i64_from_u8(byte), Option::None {} => 0, };
+        total = total + value;
+        index = index + 1usize;
+        0
+    }
+    total
+}
+
+@id("task_captures.add")
+fn add(a: i64, b: i64) -> i64
+{
+    a + b
+}
+
+@id("task_captures.split_sum")
+fn split_sum(view: borrow Slice<u8>) -> i64
+{
+    let length = byte_len(view);
+    let middle = length / 2usize;
+    let left = byte_range(view, 0usize, middle);
+    let right = byte_range(view, middle, length);
+    tasks { let a = sum(left); let b = sum(right); let c = add(a, b); join c }
+}
+
+@id("task_captures.size")
+fn size(input: own Bytes) -> i64
+{
+    let view = bytes_as_slice(input);
+    i64_from_usize(byte_len(view))
+}
+
+@id("task_captures.owned_sizes")
+fn owned_sizes(first: own Bytes, second: own Bytes) -> i64
+{
+    tasks { let a = size(first); let b = size(second); let c = add(a, b); join c }
+}
+
+@id("task_captures.main")
+fn main() -> i64
+{
+    let data = [10u8, 11u8, 10u8, 11u8];
+    let view = array_as_slice(data);
+    let total = split_sum(view);
+    let first = bytes_zeroed(20usize);
+    let second = bytes_zeroed(22usize);
+    let count = owned_sizes(first, second);
+    if total == 42 && count == 42 { 42 } else { 0 }
+}

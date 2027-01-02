@@ -99,6 +99,8 @@ mod collection_law_pack;
 mod control_flow;
 #[path = "language/conversions.rs"]
 mod conversions;
+#[path = "language/copy_equality.rs"]
+mod copy_equality;
 #[path = "support/copy_payloads.rs"]
 mod copy_payloads;
 #[path = "language/copy_scalar_payloads.rs"]
@@ -191,6 +193,8 @@ mod owned_byte_buffer_v1;
 mod owned_match;
 #[path = "language/owned_match_handoffs.rs"]
 mod owned_match_handoffs;
+#[path = "language/owned_postcondition_results.rs"]
+mod owned_postcondition_results;
 #[path = "language/owned_prelude_loops.rs"]
 mod owned_prelude_loops;
 #[path = "language/owned_prelude_strings.rs"]
@@ -347,6 +351,10 @@ mod function_values_backend;
 #[path = "language/function_values_runtime.rs"]
 mod function_values_runtime;
 
+#[path = "language/effect_forwarding.rs"]
+mod effect_forwarding;
+#[path = "language/effect_pairs.rs"]
+mod effect_pairs;
 #[path = "language/function_values_generic.rs"]
 mod function_values_generic;
 
@@ -397,6 +405,8 @@ mod string_conditions;
 #[path = "language/wasm_text_toolkit_v1.rs"]
 mod wasm_text_toolkit_v1;
 
+#[path = "language/host_randomness.rs"]
+mod host_randomness;
 #[path = "language/web_command_input.rs"]
 mod web_command_input;
 #[path = "language/web_live_entries.rs"]
@@ -410,3 +420,6 @@ mod lexical_structured_exits;
 
 #[path = "language/owned_string_transfer.rs"]
 mod owned_string_transfer;
+
+#[path = "language/verified_native.rs"]
+mod verified_native;

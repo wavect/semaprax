@@ -91,6 +91,14 @@ pub(super) fn admits_owned_match_result(
     else {
         return false;
     };
+    if ordinary
+        && crate::hir::owned_record_subtree::independent_match_result(
+            program.declarations(),
+            expression,
+        )
+    {
+        return true;
+    }
     let ordinary_shape = ordinary
         && (crate::hir::is_admitted_nested_owned_byte_record(
             program.declarations(),

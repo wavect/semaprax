@@ -6,7 +6,8 @@ import subprocess
 import sys
 import tempfile
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+if "bundle_loader" not in sys.modules:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
 import call_inventory
 import call_replay
 import prove_body
@@ -195,10 +196,12 @@ def solve_calls(
                 lower=lambda ns, root: call_terms.lower(ns, root, allow_bitwise=True),
                 reuse_domain=True,
                 retry_ensures=True,
+                evaluate_inputs="template" not in node,
             )
         elif profile is None:
+            ordinary = not variants and "template" not in node
             row = call_proof.prove(
-                nodes, key, reuse_domain=not variants and "template" not in node
+                nodes, key, reuse_domain=ordinary, evaluate_inputs=ordinary
             )
         else:
             require(

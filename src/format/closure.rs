@@ -1,6 +1,19 @@
 //! Closure signature formatting and expression delimiter inspection.
 use super::*;
+/// Whether `value` needs parentheses where a `{` after a name opens a body: it
+/// holds a record literal or a task scope.
 pub(super) fn contains_record_construction(value: &Expr) -> bool {
+    contains(value, |value| {
+        matches!(
+            value.kind,
+            ExprKind::ConstructRecord { .. } | ExprKind::ConstructVariant { .. }
+        ) || block_statement::tasks::is_scope(value)
+    })
+}
+
+/// Whether `found` holds for `value` or a nested expression. The fields of a
+/// record literal are not searched.
+pub(super) fn contains(value: &Expr, found: impl Fn(&Expr) -> bool) -> bool {
     use ContainsRecordFrame as Frame;
     fn child(value: &Expr, index: usize) -> Option<&Expr> {
         match &value.kind {
@@ -102,10 +115,7 @@ pub(super) fn contains_record_construction(value: &Expr) -> bool {
     while let Some(frame) = frames.pop() {
         match frame {
             Frame::Enter(value) => {
-                if matches!(
-                    value.kind,
-                    ExprKind::ConstructRecord { .. } | ExprKind::ConstructVariant { .. }
-                ) {
+                if found(value) {
                     return true;
                 }
                 frames.push(Frame::Children(value, 0));

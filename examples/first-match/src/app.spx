@@ -1,0 +1,15 @@
+module first.app;
+use function @id("first.search.find-index") from first.search as find_index;
+use function @id("first.records.too-many-batches") from first.records as too_many_batches;
+use function @id("first.records.position") from first.records as position;
+
+// Position 1, four elements still readable, and no match in the second list.
+@id("first.app.main")
+fn main() -> i64
+{
+    let sizes = vec_of<i64>(50, 4, 4, 0);
+    let accepted = vec_of<i64>(50, 25);
+    let first = find_index(sizes, too_many_batches);
+    let none = find_index(accepted, too_many_batches);
+    1000 + position(first) * 100 + i64_from_usize(vec_len<i64>(sizes)) * 10 + position(none) + 1
+}

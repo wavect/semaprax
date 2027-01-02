@@ -9,8 +9,10 @@ use crate::diagnostic::Diagnostic;
 mod diagnostics;
 mod graph;
 mod model;
+mod producer;
 mod subject;
 use crate::package_lock::wire::WireProfile;
+pub use producer::{create_project_subject, SUBJECT_SCHEMA_V5, SUBJECT_SCHEMA_V6};
 
 pub const SCHEMA: &str = "semaprax.offline-semantic-package-lock.v3";
 pub const SUBJECT_SCHEMA: &str = "semaprax.offline-semantic-package-subject.v3";
@@ -81,9 +83,10 @@ pub struct VerifiedLock {
     pub packages: Vec<Coordinate>,
 }
 
-/// Independently replayed Subject-v3 or v4 facts needed by a Project that links an
-/// exact local SEMAPRAX dependency. The canonical source comes only from the
-/// authenticated embedded Report-v2 subject.
+/// Independently replayed subject facts needed by a Project that links an exact
+/// local SEMAPRAX dependency. For Subject-v3 and v4 the canonical source comes
+/// only from the authenticated embedded Report-v2 subject. For producers
+/// (Subject-v5 and v6) it is the original entry, with its imports intact.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct VerifiedDependencySubject {
     pub coordinate: Coordinate,
@@ -114,11 +117,23 @@ pub(crate) fn authenticate_subject_for_resolution(
 ) -> Result<ResolutionSubject, Diagnostic> {
     let (result, overflowed) = crate::bounded_output::with_limit(MAX_RENDER_BYTES, || {
         let (subject, _) = subject::parse_subject_for_resolution(bytes, work)?;
+        // The resolver must select the tested version, even if a newer
+        // release satisfies the declared range. Lock replay also checks bytes.
+        let mut dependencies = subject.dependencies;
+        if let Some(producer) = subject.project {
+            for requirement in &mut dependencies {
+                let locked = producer
+                    .versions
+                    .get(&requirement.package)
+                    .ok_or_else(|| WIRE.authentication_error("missing producer selection"))?;
+                requirement.range = format!("={locked}");
+            }
+        }
         Ok(ResolutionSubject {
             coordinate: subject.coordinate,
             subject_digest: subject.digest,
             subject_bytes: subject.bytes,
-            dependencies: subject.dependencies,
+            dependencies,
             capabilities: subject.capabilities,
             targets: subject.targets,
         })
@@ -179,7 +194,7 @@ fn create(
     result
 }
 
-/// Replay one exact Subject-v3 or v4 envelope and return its source-authenticated
+/// Replay one exact Subject-v3 to v6 envelope and return its source-authenticated
 /// implementation facts. This grants no path, cache, registry, build, or
 /// publication authority.
 pub fn verify_dependency_subject(bytes: &str) -> Result<VerifiedDependencySubject, Diagnostic> {
@@ -191,6 +206,8 @@ pub fn verify_dependency_subject(bytes: &str) -> Result<VerifiedDependencySubjec
 pub fn verify_dependency_subject_with_minimum_compiler(
     bytes: &str,
 ) -> Result<(VerifiedDependencySubject, Option<String>), Diagnostic> {
+    #[cfg(any(test, feature = "unstable-workflow-profiling"))]
+    SUBJECT_REPLAYS.with(|count| count.set(count.get() + 1));
     let (result, overflowed) = crate::bounded_output::with_limit(MAX_RENDER_BYTES, || {
         let mut work = 0usize;
         let (subject, minimum) = subject::parse_subject_for_resolution(bytes, &mut work)?;
@@ -205,6 +222,10 @@ pub fn verify_dependency_subject_with_minimum_compiler(
                 "semantic dependency source differs from its subject coordinate",
             ));
         }
+        let canonical_source = match subject.project {
+            Some(project) => project.source,
+            None => source.canonical_source,
+        };
         Ok((
             VerifiedDependencySubject {
                 coordinate: subject.coordinate,
@@ -212,7 +233,7 @@ pub fn verify_dependency_subject_with_minimum_compiler(
                 report_digest: subject.report_digest,
                 report: subject.report,
                 source_revision: subject.revision,
-                canonical_source: source.canonical_source,
+                canonical_source,
                 dependencies: subject.dependencies,
                 capabilities: subject.capabilities,
                 targets: subject.targets,
@@ -285,6 +306,19 @@ fn verify_inner(
 
 fn validate_options(options: &LockOptions) -> Result<(), Diagnostic> {
     LockOptions::new(options.max_bytes).map(|_| ())
+}
+
+#[cfg(any(test, feature = "unstable-workflow-profiling"))]
+thread_local! {
+    /// Complete subject replays on this test thread. Resolver evidence is
+    /// built and replayed separately and is not counted here.
+    pub(crate) static SUBJECT_REPLAYS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+/// Number of complete dependency-subject replays on the current thread.
+#[cfg(feature = "unstable-workflow-profiling")]
+#[doc(hidden)]
+pub fn subject_replay_count() -> usize {
+    SUBJECT_REPLAYS.with(std::cell::Cell::get)
 }
 
 #[cfg(test)]

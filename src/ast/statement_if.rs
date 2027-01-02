@@ -25,6 +25,9 @@ pub enum LetSyntax {
     InvariantPass,
     /// The parser's temporary for a two-name scoped pair.
     ScopedPair(ScopedPairSyntax),
+    /// One named call of a `tasks { ... join name }` scope. Every statement of
+    /// such a block has this marker and its tail names one of them.
+    Task,
 }
 
 /// The two source offsets are provenance, never authority to hide a binding.

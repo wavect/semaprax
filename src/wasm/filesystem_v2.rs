@@ -58,7 +58,11 @@ pub(super) fn needs_list_scan(program: &ResolvedProgram) -> bool {
         for function in &program.functions {
             crate::hir::function_value::walk(function, |expr| {
                 if let crate::hir::ResolvedExprKind::HostCommandCall(call) = &expr.kind {
-                    found |= call.operation == crate::hir::ResolvedHostCommandOperation::FileList;
+                    found |= matches!(
+                        call.operation,
+                        crate::hir::ResolvedHostCommandOperation::FileList
+                            | crate::hir::ResolvedHostCommandOperation::FileListChecked
+                    );
                 }
             });
         }

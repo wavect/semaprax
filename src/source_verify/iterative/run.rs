@@ -63,7 +63,11 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     self.resume_closure(expression, scope)?
                 }
                 VerifierFrame::Enter { expression, scope } => {
-                    self.frame_enter(expression, scope)?
+                    // A block copies these bindings. What the code after it
+                    // still reads stays borrowed for the whole block.
+                    let adjusted = self.hold_outer_loans(expression, scope);
+                    self.frame_enter(expression, scope)?;
+                    self.restore_outer_loans(scope, adjusted);
                 }
                 VerifierFrame::ResumeUnary {
                     expression,

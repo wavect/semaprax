@@ -1,3 +1,842 @@
+## Ownership, laws and comments
+
+- Move [several disjoint owners](docs/TASK-SCOPES-V1.md#moving-several-owners-into-one-task)
+  into one task. These calls run in source order on the caller (#4146).
+- Report runtime reasons for [law boundary cases](docs/FILE-LAWS-V1.md)
+  and sample unsigned inputs (#4241, #4242).
+- Sample [Unicode scalar values](docs/PROPERTY-TESTS-V1.md) for `char` inputs (#4243).
+- Keep [comments in their branch](docs/CANONICAL-COMMENTS-V1.md) when formatting
+  a whole `if` value or statement (#4245).
+
+## Packages, applications and local execution
+
+- [Grant a namespace or replace its credential](docs/PACKAGE-PUBLISH-V1.md#add-a-namespace-or-replace-a-credential)
+  under the store lock. Writes recheck the credential (#3825).
+- Export around [blocked releases](docs/PACKAGE-PUBLISH-V1.md#export-around-blocked-releases)
+  with `snapshot --exclude-blocked`. The receipt lists each omission (#4240).
+- Inspect a large archive [from its receipt](examples/release-inspector/README.md#inspect-a-large-archive-from-its-receipt).
+  Receipts are unsigned, so pipe them from a local verifier you trust (#3991).
+- Defer or reassign a [refused field reading](examples/field-work/README.md#recover-a-refused-reading)
+  through the module and driver. The generated screen does not offer this yet (#3992).
+- Return the support desk to its earlier behavior with a [recovery release](examples/support-desk/README.md#roll-back-without-losing-later-work)
+  that keeps later work and ticket priority (#3990).
+- [Quarantine local MCP execution](scripts/isolated_execution/MCP.md#quarantine-and-recovery)
+  when runner teardown is uncertain, until an operator recovers it (#3975).
+- Refresh the local [reference coverage](scripts/surface_audit/REFERENCE-COVERAGE.md) (#4244).
+- Match [consented packages](scripts/verification_audit/PACKAGE-INVENTORY.md) to
+  locked consumer workloads. The committed inventory is empty (#3985, #3993).
+- Withdraw [operating claims](scripts/verification_audit/OPERATIONAL-WINDOW.md#publish-and-expire-claims)
+  when evidence expires or no longer matches (#3998).
+
+## Web integration listeners
+
+- [Serve verified routes and readiness alone](docs/WEBAPP-VERIFIED-ROUTES-V1.md#serve-only-verified-integrations)
+  with `--verified-routes-only` on a generated Node server (#4239).
+
+## Native task scheduling
+
+- Skip queue setup for [fully dependent chains](benchmarks/native-task-graph-v1/README.md#dependent-calls).
+  Branching tasks still use workers when eligible (#4238).
+
+## Conditional packet layouts
+
+- [Take a borrowed window inside an if arm](docs/INLINE-BYTE-VIEWS-V1.md#choose-a-packet-layout-before-taking-a-view).
+  Only the selected layout runs its range checks (#4237).
+
+## Read-only task arguments
+
+- [Compare multiple borrowed windows](docs/TASK-SCOPES-V1.md#reading-multiple-byte-windows)
+  in one task. The checker compares every view against moves in other rows
+  and reports the two conflicting arguments (#4236).
+
+## Owned byte pipelines
+
+- Connect [2 to 32 tasks](docs/TASK-SCOPES-V1.md#owned-byte-pipelines)
+  with one owner per transfer. The Rust batch runner checks each intermediate
+  result without adding a queue per transform (#4235).
+
+## Conditional byte moves
+
+- [Repair a flat byte record](docs/OWNED-BYTE-RECORD-ALGEBRA-V1.md#repairing-a-conditional-move)
+  immediately after choosing which buffer to move. The formatter shows the
+  repair and its result on each branch (#4234).
+
+## Borrowed packet windows
+
+- Forward [a borrowed slice and two named offsets](docs/INLINE-BYTE-VIEWS-V1.md#return-a-window-at-caller-provided-offsets)
+  through a chain of local helpers or a locked import (#4233).
+
+## Native readers and ownership diagnostics
+
+- Seed a [native byte fold](docs/TASK-SCOPES-V1.md#seed-a-native-byte-fold)
+  from a scalar argument or an earlier task result (#4231).
+- Show both conflicting columns for a repeated task capture or a transfer
+  during a live byte loan on one line (#4232).
+
+## Task arguments
+
+- Pass scalar values and earlier results alongside [one task capture](docs/TASK-SCOPES-V1.md#whole-byte-owners-and-immutable-views).
+  Graph facts report the actual borrow or ownership parameter (#4229).
+
+## Locked library proofs
+
+- Bind review and approval to a [fresh entry proof](docs/PACKAGE-PUBLISH-V1.md#require-a-linked-entry-proof)
+  and interpreter checks of the functions linked from direct dependencies (#4227).
+
+## Scalar project tests
+
+- Import an ordinary function from the application in a locked scalar
+  project's tests. Contract verification keeps the two entry points separate (#4228).
+
+## Task captures
+
+- Pass a whole [flat generic byte record](docs/TASK-SCOPES-V1.md#moving-records-into-tasks)
+  to a checked task. The consuming call runs in source order (#4226).
+
+## Package checks
+
+- Require a fresh whole-module contract proof before publishing a
+  fully contracted scalar package with `publish --require-proof` (#4225).
+
+- Use [`publish --require-properties`](docs/PACKAGE-PUBLISH-V1.md#require-generated-property-checks)
+  to require passing named tests and sampled postconditions in a local
+  single-file release. The receipt records separate counts and digests (#4224).
+
+## Borrowed byte windows
+
+- Return a [window](docs/INLINE-BYTE-VIEWS-V1.md#return-a-window-at-caller-provided-offsets)
+  from a helper using two caller-supplied offsets. Graph and package reports
+  name the parameter supplying each bound (#4221).
+- Keep a helper used only in Project tests without requiring an extra call
+  in the application (#4223).
+
+## Rust task scopes
+
+- Hold tasks until all workers start. A denied start names the failed task,
+  drains workers and settles HTTPS providers without transport (#4218).
+- Transform [disjoint regions](benchmarks/byte-transforms-v1/README.md) of
+  one Rust vector with checked SEMAPRAX functions. Successful calls preserve
+  its allocation and failures discard partial edits (#4219).
+
+## Byte owners
+
+- Replace a moved byte field or swap the two buffers of a
+  [flat concrete generic record](docs/CONCRETE-GENERIC-OWNED-BYTE-RECORDS-V1.md#replacing-a-moved-field)
+  in an ordinary function (#4220).
+- Point to the conflicting transfer and the original loan when a nested
+  task moves an owner whose view is read after the join (#4222).
+
+- Pass a [whole byte record or subtree](docs/TASK-SCOPES-V1.md#moving-records-into-tasks)
+  to a consuming task. Overlapping moves and reads report both capture
+  sites (#4217).
+- Replace an entire field after moving out a nested buffer. The
+  [update](docs/NESTED-OWNED-RECORD-UPDATE-V1.md#replacing-a-partially-moved-subtree)
+  keeps live siblings in the cleanup plan (#4215).
+- Run eligible [native readers](docs/TASK-SCOPES-V1.md#readers-before-an-ownership-transfer)
+  concurrently before a task takes a separate byte owner (#4216).
+
+## Source evidence
+
+- Reuse authenticated addition positions when packing source history.
+  The page retains every prior pin under the existing size limits (#4179).
+
+## Borrowed byte results
+
+- Use local [byte view helpers](docs/INLINE-BYTE-VIEWS-V1.md) directly in
+  standalone programs. The graph identifies the input behind each result
+  and formatting preserves the authored calls (#4177).
+
+## Byte loans and tasks
+
+- A task can read a slice of one record field while another consumes a
+  disjoint sibling. Aliases and subranges retain the original field path
+  for conflict checks in either task order (#4178).
+- Read a view while transferring a separate buffer in the same
+  [task scope](docs/TASK-SCOPES-V1.md#whole-byte-owners-and-immutable-views).
+  Mixed scopes run in source order on the caller (#4175).
+- When an operation would invalidate a live view, `SPX-T265` now shows
+  where the overlapping borrow began on an earlier line (#4174).
+
+## Solver replies
+
+- [Check the complete solver response](docs/SMT-DISCHARGE-V1.md#provisioning-and-process-bounds)
+  before accepting a proof. Reject invalid model values and require a
+  replayed witness before reporting a satisfiable precondition
+  (#4169, #4170, #4171, #4173).
+
+## Release inspection
+
+- Report changes to a locked dependency's source and checksum even when
+  its version stays the same. The [inspector](examples/release-inspector/README.md#checks)
+  omits the values from both report formats (#4168).
+
+- [Verify a ZIP or tar.gz inventory](examples/release-inspector/README.md#verify-small-archives-in-a-project)
+  against a pinned release manifest. The offline Project checks every
+  member before returning the count (#4167).
+
+## Borrowed results
+
+- [Return a view of one of two byte inputs](docs/INLINE-BYTE-VIEWS-V1.md#select-one-of-two-inputs)
+  with `hygienic-gen --inline-views`. The caller can release the other
+  buffer after the call if no other borrow keeps it live (#4166).
+
+## Offline assignments
+
+- [Call the field-work snapshot rules from Swift and Kotlin](examples/field-work/README.md#generate-mobile-bindings).
+  The local checks cover contract failures, a held assignment and a
+  pending reading across reauthorization (#4164).
+
+- [Check assignment recovery in Chromium](examples/field-work/README.md#run-the-browser-regression)
+  after an interrupted write and account deactivation. The signed-in
+  browser test keeps an offline reading through reauthorization (#4163).
+
+## Task captures and cleanup
+
+- [Read two borrowed byte ranges concurrently](docs/TASK-SCOPES-V1.md#whole-byte-owners-and-immutable-views)
+  on the native task queue. Bounded readers share the caller's bytes and
+  finish before the parent releases them (#4165).
+
+- [Move two byte fields from one record](docs/TASK-SCOPES-V1.md#whole-byte-owners-and-immutable-views)
+  into separate tasks. The graph identifies the full path of each move
+  and duplicate moves point to both arguments (#4146).
+- [Release an owned local before the remaining parameter fields](scripts/verification_audit/OWNERSHIP-WORKLOAD.md#failure-with-a-live-local)
+  on checked interpreter failure in the root block (#4162).
+
+## Nested byte owners
+
+- [Observe the order of buffer releases](scripts/verification_audit/OWNERSHIP-WORKLOAD.md#interpreter-release-order)
+  on early return, whole discard and checked failure. The interpreter now
+  follows the cleanup plan for these byte record parameters (#4160).
+- [Export a graph for the same program](docs/NESTED-OWNED-BYTE-RECORDS-V1.md#graph-v88-and-local-array-ranges)
+  when a helper reads a moved payload and a constructor copies local array
+  ranges (#4161).
+
+## Local checked agent
+
+- [Ask a loopback A2A agent for a calculation](scripts/checked_agent/README.md)
+  and replay the result against the generated source (#3976). The local
+  profile uses an offline model and the SEMAPRAX interpreter on macOS.
+
+## Ownership diagnostics
+
+- [Locate the move of a nested field](docs/MOVE-DIAGNOSTIC-LOCATIONS-V1.md)
+  after binding an owned parameter or one of its fields to an unannotated
+  local (#3986).
+
+## Inline byte views
+
+- [Select a byte range in a helper](docs/INLINE-BYTE-VIEWS-V1.md) with
+  `hygienic-gen --inline-views`. This covers local shared slices in #3987.
+
+## Byte captures in task scopes
+
+- [Read immutable byte views or consume whole buffers](docs/TASK-SCOPES-V1.md#whole-byte-owners-and-immutable-views)
+  in checked source-order tasks. The broader capture work in #4146 remains open.
+
+## Cooperative CPU cancellation
+
+- [Cancel a bounded binary search](docs/TASK-CHECKPOINTS-V1.md) and replay
+  the selected checkpoint as portable task source (#4154).
+
+## HTTP task batches
+
+- [Authorize independent GET tasks](docs/TASK-HTTP-V1.md) from Rust with a
+  shared deadline, per-child limits, cancellation and recorded replies (#4151).
+
+## Ordered collections
+
+- [Map owned buffers and fold the results](docs/ORDERED-COLLECTIONS-V1.md)
+  from Rust with bounded workers and checked SEMAPRAX callbacks (#4157).
+
+## Owned task pipelines
+
+- [Pass owned byte buffers through checked tasks](docs/TASK-SCOPES-V1.md#owned-byte-pipelines)
+  with bounded interpreter queues and ordered output from Rust (#4150).
+
+## Scoped mailboxes
+
+- [Supervise a checked Project reducer](docs/SCOPED-MAILBOX-V1.md)
+  from Rust with bounded queues, restart limits and replay (#4158).
+
+## Async Rust workflows
+
+- [Chain checked calls from Rust](docs/PROJECT-SOURCE-LOCAL-FUTURE-V1.md#chain-checked-calls-from-rust)
+  with a revocable provider grant and caller-owned executor (#4148).
+
+## Web application identity
+
+- Declare [verified Web routes](docs/WEBAPP-VERIFIED-ROUTES-V1.md) for an
+  integration with its own local account, policies and row guards (#4142).
+
+## Deterministic providers
+
+- Require [fixed time, isolated files or recorded HTTP](docs/DETERMINISTIC-PROVIDERS-V1.md)
+  in checked effects. Missing providers stop the command before dispatch (#4101).
+
+## Browser task workers
+
+- [Generate a typed browser worker client](scripts/web_tasks/README.md) for checked i64 task graphs (#4147).
+
+## Native task scheduling
+
+- Run [bounded recursive splits](docs/TASK-SCOPES-V1.md#native-recursive-splits)
+  on native workers with a serial cutoff and fixed frontier (#4145).
+
+- [Record, replay and reduce](scripts/task_schedule/README.md) native task schedules (#4149).
+
+- Run [bounded graphs of pure scalar calls](docs/TASK-SCOPES-V1.md#native-scheduling)
+  on native workers. A dependent can start as soon as its inputs succeed.
+  The earliest source failure still wins (#4156).
+  See [local measurements](benchmarks/native-task-graph-v1/README.md).
+
+## Checked task scopes
+
+- Name dependencies between pure scalar calls and select a result with
+  [`tasks { … join result }`](docs/TASK-SCOPES-V1.md). Inspect the checked
+  edges in the graph and agent context. Execution uses a sequential
+  reference schedule (#4144).
+
+## Scoped worker cancellation
+
+- A [panicking Rust worker](docs/STRUCTURED-TASKS-RUNTIME-V1.md) now signals
+  waiting siblings during unwind, even when the parent joins a waiting
+  sibling first (#4155).
+
+## Concurrent reference service
+
+- [Serve multiple loopback clients](docs/REFERENCE-SERVICE-HOST-V1.md#concurrent-serving-and-shutdown)
+  with bounded workers, TLS, per-request deadlines and graceful Unix shutdown
+  using `semaprax-reference-service serve --workers N` (#4152).
+
+## Media requests and batch verification
+
+- [Classify a support request](examples/media-support/README.md) with a
+  granted screenshot and selected pages through a Rust adapter (#4043).
+- Reduce memory held by the isolated batch verifier by staging the bounded
+  solver library snapshot in private scratch space (#4050).
+- [Check recursive proofs against execution](scripts/graph_review/OPERATION_COVERAGE.md#recursive-contracts)
+  across the interpreter, native code and Wasm (#4143).
+
+## Concurrent streams and application traces
+
+- [Wait for a key while a child and socket are active](examples/event-dashboard/README.md)
+  with checked scheduling and a Node stream host (#4034).
+- [Trace an order from Chromium to Node](examples/checked-trace/README.md)
+  with checked emission, bounded buffering and explicit grants (#4057).
+
+## Browser agents and streaming responses
+
+- [Build a browser agent](examples/browser-agent/README.md) with checked
+  Wasm decisions and a revocable host grant. Inspect its contract with
+  `semaprax agent client` (#4132).
+- [Fold binary HTTPS responses](examples/https-fold/README.md) under a
+  separate GET grant with backpressure and bounded buffering (#4135).
+
+## Interactive expressions
+
+- Use [`edit_eval`](docs/EVAL-SESSION-V1.md#project-sessions) to edit a
+  dependency and test an expression in one Project request. A failed
+  evaluation rolls back the edit (#4136).
+
+- [Edit, inspect, undo and export](docs/EVAL-SESSION-V1.md#try-a-session)
+  checked expressions against a module or Project. The controlled JSON
+  interface supports cancellation and deadlines (#4130).
+
+## Nested library publication
+
+- [Publish a library over other libraries](docs/PACKAGE-PUBLISH-V1.md#publish-a-library-over-other-libraries)
+  through the local author workflow. The compiler checks that shared
+  dependencies match the releases each library used (#4133).
+- Compress recurring words inside grouped source evidence with a fixed
+  V35 dictionary. Replay keeps the same logical bytes and size limits (#4134).
+
+## Private Web application rows
+
+- Use a [projected view](docs/WEBAPP-ROUTES-V1.md#keep-stored-fields-on-the-server)
+  to publish selected values across the browser, API and generated clients.
+  Stored fields stay on the server and only declared actions can change
+  an existing row (#4131).
+
+## External identity
+
+- [Verify a signed token](docs/AUTHENTICATION-HOST-V1.md#verify-an-external-identity-before-dispatch)
+  against an explicit issuer, audience, type and Ed25519 key snapshot.
+  A checked SEMAPRAX policy decides whether the Rust host may dispatch
+  the request (#4056).
+
+## Credential approvals
+
+- A checked application can [request one credential use](docs/AUTHENTICATION-HOST-V1.md#approve-one-credential-use)
+  from its Rust host. Approval binds the exact source revision and operation.
+  The credential stays with the host's sender (#4061).
+
+## Model progress
+
+- [Show provisional status captions](docs/SOURCE-MODEL-OPERATION-V1.md#show-progress-while-a-proposal-is-pending)
+  in a checked application before a proposal settles. A display can ask
+  the adapter to stop. Tool authorization still requires the final proposal
+  and a matching settlement (#4035).
+
+## Owned iterator exits
+
+- [Stream commands](docs/STREAM-OWNED-DATA-COMMAND-V1.md) can retain an
+  early return from a consuming iterator beside a permitted stdin read.
+  Graph replay checks effect permissions in the declaring module (#4129).
+
+## Web application routes
+
+- [Declare public and signed-in paths](docs/WEBAPP-ROUTES-V1.md) for
+  checked views and actions. The browser, Rust client, graph and OpenAPI
+  inventory use the declared endpoints (#4125).
+
+## Project build diagnostics
+
+- [Trace a refused build](docs/BACKEND-BLOCKERS-V1.md#locate-a-refusal-across-exports)
+  from multiple Web exports or a native command to the declarations that
+  need repair. The first build diagnostic stays visible under a byte limit (#4126).
+
+## Release downloads
+
+- [Download an archive](examples/release-inspector/download/README.md) under
+  separate HTTPS and directory grants. The checked release inspector measures
+  the staged bytes before the POSIX host publishes a new file (#4112).
+
+## Source evidence
+
+- Group strings with the same structural prefix in the V34 source overlay.
+  Both readers retain the existing one-page and expansion limits (#4128).
+
+## Live HTTPS subscriptions
+
+- [Read server-sent events](docs/SSE-CLIENT-V1.md) in a checked application
+  with a single host-granted GET or POST and explicit early close (#4033).
+- Make TLS waits observe buffered plaintext and authenticated closure on
+  client and server connections. Partial records retain the wait budget (#4127).
+
+## Web search
+
+- [Search and cite HTML pages](examples/web-search/README.md) with a host-supplied
+  provider, checked per-hop URL grants and offline replay (#4044).
+
+## Local agent execution
+
+- Select an [adopted local model](docs/SOURCE-LIVE-CLI-V1.md#run-a-checked-agent-with-an-adopted-local-model)
+  for a checked source-live run or resume in the private Unix toolchain.
+  The journal binds the endpoint catalog and model selection (#4026).
+
+## Generated web application contracts
+
+- Generate [OpenAPI 3.1](scripts/webapp_openapi/README.md) from the checked
+  application inventory and a verified site. The document pins the source
+  and deployed projection and lists resource, action and session routes (#4123).
+- Discover [deployment preconditions](docs/WEBAPP-CLIENT-V1.md#discover-serving-requirements)
+  and HTTP and HTTPS cookie names in full and scoped Web API inventories (#4124).
+
+## Support search
+
+- [Rank support passages](examples/support-search/README.md) with a checked
+  top-three search, precomputed vectors or a local lexical model. Replay
+  checks the query, model and complete index (#4042).
+
+## Browser agents
+
+- Exchange [typed ticket updates](examples/agent-mailbox/README.md) between
+  workers in two tabs using generated Web bindings, explicit endpoint grants,
+  per-recipient limits, cancellation and offline replay (#4121).
+
+## Locked extensions
+
+- [Review and select pure hooks](docs/PACKAGE-PUBLISH-V1.md#select-extensions-from-a-locked-project)
+  from installed packages. The generator prepares a separate locked Project
+  and checks that its imports match the approved selection (#4120).
+
+## Locked package data
+
+- Publish [small binary tables and templates](docs/PACKAGE-PUBLISH-V1.md#publish-a-data-package)
+  with `publish-assets`. Import their checked accessors from a locked dependency
+  for offline use in the interpreter, native code and Web builds (#4077).
+- Reuse the checked package program for [bounded native projection](docs/PACKAGE-REPORT-V2.md#native-projection-cost).
+  Small lookup tables that exhausted the native sink now install (#4118).
+
+## Public HTTPS destinations
+
+- Use [`https_get_public`](docs/HTTPS-CLIENT-IO-V1.md#public-destinations)
+  to require public addresses in addition to the host's origin grants. The
+  interpreted route checks a new address selection at each redirect (#4039).
+- Omit inline HTTPS arguments from interpreted fault locations while keeping
+  the operation and source position (#4116).
+- Count owned HTTPS responses in resolved capacity checks and the graph's
+  per-function allocation totals (#4117).
+
+## Interpreter calls and recursion
+
+- Inspect the order of interpreted calls with [`run --call-trace N`](docs/INTERPRETER-V1.md#call-trace).
+  The bounded trace omits argument and result values (#4096).
+- Find direct recursive calls that keep a stack frame with
+  [`check --lint --frames`](docs/LINT-V1.md#self-calls-that-keep-a-frame)
+  before running a program on a deep input (#4097).
+- Pack source evidence by decimal width and byte position within the existing
+  page limit. Both readers reconstruct the same logical page (#4098).
+
+## JSON field results and diagnostic delivery
+
+- Return an owned [JSON field](docs/JSON-VALUE-V1.md#reading) from a match or
+  early return. Flag a missing field that becomes an empty success (#4088).
+- Report joined project findings in SARIF and the editor. Recheck unsaved
+  changes across imports and disclose omitted warnings (#4093).
+- Stop ordinary check and graph reports quietly with status 1 when a reader
+  closes the pipe (#4095).
+
+## Joined projects and interpreter diagnostics
+
+- Lint a [joined project](docs/LINT-V1.md#projects-and-files-with-imports) at
+  the authored file locations, including imported callbacks (#4085).
+- Preserve sampled contract counterexamples in joined projects under both
+  `check` and `check --lint`, including `Result` and `Option` witnesses beside a
+  termination measure (#4092, #4094).
+- [Explain interpreter refusals](docs/INTERPRETER-V1.md#explain-a-refused-entry)
+  with bounded call paths and source locations without running the entry (#4087).
+- [Compare the floating-point contract encoder with execution](scripts/graph_review/OPERATION_COVERAGE.md#floating-point-operations)
+  on closed expressions and detect missing operation rows (#4049).
+
+## Bounded collections and application diagnostics
+
+- Expand a one-to-many [list pipeline](docs/STANDARD-LIBRARY-V1.md#expand-a-prefix-without-materializing-groups)
+  up to a requested prefix without allocating a group (#4075).
+- [Aggregate repeated keys](examples/ordered-aggregation/README.md)
+  in input order and check capacity before the first callback (#4082).
+  Skip the temporary map when all rows fit and stop checking at the first
+  excess key (#4089).
+- Format floating fields from imported functions and nested Copy records
+  in one expression (#4078, #4084).
+- Opt into [SPX-LINT024](docs/LINT-V1.md#missing-data-that-becomes-an-empty-success)
+  to find missing values disguised as empty successes (#4081).
+
+## Search, transform and load vectors
+
+- [Effectful map and filter](examples/effectful-list/README.md) can return
+  a complete vector while checking each callback's permissions (#4076).
+- [Find the first match](examples/first-match/README.md) with a pure
+  predicate. A standalone [checker](scripts/graph_review/FIRST-MATCH-LAW.md)
+  verifies the position or absence and replays incorrect results (#4073).
+- [Decode a JSON number column](examples/json-column/README.md) with
+  byte and element limits and byte offsets for bad input (#4079).
+- Apply [indexed updates](examples/indexed-updates/README.md) in order,
+  checking all destinations before the first callback (#4080).
+
+## Check numerical results and vector reversal
+
+- Solve [small dense systems](examples/dense-solve/README.md) with a
+  caller-selected residual tolerance and explicit refusals (#4071).
+- Estimate [discounted cash flows](examples/cash-flows/README.md)
+  and distinguish ambiguous rates from exhausted budgets (#4072).
+- Prove [vector reversal](scripts/graph_review/VECTOR-REVERSE-LAW.md)
+  at every index of a checked `Vec<i64>` instance with an opt-in local
+  checker. Replay a counterexample for an incorrect ordering (#4074).
+
+## Combine callbacks and replay checked application updates
+
+- A [helper with two callbacks](docs/FUNCTION-VALUES-V1.md#two-callbacks)
+  now tracks both targets and their required effects through forwarding
+  and runtime choices (#4069).
+- Drive a [checked update](examples/frame-input/README.md) from a Rust host
+  or a browser, record the inputs and replay them offline (#4062).
+- [Calibrate sampled readings](docs/STANDARD-LIBRARY-V1.md#sampled-measurements)
+  with bounded table validation, binary searches, linear interpolation and
+  signed trapezoid integration (#4070).
+
+## Explain a blocked build or contract trace
+
+- Use [`check --targets --explain`](docs/BACKEND-BLOCKERS-V1.md) to trace
+  a checked entry to backend refusals before building. The report shares
+  common paths and flags omissions under the output limit (#4066).
+- An ordinary trace refused for an owned string now suggests the exact
+  [internal-strings trace command](docs/INTERPRETER-INTERNAL-STRINGS-V1.md#contract-trace)
+  when that interpreter admits the entire call (#4068).
+
+## Stop a fold early and export a ZIP archive
+
+- Use `std.list.fold_until` to stop after the first matching accumulator.
+  The step callback never sees the remaining elements (#4060).
+- Build [stored ZIP archives](std/zip/README.md) with deterministic entry
+  order, explicit size limits and no filesystem access (#4065).
+- Compare [concrete verifier cases](scripts/graph_review/OPERATION_COVERAGE.md)
+  for text, vectors and maps against execution (#4049).
+
+## Search UTF-8 text and preserve Rust callback grants
+
+- [Compile a pattern once](std/regex/README.md) and reuse it for byte spans,
+  captures, replacement or splitting. A single work limit covers all matches
+  in one call. Unsupported syntax and exhausted budgets report faults (#4053).
+- Keep [native Rust callback effects](docs/FUNCTION-VALUES-V1.md) in the
+  graph when a helper forwards or selects a callback. A symbolic parameter
+  cannot grant native access (#4059).
+
+## Inspect release bundles and process supplied documents
+
+- Read and update a [bounded YAML subset](std/yaml/README.md), including
+  literal blocks, exact numeric spelling and duplicate-key refusals (#4045).
+- [Inspect TAR members](std/tar/README.md), frame and decode one GZIP
+  member and compare a release manifest without extraction (#4046).
+- [Scan XML chunks](std/xml/README.md) with a namespace-aware selector.
+  The cursor distinguishes a requested stop from complete validation (#4054).
+- [Compare document fingerprints](std/simhash/README.md) locally and review
+  likely repeats before sending text to an embedding service (#4055).
+
+## Compare scalar proofs with the selected runtime status
+
+- A single-file native build without permits can request
+  [`native-status-v1`](docs/CLI-GUIDE.md) to distinguish signed division
+  and remainder overflow from zero divisors on stderr (#4051).
+- The [operation inventory](scripts/graph_review/OPERATION_COVERAGE.md)
+  checks ground scalar encodings against execution and reports unsupported
+  encoders separately. Structured and collection coverage remains open (#4049).
+
+## Forward callbacks and redraw interactive terminal programs
+
+- [Forward a callback](docs/FUNCTION-VALUES-V1.md#forwarding-a-callback)
+  between helpers that have their own effects. The compiler checks the
+  concrete effect union and records forwarding links in the graph (#4040).
+- Run a [checked terminal application](examples/terminal_app.spx) in the
+  hosted interpreter with a nonblocking Unix terminal or a scripted input.
+  The host retains the handle and restores its modes (#4029).
+- Pack the existing evidence frame in 85-bit blocks with canonical padding.
+  Both readers retain the page and expansion limits (#4052).
+
+## Isolate proofs and pin package dependencies during parallel editing
+
+- Compare [complete receipts across 34 programs](benchmarks/cross-language-v1/ailang/proof-obligations-v1/README.md#isolated-solver-contexts-on-macos-arm64).
+  Each batch proof gets its own solver context. Repeated tool checks compare
+  the archive and solver library byte for byte. The local median improved
+  by 3.1% with 23.6% more sampled peak memory (#4037, #4038).
+- Use [local package checkpoints](scripts/package_checkpoints/README.md)
+  to keep working while a provider is broken. Review dependencies and
+  commit just the staged blobs of one claimed package (#4022).
+- [Calibrate agent guidance](benchmarks/cross-language-v1/ailang/model-bank/calibration/README.md)
+  from matched offline records. The model study remains open (#4048).
+
+## Explain backend refusals and forward application arguments
+
+- Inspect the [shortest call paths to blocked declarations](docs/BACKEND-BLOCKERS-V1.md)
+  from a selected native or Core Wasm entry through a read-only Rust API.
+  The report distinguishes module and manifest restrictions from checks
+  that still require external tools (#4032).
+- When `run` rejects a misplaced flag or second input after a source file,
+  it now shows how to pass application arguments. For example,
+  `semaprax run app.spx -- --help` passes only `--help` to the program (#4041).
+
+## Bound individual tests and verify element policies across list lengths
+
+- Apply [cooperative deadlines](docs/TEST-CASE-TIMEOUT-V1.md) to interpreted
+  tests, laws, property generation and shrinking. Report which case exceeded
+  its limit and which cases never ran (#4025).
+- Prove [element-local text policies](scripts/graph_review/VERIFY-CONTRACTS.md#prove-an-element-policy-at-every-length)
+  over all representable vector lengths. Replay concrete failures up to
+  24 elements and report exhausted witness budgets as incomplete (#4027).
+
+## Batch contract checks and recover interrupted benchmark campaigns
+
+- Verify 2 to 64 independent files in one [compiler invocation](scripts/graph_review/VERIFY-CONTRACTS.md#verify-independent-files-together)
+  and replay the ordered result. The [52-target comparison](benchmarks/cross-language-v1/ailang/proof-obligations-v1/README.md#batch-measurement)
+  includes separate AILANG witness costs (#4028).
+- Record benchmark reservations before dispatch and reconcile interrupted
+  campaigns under an exclusive directory lock (#4031).
+- Generate [named time-zone rules](scripts/timezone/README.md) from pinned
+  data and choose how to resolve ambiguous or skipped local times (#4024).
+- Coordinate local tools through a [private inbox](scripts/agent_inbox/README.md)
+  with explicit acknowledgement and retry keys (#4036).
+
+## Verify text policies and retain benchmark costs across retries
+
+- Check literal substring predicates on borrowed text lists and replay the
+  failing element. The proof profile admits at most eight elements (#4018).
+- Decode split OSC, DCS and APC replies and validate them in the checked
+  [terminal example](examples/terminal_events.spx) before rendering (#4019).
+- Separate provider failures from graded answers, retain failed attempts
+  when resuming an application benchmark, and reserve call slots before
+  parallel dispatch (#4020, #4030). Start a new output directory for
+  [version 2 trial records](docs/HARNESS-BENCHMARK-V1.md#provider-failures-and-resume).
+
+## Check application workflows and proof coverage
+
+- Protect hidden references in generated web apps, restore keyboard focus
+  after row actions and recover filtered list reads in the same session
+  (#4012, #4013, #4014, #4017).
+- Exercise [offline assignment capture](examples/field-work/README.md#offline-assignments)
+  and [list recovery across outages](examples/support-desk/BROWSER-WALK.md)
+  in the local application drivers (#3992, #3990).
+
+- Run a [support desk](examples/support-desk/README.md) in two local browsers
+  and replay a [field outbox](examples/field-work/README.md) with eight queued
+  observations in a synthetic workload (#3990, #3992).
+- Check large [release archives](examples/release-inspector/stream/README.md)
+  from standard input with a size and digest pin (#3991).
+- Inspect [17 library mappings](scripts/surface_audit/REFERENCE_MODULES.md)
+  and [proposed operating criteria](scripts/verification_audit/OPERATIONAL-WINDOW.md)
+  without a network connection (#3983, #3998).
+- Compare [52 matched obligations](benchmarks/cross-language-v1/ailang/proof-obligations-v1/MATRIX.md),
+  retry inconclusive scalar checks on [concrete inputs](scripts/graph_review/CALL_PROOF.md)
+  and review [measured proof latency](benchmarks/cross-language-v1/ailang/contract-first-proof.md)
+  (#3995, #4005, #3957).
+- Add Windows job supervision for command deadlines to the unpublished
+  full toolchain. The standalone Windows CLI still refuses the option (#3959).
+
+## Inspect releases, packages and scoped files
+
+- Use [local packages in owned-data stream commands](docs/PROJECT-DEPENDENCIES-V1.md#owned-data-stream-commands)
+  and preserve declared source permits when creating package subjects
+  (#4015, #4016). The [release verifier](examples/release-inspector/stream/README.md#reuse)
+  shares its digest and byte-budget rules with a scalar consumer.
+
+- [Audit locked packages](docs/PACKAGE-ADVISORIES-V1.md) using signed
+  advisories and review the checkpoint before installing an update (#3994).
+- Broker [scoped reads](docs/HOSTED-COMMAND-BUDGETS-V1.md#file-reads-on-native-and-wasm)
+  from compiled native and Wasm commands through held directories (#3822).
+- Find [where a move occurred](docs/MOVE-DIAGNOSTIC-LOCATIONS-V1.md) and
+  [which owner a refused view borrows](docs/RETURNED-VIEW-DIAGNOSTICS-V1.md)
+  when source analysis can identify them (#3986, #3987).
+- Inspect small offline release archives and changes to a dependency lock
+  with the [native example](examples/release-inspector/README.md) (#3991).
+- [Verify contracts with the published macOS arm64 compiler](docs/SOLVER-RELEASE-015.md)
+  and its separately supplied v0.15.0 verifier (#3996).
+
+## Build and check application code
+
+- Capture a [runtime-selected callable](docs/CLOSURES-V1.md#captured-callables)
+  with its snapshots inside a bounded closure (#3956).
+- Grant [stat, list and create](docs/HOSTED-COMMAND-BUDGETS-V1.md) separately
+  to a hosted command and publish a new file only after success (#3823).
+- [Install a pinned solver wheel offline](docs/SOLVER-SETUP.md) on macOS
+  arm64 and check the selected environment (#3996). The verifier can now
+  overlap graph creation with solver startup (#3957).
+- Exercise a [local package publisher](docs/PACKAGE-PUBLISH-V1.md) and an
+  independent consumer, including retry and revocation (#3825).
+
+- Reuse a [compiled JSON schema](scripts/json_schema/COMPILED.md) across
+  decoded documents and inspect a typed failure and its path (#3848).
+- Confine a [reviewed redaction](docs/COMMAND-FLOW-V1.md) to one source,
+  redactor and sink site under the opt-in command policy (#3969).
+- Select `build --target native --dev` for one source file during local
+  iteration. The default stays optimized (#3918).
+- Compare [checked record reductions](benchmarks/record-reduction-v1/README.md)
+  with and without an intermediate vector on three backends (#3868).
+
+## Declare package interfaces and grant host services
+
+- Choose which identified declarations a package exposes and give them an
+  [effect ceiling](docs/PACKAGE-EXPORTS-V1.md) (#3972).
+- Grant [random bytes and UUIDv4](docs/HOST-RANDOMNESS-V1.md) explicitly
+  to a Rust host, Unix command or Web package (#3962).
+- Read [terminal events](docs/TERMINAL-EVENTS-V1.md) in a checked program.
+  A separate Rust host adapter drives [pseudo-terminal sessions](docs/TERMINAL-SESSIONS-V1.md)
+  on macOS (#3890, #3886).
+- Omit unused runtime functions from [small native printing commands](docs/WORKFLOW-PROFILING-V1.md#small-printing-programs)
+  after source verification and C lowering (#3918).
+
+## Group entries by two keys and connect to WebSocket services
+
+- Use [nested maps](docs/MAP-SYNTAX-V1.md#nested-maps) for grouped counts
+  with deterministic key order and bounded storage (#3830).
+- Give an interpreted program [WebSocket access](docs/WEBSOCKET-CLIENT-V1.md)
+  to specific WSS endpoints through a host-supplied TLS transport (#3922).
+
+## Separate test packages and add bounded data operations
+
+- Pin [test-only dependencies](docs/PROJECT-DEPENDENCIES-V1.md) separately
+  in scalar projects. Production imports of those packages are refused with
+  `SPX-J148` (#3842).
+- Require [named fields](docs/STATIC-PROTOCOL-CONFORMANCE-V1.md#required-fields-on-a-function)
+  on a generic parameter and retain each record's nominal identity (#3888).
+- Read strided, transposed or broadcast [array views](std/array-view/README.md)
+  over a borrowed slice without allocating a repeated input (#3865).
+- Let a helper consume network chunks inside a loop, sharing one stream
+  deadline and byte budget across calls (#3849).
+- Locate the function denied at the depth limit with the opt-in
+  [native and Wasm emitters](docs/CALL-DEPTH-SITES-V1.md) (#3827).
+- Stream replies from a [stateful loopback handler](docs/HTTP-APPLICATION-ROUTING-V1.md#stateful-streaming-handler)
+  and bound the time, bytes and connections it can use (#3884).
+- Compare checked [matrix kernels](benchmarks/matrix-multiply-v1/README.md)
+  and fall back to scalar order when overflow is possible (#3866).
+- Reuse verified source in single-file native builds and measure the
+  [individual phases](docs/WORKFLOW-PROFILING-V1.md#native-edit-to-build-measurement)
+  of each edit (#3918).
+
+## Run SQLite services, install tools and verify returned data
+
+- Select the [SQLite service adapter](docs/REFERENCE-SERVICE-HOST-V1.md#sqlite-state)
+  for a private state directory and grant migrations separately (#3850).
+- Install, inspect, upgrade and remove a [package command](docs/PACKAGE-COMMANDS-V1.md)
+  from a pinned source catalog under an explicit destination (#3909).
+- Compute with [signed decimals](std/decimal/README.md) at a chosen scale
+  using one of seven rounding policies (#3867).
+- Borrow an `Option<string>` result in a postcondition before publication
+  (#4002). Prove and replay optional and text results of record functions
+  with separate tag and payload checks (#3934).
+- Verify tuple fields with 64-bit `usize` and IEEE `f32` and `f64` semantics,
+  including signed zero and NaN (#3939).
+- Evaluate a sequence of typed expressions over a checked module with
+  [versioned session requests](docs/EVAL-SESSION-V1.md) (#3883).
+- Pass a fixed pure callback through a [decreasing recursive call](docs/FUNCTION-VALUES-V1.md#bounded-recursion-with-a-fixed-callback)
+  while retaining the depth and fuel limits (#3818).
+- Check all CLI help entries for graph examples, package impact, private
+  files and example selection against the usage inventory (#4003).
+- Group quoted fields in the finite source-history page and reconstruct them
+  in both readers without changing the existing size limits (#4004).
+
+## Compare Copy values and check command boundaries
+
+- Declare [structural equality](docs/RECORD-INVARIANTS-V1.md#derived-equality-on-copy-records-and-payload-variants)
+  on Copy records and payload variants with `: Eq`. The checked module cache
+  now retains the opt-in. Earlier entries require a fresh source check (#3977).
+- Count subject replays with the optional workflow profiling feature and test
+  replacement of a held dependency during lock rendering (#3882).
+- Track [native scratch](docs/NATIVE-SCRATCH-V1.md) during a supervised
+  command. On cancellation the supervisor verifies identities and content
+  before removing recorded files within the shutdown allowance (#3960).
+- Expose the checked resource-output C emitter and exercise its String search
+  policy through the language integration harness (#4001).
+
+## Read documents, follow live changes and verify mixed tuples
+
+- Inspect [ZIP entries](std/zip/README.md) and traverse
+  [XML documents](std/xml/README.md) from supplied bytes. Both packages
+  enforce explicit limits and need no file or network access (#3924, #3925).
+- Declare [live Web updates](docs/WEBAPP-LIVE-V1.md) for signed-in readers.
+  The generated browser resumes after a disconnect and the server rechecks
+  each reader's access before sending a row (#3843).
+- Prove mixed tuples with Unicode scalar values and bounded `i32` and `u8`
+  fields, exercise them and replay counterexamples. Floating-point tuples
+  remain outside this proof model (#3939).
+
+## Inspect callbacks, plan requests and handle Web uploads
+
+- Inspect computed [joined callback bindings](docs/PROJECT-PROGRAM-V1.md)
+  and navigate their [editor targets](docs/EDITOR-CALL-SITES-V1.md). The
+  module review v2 response reports exact, possible and dynamic targets
+  (#3881, #3828). Reuse held inputs when a scalar link falls back to a
+  joined lock or instance query (#3882).
+- Query [model budgets](docs/MODEL-BUDGET-POLICY-V1.md) through a checked
+  suspension. Recheck the requested reservation before dispatch (#3885).
+- Refuse, observe or follow [HTTPS redirects](docs/HTTPS-CLIENT-IO-V1.md)
+  under host limits. A separate opt-in Rust host bridge isolates in-memory
+  sessions and gives source programs only status and redirect counts
+  (#3905, #3907).
+- Declare bounded [file uploads](docs/WEBAPP-UPLOADS-V1.md) and enable
+  storage explicitly on the generated server (#3951).
+
+## Run examples and sample variant inputs
+
+- Attach [examples](docs/PROJECT-TEST-CASES-V1.md#adjacent-scalar-examples)
+  to pure scalar functions and select a failing case by ID (#3889).
+- Generate [property samples](docs/PROPERTY-TESTS-V1.md) for Result and
+  local variants, including bounded recursive constructors (#3927).
+- Give joined interpreter tests an explicitly selected
+  [private filesystem](docs/PROJECT-NATIVE-TEST-V1.md#opt-in-private-files-for-joined-project-interpreter-tests)
+  per case with a cooperative deadline on Unix (#3864).
+- Compare a pinned application with its expected output on the current
+  [interpreter, native and Wasm targets](scripts/verification_audit/APPLICATION-WORKLOAD.md)
+  in an isolated directory (#3984).
+
 ## Check interface changes and more contract inputs
 
 - Compare [host and protocol boundaries](docs/DOC-PROJECTION-V1.md) by

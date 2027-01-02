@@ -78,8 +78,16 @@ const TARGETS: [&str; 3] = ["interpreter", "native", "wasm"];
 
 /// Every effect that an operation of the language needs, in bytewise order,
 /// with its status on each of the [`TARGETS`].
-const LANGUAGE_EFFECTS: [(&str, [&str; 3]); 16] = [
+const LANGUAGE_EFFECTS: [(&str, [&str; 3]); 20] = [
+    (
+        crate::source_verify::provider_mode::CLOCK_PINNED,
+        [HOST_BOUND, UNSUPPORTED, UNSUPPORTED],
+    ),
     (crate::clock_ops::EFFECT, [PROVIDED, PROVIDED, HOST_BOUND]),
+    (
+        crate::source_verify::provider_mode::FS_ISOLATED,
+        [HOST_BOUND, UNSUPPORTED, UNSUPPORTED],
+    ),
     (
         crate::filesystem_ops::READ_EFFECT,
         [PROVIDED, PROVIDED, HOST_BOUND],
@@ -99,6 +107,10 @@ const LANGUAGE_EFFECTS: [(&str, [&str; 3]); 16] = [
     (
         crate::network_io_ops::NETWORK_HTTP_EFFECT,
         [HOST_BOUND, PROVIDED, HOST_BOUND],
+    ),
+    (
+        crate::source_verify::provider_mode::HTTP_RECORDED,
+        [HOST_BOUND, HOST_BOUND, UNSUPPORTED],
     ),
     (
         crate::network_io_ops::NETWORK_LISTEN_EFFECT,
@@ -139,6 +151,10 @@ const LANGUAGE_EFFECTS: [(&str, [&str; 3]); 16] = [
     (
         crate::host_io_ops::STDOUT_WRITE_EFFECT,
         [PROVIDED, PROVIDED, HOST_BOUND],
+    ),
+    (
+        crate::random_ops::EFFECT,
+        [HOST_BOUND, UNSUPPORTED, HOST_BOUND],
     ),
 ];
 

@@ -1,0 +1,65 @@
+module dense.cases;
+use type @id("dense.solve.solution") from dense.solve as Solution;
+use function @id("dense.solve.solve") from dense.solve as solve;
+use function @id("dense.solve.largest-step") from dense.solve as largest_step;
+
+// 2^-44, well above the rounding of the residual itself for n <= 16.
+@id("dense.cases.tolerance")
+fn tolerance() -> f64
+{
+    1.0 / 17592186044416.0
+}
+
+// The first pivot is zero, so the rows must be exchanged. x = (1, 2).
+@id("dense.cases.exchange")
+fn exchange() -> Solution
+{
+    let a = vec_of<f64>(0.0, 2.0, 1.0, 1.0);
+    let b = vec_of<f64>(4.0, 3.0);
+    solve(2usize, a, b, tolerance())
+}
+
+// The same system with its rows multiplied by 1024 and 1/8.
+@id("dense.cases.rescaled")
+fn rescaled() -> Solution
+{
+    let a = vec_of<f64>(0.0, 2048.0, 0.125, 0.125);
+    let b = vec_of<f64>(4096.0, 0.375);
+    solve(2usize, a, b, tolerance())
+}
+
+// The second row differs from the first by 2^-50.
+@id("dense.cases.near-singular")
+fn near_singular() -> Solution
+{
+    let a = vec_of<f64>(1.0, 1.0, 1.0, 1.0 + 1.0 / 1125899906842624.0);
+    let b = vec_of<f64>(2.0, 2.0);
+    solve(2usize, a, b, tolerance())
+}
+
+@id("dense.cases.mismatch")
+fn mismatch() -> Solution
+{
+    let a = vec_of<f64>(1.0, 0.0, 0.0);
+    let b = vec_of<f64>(1.0, 1.0);
+    solve(2usize, a, b, tolerance())
+}
+
+// Every input is finite, but the first unknown is 2^1024.
+@id("dense.cases.overflow")
+fn overflow() -> Solution
+{
+    let big = largest_step();
+    let a = vec_of<f64>(1.0 / big, 0.0, 0.0, 1.0);
+    let b = vec_of<f64>(big, 1.0);
+    solve(2usize, a, b, tolerance())
+}
+
+// 49 times the nearest f64 to 1/49 is not 1, so tolerance zero cannot be met.
+@id("dense.cases.unmet")
+fn unmet() -> Solution
+{
+    let a = vec_of<f64>(49.0);
+    let b = vec_of<f64>(1.0);
+    solve(1usize, a, b, 0.0)
+}

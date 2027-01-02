@@ -1,0 +1,158 @@
+// Outcome of parse_appointment. Milliseconds count from the Unix epoch and are
+// 0 on failure. Identity always names the rules that gave the answer. Faults:
+// 0 none, 1 unknown zone, 2 unsupported layout, 3 malformed or trailing text,
+// 4 date, time or instant out of range, 5 policy invalid or unable to resolve,
+// 6 abbreviation without a zone, 7 offset conflict, 8 abbreviation conflict.
+@id("{{MODULE}}.Appointment")
+record Appointment {
+    @id("{{MODULE}}.Appointment.fault")
+    fault: i64,
+    @id("{{MODULE}}.Appointment.milliseconds")
+    milliseconds: i64,
+    @id("{{MODULE}}.Appointment.zone")
+    zone: i64,
+    @id("{{MODULE}}.Appointment.identity")
+    identity: i64,
+}
+
+// Value of exactly count ASCII digits, or -1.
+@id("{{MODULE}}.parse_digits")
+fn parse_digits(text: borrow str, start: i64, count: i64) -> i64
+    requires start >= 0 && start <= 64 && count >= 1 && count <= 4
+{
+    let mut value = 0;
+    let mut index = 0;
+    while index < count {
+        let byte = text_byte(text, start + index);
+        value = if value < 0 || byte < 48 || byte > 57 { -1 } else { value * 10 + byte - 48 };
+        index = index + 1;
+        0
+    }
+    value
+}
+
+// True when the text starts with the shape dddd-dd-ddTdd:dd:dd.
+@id("{{MODULE}}.parse_stamp")
+fn parse_stamp(text: borrow str) -> bool
+{
+    let separated = text_byte(text, 4) == 45 && text_byte(text, 7) == 45 && text_byte(text, 10) == 84 && text_byte(text, 13) == 58 && text_byte(text, 16) == 58;
+    let dated = separated && parse_digits(text, 0, 4) >= 0 && parse_digits(text, 5, 2) >= 0 && parse_digits(text, 8, 2) >= 0;
+    dated && parse_digits(text, 11, 2) >= 0 && parse_digits(text, 14, 2) >= 0 && parse_digits(text, 17, 2) >= 0
+}
+
+// Seconds east of UTC for a sign and HHMM, or 86400 when malformed.
+@id("{{MODULE}}.parse_offset")
+fn parse_offset(text: borrow str, start: i64) -> i64
+    requires start >= 0 && start <= 60
+{
+    let sign = text_byte(text, start);
+    let hours = parse_digits(text, start + 1, 2);
+    let minutes = parse_digits(text, start + 3, 2);
+    let valid = (sign == 43 || sign == 45) && hours >= 0 && hours <= 23 && minutes >= 0 && minutes <= 59;
+    let seconds = hours * 3600 + minutes * 60;
+    if valid { if sign == 45 { 0 - seconds } else { seconds } } else { 86400 }
+}
+
+// True for a nonempty rest of ASCII letters, digits, plus and minus signs.
+@id("{{MODULE}}.parse_label")
+fn parse_label(text: borrow str, start: i64, length: i64) -> bool
+    requires start >= 0 && length <= 64
+{
+    let mut valid = start < length && length - start <= 16;
+    let mut index = start;
+    while index < length {
+        let byte = text_byte(text, index);
+        let letter = byte >= 65 && byte <= 90 || byte >= 97 && byte <= 122;
+        valid = valid && (letter || byte >= 48 && byte <= 57 || byte == 43 || byte == 45);
+        index = index + 1;
+        0
+    }
+    valid
+}
+
+// Byte after the optional fraction, where a numeric offset starts.
+@id("{{MODULE}}.parse_offset_start")
+fn parse_offset_start(flags: i64) -> i64
+    requires flags >= 0 && flags <= 7
+    ensures result >= 19 && result <= 23
+{
+    19 + flags % 2 * 4
+}
+
+// True when the whole text has the shape that the layout flags select.
+@id("{{MODULE}}.parse_shape")
+fn parse_shape(text: borrow str, flags: i64) -> bool
+    requires flags >= 0 && flags <= 7
+{
+    let length = str_len_bytes(text);
+    let start = parse_offset_start(flags);
+    let tail = start + flags / 2 % 2 * 5;
+    let stamped = length <= 64 && parse_stamp(text);
+    let fraction = stamped && (flags % 2 == 0 || text_byte(text, 19) == 46 && parse_digits(text, 20, 3) >= 0);
+    let shifted = fraction && (flags / 2 % 2 == 0 || parse_offset(text, start) != 86400);
+    if !shifted { false } else { if flags / 4 == 0 { length == tail } else { text_byte(text, tail) == 32 && parse_label(text, tail + 1, length) } }
+}
+
+// True when a well-formed stamp names a supported date and a clock time.
+@id("{{MODULE}}.parse_in_range")
+fn parse_in_range(text: borrow str) -> bool
+{
+    let dated = valid_date(parse_digits(text, 0, 4), parse_digits(text, 5, 2), parse_digits(text, 8, 2));
+    dated && parse_digits(text, 11, 2) <= 23 && parse_digits(text, 14, 2) <= 59 && parse_digits(text, 17, 2) <= 59
+}
+
+@id("{{MODULE}}.parse_local")
+fn parse_local(text: borrow str) -> i64
+    requires parse_stamp(text)
+    requires parse_in_range(text)
+{
+    local_time(parse_digits(text, 0, 4), parse_digits(text, 5, 2), parse_digits(text, 8, 2), parse_digits(text, 11, 2), parse_digits(text, 14, 2), parse_digits(text, 17, 2))
+}
+
+// Fault found before any zone rule is read.
+@id("{{MODULE}}.parse_input_fault")
+fn parse_input_fault(name: borrow str, text: borrow str, zone: i64, flags: i64) -> i64
+{
+    if zone == 0 { if flags >= 4 && str_len_bytes(name) == 0 { 6 } else { 1 } } else { if flags < 0 { 2 } else { if parse_shape(text, flags) { if parse_in_range(text) { 0 } else { 4 } } else { 3 } } }
+}
+
+// Fault from the policy, or from an instant outside the pinned span.
+@id("{{MODULE}}.parse_policy_fault")
+fn parse_policy_fault(zone: i64, local: i64, policy: i64) -> i64
+    requires zone_known(zone)
+    requires local_supported(local)
+{
+    let refused = policy < 0 || policy > 3 || policy == 0 && classify(zone, local) != 1;
+    if refused { 5 } else { if resolvable(zone, local, policy) { 0 } else { 4 } }
+}
+
+// Checks the written offset and abbreviation against the resolved instant. A
+// zone offset with seconds never equals a written offset.
+@id("{{MODULE}}.parse_zone_fault")
+fn parse_zone_fault(text: borrow str, flags: i64, zone: i64, instant: i64) -> i64
+    requires flags >= 0 && flags <= 7
+    requires instant_supported(zone, instant)
+{
+    let start = parse_offset_start(flags);
+    let tail = start + flags / 2 % 2 * 5;
+    let shifted = flags / 2 % 2 == 1 && parse_offset(text, start) != offset_at(zone, instant);
+    let renamed = !shifted && flags / 4 == 1 && !abbreviation_matches(abbreviation_at(zone, instant), text, tail + 1);
+    if shifted { 7 } else { if renamed { 8 } else { 0 } }
+}
+
+// Reads a local time under a supported layout in a named zone. The policy alone
+// picks the instant; a written offset or abbreviation must then agree with it.
+@id("{{MODULE}}.parse_appointment")
+fn parse_appointment(name: borrow str, text: borrow str, layout: borrow str, policy: i64) -> Appointment
+{
+    let zone = zone_named(name);
+    let flags = text_layout(layout);
+    let input_fault = parse_input_fault(name, text, zone, flags);
+    let local = if input_fault == 0 { parse_local(text) } else { 0 };
+    let policy_fault = if input_fault == 0 { parse_policy_fault(zone, local, policy) } else { input_fault };
+    let instant = if policy_fault == 0 { resolve(zone, local, policy) } else { 0 };
+    let fault = if policy_fault == 0 { parse_zone_fault(text, flags, zone, instant) } else { policy_fault };
+    let fraction = if fault == 0 && flags % 2 == 1 { parse_digits(text, 20, 3) } else { 0 };
+    let milliseconds = if fault == 0 { instant * 1000 + fraction } else { 0 };
+    Appointment { fault: fault, milliseconds: milliseconds, zone: zone, identity: rules_identity() }
+}

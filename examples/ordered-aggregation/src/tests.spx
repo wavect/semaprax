@@ -1,0 +1,8 @@
+module ordered.tests;
+use function @id("ordered.app.main") from ordered.app as consumer;
+
+@id("ordered.tests.main")
+fn main() -> i64
+{
+    consumer()
+}

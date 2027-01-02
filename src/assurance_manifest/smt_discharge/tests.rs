@@ -682,3 +682,8 @@ fn f(a: i64) -> i64
     let outcome = discharge_postcondition(&f, 0, Some(&provisioning), &short_limits());
     assert!(matches!(outcome, DischargeOutcome::Proved { .. }));
 }
+
+#[cfg(unix)]
+mod consistency;
+#[cfg(unix)]
+mod settlement;

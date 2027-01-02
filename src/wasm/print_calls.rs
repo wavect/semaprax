@@ -372,6 +372,7 @@ impl Rewriter<'_> {
         pieces.push(Piece::Number(id.clone()));
         let span = value.span;
         statements.push(ResolvedStatement::Let {
+            task: false,
             binding: ResolvedBinding {
                 id,
                 name: "_printed".to_owned(),

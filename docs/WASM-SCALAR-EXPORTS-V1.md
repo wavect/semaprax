@@ -158,6 +158,29 @@ Each refusal names the use and a rewrite in its help text:
 | record with a `string`, `Bytes` or other owned member | Copy scalar members |
 | generic function, in a program with a record | concrete parameter types |
 
+### Local text builders
+
+A pure function with a scalar signature can bind an owned `string` locally.
+For example, a loop may start with `let mut text = "";`, append with
+`text = string_concat(text, "é");` and return `string_len(text)`. Three
+iterations return six UTF-8 bytes. The same rule applies to a linked dependency
+and to a project-local function. A literal used only as an operand does not
+select this profile.
+
+The body can use the basic string operations for concatenation, equality,
+length, emptiness, prefix and substring checks and construction from scalar
+values. A text parameter, borrowed view or text result still fails with
+`SPX-W115`. Keep text local to one function or choose the appropriate
+[text profile](#what-the-excluded-types-use-instead). Host I/O requires its
+own profile.
+
+The Web module uses bounded UTF-8 storage and the checked cleanup plan.
+The generated TypeScript status union also covers `semaprax.runtime.v1`
+codes 1 and 3 and `semaprax.allocation.v1` code 1. Growing a single text
+past 16 MiB returns runtime code 3. The
+[package tests](../scripts/test-package-publish.py) call the same instance
+again after this failure and after division by zero with a live local text.
+
 ### Generic owned records inside a body
 
 This internal-body admission is based on the exact reachable ResolvedProgram,
@@ -204,9 +227,9 @@ only direct scalar adapters.
 
 ## Wasm and binding ABI
 
-SDK-mode modules export only the explicitly selected adapters. They do not
-export the legacy `semaprax_main`, memory, unselected functions, or owned
-resource adapters. Successful String-free builds without `--export` whose
+The SDK facade exposes only the selected functions. Its loader may access
+raw Wasm memory for aggregate storage, including local texts. The facade
+exposes no memory, legacy `semaprax_main` or owned resource adapters. Successful String-free builds without `--export` whose
 imports the generated loader supplies retain the unchanged legacy
 `semaprax.web.v3` package and `semaprax_main` behavior.
 A program with Strings but no record, class, variant, vector, map or

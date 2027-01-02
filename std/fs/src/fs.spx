@@ -64,6 +64,17 @@ fn list(path: own Path, max: usize) -> Reader
     match own path { Path { data, length } => reader_from_bytes(file_list(bytes_as_slice(data), length, max)), }
 }
 
+/// A missing, non-directory or unreadable entry in scope gives None.
+/// Some holds the canonical listing, including an empty one.
+@id("std.fs.list-checked")
+fn list_checked(path: own Path, max: usize) -> Option<Bytes>
+    uses { fs.read }
+    requires path_valid(path)
+{
+    let listing = match own path { Path { data, length } => file_list_checked(bytes_as_slice(data), length, max), };
+    if byte_len(bytes_as_slice(listing)) == 1usize { Option<Bytes>::None {} } else { Option<Bytes>::Some { value: listing } }
+}
+
 @id("std.fs.create-dir")
 fn create_dir(path: own Path) -> usize
     uses { fs.write }

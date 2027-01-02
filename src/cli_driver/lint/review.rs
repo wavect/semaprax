@@ -162,18 +162,20 @@ fn inventory<'a>(
 }
 
 /// Every `@audit("reason")` in front of a call, in source order. `subject` is
-/// null where neither flow rule sees anything at that call.
+/// null where neither flow rule nor the fallback rule sees anything there.
 pub(super) fn accepted(program: &Program, resolved: &hir::ResolvedProgram) -> Vec<Value> {
     let accepted = flow::accepted(program);
     if accepted.is_empty() {
         return Vec::new();
     }
     let flows = flow::alone(resolved.into()).found;
+    let fallbacks = super::fallbacks::subjects(program, &resolved.into());
     accepted
         .iter()
         .map(|(key, call)| {
             let of_call = flows.range((*key, "")..=(*key, "~"));
-            let subjects: Vec<_> = of_call.map(|(_, flow)| flow.subject()).collect();
+            let mut subjects: Vec<_> = of_call.map(|(_, flow)| flow.subject()).collect();
+            subjects.extend(fallbacks.get(key).into_iter().flatten().cloned());
             let subject = (!subjects.is_empty()).then(|| subjects.join("; "));
             json!({"function":call.function,"subject":subject,"reason":call.reason,
                 "line":call.span.line,"start":call.span.start,"end":call.span.end})
@@ -275,6 +277,7 @@ pub(super) fn render(
                             _ => "replaced value".into(),
                         },
                         "SPX-LINT023" => format!("new name {}", f.subject),
+                        "SPX-LINT024" => format!("missing data: {}", f.subject),
                         _ => return Err("unknown_rule"),
                     };
                     text.push_str(&format!("{}@{} {label}\n", f.line, f.start));

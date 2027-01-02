@@ -1,0 +1,31 @@
+// Append this example to the module generated with --text. A form supplies
+// the two borrowed strings and an explicit choice for the repeated hour.
+@id("schedule.submit")
+fn submit(name: borrow str, entered: borrow str, choice: i64) -> Appointment
+{
+    parse_appointment(name, entered, str"%Y-%m-%dT%H:%M:%S.%L%z %Z", choice)
+}
+
+// Persist the instant, the name and the rule identity together. On reload,
+// check for a change before displaying the saved meeting.
+@id("schedule.reopen")
+fn reopen(name: borrow str, saved: Appointment) -> string
+{
+    if saved.fault != 0 || saved.identity != rules_identity() || saved.zone != zone_named(name) { "" } else { format_appointment(name, saved.milliseconds, str"%Y-%m-%dT%H:%M:%S.%L%z %Z") }
+}
+
+@id("schedule.example")
+fn schedule_example() -> bool
+{
+    let name = str"America/New_York";
+    let entered = str"2024-11-03T01:30:00.007-0500 EST";
+    let saved = submit(name, entered, policy_later());
+    let displayed = reopen(name, saved);
+    saved.fault == 0 && saved.milliseconds == 1730615400007 && displayed == "2024-11-03T01:30:00.007-0500 EST"
+}
+
+@id("schedule.main")
+fn main() -> i64
+{
+    if schedule_example() { 0 } else { 1 }
+}

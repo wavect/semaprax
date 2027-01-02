@@ -232,7 +232,7 @@ pub fn strict_failures(report: &str) -> Vec<String> {
     let Ok(report) = serde_json::from_str::<serde_json::Value>(report) else {
         return vec!["the report is not JSON".to_owned()];
     };
-    let mut failures = Vec::new();
+    let mut failures = timed::failures(&report);
     for function in report["functions"].as_array().into_iter().flatten() {
         let name = function["name"].as_str().unwrap_or_default();
         if function["outcome"] == "deferred" {

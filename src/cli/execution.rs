@@ -3,6 +3,7 @@ use std::path::PathBuf;
 use super::project::{
     is_project_manifest, normalize_project_path, resolve_positional, DEFAULT_MANIFEST,
 };
+use semaprax::interpreter::observation::MAX_CALL_EVENTS;
 
 /// Row bound of `run --step-profile`.
 const MAX_PROFILE_ROWS: usize = 1000;
@@ -42,6 +43,8 @@ pub(crate) struct ExecutionOptions {
     pub(crate) coverage: bool,
     /// Print this many functions by interpreter steps after a run.
     pub(crate) step_profile: Option<usize>,
+    /// Print the order of at most this many call events after a run.
+    pub(crate) call_trace: Option<usize>,
     pub(crate) max_steps: Option<usize>,
     pub(crate) max_bytes: Option<usize>,
     pub(crate) native: bool,
@@ -52,9 +55,11 @@ pub(crate) struct ExecutionOptions {
     /// Program arguments after `--`, passed to a single-file command-line
     /// program (`docs/TEXT-TOOLKIT-V1.md`).
     pub(crate) arguments: Vec<String>,
-    /// What `--allow-read`, `--allow-write` and `--allow-env` grant a
+    /// What `--allow-read`, `--allow-write`, `--allow-env` and `--allow-random` grant a
     /// single-file command-line program (`semaprax::source_grants`).
     pub(crate) grants: semaprax::source_grants::Grants,
+    /// An explicit provider value. Only a source permit grants clock access.
+    pub(crate) fixed_clock_ms: Option<i64>,
     pub(crate) https: HttpsOptions,
 }
 
@@ -193,6 +198,18 @@ pub(crate) fn parse_test(args: &[String]) -> Result<ExecutionOptions, u8> {
     parse(args, "test", false)
 }
 
+fn suggest_program_arguments(command: &str, input: Option<&std::path::Path>, manifest: bool) {
+    if command == "run"
+        && !manifest
+        && input.is_some_and(|p| p.extension().is_some_and(|ext| ext == "spx"))
+    {
+        eprintln!(
+            "hint: pass program arguments after `--`, for example `semaprax run app.spx -- --help`"
+        );
+        eprintln!("the program receives `--help` without the first `--`");
+    }
+}
+
 fn parse(args: &[String], command: &str, allow_source: bool) -> Result<ExecutionOptions, u8> {
     let mut positional = None::<PathBuf>;
     let mut manifest = None::<PathBuf>;
@@ -201,6 +218,7 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
     let mut fail_undecided = false;
     let mut coverage = false;
     let mut step_profile = None;
+    let mut call_trace = None;
     let mut max_steps = None;
     let mut max_bytes = None;
     let mut native = false;
@@ -224,6 +242,7 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
     let mut native_timeout_ms = None;
     let mut native_max_output_bytes = None;
     let mut arguments = Vec::new();
+    let mut fixed_clock_ms = None;
     let mut grants = semaprax::source_grants::Grants::default();
     let mut https = HttpsOptions::default();
     let mut index = 0;
@@ -233,6 +252,20 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
             "--" if allow_source => {
                 arguments = args[index + 1..].to_vec();
                 break;
+            }
+            "--fixed-clock-ms" if command == "run" && fixed_clock_ms.is_none() => {
+                let value = number_option_value(args, index, command, argument)?;
+                let max = semaprax::hosted_interpreter::MAX_CLOCK_MS;
+                let Some(ms) = value
+                    .parse::<i64>()
+                    .ok()
+                    .filter(|ms| (0..=max).contains(ms) && ms.to_string() == value)
+                else {
+                    eprintln!("SPX-E164: --fixed-clock-ms requires a decimal integer in 0..={max}");
+                    return Err(2);
+                };
+                fixed_clock_ms = Some(ms);
+                index += 2;
             }
             "--allow-https" if command == "run" && https.hosts.len() < 8 => {
                 https
@@ -251,6 +284,20 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
                     "--allow-write" => grants.write.push(value),
                     _ => grants.env.push(value),
                 }
+                index += 2;
+            }
+            #[cfg(not(unix))]
+            "--allow-random" if allow_source => {
+                eprintln!("--allow-random requires the Unix command grant adapter");
+                return Err(2);
+            }
+            #[cfg(unix)]
+            "--allow-random" if allow_source && grants.random.is_none() => {
+                grants.random = Some(positive_number(
+                    command,
+                    argument,
+                    number_option_value(args, index, command, argument)?,
+                )?);
                 index += 2;
             }
             "--json" if !json => {
@@ -314,6 +361,19 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
                     return Err(2);
                 }
                 step_profile = Some(rows);
+                index += 2;
+            }
+            "--call-trace" if allow_source && call_trace.is_none() => {
+                let events = positive_number(
+                    command,
+                    argument,
+                    number_option_value(args, index, command, argument)?,
+                )?;
+                if events > MAX_CALL_EVENTS {
+                    eprintln!("run option `--call-trace` accepts at most {MAX_CALL_EVENTS} events");
+                    return Err(2);
+                }
+                call_trace = Some(events);
                 index += 2;
             }
             "--coverage" if command == "test" && !coverage => {
@@ -475,6 +535,7 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
             }
             option if option.starts_with('-') => {
                 eprintln!("unknown {command} option `{option}`");
+                suggest_program_arguments(command, positional.as_deref(), manifest.is_some());
                 return Err(2);
             }
             path if positional.is_none() => {
@@ -483,6 +544,7 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
             }
             _ => {
                 eprintln!("{command} accepts at most one input selector");
+                suggest_program_arguments(command, positional.as_deref(), manifest.is_some());
                 return Err(2);
             }
         }
@@ -647,6 +709,16 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
         eprintln!("run --step-profile counts ordinary interpreter steps; it cannot combine with --native, --caps or --profile");
         return Err(2);
     }
+    if call_trace.is_some()
+        && (!matches!(input, ExecutionInput::Source(_))
+            || native
+            || command_policy.is_some()
+            || profile.is_some()
+            || step_profile.is_some())
+    {
+        eprintln!("run --call-trace records the interpreter calls of one source file; it cannot combine with a project, --native, --caps, --policy, --profile or --step-profile");
+        return Err(2);
+    }
     if coverage
         && (json
             || lines
@@ -706,12 +778,13 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
     };
     if command == "test"
         && matches!(input, ExecutionInput::Source(_))
-        && (test_selection.is_some()
-            || coverage
+        && (test_selection.as_ref().is_some_and(|s| {
+            s.cases.is_empty() || s.lines || s.brief || s.decisions || s.revision.is_some()
+        }) || coverage
             || max_bytes.is_some()
             || native_test.is_some_and(|limits| limits.collection_record_pure))
     {
-        eprintln!("test <file.spx> combines only with --json, --summary, --max-steps, and --target native or wasm with its limits");
+        eprintln!("test <file.spx> accepts --json, --summary, --max-steps, --case with --json or --summary, or --target native or wasm with its limits");
         return Err(2);
     }
     if fail_undecided && (native_test.is_some() || test_selection.is_some() || coverage) {
@@ -719,11 +792,17 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
         return Err(2);
     }
     if !grants.is_empty() && command != "run" {
-        eprintln!("`--allow-read`, `--allow-write` and `--allow-env` belong to `run`; a test declares its inputs");
+        eprintln!("`--allow-read`, `--allow-write`, `--allow-env` and `--allow-random` belong to `run`; a test declares its inputs");
         return Err(2);
     }
     if !grants.is_empty() && (command_policy.is_some() || profile.is_some()) {
-        eprintln!("`--allow-read`, `--allow-write` and `--allow-env` grant a plain `run`; they do not combine with --caps, --policy or --profile");
+        eprintln!("`--allow-read`, `--allow-write`, `--allow-env` and `--allow-random` grant a plain `run`; they do not combine with --caps, --policy or --profile");
+        return Err(2);
+    }
+    if fixed_clock_ms.is_some()
+        && (native || command_policy.is_some() || profile.is_some() || !https.hosts.is_empty())
+    {
+        eprintln!("SPX-E164: --fixed-clock-ms requires a plain interpreter run without HTTPS");
         return Err(2);
     }
     if (!https.hosts.is_empty() || https.fixture.is_some())
@@ -746,6 +825,7 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
         fail_undecided,
         coverage,
         step_profile,
+        call_trace,
         max_steps,
         max_bytes,
         native,
@@ -754,6 +834,7 @@ fn parse(args: &[String], command: &str, allow_source: bool) -> Result<Execution
         native_test,
         arguments,
         grants,
+        fixed_clock_ms,
         https,
     })
 }
@@ -828,6 +909,7 @@ mod tests {
                 fail_undecided: false,
                 coverage: false,
                 step_profile: None,
+                call_trace: None,
                 max_steps: None,
                 max_bytes: None,
                 native: false,
@@ -837,6 +919,7 @@ mod tests {
                 test_selection: None,
                 arguments: Vec::new(),
                 grants: Default::default(),
+                fixed_clock_ms: None,
                 https: Default::default(),
             }
         );
@@ -850,6 +933,7 @@ mod tests {
                 fail_undecided: false,
                 coverage: false,
                 step_profile: None,
+                call_trace: None,
                 max_steps: None,
                 max_bytes: None,
                 native: false,
@@ -859,6 +943,7 @@ mod tests {
                 test_selection: None,
                 arguments: Vec::new(),
                 grants: Default::default(),
+                fixed_clock_ms: None,
                 https: Default::default(),
             }
         );
@@ -883,6 +968,7 @@ mod tests {
                 fail_undecided: false,
                 coverage: false,
                 step_profile: None,
+                call_trace: None,
                 max_steps: Some(4096),
                 max_bytes: Some(65536),
                 native: false,
@@ -892,6 +978,7 @@ mod tests {
                 test_selection: None,
                 arguments: Vec::new(),
                 grants: Default::default(),
+                fixed_clock_ms: None,
                 https: Default::default(),
             }
         );
@@ -913,6 +1000,7 @@ mod tests {
                 fail_undecided: false,
                 coverage: false,
                 step_profile: None,
+                call_trace: None,
                 max_steps: Some(4096),
                 max_bytes: Some(65536),
                 native: false,
@@ -922,6 +1010,7 @@ mod tests {
                 test_selection: None,
                 arguments: Vec::new(),
                 grants: Default::default(),
+                fixed_clock_ms: None,
                 https: Default::default(),
             }
         );
@@ -968,6 +1057,7 @@ mod tests {
                 fail_undecided: false,
                 coverage: false,
                 step_profile: None,
+                call_trace: None,
                 max_steps: Some(1),
                 native: false,
                 fused_account: None,
@@ -977,6 +1067,7 @@ mod tests {
                 max_bytes: None,
                 arguments: Vec::new(),
                 grants: Default::default(),
+                fixed_clock_ms: None,
                 https: Default::default(),
             }
         );
@@ -1218,5 +1309,28 @@ mod tests {
             assert!(parse_run(&strings(refused)).is_err(), "{refused:?}");
         }
         assert!(parse_test(&strings(&["--step-profile", "5"])).is_err());
+    }
+
+    #[test]
+    fn call_trace_selects_an_ordinary_interpreted_source_file() {
+        let options = parse_run(&strings(&["a.spx", "--call-trace", "4096", "--json"])).unwrap();
+        assert_eq!(options.call_trace, Some(4096));
+        for refused in [
+            "a.spx --call-trace",
+            "a.spx --call-trace 0",
+            "a.spx --call-trace 4097",
+            "a.spx --call-trace 5 --call-trace 5",
+            "a.spx --call-trace 5 --native",
+            "a.spx --call-trace 5 --step-profile 5",
+            "a.spx --call-trace 5 --caps none --policy p.json",
+            "a.spx --call-trace 5 --profile fused-construction-v1 --managed-bytes 9",
+            "a.spx --call-trace 5 --profile byte-partition-v1 --managed-bytes 9",
+            "--call-trace 5",
+            "--manifest-path semaprax.toml --call-trace 5",
+        ] {
+            let words: Vec<&str> = refused.split(' ').collect();
+            assert_eq!(parse_run(&strings(&words)).unwrap_err(), 2, "{refused}");
+        }
+        assert!(parse_test(&strings(&["a.spx", "--call-trace", "5"])).is_err());
     }
 }

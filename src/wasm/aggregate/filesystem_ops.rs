@@ -31,6 +31,10 @@ impl Emitter<'_> {
                 self.require_scalar(&arguments[2], &ResolvedType::Usize, "file_read max")?;
                 self.reserve_filesystem_work(&arguments[2], &expr.id)?;
             }
+            Op::FileListChecked => {
+                self.require_scalar(&arguments[2], &ResolvedType::Usize, "checked list max")?;
+                self.reserve_checked_list(&arguments[2], local, &expr.id)?;
+            }
             Op::FileWriteNew | Op::FileWriteAtomic => {
                 self.require_scalar(&arguments[2], &ResolvedType::SliceU8, "file_write_new data")?;
                 self.require_scalar(
@@ -84,7 +88,7 @@ impl Emitter<'_> {
         }
 
         match call.operation {
-            Op::FileRead | Op::FileList => {
+            Op::FileRead | Op::FileList | Op::FileListChecked => {
                 self.get_scalar(&arguments[2]);
                 self.output.push(0x42);
                 write_i64(self.output, crate::filesystem_ops::MAX_FILE_BYTES as i64);
@@ -99,10 +103,10 @@ impl Emitter<'_> {
                 self.output.push(0x10);
                 write_u32(
                     self.output,
-                    if call.operation == Op::FileList {
-                        super::super::filesystem_v2::LIST
-                    } else {
-                        declared_io::file_function(boundary::READ_IMPORT)
+                    match call.operation {
+                        Op::FileList => super::super::filesystem_v2::LIST,
+                        Op::FileListChecked => super::super::filesystem_v3::LIST_CHECKED,
+                        _ => declared_io::file_function(boundary::READ_IMPORT),
                     },
                 );
             }
@@ -159,20 +163,28 @@ impl Emitter<'_> {
         }
         self.output.push(0x21);
         write_u32(self.output, self.plan.status);
-        self.output.push(0x20);
-        write_u32(self.output, self.plan.status);
-        self.output.push(0x41);
-        write_i64(self.output, i64::from(LAST_STATUS));
-        self.output.push(0x4b);
-        self.emit_command_failure_if(
-            &expr.id,
-            super::super::host_output::COMMAND_STDOUT_GLOBALS,
-            super::super::host_output::COMMAND_STDERR_GLOBALS,
-        )?;
+        let checked_list = call.operation == Op::FileListChecked;
+        if checked_list {
+            self.begin_checked_list_outcome(&expr.id, local, pointer)?;
+        } else {
+            self.output.push(0x20);
+            write_u32(self.output, self.plan.status);
+            self.output.push(0x41);
+            write_i64(self.output, i64::from(LAST_STATUS));
+            self.output.push(0x4b);
+            self.emit_command_failure_if(
+                &expr.id,
+                super::super::host_output::COMMAND_STDOUT_GLOBALS,
+                super::super::host_output::COMMAND_STDERR_GLOBALS,
+            )?;
+        }
         self.output.push(0x20);
         write_u32(self.output, self.plan.status);
         self.emit_filesystem_failure_if(&expr.id)?;
-        if matches!(call.operation, Op::FileRead | Op::FileList) {
+        if matches!(
+            call.operation,
+            Op::FileRead | Op::FileList | Op::FileListChecked
+        ) {
             self.emit_load_out(pointer);
             self.output.extend([0x42, 0x20, 0x88, 0xa7, 0x41]);
             write_i64(self.output, i64::from(i32::MIN));
@@ -215,8 +227,11 @@ impl Emitter<'_> {
             self.emit_load_out(pointer);
             self.output.push(0x21);
             write_u32(self.output, local);
-            if call.operation == Op::FileList {
+            if matches!(call.operation, Op::FileList | Op::FileListChecked) {
                 self.validate_filesystem_list(local, &expr.id)?;
+            }
+            if checked_list {
+                self.end_checked_list_outcome();
             }
         } else {
             self.emit_load_out(pointer);

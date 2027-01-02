@@ -67,6 +67,7 @@ mod open_lists;
 mod own_reads;
 mod owned_arms;
 mod owned_match;
+mod package_exports;
 pub(crate) mod param_modes;
 mod pattern_sugar;
 mod patterns;
@@ -95,6 +96,7 @@ mod statement_if;
 mod statement_match;
 mod static_text;
 mod string_plus;
+mod task_scope;
 mod test_inputs;
 mod text_for;
 mod text_match;
@@ -161,12 +163,7 @@ impl Parser {
         }
         self.tuples.imported_parallel = scoped_pair::imported(&module_uses);
 
-        let permits = if self.at_keyword("permit") {
-            self.bump();
-            self.effect_set()?
-        } else {
-            Vec::new()
-        };
+        let (permits, exports) = self.module_policy()?;
         let mut types = Vec::new();
         let mut interfaces = Vec::new();
         let mut protocols = Vec::new();
@@ -224,6 +221,15 @@ impl Parser {
             }
         }
         self.reject_duplicate_protocols(&protocols)?;
+        if let Some(span) = self.strings.invalid_precision {
+            return Err(Diagnostic::error(
+                "SPX-T204",
+                "a precision in a format field requires an f64 value",
+                span,
+            )
+            .at_path(&self.path)
+            .with_help("use `{}` for this value or pass an f64 for the requested precision"));
+        }
         if functions.is_empty() {
             return Err(self.error_here("SPX-P101", "a module must declare at least one function"));
         }
@@ -237,9 +243,10 @@ impl Parser {
             interfaces,
             protocols,
             implementations,
-            session_protocols,
+            session_protocols: session_protocols.into_boxed_slice(),
             agents,
             functions,
+            exports,
         })?;
         self.declare_invariants(&mut program);
         implied_output::declare(&mut program);
@@ -252,6 +259,7 @@ impl Parser {
         // The rewrites nest, so the depth limit is applied to their result.
         let mut program = depth::validate_program(program)?;
         scoped_pair::lower(&mut program, &self.tokens)?;
+        crate::package_interface::validate(&program)?;
         if self.reordered {
             // Editor tools search these tokens by source offset.
             self.tokens.sort_by_key(|token| token.span.start);
@@ -566,7 +574,7 @@ impl Parser {
     ) -> Result<TypeDeclaration, Diagnostic> {
         let start = self.keyword("record")?.span;
         let (name, name_span) = self.type_binding("record name")?;
-        let type_parameters = self.type_parameters()?;
+        let (type_parameters, extends) = self.copy_type_header()?;
         let explicit_id = stable_id.is_some();
         let stable_id = stable_id.unwrap_or_else(|| format!("auto:record:{module}.{name}"));
         self.expect(&TokenKind::LBrace, "`{` before record fields")?;
@@ -613,7 +621,7 @@ impl Parser {
             name_span,
             type_parameters,
             kind: TypeDeclarationKind::Record { fields },
-            extends: None,
+            extends,
             invariants: (!invariants.is_empty()).then(|| Box::new(invariants)),
             span: start.merge(end),
         })
@@ -626,7 +634,7 @@ impl Parser {
     ) -> Result<TypeDeclaration, Diagnostic> {
         let start = self.keyword("variant")?.span;
         let (name, name_span) = self.type_binding("variant name")?;
-        let type_parameters = self.type_parameters()?;
+        let (type_parameters, extends) = self.copy_type_header()?;
         let explicit_id = stable_id.is_some();
         let stable_id = stable_id.unwrap_or_else(|| format!("auto:variant:{module}.{name}"));
         self.expect(&TokenKind::LBrace, "`{` before variant cases")?;
@@ -683,7 +691,7 @@ impl Parser {
             name_span,
             type_parameters,
             kind: TypeDeclarationKind::Variant { cases },
-            extends: None,
+            extends,
             invariants: None,
             span: start.merge(end),
         })
@@ -860,11 +868,12 @@ impl Parser {
             .map(|clause| Box::new(FunctionAnnex::Follows(clause)));
         let follows = match bound {
             Some(_) if follows.is_some() || self.class_self.is_some() => {
-                return Err(
-                    self.error_here("SPX-P106", "a protocol bound needs an ordinary function")
-                );
+                return Err(self.error_here(
+                    "SPX-P106",
+                    "a type parameter bound needs an ordinary function",
+                ));
             }
-            Some(name) => Some(Box::new(FunctionAnnex::ProtocolBound(name))),
+            Some(bound) => Some(Box::new(bound)),
             None => follows,
         };
         let mut requires = Vec::new();

@@ -41,9 +41,10 @@ impl Drop for GeneratedRoots {
             interfaces: Vec::new(),
             protocols: Vec::new(),
             implementations: Vec::new(),
-            session_protocols: Vec::new(),
+            session_protocols: Box::default(),
             agents: Vec::new(),
             functions: std::mem::take(&mut self.functions),
+            exports: None,
         });
     }
 }

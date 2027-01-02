@@ -18,6 +18,9 @@ impl ProjectRevision {
     /// carrier regenerated before return. The 1 KiB–16 MiB output bound does
     /// not grant compiler/process, filesystem, publication or FFI authority.
     pub fn build_c_inline(&self, max_bytes: usize) -> Result<String, Vec<Diagnostic>> {
+        if let Some(production) = &self.production {
+            return production.build_c_inline(max_bytes);
+        }
         if !(1024..=MAX_IMAGE_ARTIFACT_BUILD_BYTES).contains(&max_bytes) {
             return Err(error(
                 "SPX-G291",

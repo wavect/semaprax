@@ -114,6 +114,9 @@ pub(super) fn legacy_graph_json(
             "lexical Copy discard requires Graph v84",
         ));
     }
+    if let Some(refusal) = nested_owned::direct_byte_read_refusal(program) {
+        return Err(refusal);
+    }
     ordinary_inner_graph_json(
         program,
         source_revision,

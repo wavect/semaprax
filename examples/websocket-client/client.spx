@@ -1,0 +1,44 @@
+module websocket.client;
+
+permit { network.connect, network.read, network.tls, network.write, process.stdout.write }
+
+// The host grants wss://localhost/chat and owns its TLS policy. Each send and
+// receive carries one message: a kind byte (1 text, 2 binary, 8 close), then
+// the payload.
+@id("websocket.client.receive")
+fn receive(handle: usize, kind: u8, size: usize) -> bool
+{
+    let message = net_recv(handle, 4096);
+    let view = bytes_as_slice(message);
+    let first = match byte_get(view, 0) { Some(item) => item, None => 0u8, };
+    let written = stdout_append(view);
+    first == kind && written == size
+}
+
+@id("websocket.client.run")
+fn run() -> bool
+{
+    let host = [108u8, 111u8, 99u8, 97u8, 108u8, 104u8, 111u8, 115u8, 116u8];
+    let text = [1u8, 104u8, 105u8];
+    let binary = [2u8, 0u8, 255u8];
+    let goodbye = [8u8, 3u8, 232u8];
+    let first = net_tls_connect(array_as_slice(host), 443);
+    let sent_text = net_send(first, array_as_slice(text));
+    let sent_binary = net_send(first, array_as_slice(binary));
+    let got_text = receive(first, 1u8, 3);
+    let got_binary = receive(first, 2u8, 3);
+    let sent_close = net_send(first, array_as_slice(goodbye));
+    let got_close = receive(first, 8u8, 3);
+    let first_closed = net_close(first);
+    let second = net_tls_connect(array_as_slice(host), 443);
+    let sent_again = net_send(second, array_as_slice(text));
+    let got_again = receive(second, 1u8, 3);
+    let second_closed = net_close(second);
+    sent_text == 3usize && sent_binary == 3usize && sent_close == 3usize && sent_again == 3usize && got_text && got_binary && got_close && got_again && first_closed == 0usize && second_closed == 0usize
+}
+
+@id("websocket.client.main")
+fn main() -> i64
+{
+    0
+}

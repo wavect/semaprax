@@ -1,0 +1,8 @@
+schema = "semaprax.project.v8"
+name = "browser-agent"
+version = "0.1.0"
+profile = "owned-data-api.v1"
+entry = "everyday.v2.agent.lifecycle"
+sources = ["src/agent.spx", "src/tests.spx"]
+web_exports = ["chat.authorize", "chat.initialize", "chat.observe", "chat.reduce"]
+tests = ["everyday.v2.agent.tests"]

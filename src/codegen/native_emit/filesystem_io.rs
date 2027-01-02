@@ -75,6 +75,9 @@ pub fn emit_hir_c_with_filesystem_io(
         &command.id,
         crate::command_io_ops::CommandOperationProfile::FilesystemV1,
     )?;
+    if ops::reads_file_text(program) {
+        return Err(backend_error(ops::NO_FILE_TEXT_CALLBACK));
+    }
     emit_hir_c_with_labels(
         program,
         &HashMap::new(),

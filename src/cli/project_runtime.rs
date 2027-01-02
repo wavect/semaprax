@@ -668,7 +668,7 @@ pub(crate) fn boundary_answers(
 
 /// Indented lines naming the violated clause and the call's arguments, or the
 /// failing expression and its operands, or nothing without failure detail.
-fn failure_text(
+pub(crate) fn failure_text(
     failure: Option<&project::ProjectContractFailure>,
     fault: Option<&project::ProjectRuntimeFault>,
 ) -> String {

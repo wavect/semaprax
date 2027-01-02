@@ -162,10 +162,18 @@ impl Parser {
         }
         let span = argument.span;
         let at = At(span);
-        let known = self.scalar_type(argument);
+        let known = self.written_scalar(argument);
         // The precision itself says `f64`, so only another known type refuses.
         let value = match field.digits {
-            Some(_) if known.as_ref().is_some_and(|ty| *ty != Type::F64) => return None,
+            Some(_) if known.as_ref().is_some_and(|ty| *ty != Type::F64) => {
+                // A later parse of this file alone need not know an imported
+                // result. It would infer f64 from the precision, changing the
+                // canonical program and hiding the actual error behind G170.
+                if self.strings.imported.has_type_information() {
+                    self.strings.invalid_precision.get_or_insert(span);
+                }
+                return None;
+            }
             Some(digits) => self.decimal_text(argument, digits, span),
             None => match self.float_text(argument, span) {
                 Some(text) => text,

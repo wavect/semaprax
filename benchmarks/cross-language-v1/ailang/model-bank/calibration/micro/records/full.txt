@@ -1,0 +1,17 @@
+SEMAPRAX micro-edit reference
+
+Choose one supplied fragment for the hole. Read the surrounding function signature, local bindings, control flow and contracts first. The fragment must fit the exact syntactic position and expected type, use only names in scope, preserve the requested behavior and leave the rest of the program valid. Preserve boundary behavior and contracts. Do not invent a fourth option.
+
+Types and expressions
+An unsuffixed integer literal such as 7 is i64 by default. i64 arithmetic is checked: overflow fails rather than wrapping. Division and remainder by zero fail; signed MIN divided or reduced by -1 also fails. Check intermediate operations. Operands evaluate left to right. Different integer types do not implicitly widen; a usize literal uses a suffix such as 2usize. Use the types actually declared around the hole.
+
+Comparisons such as a < b and a == b produce bool. An if condition must be bool, not an integer. Boolean && and || evaluate the right operand only when needed; this matters when the right side can fail. For a value expression use if condition { value } else { value }; both branches must supply the expected type. A statement if may omit else. A function body has statements followed by a final expression without a semicolon, which supplies its result.
+
+Names and mutation
+A name must be declared and visible where used. Check the type of each parameter and local; spelling a plausible name does not make it available. A binding is immutable unless declared with let mut. Assignment is a statement. Check operand types, function argument order, result type, and the behavior of both branches on equality and boundary values.
+
+Ownership
+An own T parameter consumes its argument: an owner cannot be used after it is moved. A borrow T parameter reads without consuming it. Keep an owner alive while its borrowed view is used; end the loan before moving or changing the owner. Copy scalars such as i64 and bool can be read by value without consuming an owned resource. Do not replace an ownership-safe choice with one that duplicates a resource or relies on a stale borrow.
+
+Contracts and diagnostics
+requires and ensures appear between a signature and its body and are checked at runtime. requires constrains admitted inputs; ensures states a property of the return value, named result. Preserve their intended meaning and consider all admitted inputs, including boundaries. An ensures cannot read an own parameter that the body returns. A typed hole such as ?name reports its expected type and fitting bindings/functions with SPX-T235; use that information along with the surrounding code. If a candidate triggers a type, ownership, syntax or contract failure, select a fragment that resolves the cause while preserving behavior.

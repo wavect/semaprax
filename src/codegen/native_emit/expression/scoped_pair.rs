@@ -1,6 +1,8 @@
 //! Recheck the resolved targets. A record name or a parser decision alone
 //! never authorizes a worker, including when a caller supplies raw HIR.
 use super::super::*;
+#[path = "task_admission.rs"]
+pub(in crate::codegen::native_emit) mod task_admission;
 use crate::hir::ResolvedFieldInitializer;
 
 pub(in crate::codegen::native_emit) fn available(profile: NativeOutputProfile) -> bool {

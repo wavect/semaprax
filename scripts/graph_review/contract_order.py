@@ -8,7 +8,8 @@ from pathlib import Path
 import sys
 import subprocess
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+if "bundle_loader" not in sys.modules:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
 import api_diff  # noqa: E402
 import impact  # noqa: E402
 import review  # noqa: E402
@@ -267,6 +268,15 @@ def compare(old, new):
     )
 
 
+def review_module_digest(path):
+    if review._bundle is not None:
+        identity = review._bundle.digest(path)
+        if identity is None or len(review._bundle.modules[path.name]) > 1 << 20:
+            raise ValueError("unrecognized or oversized review module")
+        return identity
+    return review.digest(review.read(path, 1 << 20))
+
+
 def tool_ids():
     paths = [
         Path(p).resolve()
@@ -280,7 +290,7 @@ def tool_ids():
             review.review_divisors.__code__.co_filename,
         )
     ]
-    return {p.name: review.digest(review.read(p, 1 << 20)) for p in paths}
+    return {p.name: review_module_digest(p) for p in paths}
 
 
 def generate(compiler, before, after, target):

@@ -15,8 +15,11 @@ report also generates text and lists. To inspect a passing implementation for un
 executions, run the [backend matrix](../scripts/verification_audit/MATRIX.md).
 
 ```text
-semaprax properties <file> --guided <stable-id> [--max-cases N] [--seed N] [--max-probes N] [--strict] [--verify <receipt>] [--brief|--expand <sha256>]
+semaprax properties <file> --guided <stable-id> [--max-cases N] [--seed N] [--max-probes N] [--case-timeout-ms N] [--strict] [--verify <receipt>] [--brief|--expand <sha256>]
 ```
+
+A search that exceeds its [wall-time limit](TEST-CASE-TIMEOUT-V1.md) has the
+outcome `timed_out` and exits 4, also without `--strict`.
 
 For example, save this as `demo.spx`.
 

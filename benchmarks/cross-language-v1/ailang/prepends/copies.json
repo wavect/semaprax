@@ -1,0 +1,157 @@
+{
+  "semaprax_sha256": "0fd05e95c5781f76645785916a1b28427436114a5112d9f60d7eb3e650b8a017",
+  "node": "v24.15.0",
+  "wasm_tools": "wasm-tools 1.259.0",
+  "modules": {
+    "ascii/append": {
+      "original": "46518823cabed4c921149b35bfcdd07fdc7d3cd56c8d7c56486619fbe3f7fa7a",
+      "measured": "a4bde3d79f5c3040adc4fced3225e340fdc39e0993a5937d9bd56844cd677d1c",
+      "sites": 7
+    },
+    "ascii/prepend": {
+      "original": "df2886b56098e0fb642cecc8ef1be884e37c820fe9ceda8f3dcbf98605f7cef9",
+      "measured": "7d0d13637a974f1569e8811d2591a717ec61375956195dfab9b0659885a16d54",
+      "sites": 7
+    },
+    "non_ascii/append": {
+      "original": "932df4aa09c6857af36b0f76857ccfc653d495d6336698203780317e65883f83",
+      "measured": "bca68df7b8576228ec5d14becb552cbf4d8ed38ae85dfa1bac818cf81bcedbfd",
+      "sites": 7
+    },
+    "non_ascii/prepend": {
+      "original": "eb4e1f502c1de34195271b1bd5c8c8d591f27c4c69a4f630476cc047e02ac0f2",
+      "measured": "90dc9d07f245551f88533cca8c771c1e167b03bff6000bc58f0ce461d32d04a7",
+      "sites": 7
+    }
+  },
+  "cases": [
+    {
+      "text": "ascii",
+      "layout": "append",
+      "joins": 0,
+      "source_sha256": "2972becab8ded3523e36e851b67f5af4a68802676518bb1742fd4b550864d0cc",
+      "bytes": 27,
+      "calls": 3
+    },
+    {
+      "text": "ascii",
+      "layout": "append",
+      "joins": 1024,
+      "source_sha256": "2972becab8ded3523e36e851b67f5af4a68802676518bb1742fd4b550864d0cc",
+      "bytes": 25416,
+      "calls": 1035
+    },
+    {
+      "text": "ascii",
+      "layout": "append",
+      "joins": 4096,
+      "source_sha256": "2972becab8ded3523e36e851b67f5af4a68802676518bb1742fd4b550864d0cc",
+      "bytes": 102177,
+      "calls": 4109
+    },
+    {
+      "text": "ascii",
+      "layout": "append",
+      "joins": 16384,
+      "source_sha256": "2972becab8ded3523e36e851b67f5af4a68802676518bb1742fd4b550864d0cc",
+      "bytes": 409338,
+      "calls": 16399
+    },
+    {
+      "text": "ascii",
+      "layout": "prepend",
+      "joins": 0,
+      "source_sha256": "18900ee56519675b116231fac6c6cd6987ad7d1dc91faa043f3308d415f6fc06",
+      "bytes": 27,
+      "calls": 3
+    },
+    {
+      "text": "ascii",
+      "layout": "prepend",
+      "joins": 1024,
+      "source_sha256": "18900ee56519675b116231fac6c6cd6987ad7d1dc91faa043f3308d415f6fc06",
+      "bytes": 4723218,
+      "calls": 2049
+    },
+    {
+      "text": "ascii",
+      "layout": "prepend",
+      "joins": 4096,
+      "source_sha256": "18900ee56519675b116231fac6c6cd6987ad7d1dc91faa043f3308d415f6fc06",
+      "bytes": 75515922,
+      "calls": 8193
+    },
+    {
+      "text": "ascii",
+      "layout": "prepend",
+      "joins": 16384,
+      "source_sha256": "18900ee56519675b116231fac6c6cd6987ad7d1dc91faa043f3308d415f6fc06",
+      "bytes": 1208033298,
+      "calls": 32769
+    },
+    {
+      "text": "non_ascii",
+      "layout": "append",
+      "joins": 0,
+      "source_sha256": "a1d157f13d25035f84b05e2cf888d184ad0cf61a261e5810a5638fd357ad5f54",
+      "bytes": 27,
+      "calls": 3
+    },
+    {
+      "text": "non_ascii",
+      "layout": "append",
+      "joins": 1024,
+      "source_sha256": "a1d157f13d25035f84b05e2cf888d184ad0cf61a261e5810a5638fd357ad5f54",
+      "bytes": 25416,
+      "calls": 1035
+    },
+    {
+      "text": "non_ascii",
+      "layout": "append",
+      "joins": 4096,
+      "source_sha256": "a1d157f13d25035f84b05e2cf888d184ad0cf61a261e5810a5638fd357ad5f54",
+      "bytes": 102177,
+      "calls": 4109
+    },
+    {
+      "text": "non_ascii",
+      "layout": "append",
+      "joins": 16384,
+      "source_sha256": "a1d157f13d25035f84b05e2cf888d184ad0cf61a261e5810a5638fd357ad5f54",
+      "bytes": 409338,
+      "calls": 16399
+    },
+    {
+      "text": "non_ascii",
+      "layout": "prepend",
+      "joins": 0,
+      "source_sha256": "ad4e0e721829725d155a6ab9175803953e8e0647d34374ffaeb70c8bac195b74",
+      "bytes": 27,
+      "calls": 3
+    },
+    {
+      "text": "non_ascii",
+      "layout": "prepend",
+      "joins": 1024,
+      "source_sha256": "ad4e0e721829725d155a6ab9175803953e8e0647d34374ffaeb70c8bac195b74",
+      "bytes": 4723218,
+      "calls": 2049
+    },
+    {
+      "text": "non_ascii",
+      "layout": "prepend",
+      "joins": 4096,
+      "source_sha256": "ad4e0e721829725d155a6ab9175803953e8e0647d34374ffaeb70c8bac195b74",
+      "bytes": 75515922,
+      "calls": 8193
+    },
+    {
+      "text": "non_ascii",
+      "layout": "prepend",
+      "joins": 16384,
+      "source_sha256": "ad4e0e721829725d155a6ab9175803953e8e0647d34374ffaeb70c8bac195b74",
+      "bytes": 1208033298,
+      "calls": 32769
+    }
+  ]
+}

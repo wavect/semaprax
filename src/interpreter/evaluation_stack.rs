@@ -101,14 +101,19 @@ fn field(text: &str) -> String {
     out
 }
 
-/// Called on the single refused entry, never while unwinding its callers.
-#[cold]
-pub(super) fn record(stack_depth: Option<usize>, name: &str, id: &str, span: crate::ast::Span) {
-    let site = format!(
+/// The one wording of a refused declaration, for every engine.
+pub(crate) fn declaration_site(name: &str, id: &str) -> String {
+    format!(
         "  refused call to fn {} @id(\"{}\")",
         field(name),
         field(id)
-    );
+    )
+}
+
+/// Called on the single refused entry, never while unwinding its callers.
+#[cold]
+pub(super) fn record(stack_depth: Option<usize>, name: &str, id: &str, span: crate::ast::Span) {
+    let site = declaration_site(name, id);
     // A lookup must never use a display escape or a truncated identity.
     let lookup_id = (id.len() <= 512).then(|| id.to_owned());
     *shared().lock().unwrap_or_else(PoisonError::into_inner) = Some(Denied {

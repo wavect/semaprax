@@ -673,3 +673,53 @@ fn language_server_extension_headers_preserve_queued_messages() {
     assert_eq!(session.at("documentSymbol", URI, 0, 0)[0]["name"], "main");
     session.stop();
 }
+
+#[test]
+fn language_server_keeps_both_compact_task_conflict_ranges() {
+    let source = r#"module demo;
+@id("demo.take") fn take(value: own Bytes) -> i64 { 0 }
+@id("demo.add") fn add(a: i64, b: i64) -> i64 { a + b }
+@id("demo.conflict") fn conflict(value: own Bytes) -> i64 {
+    // 😀 The two moves below refer to the same owner.
+    let marker = "😀"; tasks { let a = take(value); let b = take(value); let c = add(a, b); join c }
+}
+@id("demo.main") fn main() -> i64 { 0 }
+"#;
+    let mut session = Session::start(None);
+    for (version, text) in [
+        (1, source.to_owned()),
+        (
+            2,
+            source.replace("; let b = take(value)", ";\n    let b = take(value)"),
+        ),
+    ] {
+        let report = if version == 1 {
+            session.open(URI, &text)
+        } else {
+            session.change(URI, version, &text)
+        };
+        let diagnostic = report
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|row| row["code"] == "SPX-T399")
+            .unwrap_or_else(|| panic!("missing conflict: {report}"));
+        let positions: Vec<_> = text
+            .lines()
+            .enumerate()
+            .flat_map(|(line, text)| {
+                text.match_indices("take(value)").map(move |(at, _)| {
+                    let start = text[..at + "take(".len()].encode_utf16().count();
+                    span(line, start, start + "value".len())
+                })
+            })
+            .collect();
+        assert_eq!(positions.len(), 2);
+        assert_eq!(diagnostic["range"], positions[1], "{report}");
+        let related = diagnostic["relatedInformation"].as_array().unwrap();
+        assert_eq!(related.len(), 1, "{report}");
+        assert_eq!(related[0]["location"]["uri"], URI);
+        assert_eq!(related[0]["location"]["range"], positions[0], "{report}");
+    }
+    session.stop();
+}

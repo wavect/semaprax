@@ -147,9 +147,10 @@ impl ProjectSemanticImage {
         let carrier: Value = serde_json::from_str(&envelope)
             .map_err(|_| error("SPX-G292", "compiler artifact carrier is invalid JSON"))?;
         let payload = &carrier;
-        if payload["project_revision"] != self.revision().project_revision()
-            || payload["project_graph_digest"] != self.revision().semantic_graph_digest()
-            || payload["workspace_revision"] != self.revision().workspace_revision()
+        let production = self.revision().production_revision();
+        if payload["project_revision"] != production.project_revision()
+            || payload["project_graph_digest"] != production.semantic_graph_digest()
+            || payload["workspace_revision"] != production.workspace_revision()
         {
             return Err(error(
                 "SPX-G292",

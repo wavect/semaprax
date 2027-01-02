@@ -135,6 +135,21 @@ impl<E> Payer<'_, E> {
     }
 }
 impl DeclarationIndex {
+    /// Keep the `: Eq` opt-in of `declaration`. The identity shares its backing
+    /// with the inserted declaration, so only an opt-in pays for a set node.
+    pub(super) fn insert_derived_equality<E>(
+        &mut self,
+        declaration: &crate::ast::TypeDeclaration,
+        owner: &DeclarationId,
+        payer: &mut Payer<'_, E>,
+    ) -> Result<(), E> {
+        if declaration.derives_equality() {
+            payer.node::<DeclarationId, ()>()?;
+            payer.bytes(2 * size_of::<DeclarationId>())?;
+            self.derived_equality.insert(owner.clone());
+        }
+        Ok(())
+    }
     pub(super) fn insert_field_view(
         &mut self,
         owner: DeclarationId,

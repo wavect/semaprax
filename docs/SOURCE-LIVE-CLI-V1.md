@@ -14,6 +14,8 @@ Only the unpublished `semaprax-full` binary admits:
 
 ```
 semaprax-full source-live run CONFIG CHECKPOINT --opencode ABS --scratch EMPTY_ABS
+semaprax-full source-live run CONFIG CHECKPOINT --local-model CATALOG LOGICAL_ID --allow-loopback
+semaprax-full source-live resume CONFIG CHECKPOINT --local-model CATALOG LOGICAL_ID --allow-loopback
 semaprax-full source-live resume CONFIG CHECKPOINT --opencode ABS --scratch EMPTY_ABS
 semaprax-full source-live migrate OLD_CONFIG OLD_CHECKPOINT NEW_CONFIG NEW_CHECKPOINT FUNCTION STEPS --opencode ABS --scratch EMPTY_ABS
 semaprax-full source-live offline-repair
@@ -27,8 +29,7 @@ semaprax-full source-live repair-tested resume REPAIR_CONFIG REPAIR_CHECKPOINT -
 semaprax-full source-live repair-tested receipt REPAIR_CONFIG REPAIR_CHECKPOINT --opencode ABS --scratch EMPTY_ABS
 ```
 
-All operands are absolute except the stable migration function identity and
-positive checked-evaluator step limit. `run` requires a new, private checkpoint
+File and directory operands are absolute. Model and function identities are names. `run` requires a new, private checkpoint
 directory. `resume` requires its existing latest journal. `migrate` accepts a
 committed unpriced v2 Suspend or a committed priced v4 Suspend from the
 predecessor directory, and writes a fresh or same-claim destination journal.
@@ -37,7 +38,66 @@ general migration chain. This CLI version rejects v3 predecessors. The checked
 embedding migration API has its own separate A→B→C gate. The executable is the one explicitly chosen OpenCode binary, and
 every process attempt uses the fixed
 `opencode/muse-spark-1.3-contributor-free` profile without a paid fallback.
-Scratch must be a new empty absolute directory for each CLI invocation.
+OpenCode scratch must be a new empty absolute directory for each invocation.
+
+### Run a checked agent with an adopted local model
+
+On Unix, select a trusted [endpoint catalog](HARNESS-ENDPOINTS-V1.md) and
+one logical ID explicitly. Keep that file and the task and observation
+files outside the project. This route takes the same unpriced session
+configuration and uses the same durable driver as the OpenCode route.
+It accepts a direct Ollama endpoint at `http://127.0.0.1:PORT` with a
+supported chat-completions probe for the selected upstream model and
+a pinned lowercase 64-hex digest. Use the harness's local-only and
+one-attempt policies when adopting and binding. There is no gateway,
+credential, tool, proxy, fallback, model download or automatic discovery.
+
+```sh
+"$FULL" source-live run "$CONFIG" "$CHECKPOINT" \
+  --local-model "$CATALOG" "$LOGICAL_ID" --allow-loopback
+"$FULL" source-live resume "$CONFIG" "$CHECKPOINT" \
+  --local-model "$CATALOG" "$LOGICAL_ID" --allow-loopback
+```
+
+The operator grants access to the selected local service and authorizes
+sending the checked proposal context, including task and observation data.
+Keep the server and catalog under operator control. A loopback address
+alone does not prove that inference is local. The adapter checks the
+declared destination, rejects cloud tags and remote model metadata and
+queries `/api/tags` and `/api/show` before each inference. A malicious
+server can lie or change the model between requests. The operator must
+prevent that. The catalog limit is 8 MiB. The entire catalog snapshot,
+logical ID, adapter version, protocol and observation bytes are bound to
+the journal along with the source, objective, budget and deadline. Even
+an unrelated catalog edit requires the original snapshot for resume.
+
+After the attempt intent is durable the host makes at most one
+nonstreaming `POST /v1/chat/completions` per admitted attempt. It asks for
+at most 4096 tokens and limits each HTTP response to 1 MiB. The configured
+proposal byte limit still applies. The selected model must return one
+assistant text answer with a normal stop and matching identity. The
+ordinary checked decoder sees its exact bytes including the required
+final LF. No model-specific repair is performed. Token usage stays
+unknown on this route. Budgeting uses fixed attempt reservations.
+Transport loss during inference leaves an unresolved intent and blocks
+redispatch. A settled terminal resumes without contacting the endpoint.
+Migration, priced execution, repair and Windows local-model dispatch
+are outside this route.
+
+Run the [loopback exercise](../scripts/source-live-local.py) with a
+private scratch parent. It builds a temporary checked agent from the
+shared fixture and operates a local HTTP stand-in. No real model runs by
+default. Supply both optional arguments only to exercise an explicitly
+adopted real model with the synthetic task. Its result includes the
+catalog digest of the selected model.
+
+```sh
+python3 -I -B scripts/source-live-local.py --compiler "$FULL" --scratch "$WORK"
+python3 -I -B scripts/source-live-local.py --compiler "$FULL" --scratch "$WORK" \
+  --catalog "$CATALOG" --logical-id "$LOGICAL_ID"
+```
+
+### Offline and repair routes
 
 `offline-repair` is a separate fixed, credential-free private demonstration.
 It accepts no operands and authenticates only the bundled

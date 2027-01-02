@@ -33,6 +33,17 @@ impl Evaluator<'_> {
                 invocation.account.counters().0
             })
     }
+
+    pub(in crate::interpreter) fn valid_byte_allocation(&self, id: u32) -> bool {
+        id != 0
+            && (id <= self.byte_allocation_count()
+                || self
+                    .command_input
+                    .as_ref()
+                    .and_then(|input| input.network.as_ref())
+                    .is_some_and(|network| network.contains_received_allocation(id)))
+    }
+
     pub(in crate::interpreter) fn preflight_accounted_store(
         &mut self,
         value: &OwnedBytesValue,

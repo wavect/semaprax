@@ -322,3 +322,7 @@ fn filesystem_v3_executable_answers_like_the_scoped_provider() {
     );
     std::fs::remove_dir_all(package).unwrap();
 }
+
+#[cfg(unix)]
+#[path = "filesystem_checked_list.rs"]
+mod checked_list;

@@ -1,5 +1,6 @@
 //! Replayable evidence for the joined linker. The scalar image and its
 //! handles have a separate contract and are never synthesized here.
+use super::handoff::with_linked;
 use super::{inventory, with_held_program, Inputs, ProjectProgram, Refusal};
 use crate::diagnostic::Diagnostic;
 use crate::digest_hex::{framed_values_digest, payload_digest, sha256_hex};
@@ -12,7 +13,7 @@ use serde_json::{json, Value};
 use std::path::Path;
 
 const LOCK: &str = "semaprax.program-lock.v1";
-const INSTANCES: &str = "semaprax.program-instances.v1";
+const INSTANCES: &str = "semaprax.program-instances.v2";
 
 fn error(code: &'static str, message: &'static str) -> Refusal {
     vec![Diagnostic::io(code, message)]
@@ -102,33 +103,44 @@ impl Evidence {
     }
 }
 
-/// Supply canonical bytes and digest while all inputs remain held. Publication
-/// is explicit and owned by the caller. A drift after publication is uncertain.
+/// Run `scalar` on the ordinary link. After a refusal of the scalar profile,
+/// supply canonical joined bytes and digest from the same held inputs.
+/// Publication is explicit and owned by the caller. A drift after publication
+/// is uncertain.
 pub fn with_program_lock<T>(
     manifest: &Path,
     write: bool,
+    scalar: impl FnOnce(&mut ProjectSnapshot) -> Result<T, Refusal>,
     operation: impl FnOnce(&Path, &str, &str, &str) -> Result<T, Refusal>,
 ) -> Result<T, Refusal> {
-    with_held_program(manifest, |held, project| {
-        let proof = Evidence::build(held, &project)?;
-        let path = held.root.join(PROJECT_LOCK_FILE);
-        if write
-            && held
-                .declared_inputs
-                .iter()
-                .any(|i| i.canonical_path == path)
-        {
-            return Err(error(
-                "SPX-J125",
-                "the lock destination is a declared program input",
-            ));
+    let joined =
+        |held: &mut ProjectSnapshot<Inputs>, project: ProjectProgram| -> Result<T, Refusal> {
+            let proof = Evidence::build(held, &project)?;
+            let path = held.root.join(PROJECT_LOCK_FILE);
+            if write
+                && held
+                    .declared_inputs
+                    .iter()
+                    .any(|i| i.canonical_path == path)
+            {
+                return Err(error(
+                    "SPX-J125",
+                    "the lock destination is a declared program input",
+                ));
+            }
+            held.recheck()?;
+            let result = operation(&path, project.name(), &proof.lock, &proof.digest);
+            if write && result.is_ok() {
+                held.published_subject = Some("joined program lock");
+            }
+            result
+        };
+    with_linked(manifest, scalar, joined, |errors, cause| {
+        if cause.is_empty() {
+            errors
+        } else {
+            cause
         }
-        held.recheck()?;
-        let result = operation(&path, project.name(), &proof.lock, &proof.digest);
-        if write && result.is_ok() {
-            held.published_subject = Some("joined program lock");
-        }
-        result
     })
 }
 
@@ -160,7 +172,14 @@ pub fn with_locked_list_law_source<T>(
                 "list-law projection changed the joined entry",
             ));
         }
-        let mut rows = inventory::inventory(&project, &proof.entry)?;
+        let found = inventory::inventory(&project, &proof.entry)?;
+        if found.entry_open {
+            return Err(error(
+                "SPX-G227",
+                "list laws require every entry callback target to be known",
+            ));
+        }
+        let mut rows = found.rows;
         rows.retain(|row| {
             row["entry"] == true
                 && matches!(
@@ -238,22 +257,27 @@ pub(in crate::project) fn with_locked_packages<T>(
     })
 }
 
-/// Inspect the joined program's entry and test roots. Cursors carry no
-/// authority and cannot be reused across templates, page sizes or revisions.
+/// Run `scalar` on the ordinary link. After a refusal of the scalar profile,
+/// inspect the joined program's entry and test roots from the same held inputs.
+/// Cursors carry no authority and cannot be reused across templates, page sizes
+/// or revisions.
 pub fn joined_instances(
     manifest: &Path,
     template: &str,
     required: Option<&str>,
     cursor: Option<&str>,
     options: ImageFacetOptions,
+    scalar: impl FnOnce(&mut ProjectSnapshot) -> Result<String, Refusal>,
 ) -> Result<String, Refusal> {
-    if template.is_empty() || template.len() > 4096 || cursor.is_some_and(|s| s.len() > 100) {
-        return Err(error(
-            "SPX-G228",
-            "joined instance selector exceeds its bounds",
-        ));
-    }
-    with_held_program(manifest, |held, project| {
+    let joined = |held: &mut ProjectSnapshot<Inputs>,
+                  project: ProjectProgram|
+     -> Result<String, Refusal> {
+        if template.is_empty() || template.len() > 4096 || cursor.is_some_and(|s| s.len() > 100) {
+            return Err(error(
+                "SPX-G228",
+                "joined instance selector exceeds its bounds",
+            ));
+        }
         let proof = Evidence::build(held, &project)?;
         let owner = project
             .whole()
@@ -262,7 +286,9 @@ pub fn joined_instances(
             .find(|f| f.id.as_str() == template)
             .ok_or_else(|| error("SPX-G227", "joined program template is unavailable"))?;
         let part = project.layout.part(owner.span.line);
-        let mut rows = inventory::inventory(&project, &proof.entry)?;
+        let found = inventory::inventory(&project, &proof.entry)?;
+        let status = |open: bool| if open { "open" } else { "closed" };
+        let mut rows = found.rows;
         rows.retain(|row| row["template_id"] == template);
         if required.is_some_and(|id| {
             !rows
@@ -280,7 +306,7 @@ pub fn joined_instances(
                 "{}:{}",
                 offset,
                 framed_values_digest(
-                    b"semaprax.program-instances.cursor.v1\0",
+                    b"semaprax.program-instances.cursor.v2\0",
                     &[
                         &proof.digest,
                         template,
@@ -306,6 +332,8 @@ pub fn joined_instances(
             "module":part.module,"path":part.path,"line":owner.span.line-part.lines,
             "offset":offset,"total_instances":rows.len(),"instances":&rows[offset..end],
             "next_cursor":(end<rows.len()).then(||cursor_for(end)),
+            "callable_flow":{"entry":status(found.entry_open),"test":status(found.test_open)},
+            "unresolved":found.unresolved,
             "source_authority":false,"target_execution":false,
         })
         .to_string();
@@ -316,5 +344,16 @@ pub fn joined_instances(
             ));
         }
         Ok(report)
+    };
+    with_linked(manifest, scalar, joined, |errors, mut cause| {
+        // Keep the original portability refusal when a replacement provider
+        // also breaks type checking in the joined linker.
+        if cause.is_empty() || cause.iter().any(|d| d.code.starts_with("SPX-T")) {
+            cause.extend(errors);
+        }
+        cause
     })
 }
+
+#[cfg(test)]
+mod tests;

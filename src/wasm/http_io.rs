@@ -39,6 +39,7 @@ pub(super) fn prepare(
     program: &ResolvedProgram,
     command_id: &str,
 ) -> Result<super::command_io::CommandPlan, Diagnostic> {
+    crate::source_command::refuse_https_redirect(program)?;
     super::command_io::prepare(
         program,
         command_id,

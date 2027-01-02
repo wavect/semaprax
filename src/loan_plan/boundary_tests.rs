@@ -109,6 +109,7 @@ fn padding_statement(
 ) -> ResolvedStatement {
     let execution = FunctionExecutionId::Monomorphic(function.id.clone());
     ResolvedStatement::Let {
+        task: false,
         binding: ResolvedBinding {
             id: ValueId::local(&execution, &format!("{path}.binding")),
             name: format!("__loan_work_{}", path.replace('.', "_")),

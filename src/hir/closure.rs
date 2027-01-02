@@ -146,6 +146,7 @@ mod materialize;
 pub(super) use materialize::materialize;
 
 pub(crate) mod borrowed;
+pub(crate) mod composed;
 pub(crate) mod mutable;
 pub(crate) mod once;
 

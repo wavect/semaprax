@@ -111,6 +111,50 @@ function toFloat(v) {
   else if (typeof v === "string" && /^-?\d+(\.\d+)?([eE][+-]?\d+)?$/.test(v)) n = Number(v);
   return Number.isFinite(n) ? n : null;
 }
+// ---- uploads ----
+// A nominal value, never a string, path or grant. `name` is client data.
+// Only the server and a newly chosen browser file hold `bytes`.
+export class Upload {
+  constructor(name, size, sha256, bytes = null) {
+    Object.assign(this, { name, size, sha256, bytes });
+    Object.freeze(this);
+  }
+}
+export const uploadName = (s) => typeof s === "string" && s !== "" && !/[\x00-\x1f"\x7f-\x9f]/.test(s) &&
+  !BAD_SURROGATE.test(s) && len(s) <= 255n;
+export const uploadText = (v) => `${v.name} (${v.size} bytes, sha256 ${v.sha256})`;
+export const sameValue = (a, b) => a === b || (a instanceof Upload && b instanceof Upload &&
+  a.name === b.name && a.size === b.size && a.sha256 === b.sha256);
+export function uploadView(v) {
+  if (!v?.bytes) throw new Trap("upload_unavailable");
+  return v.bytes;
+}
+export const byteLen = (view) => BigInt(view.length);
+export const byteAt = (view, i) => i < BigInt(view.length) ? view[Number(i)] : undefined;
+// Uploads are immutable. Encode each one once, not on every later save.
+const encoded = new WeakMap();
+function uploadData(v) {
+  let data = encoded.get(v);
+  if (data === undefined) {
+    const bytes = uploadView(v), parts = [];
+    for (let i = 0; i < bytes.length; i += 8192) parts.push(String.fromCharCode(...bytes.subarray(i, i + 8192)));
+    data = btoa(parts.join(""));
+    encoded.set(v, data);
+  }
+  return data;
+}
+function decodeUpload(f, v) {
+  if (v instanceof Upload) return v.size <= Number(f.max) ? v : null;
+  if (v === null || typeof v !== "object" || Array.isArray(v) || v instanceof Raw) return null;
+  const stored = Object.hasOwn(v, "data"), size = toInt(v.size);
+  if (Object.keys(v).length !== (stored ? 4 : 3) || !uploadName(v.name) || size === null || size < 0n ||
+      size > BigInt(f.max) || typeof v.sha256 !== "string" || !/^[0-9a-f]{64}$/.test(v.sha256)) return null;
+  if (!stored) return new Upload(v.name, Number(size), v.sha256);
+  let bytes;
+  try { bytes = Uint8Array.from(atob(v.data), (c) => c.charCodeAt(0)); } catch { return null; }
+  const upload = new Upload(v.name, Number(size), v.sha256, bytes);
+  return BigInt(bytes.length) === size && uploadData(upload) === v.data ? upload : null;
+}
 // -> [value] on success, [undefined, message] on failure.
 export function decodeValue(f, enums, v) {
   const bad = (m) => [undefined, m];
@@ -121,6 +165,7 @@ export function decodeValue(f, enums, v) {
     case "string": return typeof v === "string" && !BAD_SURROGATE.test(v) ? [v] : bad("must be a string");
     case "char": return typeof v === "string" && !BAD_SURROGATE.test(v) && [...v].length === 1 ? [v] : bad("must be exactly one Unicode character");
     case "enum": { const cases = enums[f.enum] || []; return cases.includes(v) ? [v] : bad("must be one of " + cases.join(", ")); }
+    case "upload": { const u = decodeUpload(f, v); return u ? [u] : bad(`must be a file of at most ${f.max} bytes`); }
   }
   return bad("unsupported field type " + f.type);
 }
@@ -140,6 +185,8 @@ export const encValue = (f, v, strInts) => {
     case "int": case "ref": return strInts ? JSON.stringify(v.toString()) : v.toString();
     case "float": return String(v);
     case "bool": return v ? "true" : "false";
+    // Only storage text carries the contents. Responses carry the descriptor.
+    case "upload": return JSON.stringify({ name: v.name, size: v.size, sha256: v.sha256, ...(strInts && { data: uploadData(v) }) });
     default: return JSON.stringify(v);
   }
 };
@@ -178,7 +225,9 @@ export const rowMatchInput = (ent, row) => ent.path + "\n" + toJSON(ent, row);
 export function evalRules(ent, row, bad = new Set()) {
   const out = [];
   for (const r of ent.rules || []) {
-    if ((r.fields || []).some((f) => bad.has(f))) continue;
+    // A browser has only the descriptor of a stored upload. The server has
+    // the contents and always evaluates these rules.
+    if ((r.fields || []).some((f) => bad.has(f) || (row[f] instanceof Upload && !row[f].bytes))) continue;
     let ok;
     try { ok = r.test(row) === true; } catch { ok = false; }
     if (!ok) out.push({ field: (r.fields && r.fields[0]) || "", message: r.text });
@@ -441,6 +490,17 @@ export const workflowFields = (e) => e.fields.filter((f) => (e.steps || []).some
 export const boardTags = (e, field) => e.view ? [] : e.fields.filter((f) => f !== field && f.name !== e.label &&
   (f.type === "enum" || f.type === "ref")).slice(0, 3);
 
+// One block of an event stream, without its blank line. Comments and
+// unknown fields are ignored. A block can carry only a new position.
+export function liveBlock(text) {
+  const block = { id: null, event: null, data: "" };
+  for (const line of text.split("\n")) {
+    const match = /^(id|event|data): (.*)$/s.exec(line); // U+2028 is data
+    if (match) block[match[1]] = match[2];
+  }
+  return block;
+}
+
 export function windowReferences(e) {
   const refs = e.fields.filter((f) => f.type === "ref");
   if (!e.table || !refs.length) return refs;
@@ -531,3 +591,105 @@ function dashboardTile(h, enums, e, inputs) {
 export function dashboardView(h, { app, enums, entities }, tiles) {
   return h("div", {}, h("h1", {}, app.title), h("div", { class: "grid" }, entities.map((e, i) => dashboardTile(h, enums, e, tiles[i]))));
 }
+
+// ---- private device records (browser only, explicit calls only) ----
+// One encrypted text per public scope. The caller keeps the key elsewhere.
+// Nothing here stores, logs or sends it. The scope and the ciphertext
+// length stay visible to anything that can read this origin's storage.
+const DEVICE_FORMAT = "spx-device-v1", DEVICE_TEXT_MAX = 65536, DEVICE_IV = 12, DEVICE_TAG = 16;
+const toHex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+const fromHex = (hex) => Uint8Array.from({ length: hex.length / 2 }, (_, i) => parseInt(hex.slice(2 * i, 2 * i + 2), 16));
+const deviceRequire = (ok) => { if (!ok) throw new Error("invalid device record"); };
+// Every failure looks the same, whether the key, record or storage was at fault.
+async function deviceOperation(work) {
+  try { return await work(); } catch { throw new Error("device record unavailable"); }
+}
+
+export function newDeviceKey() {
+  deviceRequire(globalThis.isSecureContext && globalThis.crypto?.subtle);
+  return toHex(crypto.getRandomValues(new Uint8Array(32)));
+}
+
+async function deviceCipher(scope, key) {
+  deviceRequire(globalThis.isSecureContext && globalThis.crypto?.subtle);
+  deviceRequire(typeof scope === "string" && /^[a-zA-Z0-9._:-]{1,160}$/.test(scope));
+  deviceRequire(typeof key === "string" && /^[0-9a-f]{64}$/.test(key));
+  const secret = await crypto.subtle.importKey("raw", fromHex(key), "AES-GCM", false, ["encrypt", "decrypt"]);
+  const params = (iv) => ({ name: "AES-GCM", iv, tagLength: 8 * DEVICE_TAG,
+    additionalData: new TextEncoder().encode(DEVICE_FORMAT + "\n" + scope) });
+  return {
+    async seal(text) {
+      // Reject a lone surrogate here. TextEncoder would silently replace it.
+      deviceRequire(typeof text === "string" && text.length <= DEVICE_TEXT_MAX &&
+        !BAD_SURROGATE.test(text) && len(text) <= BigInt(DEVICE_TEXT_MAX));
+      const iv = crypto.getRandomValues(new Uint8Array(DEVICE_IV));
+      const body = await crypto.subtle.encrypt(params(iv), secret, new TextEncoder().encode(text));
+      return toHex(iv) + toHex(new Uint8Array(body));
+    },
+    async open(sealed) {
+      const overhead = DEVICE_IV + DEVICE_TAG;
+      deviceRequire(typeof sealed === "string" && sealed.length % 2 === 0 && sealed.length >= 2 * overhead &&
+        sealed.length <= 2 * (overhead + DEVICE_TEXT_MAX) && /^[0-9a-f]+$/.test(sealed));
+      const bytes = fromHex(sealed);
+      const body = await crypto.subtle.decrypt(params(bytes.subarray(0, DEVICE_IV)), secret, bytes.subarray(DEVICE_IV));
+      // ignoreBOM keeps a leading U+FEFF in the text.
+      return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(body);
+    },
+  };
+}
+
+// Run one transaction on its own connection. `work` only queues requests,
+// so no await can end the transaction early. It may return a request whose
+// result is wanted. Success means the transaction completed.
+async function deviceTransaction(mode, work) {
+  const db = await new Promise((resolve, reject) => {
+    const request = indexedDB.open(DEVICE_FORMAT, 1);
+    request.onupgradeneeded = () => request.result.createObjectStore("records");
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction("records", mode, { durability: "strict" });
+      tx.onabort = () => reject(tx.error ?? new Error("aborted"));
+      const request = work(tx.objectStore("records"), tx);
+      tx.oncomplete = () => resolve(request?.result);
+    });
+  } finally { db.close(); }
+}
+
+// Each seal has a fresh IV, so the sealed string identifies one exact write
+// even when two writes carry the same text.
+function deviceSnapshot(scope, cipher, sealed, text) {
+  return Object.freeze({
+    text,
+    // Cooperating clients can check freshness inside a Web Lock before a
+    // remote operation. Replacement always repeats the comparison atomically.
+    isCurrent: () => deviceOperation(async () =>
+      await deviceTransaction("readonly", store => store.get(scope)) === sealed),
+    replace: (nextText) => deviceOperation(async () => {
+      const next = await cipher.seal(nextText);
+      await deviceTransaction("readwrite", (store, tx) => {
+        const current = store.get(scope);
+        current.onsuccess = () => {
+          if (current.result === sealed) store.put(next, scope);
+          else tx.abort();
+        };
+      });
+      return deviceSnapshot(scope, cipher, next, nextText);
+    }),
+  });
+}
+
+export const createDeviceRecord = (scope, key, text) => deviceOperation(async () => {
+  const cipher = await deviceCipher(scope, key), sealed = await cipher.seal(text);
+  // add() aborts on any existing entry, including an unreadable one.
+  await deviceTransaction("readwrite", (store) => { store.add(sealed, scope); });
+  return deviceSnapshot(scope, cipher, sealed, text);
+});
+
+export const openDeviceRecord = (scope, key) => deviceOperation(async () => {
+  const cipher = await deviceCipher(scope, key);
+  const sealed = await deviceTransaction("readonly", (store) => store.get(scope));
+  return deviceSnapshot(scope, cipher, sealed, await cipher.open(sealed));
+});

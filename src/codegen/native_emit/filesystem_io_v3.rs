@@ -103,14 +103,23 @@ pub(crate) fn emit_hir_c_with_filesystem_process_v3(
 }
 
 pub(super) fn emit_runtime(output: &mut impl COutput, program: &ResolvedProgram) {
-    filesystem_io_runtime::emit_runtime(output, program, FILESYSTEM_RUNTIME_C);
+    filesystem_io_runtime::emit_runtime(output, program, CALLBACK_TABLE_C);
+    let lists_checked = ops::program_uses_list_checked(program);
+    if lists_checked {
+        output.push_str(LIST_CHECKED_FIELD_C);
+    }
+    output.push_str(FILESYSTEM_RUNTIME_C);
+    if lists_checked {
+        output.push_str(LIST_CHECKED_RUNTIME_C);
+    }
 }
 
 pub(super) fn emit_runner(output: &mut impl COutput, command_symbol: &str) {
     filesystem_io_runtime::emit_runner(output, command_symbol, 3);
 }
 
-const FILESYSTEM_RUNTIME_C: &str = r#"
+/// The frozen callback prefix. `FILESYSTEM_RUNTIME_C` closes the table.
+const CALLBACK_TABLE_C: &str = r#"
 struct spx_filesystem_callbacks_v3 {
     void *context;
     uint32_t (*read)(void *, spx_slice_u8_v1, uint64_t, uint8_t *, uint64_t, uint64_t *);
@@ -122,7 +131,53 @@ struct spx_filesystem_callbacks_v3 {
     uint32_t (*write_atomic)(void *, spx_slice_u8_v1, uint64_t, spx_slice_u8_v1, uint64_t, uint64_t *);
     uint32_t (*write_atomic_checked)(void *, spx_slice_u8_v1, uint64_t, spx_slice_u8_v1, uint64_t, uint64_t *);
     void (*settle)(void *);
-};
+"#;
+
+const LIST_CHECKED_FIELD_C: &str =
+    "    uint32_t (*list_checked)(void *, spx_slice_u8_v1, uint64_t, uint8_t *, uint64_t, uint64_t *);\n";
+
+/// Status 8 exists only between this callback and its helper. It becomes the
+/// one-byte value `[0]`, which no canonical listing can equal; every other
+/// failure stays a sticky status.
+const LIST_CHECKED_RUNTIME_C: &str = r#"#define SPX_FILESYSTEM_LIST_CHECKED_V3 1
+#define SPX_FILESYSTEM_UNAVAILABLE_V3 UINT32_C(8)
+static __attribute__((unused)) spx_status_token spx_host_file_list_checked_v3(struct spx_context *ctx, spx_slice_u8_v1 path, uint64_t length, uint64_t max, spx_bytes_v1 *out) {
+    *out = (spx_bytes_v1){0};
+    const uint64_t reserved = max == UINT64_C(0) ? UINT64_C(1) : max;
+    spx_status_token status = spx_filesystem_charge_v3(ctx, reserved);
+    if (status) return status;
+    if ((status = spx_filesystem_checked_path_v3(ctx, path, length, true))) return status;
+    if (max > SPX_FILESYSTEM_MAX_FILE_BYTES_V2) return spx_filesystem_status_v3(ctx, SPX_FILESYSTEM_CAPACITY_EXCEEDED_V2);
+    struct spx_filesystem_command_state_v3 *state = spx_filesystem_command_state_v3(ctx);
+    if (!state->callbacks || !state->callbacks->list_checked) return spx_filesystem_status_v3(ctx, SPX_FILESYSTEM_AUTHORITY_DENIED_V2);
+    uint8_t *data = (uint8_t *)malloc((size_t)reserved);
+    if (!data) return spx_filesystem_status_v3(ctx, SPX_FILESYSTEM_IO_FAILURE_V2);
+    uint64_t written = UINT64_C(0);
+    uint32_t code = state->callbacks->list_checked(state->callbacks->context, path, length, data, max, &written);
+    if (code == SPX_FILESYSTEM_UNAVAILABLE_V3 && written == UINT64_C(0)) {
+        data[0] = UINT8_C(0);
+        out->ptr = data;
+        out->len = UINT64_C(1);
+        return SPX_STATUS_SUCCESS;
+    }
+    if (code > SPX_FILESYSTEM_INVALID_FILE_TYPE_V2) code = SPX_FILESYSTEM_IO_FAILURE_V2;
+    else if (code == UINT32_C(0) && written > max) code = SPX_FILESYSTEM_CAPACITY_EXCEEDED_V2;
+    else if (code == UINT32_C(0) && !spx_filesystem_list_is_shaped_v3(data, written)) code = SPX_FILESYSTEM_IO_FAILURE_V2;
+    if (code != UINT32_C(0)) {
+        free(data);
+        return spx_filesystem_status_v3(ctx, code);
+    }
+    if (written == UINT64_C(0)) {
+        free(data);
+        data = NULL;
+    }
+    out->ptr = data;
+    out->len = written;
+    return SPX_STATUS_SUCCESS;
+}
+"#;
+
+const FILESYSTEM_RUNTIME_C: &str = r#"};
 struct spx_filesystem_command_result_v3 { bool semantic_success; bool matched; char status_domain[64]; uint32_t status_code; uint32_t status_class; uint32_t status_retryability; };
 struct spx_filesystem_command_state_v3 { const struct spx_filesystem_callbacks_v3 *callbacks; uint64_t charged_bytes; uint64_t operations; };
 static __attribute__((unused)) struct spx_filesystem_command_state_v3 *spx_filesystem_command_state_v3(struct spx_context *ctx) { if (ctx == NULL || ctx->target_state == NULL) spx_runtime_invariant_failure("filesystem state is unavailable"); return (struct spx_filesystem_command_state_v3 *)ctx->target_state; }

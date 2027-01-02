@@ -1,5 +1,6 @@
 //! Prepare a reviewable update under a fresh private directory. Only a
 //! matching review on an independent replay may publish that directory.
+use super::advisory::Gate;
 use super::source_catalog::{coordinate, digest, is_pin, Pinned};
 use super::source_install::{errors, lock_stage};
 use super::source_stage::{read_input, Stage};
@@ -7,7 +8,7 @@ use super::{update_policy, update_selection};
 use semaprax::package_lock_v3::{verify_dependency_subject, MAX_SUBJECT_BYTES};
 use semaprax::project::{with_locked_package_inputs, ProjectManifest, MAX_TOTAL_SOURCE_BYTES};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -80,6 +81,7 @@ struct Request<'a> {
     version: &'a str,
     catalog: &'a [String],
     index: Option<PathBuf>,
+    gate: Option<Gate>,
 }
 
 impl Request<'_> {
@@ -94,11 +96,17 @@ impl Request<'_> {
         let stage = Stage::new(&self.destination)?;
         let existing = current(&self.root, manifest, inputs)?;
         let before = inventory(manifest, &existing)?;
+        let held: BTreeSet<_> = existing.keys().cloned().collect();
         let mut catalog = Pinned::open(self.catalog)?;
         let offered = catalog.subjects(self.name, self.version)?;
         let (candidate, subjects) =
             update_selection::select(manifest, existing, offered, self.name, self.version)?;
         let versions: BTreeMap<_, _> = subjects.keys().cloned().collect();
+        let advisories = self
+            .gate
+            .as_ref()
+            .map(|gate| gate.admit(catalog.at, versions.iter(), &held))
+            .transpose()?;
         let text = candidate.to_canonical_toml();
         write(stage.path(), "semaprax.toml", text.as_bytes())?;
         let mut remaining = MAX_TOTAL_SOURCE_BYTES;
@@ -128,7 +136,7 @@ impl Request<'_> {
         let plan = json!({"schema":"semaprax.source-update.v1","package":self.name,"version":self.version,
             "catalog":catalog.pin,"at":catalog.at,"root":self.root,"destination":self.destination,
             "inputs":inputs,"before":before,"after":after,"manifest":digest(text.as_bytes()),
-            "policy_pins":pins,"lock":digest(&lock)});
+            "policy_pins":pins,"lock":digest(&lock),"advisories":advisories});
         Ok((stage, plan))
     }
 }
@@ -146,9 +154,10 @@ pub(super) fn run(args: &[String]) -> Result<Value, String> {
     if destination.starts_with(&root) || root.to_str().is_none() || destination.to_str().is_none() {
         return Err("select a destination outside the original project".into());
     }
-    let (options, approval) = match options {
+    let (options, gate) = Gate::take(options)?;
+    let (options, approval) = match options.as_slice() {
         [opts @ .., key, value] if key == "--approve" && is_pin(value) => (opts, Some(value)),
-        _ => (options, None),
+        opts => (opts, None),
     };
     let (catalog, index) = match options {
         [opts @ .., key, value] if key == "--index" && !value.is_empty() => (
@@ -164,6 +173,7 @@ pub(super) fn run(args: &[String]) -> Result<Value, String> {
         version,
         catalog,
         index,
+        gate,
     };
     let (stage, mut plan) =
         with_locked_package_inputs(&request.root.join("semaprax.toml"), |manifest, inputs| {

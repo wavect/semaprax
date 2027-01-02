@@ -1,0 +1,409 @@
+module std.bigint;
+
+// Exact signed integers as ASCII text: an optional `-` and 1 to 128 digits.
+// Leading zeros count toward the limit. They and a negative zero are admitted as
+// input and never written. A product may have 256 digits; such a result is not
+// admitted as an operand again.
+// Fault codes: 0 none, 1 malformed text, 2 limit exceeded, 4 division by zero.
+// The left operand's fault is reported first. Text longer than any admitted
+// operand is refused with 2 without being scanned.
+// Canonical text, or an empty owner and a nonzero fault.
+@id("std.bigint.value")
+record Integer {
+    @id("std.bigint.value.text")
+    text: Bytes,
+    @id("std.bigint.value.fault")
+    fault: usize,
+}
+
+// Both parts are canonical, or both are empty with a nonzero fault.
+@id("std.bigint.division")
+record Division {
+    @id("std.bigint.division.quotient")
+    quotient: Bytes,
+    @id("std.bigint.division.remainder")
+    remainder: Bytes,
+    @id("std.bigint.division.fault")
+    fault: usize,
+}
+
+// Internal owner of division digits, least significant first. `position` is one
+// when the last reduction borrowed past the top of its window.
+@id("std.bigint.internal.buffer")
+record Buffer {
+    @id("std.bigint.internal.buffer.data")
+    data: Bytes,
+    @id("std.bigint.internal.buffer.position")
+    position: usize,
+}
+
+@id("std.bigint.internal.larger")
+fn larger(left: i64, right: i64) -> i64
+{
+    if left > right { left } else { right }
+}
+
+@id("std.bigint.internal.smaller")
+fn smaller(left: i64, right: i64) -> i64
+{
+    if left < right { left } else { right }
+}
+
+// A byte outside the view reads as zero.
+@id("std.bigint.internal.cell")
+fn cell(view: borrow Slice<u8>, index: i64) -> i64
+{
+    if index < 0 { 0 } else { match byte_get(view, usize_from_i64(index)) { Option::Some { value } => i64_from_u8(value), Option::None {} => 0, } }
+}
+
+@id("std.bigint.internal.sign")
+fn sign_of(text: borrow Slice<u8>) -> i64
+{
+    if cell(text, 0) == 45 { -1 } else { 1 }
+}
+
+@id("std.bigint.internal.length")
+fn length_of(text: borrow Slice<u8>) -> i64
+{
+    i64_from_usize(byte_len(text))
+}
+
+// Zero when `text` is an admitted operand, else fault 1 or 2.
+@id("std.bigint.internal.inspect")
+fn inspect(text: borrow Slice<u8>) -> usize
+    ensures result <= 2usize
+{
+    let length = length_of(text);
+    let first = if sign_of(text) < 0 { 1 } else { 0 };
+    let mut index = first;
+    let mut valid = length > first && length <= 129;
+    while index < length && valid {
+        let byte = cell(text, index);
+        valid = byte >= 48 && byte <= 57;
+        index = index + 1;
+        0
+    }
+    if length > 129 { 2usize } else { if !valid { 1usize } else { if length - first > 128 { 2usize } else { 0usize } } }
+}
+
+@id("std.bigint.internal.refusal")
+fn refusal(left: borrow Slice<u8>, right: borrow Slice<u8>) -> usize
+    ensures result <= 2usize
+{
+    let first = inspect(left);
+    if first != 0usize { first } else { inspect(right) }
+}
+
+// The digit worth ten to the power `place`, and zero above the highest digit.
+// `length` is the byte length of an admitted text; its sign reads as zero.
+@id("std.bigint.internal.digit")
+fn digit_at(text: borrow Slice<u8>, length: i64, place: i64) -> i64
+{
+    let byte = cell(text, length - 1 - place);
+    if byte >= 48 { byte - 48 } else { 0 }
+}
+
+// Digits without leading zeros: zero exactly for a zero value.
+@id("std.bigint.internal.magnitude-digits")
+fn magnitude_digits(text: borrow Slice<u8>, length: i64) -> i64
+{
+    let mut count = length;
+    let mut scanning = true;
+    while count > 0 && scanning {
+        scanning = digit_at(text, length, count - 1) == 0;
+        if scanning { count = count - 1; }
+        0
+    }
+    count
+}
+
+// Compare magnitudes whose significant digits are already counted.
+@id("std.bigint.internal.magnitude-order")
+fn magnitude_order(left: borrow Slice<u8>, left_digits: i64, right: borrow Slice<u8>, right_digits: i64) -> i64
+{
+    let left_length = length_of(left);
+    let right_length = length_of(right);
+    let mut difference = left_digits - right_digits;
+    let mut place = left_digits - 1;
+    while place >= 0 && difference == 0 {
+        difference = digit_at(left, left_length, place) - digit_at(right, right_length, place);
+        place = place - 1;
+        0
+    }
+    if difference < 0 { -1 } else { if difference > 0 { 1 } else { 0 } }
+}
+
+// Write the digits in `low..high`, least significant first, as canonical text.
+// Without `ready` the owner is empty. The size is settled before allocation.
+@id("std.bigint.internal.render")
+fn render(digits: borrow Slice<u8>, low: i64, high: i64, negative: bool, ready: bool) -> Bytes
+{
+    let mut top = if ready { larger(low, high) } else { low };
+    let mut scanning = true;
+    while top > low && scanning {
+        scanning = cell(digits, top - 1) == 0;
+        if scanning { top = top - 1; }
+        0
+    }
+    let minus = negative && top > low;
+    let size = if ready { larger(top - low, 1) } else { 0 };
+    let length = if minus { size + 1 } else { size };
+    let mut text = bytes_zeroed_bounded(usize_from_i64(length), 257usize);
+    let mut offset = 0;
+    // `offset` counts from the last byte, so the sign comes at the end.
+    while offset < length {
+        let byte = if offset == size { 45 } else { 48 + cell(digits, low + offset) };
+        text = bytes_set(text, usize_from_i64(length - 1 - offset), u8_from_i64(byte));
+        offset = offset + 1;
+        0
+    }
+    text
+}
+
+// Add `right` times `factor`, which is 1 or -1. One pass writes the digits of the
+// exact sum or of the larger magnitude minus the smaller one.
+@id("std.bigint.internal.combine")
+fn combine(left: borrow Slice<u8>, right: borrow Slice<u8>, factor: i64) -> Integer
+{
+    let fault = refusal(left, right);
+    let ready = fault == 0usize;
+    let left_length = length_of(left);
+    let right_length = length_of(right);
+    let left_digits = if ready { magnitude_digits(left, left_length) } else { 0 };
+    let right_digits = if ready { magnitude_digits(right, right_length) } else { 0 };
+    let count = if ready { larger(left_digits, right_digits) + 1 } else { 0 };
+    let left_sign = sign_of(left);
+    let right_sign = sign_of(right) * factor;
+    let swapped = ready && magnitude_order(left, left_digits, right, right_digits) < 0;
+    let mut digits = bytes_zeroed_bounded(usize_from_i64(count), 129usize);
+    let mut index = 0;
+    let mut carry = 0;
+    while index < count {
+        let first = digit_at(left, left_length, index);
+        let second = digit_at(right, right_length, index);
+        let pair = if left_sign == right_sign { first + second } else { if swapped { second - first } else { first - second } };
+        let value = pair + carry + 10;
+        digits = bytes_set(digits, usize_from_i64(index), u8_from_i64(value % 10));
+        carry = value / 10 - 1;
+        index = index + 1;
+        0
+    }
+    let view = bytes_as_slice(digits);
+    let sign = if swapped { right_sign } else { left_sign };
+    let text = render(view, 0, count, sign < 0, ready);
+    Integer { text: text, fault: fault }
+}
+
+// Canonical text of one integer.
+@id("std.bigint.parse")
+fn parse(text: borrow Slice<u8>) -> Integer
+    ensures result.fault <= 2usize
+{
+    let zero = [48u8];
+    let nothing = array_as_slice(zero);
+    combine(text, nothing, 1)
+}
+
+@id("std.bigint.add")
+fn add(left: borrow Slice<u8>, right: borrow Slice<u8>) -> Integer
+    ensures result.fault <= 2usize
+{
+    combine(left, right, 1)
+}
+
+@id("std.bigint.subtract")
+fn subtract(left: borrow Slice<u8>, right: borrow Slice<u8>) -> Integer
+    ensures result.fault <= 2usize
+{
+    combine(left, right, -1)
+}
+
+// Exact numeric comparison: -1, 0 or 1, and 2 when either operand is refused.
+// Leading zeros do not matter and both zeros are equal.
+@id("std.bigint.compare")
+fn compare(left: borrow Slice<u8>, right: borrow Slice<u8>) -> i64
+    ensures result >= -1 && result <= 2
+{
+    let ready = refusal(left, right) == 0usize;
+    let left_digits = if ready { magnitude_digits(left, length_of(left)) } else { 0 };
+    let right_digits = if ready { magnitude_digits(right, length_of(right)) } else { 0 };
+    let sign = sign_of(left);
+    let difference = if ready { magnitude_order(left, left_digits, right, right_digits) } else { 0 };
+    if !ready { 2 } else { if sign == sign_of(right) { difference * sign } else { if left_digits == 0 && right_digits == 0 { 0 } else { sign } } }
+}
+
+// Each column sums at most 128 digit products, so it stays far below i64.
+@id("std.bigint.multiply")
+fn multiply(left: borrow Slice<u8>, right: borrow Slice<u8>) -> Integer
+    ensures result.fault <= 2usize
+{
+    let fault = refusal(left, right);
+    let ready = fault == 0usize;
+    let left_length = length_of(left);
+    let right_length = length_of(right);
+    let left_digits = if ready { magnitude_digits(left, left_length) } else { 0 };
+    let right_digits = if ready { magnitude_digits(right, right_length) } else { 0 };
+    let count = if left_digits == 0 || right_digits == 0 { 0 } else { left_digits + right_digits };
+    let mut digits = bytes_zeroed_bounded(usize_from_i64(count), 256usize);
+    let mut column = 0;
+    let mut carry = 0;
+    while column < count {
+        let last = smaller(column, left_digits - 1);
+        let mut index = larger(0, column - right_digits + 1);
+        let mut total = carry;
+        while index <= last {
+            total = total + digit_at(left, left_length, index) * digit_at(right, right_length, column - index);
+            index = index + 1;
+            0
+        }
+        digits = bytes_set(digits, usize_from_i64(column), u8_from_i64(total % 10));
+        carry = total / 10;
+        column = column + 1;
+        0
+    }
+    let view = bytes_as_slice(digits);
+    let text = render(view, 0, count, sign_of(left) != sign_of(right), ready);
+    Integer { text: text, fault: fault }
+}
+
+@id("std.bigint.internal.load")
+fn load(buffer: borrow Buffer, index: i64) -> i64
+{
+    match borrow buffer { Buffer { data, position } => cell(bytes_as_slice(data), index), }
+}
+
+@id("std.bigint.internal.store")
+fn store(buffer: own Buffer, index: i64, value: i64) -> Buffer
+{
+    match own buffer { Buffer { data, position } => { let mut next = data; next = bytes_set(next, usize_from_i64(index), u8_from_i64(value)); Buffer { data: next, position: position } }, }
+}
+
+@id("std.bigint.internal.mark")
+fn mark(buffer: own Buffer, value: usize) -> Buffer
+{
+    match own buffer { Buffer { data, position } => Buffer { data: data, position: value }, }
+}
+
+@id("std.bigint.internal.borrowed")
+fn borrowed(buffer: borrow Buffer) -> bool
+{
+    buffer.position > 0usize
+}
+
+// Copy the `count` lowest digits of the dividend.
+@id("std.bigint.internal.seed")
+fn seed(work: own Buffer, text: borrow Slice<u8>, length: i64, count: i64) -> Buffer
+{
+    let mut next = work;
+    let mut index = 0;
+    while index < count {
+        let value = digit_at(text, length, index);
+        next = store(next, index, value);
+        index = index + 1;
+        0
+    }
+    next
+}
+
+// Subtract `factor` times the divisor from the window at `at`; -1 adds it back.
+@id("std.bigint.internal.reduce")
+fn reduce(work: own Buffer, divisor: borrow Slice<u8>, length: i64, at: i64, width: i64, factor: i64) -> Buffer
+{
+    let mut next = work;
+    let mut index = 0;
+    let mut carry = 0;
+    while index <= width {
+        let held = load(next, at + index);
+        let value = held - factor * digit_at(divisor, length, index) + carry + 100;
+        next = store(next, at + index, value % 10);
+        carry = value / 10 - 10;
+        index = index + 1;
+        0
+    }
+    mark(next, if carry < 0 { 1usize } else { 0usize })
+}
+
+@id("std.bigint.internal.window")
+fn window(work: borrow Buffer, top: i64, count: i64) -> i64
+{
+    let mut index = 0;
+    let mut value = 0;
+    while index < count {
+        value = value * 10 + load(work, top - index);
+        index = index + 1;
+        0
+    }
+    value
+}
+
+@id("std.bigint.internal.divisor-head")
+fn divisor_head(divisor: borrow Slice<u8>, length: i64, top: i64, count: i64) -> i64
+{
+    let mut index = 0;
+    let mut value = 0;
+    while index < count {
+        value = value * 10 + digit_at(divisor, length, top - index);
+        index = index + 1;
+        0
+    }
+    value
+}
+
+// Long division in place. The leading 16 window digits over the leading 15
+// divisor digits give the quotient digit or one more; a borrow detects the
+// latter. Afterwards the remainder is below `width` and the quotient starts
+// there, in the cells the division has already cleared. A refused operation
+// passes `count` zero and `width` one, so the loop never runs.
+@id("std.bigint.internal.long-divide")
+fn long_divide(work: own Buffer, divisor: borrow Slice<u8>, length: i64, count: i64, width: i64) -> Buffer
+{
+    let span = smaller(width, 15);
+    let head = divisor_head(divisor, length, width - 1, span);
+    let mut next = work;
+    let mut at = count - width;
+    while at >= 0 {
+        let guess = window(next, at + width, span + 1) / head;
+        if guess > 0 { next = reduce(next, divisor, length, at, width, guess); }
+        let over = guess > 0 && borrowed(next);
+        if over { next = reduce(next, divisor, length, at, width, -1); }
+        let digit = if over { guess - 1 } else { guess };
+        next = store(next, at + width, digit);
+        at = at - 1;
+        0
+    }
+    next
+}
+
+@id("std.bigint.internal.finish")
+fn finish(digits: own Bytes, count: i64, width: i64, quotient_negative: bool, remainder_negative: bool, fault: usize) -> Division
+{
+    let view = bytes_as_slice(digits);
+    let ready = fault == 0usize;
+    let quotient = render(view, width, count + 1, quotient_negative, ready);
+    let remainder = render(view, 0, smaller(width, count), remainder_negative, ready);
+    Division { quotient: quotient, remainder: remainder, fault: fault }
+}
+
+// The quotient is truncated toward zero. A nonzero remainder has the sign of the
+// dividend and a smaller magnitude than the divisor, so
+// dividend = divisor * quotient + remainder holds exactly for every sign pair.
+@id("std.bigint.divrem")
+fn divrem(dividend: borrow Slice<u8>, divisor: borrow Slice<u8>) -> Division
+    ensures result.fault <= 4usize
+{
+    let refused = refusal(dividend, divisor);
+    let admitted = refused == 0usize;
+    let length = length_of(dividend);
+    let divisor_length = length_of(divisor);
+    let divisor_digits = if admitted { magnitude_digits(divisor, divisor_length) } else { 0 };
+    let fault = if admitted && divisor_digits == 0 { 4usize } else { refused };
+    let ready = fault == 0usize;
+    let count = if ready { magnitude_digits(dividend, length) } else { 0 };
+    let width = if ready { divisor_digits } else { 1 };
+    let sign = sign_of(dividend);
+    let opposite = sign != sign_of(divisor);
+    let storage = bytes_zeroed_bounded(usize_from_i64(count + 1), 129usize);
+    let seeded = seed(Buffer { data: storage, position: 0usize }, dividend, length, count);
+    let divided = long_divide(seeded, divisor, divisor_length, count, width);
+    match own divided { Buffer { data, position } => finish(data, count, width, opposite, sign < 0, fault), }
+}

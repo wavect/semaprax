@@ -23,6 +23,24 @@ direct call to the published graph. [Editor module review](EDITOR-CALL-SITES-V1.
 reports the reference and resolved local invocations separately.
 Unmatched dependencies still produce `SPX-G173`.
 
+## Imported owned byte results
+
+An ordinary internal Project call can return `Option<Bytes>` or
+`Result<Bytes, i64>`. The function and any nominal byte record in its
+signature need explicit direct imports. Aliases change local spellings while
+the graph retains the provider and parameter identities. A provider can
+consume an owned `Path` and return its bytes on success. The caller can
+match the result with `match own` and take the payload exactly once.
+See the [directory discovery example](../tests/project/standard_library/filesystem_v3_sources/list.spx).
+
+Admission is limited to these compiler-owned result shapes, with ordinary
+scalar parameters, owned bytes, borrowed text or byte slices, or admitted
+byte records. A profile still checks the exact linked closure. This rule
+grants no public Web adapter or permission to return a borrowed view.
+The signature projection uses `None` or `Err { error: 0 }` as a temporary
+allocation-free body during analysis. Execution uses the authenticated
+provider implementation, with its own contracts and cleanup plan.
+
 ## Calls in class methods
 
 A class method that calls an imported function, in its body, `requires`, or
@@ -1144,6 +1162,20 @@ direct `use type` edge in the caller. Inference of a factory's result grants
 no type-import authority. A refusal keeps `SPX-G172` and its original import
 span; bounded help names the first missing nominal identity, provider module,
 and exact type-import syntax from authenticated declaration metadata.
+
+A monomorphic observer that borrows an owned byte record and takes no
+`own` parameters may return a directly imported variant with scalar case
+fields. Each field must be `i64`, `i32`, `u8`, `usize`, `char`, `f32`, `f64`
+or `bool`. Empty cases are allowed alongside those payloads. Matching the
+result copies the scalar values and leaves the caller's record available.
+For example, [the process consumer](../std/process/src/tests.spx) matches
+`Nonzero { code }` and then reads the same output's stream length.
+
+The caller imports the variant by its exact persistent identity. A matching
+name in another module grants no access. This rule excludes views, resources,
+owned values, nested aggregates and generic payloads. The existing fieldless
+result rule also accepts consuming calls. Public host descriptors do not
+change.
 
 An unknown persistent import identity keeps its original `SPX-G172` message,
 path, and import span. Advisory help names bounded, escaped identity/module

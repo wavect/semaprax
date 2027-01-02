@@ -65,10 +65,70 @@ fn emit_plain(output: &mut impl super::COutput) {
     ]);
 }
 
+/// The refused declaration travels in the detail of its own status token. The
+/// status stays as it is, and another invocation has another token.
+const DEPTH_SITE_C: &str = r#"static __attribute__((unused, cold, noinline)) spx_status_token spx_rt_call_depth_site(
+    struct spx_context *spx_ctx, const char *function, const char *site
+) {
+    spx_status_token token = spx_rt_call_depth_failure(spx_ctx);
+    struct spx_status_detail detail = {
+        .failure_kind = "call_depth",
+        .failure_function = function,
+        .failure_expression = site,
+        .failure_operation = NULL,
+        .failure_arguments = {0}
+    };
+    if (!spx_status_attach_detail(spx_ctx, token, detail)) {
+        spx_runtime_invariant_failure("call-depth status detail attachment");
+    }
+    return token;
+}
+
+"#;
+
+/// The C statement that selects the call-depth status at the entry of `function`.
+pub(super) fn depth_refusal(function: &crate::hir::ResolvedFunction) -> String {
+    use super::native_emit::uncapped_c_string as c_string;
+    match crate::depth_site::native_site(function) {
+        None => "spx_status = spx_rt_call_depth_failure(spx_ctx);".to_owned(),
+        Some((id, text)) => format!(
+            "spx_status = spx_rt_call_depth_site(spx_ctx, \"{}\", \"{}\");",
+            c_string(&id),
+            c_string(&text)
+        ),
+    }
+}
+
+const DEPTH_REPORT: &str = "            (unsigned int)SPX_MAX_CALL_DEPTH\n        );\n";
+const DEPTH_SITE_REPORT: &str = r#"            (unsigned int)SPX_MAX_CALL_DEPTH
+        );
+        if (detail != NULL && detail->failure_expression != NULL) {
+            fprintf(stderr, "%s\n", detail->failure_expression);
+        }
+"#;
+
+pub(super) fn emit(
+    output: &mut impl super::COutput,
+    program: &crate::hir::ResolvedProgram,
+    runtime: ScalarRuntime,
+    loops: bool,
+) {
+    if !crate::depth_site::active() {
+        emit_runtime(output, program, runtime, loops);
+        return;
+    }
+    let public = !matches!(runtime, ScalarRuntime::Core);
+    let mut text = String::new();
+    emit_runtime(&mut text, program, runtime, loops);
+    assert_eq!(text.matches(DEPTH_REPORT).count(), usize::from(public));
+    output.push_str(&text.replacen(DEPTH_REPORT, DEPTH_SITE_REPORT, 1));
+    output.push_str(DEPTH_SITE_C);
+}
+
 // Ordinary loops can execute the same checked operation many times. Expose
 // the nonzero failure invariant to the inliner without changing the recorder,
 // the shared callable runtime or any code on the successful arithmetic path.
-pub(super) fn emit(
+fn emit_runtime(
     output: &mut impl super::COutput,
     program: &crate::hir::ResolvedProgram,
     runtime: ScalarRuntime,

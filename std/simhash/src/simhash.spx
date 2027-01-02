@@ -1,0 +1,218 @@
+module std.simhash;
+
+// 64-bit SimHash, scheme 1. A close distance marks two documents for review; it
+// never establishes equality, identity or authority. Nothing allocates: sixteen
+// words hold 64 counters of 16 bits each.
+// `status` is 0 ready, 1 no tokens, 2 over 32,768 bytes, 3 over 4,096 tokens.
+// `bits` and `tokens` are zero unless the status is 0.
+@id("std.simhash.fingerprint")
+record Fingerprint {
+    @id("std.simhash.fingerprint.scheme")
+    scheme: i64,
+    @id("std.simhash.fingerprint.status")
+    status: i64,
+    @id("std.simhash.fingerprint.tokens")
+    tokens: i64,
+    @id("std.simhash.fingerprint.bits")
+    bits: i64,
+}
+
+// Lane `k` counts hash bits k, k + 16, k + 32 and k + 48.
+@id("std.simhash.internal-lanes")
+record Lanes {
+    @id("std.simhash.internal-lanes.l0")
+    l0: i64,
+    @id("std.simhash.internal-lanes.l1")
+    l1: i64,
+    @id("std.simhash.internal-lanes.l2")
+    l2: i64,
+    @id("std.simhash.internal-lanes.l3")
+    l3: i64,
+    @id("std.simhash.internal-lanes.l4")
+    l4: i64,
+    @id("std.simhash.internal-lanes.l5")
+    l5: i64,
+    @id("std.simhash.internal-lanes.l6")
+    l6: i64,
+    @id("std.simhash.internal-lanes.l7")
+    l7: i64,
+}
+
+// The version of tokenization, hashing and voting together.
+@id("std.simhash.scheme_version")
+fn scheme_version() -> i64
+{
+    1
+}
+
+// The folded byte, or -1 for a separator and past the end. ASCII letters fold to
+// lower case; every byte of a non-ASCII scalar is kept unchanged.
+@id("std.simhash.internal-token-code")
+fn token_code(data: borrow Slice<u8>, index: i64) -> i64
+{
+    let byte = match byte_get(data, usize_from_i64(index)) { Option::Some { value: found } => i64_from_u8(found), Option::None {} => 0, };
+    if byte >= 128 || byte >= 97 && byte <= 122 || byte >= 48 && byte <= 57 { byte } else { if byte >= 65 && byte <= 90 { byte + 32 } else { -1 } }
+}
+
+@id("std.simhash.internal-token-start")
+fn token_start(data: borrow Slice<u8>, from: i64, length: i64) -> i64
+{
+    let mut at = from;
+    let mut code = token_code(data, at);
+    while at < length && code < 0 {
+        at = at + 1;
+        code = token_code(data, at);
+        0
+    }
+    at
+}
+
+@id("std.simhash.internal-token-end")
+fn token_end(data: borrow Slice<u8>, from: i64) -> i64
+{
+    let mut at = from;
+    let mut code = token_code(data, at);
+    while code >= 0 {
+        at = at + 1;
+        code = token_code(data, at);
+        0
+    }
+    at
+}
+
+// The low 64 bits of `hash * 1099511628211`, the FNV prime 2^40 + 435.
+@id("std.simhash.internal-multiply")
+fn multiply(hash: i64) -> i64
+{
+    let low = i64_bit_and(hash, 4294967295) * 435;
+    let high = i64_ushr(hash, 32) * 435 + i64_ushr(low, 32) + i64_bit_and(hash, 16777215) * 256;
+    i64_bit_or(i64_shl(high, 32), i64_bit_and(low, 4294967295))
+}
+
+// FNV-1a over the folded token, then two xor-shift and multiply rounds so that
+// short tokens also reach the high bits.
+@id("std.simhash.internal-token-hash")
+fn token_hash(data: borrow Slice<u8>, start: i64, end: i64) -> i64
+{
+    let mut hash = -3750763034362895579;
+    let mut at = start;
+    while at < end {
+        hash = multiply(i64_bit_xor(hash, token_code(data, at)));
+        at = at + 1;
+        0
+    }
+    let first = multiply(i64_bit_xor(hash, i64_ushr(hash, 32)));
+    let second = multiply(i64_bit_xor(first, i64_ushr(first, 29)));
+    i64_bit_xor(second, i64_ushr(second, 32))
+}
+
+@id("std.simhash.internal-no-votes")
+fn no_votes() -> Lanes
+{
+    Lanes { l0: 0, l1: 0, l2: 0, l3: 0, l4: 0, l5: 0, l6: 0, l7: 0 }
+}
+
+@id("std.simhash.internal-spread")
+fn spread(hash: i64, lane: i64) -> i64
+{
+    i64_bit_and(i64_ushr(hash, lane), 281479271743489)
+}
+
+@id("std.simhash.internal-tally")
+fn tally(votes: Lanes, hash: i64) -> Lanes
+{
+    Lanes { l0: votes.l0 + spread(hash, 0), l1: votes.l1 + spread(hash, 1), l2: votes.l2 + spread(hash, 2), l3: votes.l3 + spread(hash, 3), l4: votes.l4 + spread(hash, 4), l5: votes.l5 + spread(hash, 5), l6: votes.l6 + spread(hash, 6), l7: votes.l7 + spread(hash, 7) }
+}
+
+@id("std.simhash.internal-lane")
+fn lane_of(votes: Lanes, slot: i64) -> i64
+{
+    match slot { 0 => votes.l0, 1 => votes.l1, 2 => votes.l2, 3 => votes.l3, 4 => votes.l4, 5 => votes.l5, 6 => votes.l6, _ => votes.l7, }
+}
+
+// A bit is set only by a strict majority of tokens; a tie leaves it clear.
+@id("std.simhash.internal-majority")
+fn majority(low: Lanes, high: Lanes, tokens: i64) -> i64
+{
+    let mut bits = 0;
+    let mut index = 0;
+    while index < 64 {
+        let slot = index % 16;
+        let lane = if slot < 8 { lane_of(low, slot) } else { lane_of(high, slot - 8) };
+        let count = i64_bit_and(i64_ushr(lane, index / 16 * 16), 65535);
+        let bit = if 2 * count > tokens { i64_shl(1, index) } else { 0 };
+        bits = i64_bit_or(bits, bit);
+        index = index + 1;
+        0
+    }
+    bits
+}
+
+@id("std.simhash.internal-refused")
+fn refused(status: i64) -> Fingerprint
+{
+    Fingerprint { scheme: scheme_version(), status: status, tokens: 0, bits: 0 }
+}
+
+@id("std.simhash.internal-measure")
+fn measure(data: borrow Slice<u8>, length: i64) -> Fingerprint
+{
+    let mut low = no_votes();
+    let mut high = no_votes();
+    let mut tokens = 0;
+    let mut at = token_start(data, 0, length);
+    while at < length && tokens < 4096 {
+        let end = token_end(data, at);
+        let hash = token_hash(data, at, end);
+        low = tally(low, hash);
+        high = tally(high, i64_ushr(hash, 8));
+        tokens = tokens + 1;
+        at = token_start(data, end, length);
+        0
+    }
+    if at < length { refused(3) } else { if tokens == 0 { refused(1) } else { Fingerprint { scheme: scheme_version(), status: 0, tokens: tokens, bits: majority(low, high, tokens) } } }
+}
+
+// The fingerprint of the viewed bytes, normally UTF-8 text. Each occurrence of a
+// token has weight one. Over-limit input is refused, never truncated.
+@id("std.simhash.compute")
+fn compute(data: borrow Slice<u8>) -> Fingerprint
+{
+    let length = i64_from_usize(byte_len(data));
+    if length > 32768 { refused(2) } else { measure(data, length) }
+}
+
+@id("std.simhash.internal-count-half")
+fn count_half(word: i64) -> i64
+{
+    let pairs = i64_bit_and(word, 1431655765) + i64_bit_and(i64_ushr(word, 1), 1431655765);
+    let fours = i64_bit_and(pairs, 858993459) + i64_bit_and(i64_ushr(pairs, 2), 858993459);
+    let bytes = i64_bit_and(fours, 252645135) + i64_bit_and(i64_ushr(fours, 4), 252645135);
+    let halves = i64_bit_and(bytes, 16711935) + i64_bit_and(i64_ushr(bytes, 8), 16711935);
+    i64_bit_and(halves, 65535) + i64_ushr(halves, 16)
+}
+
+// The number of differing bits, 0 to 64. The sign bit counts like any other.
+@id("std.simhash.distance")
+fn distance(left: i64, right: i64) -> i64
+    ensures result >= 0 && result <= 64
+{
+    let different = i64_bit_xor(left, right);
+    count_half(i64_bit_and(different, 4294967295)) + count_half(i64_ushr(different, 32))
+}
+
+// True when both fingerprints are ready and use the same scheme.
+@id("std.simhash.comparable")
+fn comparable(left: Fingerprint, right: Fingerprint) -> bool
+{
+    left.status == 0 && right.status == 0 && left.scheme == right.scheme
+}
+
+// True when a person should review the two documents together. Refused and empty
+// documents are never likely repeats, not even of themselves.
+@id("std.simhash.likely_repeat")
+fn likely_repeat(left: Fingerprint, right: Fingerprint, threshold: i64) -> bool
+    requires threshold >= 0 && threshold <= 64
+{
+    comparable(left, right) && distance(left.bits, right.bits) <= threshold
+}

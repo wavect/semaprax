@@ -1,11 +1,22 @@
-"""Exact equality and literal-prefix partitions for bounded text vectors."""
+"""Exact equality, prefix and substring partitions for text vectors.
+
+A leading literal bound of at most eight enumerates lengths. Any other target
+must fit the element-local fragment of text_list_elements.
+"""
+
+from collections import deque
+from itertools import chain, islice
 
 import z3
 
 from list_contracts import BOUND, COMPARE, entry_row, place, solve
-from list_replay import TEXT_VECTOR, replay
+from list_replay import ReplayBudget, TEXT_VECTOR, replay
 import range_shape
 from regression import require
+
+CONTAINS = "core.str.contains"
+MAX_SIGNATURES = 128
+MAX_TRANSITIONS = 1 << 17
 
 
 def need(ok):
@@ -18,21 +29,36 @@ def representatives(nodes):
     Keep literals themselves. For any other word, take its longest literal
     prefix (possibly empty) and append a fresh character outside every child
     edge. At most BOUND distinct nonliteral words per prefix can coexist.
-    Conversely every representative is a real UTF-8 word.
+    Conversely every representative is a real UTF-8 word. Nonempty containment
+    needles refine these classes in substring_words.
     """
-    literals = {""}
+    literals, needles = {""}, set()
     pending = list(nodes.values())
     while pending:
         value = pending.pop()
         if type(value) is list:
             pending.extend(value)
         elif type(value) is dict:
+            found = literals
+            # The call-site index also names the callee, without argument nodes.
+            if value.get("kind") == "call" and value.get("callee") == CONTAINS:
+                args = value["args"]
+                need(type(args) is list and len(args) == 2)
+                need(args[1]["kind"] == "borrowed_utf8_literal")
+                pending.append(args[0])
+                value, found = args[1], needles
             if value.get("kind") == "borrowed_utf8_literal":
                 text = value["value"]
                 need(type(text) is str and len(text.encode("utf-8")) <= 255)
-                literals.add(text)
-                need(len(literals) <= 33)
+                found.add(text)
+                need(len(literals | needles) <= 33)
             pending.extend(value.values())
+    # Every word contains the empty needle, so it cannot split a class.
+    needles.discard("")
+    if needles:
+        return "utf8_literal_substring_prefix_equality", substring_words(
+            literals, needles
+        )
     words = sorted(literals)
     for prefix in sorted(literals):
         fresh = [
@@ -42,10 +68,67 @@ def representatives(nodes):
         ]
         need(len(fresh) >= BOUND)
         words.extend(fresh[:BOUND])
+    return "utf8_literal_prefix_equality", words
+
+
+def substring_words(literals, needles):
+    """Cover every reachable (longest prefix, contained needles) signature.
+
+    A finite automaton observes each word. Characters absent from all literals
+    have identical transitions, so one fresh character stands for all of them
+    and breadth-first search reaches every signature without a length bound.
+    Appending a fresh character to a word changes neither its longest literal
+    prefix nor its contained needles, and the result is never a literal. Eight
+    fresh characters therefore give each signature BOUND distinct words, which
+    preserves every equality pattern among at most BOUND elements.
+    """
+    known = set("".join(literals | needles))
+    # The second range alone exceeds the characters in 32 literals of 255 bytes.
+    candidates = (chr(c) for c in chain(range(48, 123), range(0x4E00, 0x9FA6)))
+    fresh = list(islice((c for c in candidates if c not in known), BOUND))
+    need(len(fresh) == BOUND)
+    alphabet = [*sorted(known), fresh[0]]
+    trie = {text[:i] for text in literals for i in range(len(text) + 1)}
+    partial = {text[:i] for text in needles for i in range(len(text) + 1)}
+
+    # State: exact word while still on the literal trie (otherwise None), its
+    # longest literal prefix, longest partial needle suffix, needles contained.
+    start = ("", "", "", frozenset())
+    seen, queue, groups, work = {start}, deque([(start, "")]), {}, 0
+    while queue:
+        (node, prefix, suffix, hits), word = queue.popleft()
+        groups.setdefault((prefix, hits), word)
+        need(len(groups) <= MAX_SIGNATURES)
+        for char in alphabet:
+            work += 1
+            need(work <= MAX_TRANSITIONS)
+            after = None if node is None or node + char not in trie else node + char
+            tail = suffix + char
+            # A completed needle minus its last character is a partial needle,
+            # so the retained suffix is long enough to expose every match,
+            # including overlapping ones.
+            added = {text for text in needles if tail.endswith(text)}
+            while tail not in partial:
+                tail = tail[1:]
+            state = (
+                after,
+                after if after in literals else prefix,
+                tail,
+                hits | added,
+            )
+            if state not in seen:
+                seen.add(state)
+                queue.append((state, word + char))
+    words = sorted(literals)
+    for word in groups.values():
+        words.extend(word + char for char in fresh)
+    # Replay uses literals. A longer shortest witness is exhaustion, not absence.
+    need(all(len(word.encode("utf-8")) <= 255 for word in words))
     return words
 
 
 def profile(node):
+    """Return a small leading length bound, or None for element induction."""
     param, body = node["params"][0], node["body"]
     need(
         param["ownership_mode"] == "borrow"
@@ -53,22 +136,52 @@ def profile(node):
         and node["return_type_id"] == "bool"
         and body["kind"] == "block"
         and not body["statements"]
-        and node["requires_graph"]
         and node["ensures_graph"]
     )
-    first = node["requires_graph"][0]
+    for first in node["requires_graph"][:1]:
+        if (
+            first["kind"] == "binary"
+            and first["op"] == "<="
+            and first["left"]["kind"] == "call"
+            and first["left"]["callee"] == "core.vec.len"
+            and len(first["left"]["args"]) == 1
+            and place(first["left"]["args"][0]) == param["id"]
+            and first["right"]["kind"] == "usize"
+        ):
+            limit = int(first["right"]["value"])
+            need(limit >= 0)
+            return limit if limit <= BOUND else None
+    return None
+
+
+def quantifier(nodes, target, phase, expr):
+    """Authenticate a generated loop from a literal start through the length."""
+    key, args = expr["callee"], expr["args"]
+    need(key.rsplit("#", 1)[0] == f"quantifier:{phase}:{target['id']}")
+    mode, at = range_shape.inspect_loop(nodes, key, phase, text_lists=True)
     need(
-        first["kind"] == "binary"
-        and first["op"] == "<="
-        and first["left"]["kind"] == "call"
-        and first["left"]["callee"] == "core.vec.len"
-        and len(first["left"]["args"]) == 1
-        and place(first["left"]["args"][0]) == param["id"]
-        and first["right"]["kind"] == "usize"
+        len(args) == 3
+        and len(at["params"]) == 2
+        and [p["type_id"] for p in at["params"]] == ["usize", TEXT_VECTOR]
+        and expr["kind"] == "call"
+        and args[0]["kind"] == "usize"
+        and args[1]["kind"] == "call"
+        and args[2]["type_id"] == TEXT_VECTOR
+        and args[1].get("callee") == "core.vec.len"
+        and len(args[1]["args"]) == 1
+        and place(args[1]["args"][0]) == place(args[2]) == target["params"][0]["id"]
     )
-    limit = int(first["right"]["value"])
-    require(0 <= limit <= BOUND, "unsupported text list length bound")
-    return limit
+    return mode, at, int(args[0]["value"])
+
+
+def fault_status(domain, category):
+    return dict(
+        schema="semaprax.status.v1",
+        domain_id=f"semaprax.{domain}.v1",
+        code=2,
+        retryable=False,
+        **{"class": category},
+    )
 
 
 class Case:
@@ -114,17 +227,23 @@ class Case:
                     return z3.IntVal(0)
                 return items[index]
             need(
-                callee == "core.str.starts_with"
+                callee in ("core.str.starts_with", CONTAINS)
                 and args[1]["kind"] == "borrowed_utf8_literal"
             )
-            word = read(args[0])
-            return z3.Or(
-                *[
-                    word == i
-                    for i, w in enumerate(self.words)
-                    if w.startswith(args[1]["value"])
-                ]
-            )
+            word, text = read(args[0]), args[1]["value"]
+            # Representatives are grouped by class, so index runs stay few.
+            runs = []
+            for i, w in enumerate(self.words):
+                matches = text in w if callee == CONTAINS else w.startswith(text)
+                if matches:
+                    if runs and runs[-1][1] == i - 1:
+                        runs[-1][1] = i
+                    else:
+                        runs.append([i, i])
+            return z3.Or(*[z3.And(word >= a, word <= b) for a, b in runs])
+        if kind == "unary":
+            need(expr["op"] == "!" and expr["type_id"] == "bool")
+            return z3.Not(read(expr["value"]))
         need(kind == "binary")
         op, a, b = expr["op"], expr["left"], expr["right"]
         ty = a["type_id"]
@@ -158,14 +277,7 @@ class Case:
         return passed
 
     def failure(self, condition, site, outer, index, domain, category):
-        status = dict(
-            schema="semaprax.status.v1",
-            domain_id=f"semaprax.{domain}.v1",
-            code=2,
-            retryable=False,
-            **{"class": category},
-        )
-        failure = dict(site, status=status)
+        failure = dict(site, status=fault_status(domain, category))
         if index is not None:
             failure["index"] = index
         # The interpreter only emits events for contract clauses. A body
@@ -201,22 +313,7 @@ class Case:
         if not key.startswith("quantifier:"):
             self.evaluate(expr, env, site)
             return
-        need(key.rsplit("#", 1)[0] == f"quantifier:{phase}:{target['id']}")
-        mode, at = range_shape.inspect_loop(nodes, key, phase, text_lists=True)
-        args = expr["args"]
-        need(
-            len(args) == 3
-            and len(at["params"]) == 2
-            and [p["type_id"] for p in at["params"]] == ["usize", TEXT_VECTOR]
-            and expr["kind"] == "call"
-            and args[0]["kind"] == "usize"
-            and args[1]["kind"] == "call"
-            and args[2]["type_id"] == TEXT_VECTOR
-            and args[1].get("callee") == "core.vec.len"
-            and len(args[1]["args"]) == 1
-            and place(args[1]["args"][0]) == place(args[2]) == target["params"][0]["id"]
-        )
-        start = int(args[0]["value"])
+        mode, at, start = quantifier(nodes, target, phase, expr)
         need(0 <= start <= BOUND)
         used.update((key, at["id"]))
         checked = mode == "checked"
@@ -308,19 +405,26 @@ def analyze(compiler, data, binary, graph, declarations):
         need(len(targets) == 1)
         target = targets[0]
         limit = profile(target)
-        words = representatives(nodes)
+        model, words = representatives(nodes)
         used = {target["id"]}
         rows = []
         if graph["entrypoint"] is not None:
             entry = nodes[graph["entrypoint"]]
             rows.append(entry_row(entry))
             used.add(entry["id"])
-        obligations = []
-        for length in range(limit + 1):
-            status, witness = Case(words, length).run(nodes, target, used)
-            obligations.append(dict(length=length, status=status))
-            if witness is not None:
-                break
+        if limit is None:
+            # Imported here because the element checker shares Case.
+            import text_list_elements
+
+            obligations, witness = text_list_elements.prove(nodes, target, words, used)
+            lengths = text_list_elements.scope()
+        else:
+            obligations, lengths = [], dict(max_length=limit)
+            for length in range(limit + 1):
+                status, witness = Case(words, length).run(nodes, target, used)
+                obligations.append(dict(length=length, status=status))
+                if witness is not None:
+                    break
         need(set(nodes) == used)
         require(
             witness or any(o["status"] == "proved" for o in obligations), "empty_domain"
@@ -329,14 +433,19 @@ def analyze(compiler, data, binary, graph, declarations):
         if not str(error).startswith("unsupported ") and str(error) not in (
             "solver_unknown",
             "empty_domain",
+            "empty_element_domain",
         ):
             raise
         return dict(report, reason=str(error))
     status = "refuted" if witness else "proved"
     if witness:
-        obligations[-1]["replay"] = replay(
-            compiler, binary, data, nodes, target, *witness, text=True
-        )
+        try:
+            obligations[-1]["replay"] = replay(
+                compiler, binary, data, nodes, target, *witness, text=True
+            )
+        except ReplayBudget:
+            # Only exhaustion is incomplete. Every mismatch still refuses.
+            return dict(report, reason="unsupported text list replay budget")
     rows.insert(0, dict(id=target["id"], status=status, obligations=obligations))
     return dict(
         report,
@@ -345,8 +454,8 @@ def analyze(compiler, data, binary, graph, declarations):
         expanded=sorted(used.difference(r["id"] for r in rows)),
         scope=dict(
             input="Vec<string>",
-            max_length=limit,
-            model="utf8_literal_prefix_equality",
+            model=model,
             representatives=len(words),
+            **lengths,
         ),
     )

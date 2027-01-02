@@ -44,6 +44,41 @@ items inside the function; a `while` or `unsafe` body inside a statement.
 5. A comment after the last item of a block that is not on the line directly
    after that item is printed before the block's closing brace. One after the
    last declaration of the file is printed at the end of the file.
+6. The branches of an `if` are blocks of items when the `if` is a statement, the
+   whole value of a `let` or assignment, or the tail of a block. Rules 2, 3 and 5
+   apply inside each branch. See [comments in branches](#comments-in-branches).
+
+### Comments in branches
+
+An `if` with a comment in a branch takes lines of its own, and the comment stays
+in that branch:
+
+```text
+let x = if ready {
+    1
+} else {
+    // fallback when offline
+    0
+};
+```
+
+Only such an `if` and the ones around it open. An `if` without a comment inside
+keeps its one-line canonical text, also when it stands in a branch that opened.
+
+- A comment between two branches, such as one between `}` and `else`, leads the
+  next branch.
+- A comment between the last `}` and the `;` follows the statement.
+- A comment in the condition, before the first `{`, is printed above the item
+  (rule 4).
+- A value `else if` is printed as `else { if … }`, as without comments. A
+  statement chain keeps `else if`.
+
+Rule 4 still applies to an `if` inside a larger expression, such as an operand or
+an argument, and to the arms of a `match`. It also applies when a branch is a
+`tasks` scope, when the parser expands a statement in the branch into several
+whose positions overlap, and to an `if` nested in 64 or more branches.
+`src/format/comments.rs` places these comments and
+`src/format/block_statement/branches.rs` prints the opened `if`.
 
 Because canonical formatting orders declarations by kind rather than by source
 position, a comment travels with the declaration it leads or trails, not with
@@ -95,7 +130,9 @@ commented file to the pinned bytes, `fmt --check` accepts the result, a second
 `fmt` changes nothing, `graph` of the commented and comment-free files is
 byte-identical, and `fmt <dir>` formats every manifest source in manifest
 order, names each drifting file under `--check`, and writes nothing when one
-file does not parse. `tests/semantic/patch.rs` pins that a rename patch keeps
+file does not parse. `tests/projections/fmt_branch_comments.rs` pins comments in
+both branches of bindings, assignments, tails, nested `if`s and statement chains,
+with the same graph and result before and after. `tests/semantic/patch.rs` pins that a rename patch keeps
 every comment of a commented file, keeps the renamed function's leading
 comment above it, returns the comment-free revision, and leaves a file `fmt
 --check` accepts. The examples and documentation gates keep the comment-free
@@ -478,6 +515,97 @@ context when applicable and reads the result back before staging a write.
 A library module needs no `main`. The usual `--check` reports inspect the
 expanded text without writing. Omit `--check` to apply it. Ordinary
 [`fmt` shortening](TEXT-TOOLKIT-V1.md) and `--compact` are unchanged.
+
+### Readable layout
+
+`semaprax fmt --readable <file>|<dir>|semaprax.toml` breaks the long lines of
+the canonical text for people who review or edit it. The default formatter,
+the canonical bytes and `--compact` are unchanged.
+
+```sh
+semaprax fmt --readable examples/indexed-updates --print
+```
+
+| Form | Effect |
+| --- | --- |
+| no option | Writes the readable layout to the selected files. |
+| `--check`, then `--json`, `--edits` or `--batch` | Compares the files with the readable layout and never writes. |
+| `--print` | Prints the text and never writes. Each Project source follows a `// ==== <path> ====` line. |
+| `--print --json` | Prints one `semaprax.fmt-readable.v1` document and never writes. |
+
+A Project admits its canonical text only, so an ordinary `check` refuses a
+readable source with `SPX-G170`. Use the [readable check](#check-the-readable-layout)
+while editing. Run `semaprax fmt <input>` afterwards to return to the canonical
+text. Commit that text.
+
+The target width is 100 Unicode scalar values. A line that fits keeps its
+canonical bytes. A longer line is broken by these rules.
+
+1. Operators of the loosest level outside every delimiter each start a line,
+   one step deeper. A tighter level breaks only where its operand is still
+   too long, one step deeper again. Loop clauses break before `invariant` and
+   `decreases`.
+2. The bodies of a long `if`, `else`, `while`, `for`, `match` and `unsafe` take
+   lines of their own. The `{` starts a line when its header was broken at an
+   operator.
+3. In a broken block each statement takes a line. In a broken list each
+   argument, parameter, field or match arm takes a line. A list of numbers is
+   filled to the width instead.
+
+Some lines stay longer than the target. A single token, such as a string
+literal, is never divided. Neither are a comment, type arguments, a qualified
+name, an import, or one token alone in parentheses such as `@id("…")`.
+Delimiters nested more than 48 levels deep stay on one line.
+
+Only blanks between two tokens of one line change. The command compares every
+token and comment with the canonical text, then formats the result again and
+requires the canonical bytes. Precedence, evaluation order, literals,
+identities and the semantic graph therefore stay the same. For a file outside a
+Project, whose short spelling can follow its source, the complete texts must
+be equal and the readable layout must be reproduced. A failed comparison is
+`SPX-P106` and writes nothing. A parse failure in one Project source also
+stops the command before any output or write.
+
+The JSON document has `schema`, `target_width`, `checked` and `sources` in
+manifest order. Each source has `path` (relative to the Project, or as given
+for one file), `source_sha256`, `canonical_sha256`, `readable_sha256`,
+`max_width`, `over_target` (the number of lines over the target) and `text`.
+In the `--check` reports the fields named `canonical` and `canonical_sha256`
+describe the readable target, as they describe the compact one below.
+
+Cases in `src/cli/fmt/readable.rs` and `tests/projections/fmt_readable.rs` pin
+the layout, the return to canonical bytes and the unchanged graph.
+
+#### Check the readable layout
+
+`semaprax check --readable [<dir>|semaprax.toml|--manifest-path path] [--json]`
+checks a whole Project whose saved sources are in this layout. It writes no
+file and creates no generation.
+
+```sh
+semaprax check --readable path/to/project --json
+```
+
+The command holds the saved files as an ordinary check does and rechecks them
+at the end. It formats each of the Project's own sources in memory, then
+requires the readable layout of that canonical text to equal the saved bytes.
+Any other text is `SPX-G170` at the first difference, including a canonical
+source with a line that the layout would break. Law sources have their own
+grammar and are taken as they are.
+
+The canonical texts then pass the ordinary loader, with the same identities,
+effects and dependency policy. A successful check prints the same lines as a
+check of a canonical copy, so its revision is that of the canonical Project.
+Builds, publication, managed edits and every other command still require the
+canonical text.
+
+Each diagnostic has its usual code, message and help. Its path, line, column
+and byte offsets, and those of related locations, are in the saved text. So are
+places that a message or help spells as `line 3, column 5` or `at 3:5` outside
+backticks. Offsets count UTF-8 bytes and columns count Unicode scalar values.
+Every run reads the files again. Positions from before an edit do not apply
+after it. The option takes a Project only and does not combine with other
+`check` modes.
 
 ### Compact formatter profile
 

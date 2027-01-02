@@ -8,6 +8,8 @@ use std::collections::VecDeque;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub mod registered;
+#[path = "process_provider/terminal.rs"]
+pub mod terminal;
 
 /// Maximum number of argv entries in one request.
 pub const MAX_ARGUMENTS: usize = 16;

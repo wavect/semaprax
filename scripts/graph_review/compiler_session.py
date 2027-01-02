@@ -2,17 +2,33 @@
 
 from pathlib import Path
 import re
+import select
 import sys
 import tempfile
 
 ROOT = Path(__file__).resolve().parent
-sys.path.insert(0, str(ROOT))
+if "bundle_loader" not in sys.modules:
+    sys.path.insert(0, str(ROOT))
 import compiler_reads  # noqa: E402
 import compiler_verify  # noqa: E402
 import review  # noqa: E402
 
 REQUEST = re.compile(rb"sha256:[0-9a-f]{64}\n\Z")
+FRAME_SIZE = len(b"sha256:") + 64 + 1
 MAX_REQUESTS = 32
+
+
+def waiting(stream):
+    """Only a complete valid request may supply the initial pin."""
+    try:
+        if not select.select([stream], [], [], 0)[0]:
+            return False
+        # A readable pipe may hold only a prefix. A buffered peek preserves
+        # those bytes for readline and never waits for the remaining frame.
+        return bool(REQUEST.fullmatch(stream.peek(FRAME_SIZE)[:FRAME_SIZE]))
+    except (AttributeError, OSError, ValueError):
+        # Windows cannot select on a pipe. Take the separate initial pin.
+        return False
 
 
 def main():
@@ -23,10 +39,17 @@ def main():
         raise ValueError("expected absolute paths")
     tempfile.tempdir = str(ROOT)
     with compiler_reads.checking(compiler, scratch=ROOT):
-        initial_tools, initial_compiler = compiler_verify.checked_identities(compiler)
+        # A complete waiting request makes the first proof's own checks the pin. They
+        # start right away, so a separate inventory would repeat every read.
+        # Otherwise pin the tools now and recheck them after the idle wait.
+        initial_tools = initial_compiler = None
+        if not waiting(sys.stdin.buffer):
+            initial_tools, initial_compiler = compiler_verify.checked_identities(
+                compiler
+            )
         count = 0
         while True:
-            request = sys.stdin.buffer.readline(73)
+            request = sys.stdin.buffer.readline(FRAME_SIZE + 1)
             if not request:
                 return
             if count >= MAX_REQUESTS or not REQUEST.fullmatch(request):
@@ -43,6 +66,10 @@ def main():
                 compiler, source, "full", None, None, None, pinned_tools=initial_tools
             )
             receipt = review.decode(wire, review.MAX_REPORT)
+            if initial_tools is None:
+                # _verify compared both with live reads after the proof.
+                initial_tools = receipt["tools"]
+                initial_compiler = receipt["compiler"]
             if (
                 code not in (0, 3, 4)
                 or review.encode(receipt) != wire

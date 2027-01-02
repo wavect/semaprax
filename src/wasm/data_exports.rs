@@ -338,96 +338,119 @@ fn prepare_profile(
                     .map(|parameter| parameter.id.clone())
                     .collect::<BTreeSet<_>>()
             });
-        validate_function(
+        let validated = validate_function(
             program,
             function,
             &functions,
             &mut callees,
             host_output,
             stdout_external_roots.as_ref(),
-        )?;
+        );
+        if crate::backend_blockers::observe(function, validated)?.is_none() {
+            continue;
+        }
         callees.sort();
         callees.dedup();
         call_graph.insert(function.id.as_str().to_owned(), callees);
     }
     for instance in &program.function_instances {
         let mut callees = Vec::new();
-        validate_function(
+        let validated = validate_function(
             program,
             &instance.function,
             &functions,
             &mut callees,
             host_output,
             None,
-        )?;
+        );
+        if crate::backend_blockers::observe(&instance.function, validated)?.is_none() {
+            continue;
+        }
         callees.sort();
         callees.dedup();
         call_graph.insert(instance.id.as_str().to_owned(), callees);
     }
-    reject_call_cycles(&call_graph)?;
+    // While refusals are recorded, `settle` fails from the first one on: the
+    // call graph then has gaps, and a cycle must not replace that refusal.
+    // Otherwise it always succeeds.
+    if crate::backend_blockers::settle().is_ok() {
+        reject_call_cycles(&call_graph)?;
+    }
 
     let mut sorted = export_ids.to_vec();
     sorted.sort_by(|left, right| left.as_bytes().cmp(right.as_bytes()));
     let mut symbols = BTreeSet::new();
     let mut plans = Vec::with_capacity(sorted.len());
     for stable_id in sorted {
-        let function = functions.get(stable_id.as_str()).copied().ok_or_else(|| {
-            admission(format!(
-                "selected data export identity `{stable_id}` does not name a monomorphic function"
-            ))
-        })?;
-        require_explicit(program, function)?;
-        if function.params.is_empty() || function.params.len() > MAX_PARAMETERS {
-            return Err(capacity(format!(
-                "Public Useful Data Export v1 function `{}` requires 1..={MAX_PARAMETERS} slice parameters",
-                function.id
-            )));
-        }
-        for parameter in &function.params {
-            if parameter.ty != ResolvedType::SliceU8 || parameter.ownership != OwnershipMode::Borrow
-            {
-                return Err(admission(format!(
-                    "selected data export `{stable_id}` accepts only `borrow Slice<u8>` parameters"
-                )));
-            }
-            let provenance = program
-                .declarations
-                .byte_slice_provenance(&parameter.id)
-                .ok_or_else(|| admission("selected byte-slice parameter lacks provenance"))?;
-            if provenance.root != parameter.id
-                || !provenance.projections.is_empty()
-                || provenance.projected_type != ResolvedType::SliceU8
-                || provenance.root_kind != ByteSliceRootKind::FunctionParameter
-                || provenance.root_length != ByteSliceExtent::ParameterLength
-                || provenance.offset != ByteSliceExtent::Constant(0)
-                || provenance.length != ByteSliceExtent::ParameterLength
-                || provenance.producer.is_some()
-            {
-                return Err(admission(format!(
-                    "selected data export `{stable_id}` parameter is not an exact full external root"
-                )));
-            }
-        }
-        let result = public_result(&function.return_type).ok_or_else(|| {
-            admission(format!(
-                "selected data export `{stable_id}` must return i64, bool, or usize"
-            ))
-        })?;
-        let wasm_export = raw_symbol(&stable_id);
-        if !symbols.insert(wasm_export.clone()) {
+        let Some(function) = functions.get(stable_id.as_str()).copied() else {
+            crate::backend_blockers::settle()?;
             return Err(admission(format!(
-                "selected data export `{stable_id}` collides with another raw symbol"
+                "selected data export identity `{stable_id}` does not name a monomorphic function"
+            )));
+        };
+        let planned = plan_export(program, function, stable_id, &mut symbols);
+        plans.extend(crate::backend_blockers::observe(function, planned)?);
+    }
+    // No lowering may read a plan or a call graph with gaps.
+    crate::backend_blockers::settle()?;
+    Ok(plans)
+}
+
+fn plan_export(
+    program: &ResolvedProgram,
+    function: &ResolvedFunction,
+    stable_id: String,
+    symbols: &mut BTreeSet<String>,
+) -> Result<DataExportPlan, Diagnostic> {
+    require_explicit(program, function)?;
+    if function.params.is_empty() || function.params.len() > MAX_PARAMETERS {
+        return Err(capacity(format!(
+            "Public Useful Data Export v1 function `{}` requires 1..={MAX_PARAMETERS} slice parameters",
+            function.id
+        )));
+    }
+    for parameter in &function.params {
+        if parameter.ty != ResolvedType::SliceU8 || parameter.ownership != OwnershipMode::Borrow {
+            return Err(admission(format!(
+                "selected data export `{stable_id}` accepts only `borrow Slice<u8>` parameters"
             )));
         }
-        plans.push(DataExportPlan {
-            stable_id,
-            wasm_export,
-            function_id: function.id.clone(),
-            parameter_count: function.params.len(),
-            result,
-        });
+        let provenance = program
+            .declarations
+            .byte_slice_provenance(&parameter.id)
+            .ok_or_else(|| admission("selected byte-slice parameter lacks provenance"))?;
+        if provenance.root != parameter.id
+            || !provenance.projections.is_empty()
+            || provenance.projected_type != ResolvedType::SliceU8
+            || provenance.root_kind != ByteSliceRootKind::FunctionParameter
+            || provenance.root_length != ByteSliceExtent::ParameterLength
+            || provenance.offset != ByteSliceExtent::Constant(0)
+            || provenance.length != ByteSliceExtent::ParameterLength
+            || provenance.producer.is_some()
+        {
+            return Err(admission(format!(
+                "selected data export `{stable_id}` parameter is not an exact full external root"
+            )));
+        }
     }
-    Ok(plans)
+    let result = public_result(&function.return_type).ok_or_else(|| {
+        admission(format!(
+            "selected data export `{stable_id}` must return i64, bool, or usize"
+        ))
+    })?;
+    let wasm_export = raw_symbol(&stable_id);
+    if !symbols.insert(wasm_export.clone()) {
+        return Err(admission(format!(
+            "selected data export `{stable_id}` collides with another raw symbol"
+        )));
+    }
+    Ok(DataExportPlan {
+        stable_id,
+        wasm_export,
+        function_id: function.id.clone(),
+        parameter_count: function.params.len(),
+        result,
+    })
 }
 
 fn validate_function(

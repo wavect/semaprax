@@ -35,12 +35,15 @@ use super::delivery::{self, DeliveryRefusal, ProviderHttpsAdapter, ProviderHttps
 use super::json::{self, JsonValue};
 use super::secrets::HeldServiceSecrets;
 use super::serve::HttpExchange;
+use super::sqlite_store::{SqliteCommit, SqliteRefusal, SqliteStateStore};
 use super::state::{
     Account, Job, JobState, ServiceState, Session, Task, TaskStatus, WebhookSettlement,
     MAX_ACCOUNTS, MAX_STATE_BYTES,
 };
 
+mod bounded;
 mod trace_admission;
+pub(super) use bounded::{own, Admission};
 
 type HmacSha256 = Hmac<Sha256>;
 
@@ -68,6 +71,8 @@ const COMPLETED_JOB_METRIC_LABEL: &[u8] = b"job_state";
 const COMPLETED_JOB_METRIC_VALUE: &[u8] = b"succeeded";
 // std.log uses 0 = trace through 5 = fatal; this profile exports INFO logs.
 const COMPLETION_LOG_THRESHOLD: u8 = 2;
+/// How often a settled completion is recorded again after concurrent writes.
+const MAX_COMPLETION_COMMITS: usize = 8;
 /// The local reference profile's bounded session policy. Configuration bytes
 /// never select clock policy.
 pub const DEFAULT_SESSION_IDLE_SECONDS: u64 = 15 * 60;
@@ -79,8 +84,14 @@ pub const MAX_SESSION_LIFETIME_SECONDS: u64 = 7 * 24 * 60 * 60;
 pub enum BindRefusal {
     /// Fixture-mode intent declares no capabilities and has no host runner.
     FixtureMode,
-    /// The decoded requirements are not exactly the four host capabilities.
+    /// The decoded requirements are not exactly the selected profile's.
     IncompleteRequirements,
+    /// `sqlite` was requested without an operator database grant.
+    MissingDatabaseGrant,
+    /// A database was granted to a configuration that did not request it.
+    UnexpectedDatabaseGrant,
+    /// The granted database could not be read as valid service state.
+    DatabaseRefused(SqliteRefusal),
     /// The deployment binding is not a valid outbound identity.
     InvalidDeployment,
     /// The operator-selected session deadline window is not bounded or ordered.
@@ -100,6 +111,7 @@ pub enum BindRefusal {
 pub struct HostGrants<'directory> {
     state_directory: &'directory HeldDirectory,
     outbound_directory: &'directory HeldDirectory,
+    database: Option<SqliteStateStore>,
     secrets: HeldServiceSecrets,
     telemetry_root_certificate_der: Option<Vec<u8>>,
     deployment_binding: String,
@@ -138,6 +150,7 @@ impl<'directory> HostGrants<'directory> {
         Ok(Self {
             state_directory,
             outbound_directory,
+            database: None,
             secrets,
             telemetry_root_certificate_der,
             deployment_binding,
@@ -146,10 +159,19 @@ impl<'directory> HostGrants<'directory> {
             session_absolute_seconds,
         })
     }
+
+    /// Also grant one opened database. [`bind`] refuses it unless the decoded
+    /// configuration requests `sqlite`.
+    #[must_use]
+    pub fn with_database(mut self, database: SqliteStateStore) -> Self {
+        self.database = Some(database);
+        self
+    }
 }
 
 /// How the operator starts state: empty genesis, or one exact digest the
-/// operator retained from an earlier accepted mutation.
+/// operator retained from an earlier accepted mutation. A database selects its
+/// own current state, so there `Genesis` accepts it and `Digest` must match it.
 pub enum InitialState {
     Genesis,
     Digest(String),
@@ -159,6 +181,8 @@ pub enum InitialState {
 pub struct BoundHost<'revision, 'directory> {
     decisions: DecisionEngine<'revision>,
     state_store: OutboundDeliveryStore<'directory>,
+    /// Replaces `state_store` for service state when the profile is `sqlite`.
+    database: Option<SqliteStateStore>,
     outbound_store: OutboundDeliveryStore<'directory>,
     adapter: ProviderHttpsAdapter,
     secrets: HeldServiceSecrets,
@@ -178,17 +202,28 @@ pub fn bind<'revision, 'directory>(
     grants: HostGrants<'directory>,
     initial: InitialState,
 ) -> Result<(BoundHost<'revision, 'directory>, CommittedState), BindRefusal> {
-    if intent.requirements().len() != 3 {
-        if intent.requirements().is_empty() {
-            return Err(BindRefusal::FixtureMode);
-        }
+    if intent.requirements().is_empty() {
+        return Err(BindRefusal::FixtureMode);
+    }
+    // Intent and grant must agree on the state profile. Neither one alone
+    // selects a database, and no profile accepts a DSN.
+    let profile = intent
+        .database()
+        .ok_or(BindRefusal::IncompleteRequirements)?
+        .adapter();
+    let expected_requirements = match profile {
+        ServiceDatabaseAdapter::Snapshot => 3,
+        ServiceDatabaseAdapter::Sqlite => 4,
+    };
+    if intent.requirements().len() != expected_requirements {
         return Err(BindRefusal::IncompleteRequirements);
     }
-    // The reference deployment binds the decoded snapshot profile to the
-    // durable snapshot store. It accepts no SQL adapter or DSN.
-    match intent.database().map(|database| database.adapter()) {
-        Some(ServiceDatabaseAdapter::Snapshot) => {}
-        None => return Err(BindRefusal::IncompleteRequirements),
+    match (profile, &grants.database) {
+        (ServiceDatabaseAdapter::Snapshot, None) | (ServiceDatabaseAdapter::Sqlite, Some(_)) => {}
+        (ServiceDatabaseAdapter::Snapshot, Some(_)) => {
+            return Err(BindRefusal::UnexpectedDatabaseGrant)
+        }
+        (ServiceDatabaseAdapter::Sqlite, None) => return Err(BindRefusal::MissingDatabaseGrant),
     }
     // The decoded TLS listen origin is intent only: this host binds
     // loopback plaintext from an explicit operator grant (see `serve`).
@@ -227,6 +262,19 @@ pub fn bind<'revision, 'directory>(
     let outbound_store =
         OutboundDeliveryStore::with_sync_mode(grants.outbound_directory, grants.sync_mode);
     let committed = match initial {
+        initial if grants.database.is_some() => {
+            let (state, digest) = grants
+                .database
+                .as_ref()
+                .ok_or(BindRefusal::MissingDatabaseGrant)?
+                .load_if_changed(None)
+                .map_err(BindRefusal::DatabaseRefused)?
+                .ok_or(BindRefusal::UnknownState)?;
+            if matches!(&initial, InitialState::Digest(expected) if *expected != digest) {
+                return Err(BindRefusal::UnknownState);
+            }
+            CommittedState { state, digest }
+        }
         InitialState::Genesis => {
             let state = ServiceState::empty();
             let rendered = state.render();
@@ -252,6 +300,7 @@ pub fn bind<'revision, 'directory>(
         BoundHost {
             decisions,
             state_store,
+            database: grants.database,
             outbound_store,
             adapter,
             secrets: grants.secrets,
@@ -310,75 +359,76 @@ fn handle_with_clock(
     exchange: &HttpExchange,
     clock: &mut dyn FnMut() -> Option<u64>,
 ) -> PendingResponse {
-    // Every exchange passes the scaffold's own request-line admission
-    // decision before the host's closed route table is consulted.
-    match host
-        .decisions
-        .request_is_admitted(exchange.method.as_bytes(), exchange.target.as_bytes())
-    {
-        Ok(true) => {}
-        Ok(false) => return error(400, "request_not_admitted", None),
-        Err(_) => return error(500, "decision_failed", None),
-    }
-    if let Err(response) = trace_admission::admit(&host.decisions, exchange) {
+    if let Err(response) = bounded::admit(&host.decisions, exchange) {
         return response;
     }
+    let plan = handle_admitted(host, committed, exchange, clock, None);
+    finish_inline(host, committed, plan)
+}
+
+fn handle_admitted(
+    host: &mut BoundHost<'_, '_>,
+    committed: &mut CommittedState,
+    exchange: &HttpExchange,
+    clock: &mut dyn FnMut() -> Option<u64>,
+    delivering: Option<i64>,
+) -> Plan {
+    // Another process may have committed since the last exchange.
+    if let Err(response) = refresh(host, committed) {
+        return Plan::Reply(response);
+    }
     if exchange.method == "GET" && exchange.target == "/v1/health" {
-        return json(
-            200,
-            JsonValue::Object(vec![
-                ("seq".to_owned(), JsonValue::Int(committed.state.seq)),
-                ("state".to_owned(), JsonValue::Str(committed.digest.clone())),
-            ]),
-        );
+        return Plan::Reply(bounded::health(committed.state.seq, &committed.digest));
     }
     if exchange.method == "POST" && exchange.target == "/v1/register" {
-        return register(host, committed, exchange);
+        return Plan::Reply(register(host, committed, exchange));
     }
     if exchange.method == "POST" && exchange.target == "/v1/login" {
-        return login(host, committed, exchange, clock);
+        return Plan::Reply(login(host, committed, exchange, clock));
     }
     // Only the closed set of protected route shapes reaches the session
     // boundary. Unknown paths must not turn a bearer-looking header into a
     // clock dependency or a durable session transition.
     if !route_needs_auth(&exchange.method, &exchange.target) {
-        return error(404, "unknown_route", None);
+        return Plan::Reply(error(404, "unknown_route", None));
     }
     let authenticated = match authenticate(host, committed, exchange, clock) {
         Authentication::Authenticated(value) => value,
-        Authentication::Unauthorized => return error(401, "unauthorized", None),
-        Authentication::Failed => return error(500, "decision_failed", None),
+        Authentication::Unauthorized => return Plan::Reply(error(401, "unauthorized", None)),
+        Authentication::Failed => return Plan::Reply(error(500, "decision_failed", None)),
     };
     if exchange.method == "POST" && exchange.target == "/v1/logout" {
-        return logout(host, committed, &authenticated);
+        return Plan::Reply(logout(host, committed, &authenticated));
     }
     if exchange.method == "POST" && exchange.target == "/v1/tasks" {
-        return create_task(host, committed, exchange, &authenticated);
+        return Plan::Reply(create_task(host, committed, exchange, &authenticated));
     }
     if let Some(id) = task_member(&exchange.target) {
         match exchange.method.as_str() {
-            "GET" => return get_task(host, committed, id, &authenticated),
-            "PATCH" => return update_task(host, committed, exchange, id, &authenticated),
-            "DELETE" => return delete_task(host, committed, id, &authenticated),
-            _ => return error(404, "unknown_route", None),
+            "GET" => return Plan::Reply(get_task(host, committed, id, &authenticated)),
+            "PATCH" => {
+                return Plan::Reply(update_task(host, committed, exchange, id, &authenticated))
+            }
+            "DELETE" => return Plan::Reply(delete_task(host, committed, id, &authenticated)),
+            _ => return Plan::Reply(error(404, "unknown_route", None)),
         }
     }
     if exchange.method == "POST" && exchange.target == "/v1/jobs/enqueue" {
-        return enqueue_job(host, committed, exchange, &authenticated);
+        return Plan::Reply(enqueue_job(host, committed, exchange, &authenticated));
     }
     if let Some(id) = job_member(&exchange.target, "/complete") {
         if exchange.method == "POST" {
-            return complete_job_with_clock(host, committed, id, &authenticated, clock);
+            return prepare_job(host, committed, id, &authenticated, clock, delivering);
         }
-        return error(404, "unknown_route", None);
+        return Plan::Reply(error(404, "unknown_route", None));
     }
     if let Some(id) = job_member(&exchange.target, "") {
         if exchange.method == "GET" {
-            return get_job(host, committed, id, &authenticated);
+            return Plan::Reply(get_job(host, committed, id, &authenticated));
         }
-        return error(404, "unknown_route", None);
+        return Plan::Reply(error(404, "unknown_route", None));
     }
-    error(404, "unknown_route", None)
+    Plan::Reply(error(404, "unknown_route", None))
 }
 
 struct Authenticated {
@@ -588,6 +638,51 @@ fn json(status: u16, value: JsonValue) -> PendingResponse {
     }
 }
 
+/// Adopt the database's current state. The snapshot profile has one owner and
+/// nothing to re-read.
+fn refresh(
+    host: &BoundHost<'_, '_>,
+    committed: &mut CommittedState,
+) -> Result<(), PendingResponse> {
+    let Some(database) = &host.database else {
+        return Ok(());
+    };
+    match database.load_if_changed(Some(&committed.digest)) {
+        Ok(None) => Ok(()),
+        Ok(Some((state, digest))) => {
+            *committed = CommittedState { state, digest };
+            Ok(())
+        }
+        Err(SqliteRefusal::Busy) => Err(error(503, "store_busy", None)),
+        Err(_) => Err(error(503, "store_unavailable", None)),
+    }
+}
+
+/// Commit one candidate built from `committed`, or report why the database
+/// kept its own state. A conflict also adopts the state that won.
+fn commit_to_database(
+    host: &BoundHost<'_, '_>,
+    database: &SqliteStateStore,
+    committed: &mut CommittedState,
+    state: ServiceState,
+    digest: String,
+) -> Result<(), PendingResponse> {
+    match database.commit(&committed.state, &committed.digest, &state, &digest) {
+        SqliteCommit::Committed => {
+            *committed = CommittedState { state, digest };
+            Ok(())
+        }
+        SqliteCommit::Conflict => {
+            refresh(host, committed)?;
+            Err(error(409, "state_conflict", Some(&committed.digest)))
+        }
+        SqliteCommit::Busy => Err(error(503, "store_busy", Some(&committed.digest))),
+        SqliteCommit::RolledBack => Err(error(503, "store_unavailable", Some(&committed.digest))),
+        // The next exchange re-reads the database and learns the outcome.
+        SqliteCommit::Uncertain => Err(error(503, "store_uncertain", Some(&committed.digest))),
+    }
+}
+
 fn commit(
     host: &mut BoundHost<'_, '_>,
     committed: &mut CommittedState,
@@ -599,6 +694,10 @@ fn commit(
         return Err(error(500, "state_too_large", Some(&committed.digest)));
     }
     let digest = ServiceState::digest(&rendered);
+    bounded::before_effect(host)?;
+    if let Some(database) = &host.database {
+        return commit_to_database(host, database, committed, state, digest);
+    }
     match host.state_store.commit_service_state(&digest, &rendered) {
         CheckpointCommit::Committed => {
             committed.state = state;
@@ -1169,39 +1268,65 @@ fn complete_job(
     id: i64,
     authenticated: &Authenticated,
 ) -> PendingResponse {
-    complete_job_with_clock(host, committed, id, authenticated, &mut current_tick)
+    let plan = prepare_job(host, committed, id, authenticated, &mut current_tick, None);
+    finish_inline(host, committed, plan)
 }
 
-fn complete_job_with_clock(
+// A ready response ends routing. Only a fully checked completion can
+// cross the separate outbound boundary.
+enum Plan {
+    Reply(PendingResponse),
+    Deliver(Box<bounded::Completion>),
+}
+
+fn prepare_job(
     host: &mut BoundHost<'_, '_>,
     committed: &mut CommittedState,
     id: i64,
     authenticated: &Authenticated,
     clock: &mut dyn FnMut() -> Option<u64>,
-) -> PendingResponse {
+    delivering: Option<i64>,
+) -> Plan {
     let Some(job) = committed.state.job_by_id(id).cloned() else {
-        return error(404, "unknown_job", None);
+        return Plan::Reply(error(404, "unknown_job", None));
     };
     match authorize_row(host, job.owner, authenticated) {
         Ok(true) => {}
-        Ok(false) => return error(403, "forbidden", None),
-        Err(response) => return response,
+        Ok(false) => return Plan::Reply(error(403, "forbidden", None)),
+        Err(response) => return Plan::Reply(response),
+    }
+    // Authorize before disclosing whether a job is being delivered.
+    if let Some(active) = delivering {
+        if active == id {
+            return Plan::Reply(error(
+                409,
+                "completion_in_progress",
+                Some(&committed.digest),
+            ));
+        }
+        return Plan::Reply(error(503, "delivery_busy", Some(&committed.digest)));
     }
     match host
         .decisions
         .job_status_is_complete(job.state.source_status())
     {
         Ok(false) => {}
-        Ok(true) => return error(409, "already_completed", Some(&committed.digest)),
-        Err(_) => return error(500, "decision_failed", None),
+        Ok(true) => return Plan::Reply(error(409, "already_completed", Some(&committed.digest))),
+        Err(_) => return Plan::Reply(error(500, "decision_failed", None)),
     }
     match host
         .decisions
         .mark_job_succeeded(REFERENCE_JOB_COMPLETION_ATTEMPT, REFERENCE_JOB_MAX_ATTEMPTS)
     {
         Ok(next_state) if next_state == JobState::Completed.source_status() => {}
-        Ok(_) => return error(403, "completion_not_admitted", Some(&committed.digest)),
-        Err(_) => return error(500, "decision_failed", None),
+        Ok(_) => {
+            return Plan::Reply(error(
+                403,
+                "completion_not_admitted",
+                Some(&committed.digest),
+            ))
+        }
+        Err(_) => return Plan::Reply(error(500, "decision_failed", None)),
     }
     match host.decisions.completed_job_metric_is_admitted(
         COMPLETED_JOB_METRIC_LABEL,
@@ -1209,8 +1334,10 @@ fn complete_job_with_clock(
         false,
     ) {
         Ok(true) => {}
-        Ok(false) => return error(403, "metric_not_admitted", Some(&committed.digest)),
-        Err(_) => return error(500, "decision_failed", None),
+        Ok(false) => {
+            return Plan::Reply(error(403, "metric_not_admitted", Some(&committed.digest)))
+        }
+        Err(_) => return Plan::Reply(error(500, "decision_failed", None)),
     }
     if let Some((level, field_count)) =
         delivery::completion_log_policy_facts(host.telemetry_adapter)
@@ -1224,13 +1351,15 @@ fn complete_job_with_clock(
             0,
         ) {
             Ok(true) => {}
-            Ok(false) => return error(403, "log_not_admitted", Some(&committed.digest)),
-            Err(_) => return error(500, "decision_failed", None),
+            Ok(false) => {
+                return Plan::Reply(error(403, "log_not_admitted", Some(&committed.digest)))
+            }
+            Err(_) => return Plan::Reply(error(500, "decision_failed", None)),
         }
     }
     let webhook_v2 = if host.telemetry_adapter == ServiceTelemetryAdapter::SemapraxJsonEventsV2 {
         let Some(now) = clock().and_then(|value| i64::try_from(value).ok()) else {
-            return error(500, "decision_failed", None);
+            return Plan::Reply(error(500, "decision_failed", None));
         };
         let prepared = match delivery::webhook_v2::prepare(
             &host.outbound_store,
@@ -1244,14 +1373,16 @@ fn complete_job_with_clock(
         ) {
             Ok(prepared) => prepared,
             Err(DeliveryRefusal::StoreUnavailable) => {
-                return error(503, "delivery_unavailable", Some(&committed.digest));
+                return Plan::Reply(error(503, "delivery_unavailable", Some(&committed.digest)));
             }
-            Err(_) => return error(500, "decision_failed", None),
+            Err(_) => return Plan::Reply(error(500, "decision_failed", None)),
         };
         match prepared.admitted(&host.decisions) {
             Ok(true) => {}
-            Ok(false) => return error(403, "webhook_not_admitted", Some(&committed.digest)),
-            Err(_) => return error(500, "decision_failed", None),
+            Ok(false) => {
+                return Plan::Reply(error(403, "webhook_not_admitted", Some(&committed.digest)))
+            }
+            Err(_) => return Plan::Reply(error(500, "decision_failed", None)),
         }
         Some(prepared)
     } else {
@@ -1267,12 +1398,12 @@ fn complete_job_with_clock(
             host.secrets.webhook_key(),
         ) {
             Ok(length) => length,
-            Err(_) => return error(500, "decision_failed", None),
+            Err(_) => return Plan::Reply(error(500, "decision_failed", None)),
         },
     };
     let event_bytes = match u64::try_from(event_bytes) {
         Ok(event_bytes) => event_bytes,
-        Err(_) => return error(500, "decision_failed", None),
+        Err(_) => return Plan::Reply(error(500, "decision_failed", None)),
     };
     match host.decisions.completed_job_export_is_admitted(
         0,
@@ -1281,32 +1412,44 @@ fn complete_job_with_clock(
         host.telemetry_origin.as_bytes(),
     ) {
         Ok(true) => {}
-        Ok(false) => return error(403, "export_not_admitted", Some(&committed.digest)),
-        Err(_) => return error(500, "decision_failed", None),
+        Ok(false) => {
+            return Plan::Reply(error(403, "export_not_admitted", Some(&committed.digest)))
+        }
+        Err(_) => return Plan::Reply(error(500, "decision_failed", None)),
     }
-    // The durable delivery attempt precedes the state commit, and its
-    // identity is stable per job: a crash between the two leaves a pending
-    // job whose durable marker already exists, so the retry settles
-    // `Uncertain` instead of redispatching. Either way the job completes
-    // exactly once in state.
-    let delivered = match webhook_v2 {
-        Some(prepared) => prepared.deliver(
-            &mut host.outbound_store,
-            host.secrets.webhook_key(),
-            &mut host.adapter,
-        ),
-        None => delivery::deliver_completion_telemetry(
-            &mut host.outbound_store,
-            &host.deployment_binding,
-            &host.telemetry_origin,
-            host.telemetry_adapter,
-            job.id,
-            job.owner,
-            &job.desc,
-            host.secrets.webhook_key(),
-            &mut host.adapter,
-        ),
+    if let Err(response) = bounded::before_effect(host) {
+        return Plan::Reply(response);
+    }
+    Plan::Deliver(Box::new(bounded::Completion { job, webhook_v2 }))
+}
+
+fn finish_inline(
+    host: &mut BoundHost<'_, '_>,
+    committed: &mut CommittedState,
+    plan: Plan,
+) -> PendingResponse {
+    let task = match plan {
+        Plan::Deliver(task) => task,
+        Plan::Reply(response) => return response,
     };
+    let id = task.job.id;
+    let delivered = task.deliver(
+        &mut host.outbound_store,
+        &host.deployment_binding,
+        &host.telemetry_origin,
+        host.telemetry_adapter,
+        host.secrets.webhook_key(),
+        &mut host.adapter,
+    );
+    finish_job(host, committed, id, delivered)
+}
+
+fn finish_job(
+    host: &mut BoundHost<'_, '_>,
+    committed: &mut CommittedState,
+    id: i64,
+    delivered: Result<WebhookSettlement, DeliveryRefusal>,
+) -> PendingResponse {
     let settlement = match delivered {
         Ok(settlement) => settlement,
         Err(DeliveryRefusal::InvalidRequest | DeliveryRefusal::InvalidPolicy) => {
@@ -1316,17 +1459,28 @@ fn complete_job_with_clock(
             return error(503, "delivery_unavailable", Some(&committed.digest))
         }
     };
-    crash_after_delivery_for_acceptance_test(job.id);
-    let mut state = committed.state.clone();
-    let stored = state
-        .jobs
-        .iter_mut()
-        .find(|candidate| candidate.id == id)
-        .expect("job present");
-    stored.state = JobState::Completed;
-    stored.webhook = settlement;
-    if let Err(response) = commit(host, committed, state) {
-        return response;
+    crash_after_delivery_for_acceptance_test(id);
+    // Delivery already happened, so an unrelated concurrent write must not
+    // discard its settlement. Record it again on top of the winning state,
+    // unless another instance completed this job first.
+    let mut attempts = 0;
+    loop {
+        let mut state = committed.state.clone();
+        let Some(stored) = state.jobs.iter_mut().find(|candidate| candidate.id == id) else {
+            return error(404, "unknown_job", None);
+        };
+        if stored.state == JobState::Completed {
+            return error(409, "already_completed", Some(&committed.digest));
+        }
+        stored.state = JobState::Completed;
+        stored.webhook = settlement.clone();
+        attempts += 1;
+        match commit(host, committed, state) {
+            Ok(()) => break,
+            // Only a database conflict answers 409 here.
+            Err(response) if response.status == 409 && attempts < MAX_COMPLETION_COMMITS => {}
+            Err(response) => return response,
+        }
     }
     let job = committed.state.job_by_id(id).expect("job present");
     json(

@@ -1,0 +1,3403 @@
+{
+  "notes": [
+    "startup_ns is spawn to the open reply; bindings_ns is two let requests",
+    "edit times include the compiler's own file reads, which are not separated",
+    "cold times exclude writing the edited source and the exported module",
+    "holds, checks and links are expected counts for i64 hits, not instrumented"
+  ],
+  "platform": {
+    "machine": "arm64",
+    "system": "Darwin"
+  },
+  "repeats": 12,
+  "schema": "semaprax.eval-session-combined.v1",
+  "tools": {
+    "compiler": "sha256:f21ec2d45277e60c574d3ffbd69b1a5c800ab6aa1b04df36c2be57dd355c4fb0",
+    "script": "sha256:cd9c724c8b30aaa3263a18ce2dd974471605d64b5db0c5242e5480a83ba01d7a",
+    "sibling": "sha256:6f45430cabc9ce33def00b1af6fc59199caddb9805ce36f7510d3130ff4dae68"
+  },
+  "workloads": {
+    "large": {
+      "answers": [
+        {
+          "module": "sha256:8adfbbc54d9659f57cf9e2c6b8d59ebc19d7b883136e81a5f7c3db79656c4e9b",
+          "steps": 53,
+          "type": "i64",
+          "value": "4201"
+        },
+        {
+          "module": "sha256:707822da569a8a9bfc581ed4dbb7128e1d707dc77dbfbdcedd129092781658c4",
+          "steps": 53,
+          "type": "i64",
+          "value": "4202"
+        },
+        {
+          "module": "sha256:13e7ddb11eac79bc916c39a232f4b1dcb12ddd487ef955b43db241ecf6b0f551",
+          "steps": 61,
+          "type": "i64",
+          "value": "4202"
+        },
+        {
+          "module": "sha256:5706de7022f2b5638766b123c78a4dc20c93f23750353057482a6cb36aca7099",
+          "steps": 72,
+          "type": "i64",
+          "value": "9"
+        }
+      ],
+      "fixture": "sha256:6617ea2a36e3484697f6438d150d7d8abee42f0107df8f628f586f2c7ce7935e",
+      "modules": 16,
+      "refusals": {
+        "refused": 12,
+        "requests": 66
+      },
+      "samples": [
+        {
+          "cold": {
+            "edits": [
+              {
+                "check_ns": 8844833,
+                "edit": "imported-body",
+                "interpret_ns": 8131958,
+                "module_ns": 16976791,
+                "peak_kib": 39072,
+                "project_check_ns": 83112375,
+                "received": 1267,
+                "sent": 1445,
+                "total_ns": 100089166
+              },
+              {
+                "check_ns": 8281458,
+                "edit": "selected-body",
+                "interpret_ns": 8069458,
+                "module_ns": 16350916,
+                "peak_kib": 39056,
+                "project_check_ns": 81354625,
+                "received": 1267,
+                "sent": 1297,
+                "total_ns": 97705541
+              },
+              {
+                "check_ns": 8381083,
+                "edit": "imported-contract",
+                "interpret_ns": 7979125,
+                "module_ns": 16360208,
+                "peak_kib": 39824,
+                "project_check_ns": 91743375,
+                "received": 1636,
+                "sent": 1487,
+                "total_ns": 108103583
+              },
+              {
+                "check_ns": 8801542,
+                "edit": "local-variant",
+                "interpret_ns": 8562167,
+                "module_ns": 17363709,
+                "peak_kib": 39920,
+                "project_check_ns": 92286250,
+                "received": 1633,
+                "sent": 2223,
+                "total_ns": 109649959
+              }
+            ],
+            "peak_kib": 39920
+          },
+          "combined": {
+            "bindings_ns": 91299334,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "received": 426,
+                "sent": 97,
+                "total_ns": 95144209
+              },
+              {
+                "edit": "selected-body",
+                "received": 443,
+                "sent": 95,
+                "total_ns": 93897542
+              },
+              {
+                "edit": "imported-contract",
+                "received": 442,
+                "sent": 156,
+                "total_ns": 93962875
+              },
+              {
+                "edit": "local-variant",
+                "received": 440,
+                "sent": 550,
+                "total_ns": 94611208
+              }
+            ],
+            "peak_kib": 44416,
+            "startup_ns": 75907584
+          },
+          "order": [
+            "combined",
+            "separate",
+            "cold"
+          ],
+          "separate": {
+            "bindings_ns": 90674250,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "edit_ns": 67841541,
+                "eval_ns": 57729250,
+                "received": 769,
+                "sent": 113,
+                "total_ns": 125570791
+              },
+              {
+                "edit": "selected-body",
+                "edit_ns": 67695458,
+                "eval_ns": 57864875,
+                "received": 786,
+                "sent": 111,
+                "total_ns": 125560333
+              },
+              {
+                "edit": "imported-contract",
+                "edit_ns": 67938959,
+                "eval_ns": 57605375,
+                "received": 785,
+                "sent": 172,
+                "total_ns": 125544334
+              },
+              {
+                "edit": "local-variant",
+                "edit_ns": 68515459,
+                "eval_ns": 59094083,
+                "received": 783,
+                "sent": 566,
+                "total_ns": 127609542
+              }
+            ],
+            "opening_bytes": {
+              "received": 1019,
+              "sent": 159
+            },
+            "peak_kib": 44560,
+            "startup_ns": 76865583
+          }
+        },
+        {
+          "cold": {
+            "edits": [
+              {
+                "check_ns": 8381792,
+                "edit": "imported-body",
+                "interpret_ns": 8014250,
+                "module_ns": 16396042,
+                "peak_kib": 39056,
+                "project_check_ns": 82578458,
+                "received": 1267,
+                "sent": 1445,
+                "total_ns": 98974500
+              },
+              {
+                "check_ns": 8897333,
+                "edit": "selected-body",
+                "interpret_ns": 8174375,
+                "module_ns": 17071708,
+                "peak_kib": 38992,
+                "project_check_ns": 82001292,
+                "received": 1267,
+                "sent": 1297,
+                "total_ns": 99073000
+              },
+              {
+                "check_ns": 8778834,
+                "edit": "imported-contract",
+                "interpret_ns": 8207250,
+                "module_ns": 16986084,
+                "peak_kib": 39824,
+                "project_check_ns": 92528084,
+                "received": 1636,
+                "sent": 1487,
+                "total_ns": 109514168
+              },
+              {
+                "check_ns": 8931959,
+                "edit": "local-variant",
+                "interpret_ns": 8508000,
+                "module_ns": 17439959,
+                "peak_kib": 39888,
+                "project_check_ns": 92648500,
+                "received": 1633,
+                "sent": 2223,
+                "total_ns": 110088459
+              }
+            ],
+            "peak_kib": 39888
+          },
+          "combined": {
+            "bindings_ns": 90955666,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "received": 426,
+                "sent": 97,
+                "total_ns": 94137333
+              },
+              {
+                "edit": "selected-body",
+                "received": 443,
+                "sent": 95,
+                "total_ns": 93518625
+              },
+              {
+                "edit": "imported-contract",
+                "received": 442,
+                "sent": 156,
+                "total_ns": 93238084
+              },
+              {
+                "edit": "local-variant",
+                "received": 440,
+                "sent": 550,
+                "total_ns": 94918000
+              }
+            ],
+            "peak_kib": 44384,
+            "startup_ns": 76003000
+          },
+          "order": [
+            "combined",
+            "cold",
+            "separate"
+          ],
+          "separate": {
+            "bindings_ns": 90780625,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "edit_ns": 68098625,
+                "eval_ns": 58052166,
+                "received": 769,
+                "sent": 113,
+                "total_ns": 126150791
+              },
+              {
+                "edit": "selected-body",
+                "edit_ns": 67673459,
+                "eval_ns": 57642333,
+                "received": 786,
+                "sent": 111,
+                "total_ns": 125315792
+              },
+              {
+                "edit": "imported-contract",
+                "edit_ns": 67820083,
+                "eval_ns": 57703875,
+                "received": 785,
+                "sent": 172,
+                "total_ns": 125523958
+              },
+              {
+                "edit": "local-variant",
+                "edit_ns": 68487625,
+                "eval_ns": 59341167,
+                "received": 783,
+                "sent": 566,
+                "total_ns": 127828792
+              }
+            ],
+            "opening_bytes": {
+              "received": 1019,
+              "sent": 159
+            },
+            "peak_kib": 44560,
+            "startup_ns": 76551000
+          }
+        },
+        {
+          "cold": {
+            "edits": [
+              {
+                "check_ns": 8770459,
+                "edit": "imported-body",
+                "interpret_ns": 8076458,
+                "module_ns": 16846917,
+                "peak_kib": 39056,
+                "project_check_ns": 83707042,
+                "received": 1267,
+                "sent": 1445,
+                "total_ns": 100553959
+              },
+              {
+                "check_ns": 8541291,
+                "edit": "selected-body",
+                "interpret_ns": 8182000,
+                "module_ns": 16723291,
+                "peak_kib": 38816,
+                "project_check_ns": 81509292,
+                "received": 1267,
+                "sent": 1297,
+                "total_ns": 98232583
+              },
+              {
+                "check_ns": 8435458,
+                "edit": "imported-contract",
+                "interpret_ns": 7998083,
+                "module_ns": 16433541,
+                "peak_kib": 39792,
+                "project_check_ns": 92001833,
+                "received": 1636,
+                "sent": 1487,
+                "total_ns": 108435374
+              },
+              {
+                "check_ns": 8856083,
+                "edit": "local-variant",
+                "interpret_ns": 8862333,
+                "module_ns": 17718416,
+                "peak_kib": 39904,
+                "project_check_ns": 92332084,
+                "received": 1633,
+                "sent": 2223,
+                "total_ns": 110050500
+              }
+            ],
+            "peak_kib": 39904
+          },
+          "combined": {
+            "bindings_ns": 91201584,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "received": 426,
+                "sent": 97,
+                "total_ns": 95018042
+              },
+              {
+                "edit": "selected-body",
+                "received": 443,
+                "sent": 95,
+                "total_ns": 93527291
+              },
+              {
+                "edit": "imported-contract",
+                "received": 442,
+                "sent": 156,
+                "total_ns": 93591625
+              },
+              {
+                "edit": "local-variant",
+                "received": 440,
+                "sent": 550,
+                "total_ns": 94773625
+              }
+            ],
+            "peak_kib": 44176,
+            "startup_ns": 77106334
+          },
+          "order": [
+            "separate",
+            "combined",
+            "cold"
+          ],
+          "separate": {
+            "bindings_ns": 92386292,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "edit_ns": 68176416,
+                "eval_ns": 58776375,
+                "received": 769,
+                "sent": 113,
+                "total_ns": 126952791
+              },
+              {
+                "edit": "selected-body",
+                "edit_ns": 67942334,
+                "eval_ns": 57961583,
+                "received": 786,
+                "sent": 111,
+                "total_ns": 125903917
+              },
+              {
+                "edit": "imported-contract",
+                "edit_ns": 68086166,
+                "eval_ns": 57664625,
+                "received": 785,
+                "sent": 172,
+                "total_ns": 125750791
+              },
+              {
+                "edit": "local-variant",
+                "edit_ns": 68442833,
+                "eval_ns": 59473833,
+                "received": 783,
+                "sent": 566,
+                "total_ns": 127916666
+              }
+            ],
+            "opening_bytes": {
+              "received": 1019,
+              "sent": 159
+            },
+            "peak_kib": 44592,
+            "startup_ns": 75989833
+          }
+        },
+        {
+          "cold": {
+            "edits": [
+              {
+                "check_ns": 8730917,
+                "edit": "imported-body",
+                "interpret_ns": 8081084,
+                "module_ns": 16812001,
+                "peak_kib": 39104,
+                "project_check_ns": 82453250,
+                "received": 1267,
+                "sent": 1445,
+                "total_ns": 99265251
+              },
+              {
+                "check_ns": 8299083,
+                "edit": "selected-body",
+                "interpret_ns": 8012834,
+                "module_ns": 16311917,
+                "peak_kib": 39024,
+                "project_check_ns": 82172834,
+                "received": 1267,
+                "sent": 1297,
+                "total_ns": 98484751
+              },
+              {
+                "check_ns": 8314083,
+                "edit": "imported-contract",
+                "interpret_ns": 8150666,
+                "module_ns": 16464749,
+                "peak_kib": 39840,
+                "project_check_ns": 91509416,
+                "received": 1636,
+                "sent": 1487,
+                "total_ns": 107974165
+              },
+              {
+                "check_ns": 8443208,
+                "edit": "local-variant",
+                "interpret_ns": 8399917,
+                "module_ns": 16843125,
+                "peak_kib": 39888,
+                "project_check_ns": 91923042,
+                "received": 1633,
+                "sent": 2223,
+                "total_ns": 108766167
+              }
+            ],
+            "peak_kib": 39888
+          },
+          "combined": {
+            "bindings_ns": 90973167,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "received": 426,
+                "sent": 97,
+                "total_ns": 94490541
+              },
+              {
+                "edit": "selected-body",
+                "received": 443,
+                "sent": 95,
+                "total_ns": 93134041
+              },
+              {
+                "edit": "imported-contract",
+                "received": 442,
+                "sent": 156,
+                "total_ns": 93838875
+              },
+              {
+                "edit": "local-variant",
+                "received": 440,
+                "sent": 550,
+                "total_ns": 94904792
+              }
+            ],
+            "peak_kib": 44160,
+            "startup_ns": 76465916
+          },
+          "order": [
+            "separate",
+            "cold",
+            "combined"
+          ],
+          "separate": {
+            "bindings_ns": 90868500,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "edit_ns": 68461625,
+                "eval_ns": 58447250,
+                "received": 769,
+                "sent": 113,
+                "total_ns": 126908875
+              },
+              {
+                "edit": "selected-body",
+                "edit_ns": 68477375,
+                "eval_ns": 57791667,
+                "received": 786,
+                "sent": 111,
+                "total_ns": 126269042
+              },
+              {
+                "edit": "imported-contract",
+                "edit_ns": 68296291,
+                "eval_ns": 57547125,
+                "received": 785,
+                "sent": 172,
+                "total_ns": 125843416
+              },
+              {
+                "edit": "local-variant",
+                "edit_ns": 68231041,
+                "eval_ns": 60094125,
+                "received": 783,
+                "sent": 566,
+                "total_ns": 128325166
+              }
+            ],
+            "opening_bytes": {
+              "received": 1019,
+              "sent": 159
+            },
+            "peak_kib": 44576,
+            "startup_ns": 77064541
+          }
+        },
+        {
+          "cold": {
+            "edits": [
+              {
+                "check_ns": 8535583,
+                "edit": "imported-body",
+                "interpret_ns": 7980000,
+                "module_ns": 16515583,
+                "peak_kib": 39056,
+                "project_check_ns": 82586750,
+                "received": 1267,
+                "sent": 1445,
+                "total_ns": 99102333
+              },
+              {
+                "check_ns": 8704625,
+                "edit": "selected-body",
+                "interpret_ns": 8454333,
+                "module_ns": 17158958,
+                "peak_kib": 39008,
+                "project_check_ns": 81515333,
+                "received": 1267,
+                "sent": 1297,
+                "total_ns": 98674291
+              },
+              {
+                "check_ns": 8516042,
+                "edit": "imported-contract",
+                "interpret_ns": 8155916,
+                "module_ns": 16671958,
+                "peak_kib": 39824,
+                "project_check_ns": 91180709,
+                "received": 1636,
+                "sent": 1487,
+                "total_ns": 107852667
+              },
+              {
+                "check_ns": 9000000,
+                "edit": "local-variant",
+                "interpret_ns": 8411834,
+                "module_ns": 17411834,
+                "peak_kib": 39936,
+                "project_check_ns": 93094334,
+                "received": 1633,
+                "sent": 2223,
+                "total_ns": 110506168
+              }
+            ],
+            "peak_kib": 39936
+          },
+          "combined": {
+            "bindings_ns": 90716416,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "received": 426,
+                "sent": 97,
+                "total_ns": 93902083
+              },
+              {
+                "edit": "selected-body",
+                "received": 443,
+                "sent": 95,
+                "total_ns": 93855542
+              },
+              {
+                "edit": "imported-contract",
+                "received": 442,
+                "sent": 156,
+                "total_ns": 93235167
+              },
+              {
+                "edit": "local-variant",
+                "received": 440,
+                "sent": 550,
+                "total_ns": 94840250
+              }
+            ],
+            "peak_kib": 44384,
+            "startup_ns": 76096041
+          },
+          "order": [
+            "cold",
+            "combined",
+            "separate"
+          ],
+          "separate": {
+            "bindings_ns": 91122875,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "edit_ns": 67995542,
+                "eval_ns": 57535959,
+                "received": 769,
+                "sent": 113,
+                "total_ns": 125531501
+              },
+              {
+                "edit": "selected-body",
+                "edit_ns": 67674500,
+                "eval_ns": 57610041,
+                "received": 786,
+                "sent": 111,
+                "total_ns": 125284541
+              },
+              {
+                "edit": "imported-contract",
+                "edit_ns": 67643041,
+                "eval_ns": 57502542,
+                "received": 785,
+                "sent": 172,
+                "total_ns": 125145583
+              },
+              {
+                "edit": "local-variant",
+                "edit_ns": 68391375,
+                "eval_ns": 59108708,
+                "received": 783,
+                "sent": 566,
+                "total_ns": 127500083
+              }
+            ],
+            "opening_bytes": {
+              "received": 1019,
+              "sent": 159
+            },
+            "peak_kib": 44352,
+            "startup_ns": 77898125
+          }
+        },
+        {
+          "cold": {
+            "edits": [
+              {
+                "check_ns": 8934875,
+                "edit": "imported-body",
+                "interpret_ns": 8438791,
+                "module_ns": 17373666,
+                "peak_kib": 39040,
+                "project_check_ns": 83393292,
+                "received": 1267,
+                "sent": 1445,
+                "total_ns": 100766958
+              },
+              {
+                "check_ns": 8711917,
+                "edit": "selected-body",
+                "interpret_ns": 8157584,
+                "module_ns": 16869501,
+                "peak_kib": 38864,
+                "project_check_ns": 82065250,
+                "received": 1267,
+                "sent": 1297,
+                "total_ns": 98934751
+              },
+              {
+                "check_ns": 8513417,
+                "edit": "imported-contract",
+                "interpret_ns": 8083625,
+                "module_ns": 16597042,
+                "peak_kib": 39712,
+                "project_check_ns": 91502583,
+                "received": 1636,
+                "sent": 1487,
+                "total_ns": 108099625
+              },
+              {
+                "check_ns": 8716875,
+                "edit": "local-variant",
+                "interpret_ns": 8339708,
+                "module_ns": 17056583,
+                "peak_kib": 39936,
+                "project_check_ns": 92086292,
+                "received": 1633,
+                "sent": 2223,
+                "total_ns": 109142875
+              }
+            ],
+            "peak_kib": 39936
+          },
+          "combined": {
+            "bindings_ns": 90654750,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "received": 426,
+                "sent": 97,
+                "total_ns": 93335666
+              },
+              {
+                "edit": "selected-body",
+                "received": 443,
+                "sent": 95,
+                "total_ns": 93547542
+              },
+              {
+                "edit": "imported-contract",
+                "received": 442,
+                "sent": 156,
+                "total_ns": 93576750
+              },
+              {
+                "edit": "local-variant",
+                "received": 440,
+                "sent": 550,
+                "total_ns": 94667208
+              }
+            ],
+            "peak_kib": 44448,
+            "startup_ns": 77086334
+          },
+          "order": [
+            "cold",
+            "separate",
+            "combined"
+          ],
+          "separate": {
+            "bindings_ns": 91025500,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "edit_ns": 68813000,
+                "eval_ns": 57738292,
+                "received": 769,
+                "sent": 113,
+                "total_ns": 126551292
+              },
+              {
+                "edit": "selected-body",
+                "edit_ns": 68682583,
+                "eval_ns": 57437250,
+                "received": 786,
+                "sent": 111,
+                "total_ns": 126119833
+              },
+              {
+                "edit": "imported-contract",
+                "edit_ns": 68738167,
+                "eval_ns": 57453125,
+                "received": 785,
+                "sent": 172,
+                "total_ns": 126191292
+              },
+              {
+                "edit": "local-variant",
+                "edit_ns": 68819583,
+                "eval_ns": 59416083,
+                "received": 783,
+                "sent": 566,
+                "total_ns": 128235666
+              }
+            ],
+            "opening_bytes": {
+              "received": 1019,
+              "sent": 159
+            },
+            "peak_kib": 44592,
+            "startup_ns": 75757625
+          }
+        },
+        {
+          "cold": {
+            "edits": [
+              {
+                "check_ns": 8300708,
+                "edit": "imported-body",
+                "interpret_ns": 8229958,
+                "module_ns": 16530666,
+                "peak_kib": 38864,
+                "project_check_ns": 82740708,
+                "received": 1267,
+                "sent": 1445,
+                "total_ns": 99271374
+              },
+              {
+                "check_ns": 8456583,
+                "edit": "selected-body",
+                "interpret_ns": 8195000,
+                "module_ns": 16651583,
+                "peak_kib": 39072,
+                "project_check_ns": 82151084,
+                "received": 1267,
+                "sent": 1297,
+                "total_ns": 98802667
+              },
+              {
+                "check_ns": 8740000,
+                "edit": "imported-contract",
+                "interpret_ns": 8411167,
+                "module_ns": 17151167,
+                "peak_kib": 39696,
+                "project_check_ns": 91593917,
+                "received": 1636,
+                "sent": 1487,
+                "total_ns": 108745084
+              },
+              {
+                "check_ns": 8734625,
+                "edit": "local-variant",
+                "interpret_ns": 8447917,
+                "module_ns": 17182542,
+                "peak_kib": 39936,
+                "project_check_ns": 92489167,
+                "received": 1633,
+                "sent": 2223,
+                "total_ns": 109671709
+              }
+            ],
+            "peak_kib": 39936
+          },
+          "combined": {
+            "bindings_ns": 90970709,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "received": 426,
+                "sent": 97,
+                "total_ns": 93792250
+              },
+              {
+                "edit": "selected-body",
+                "received": 443,
+                "sent": 95,
+                "total_ns": 93290000
+              },
+              {
+                "edit": "imported-contract",
+                "received": 442,
+                "sent": 156,
+                "total_ns": 93201458
+              },
+              {
+                "edit": "local-variant",
+                "received": 440,
+                "sent": 550,
+                "total_ns": 95276959
+              }
+            ],
+            "peak_kib": 44288,
+            "startup_ns": 76802542
+          },
+          "order": [
+            "combined",
+            "separate",
+            "cold"
+          ],
+          "separate": {
+            "bindings_ns": 91254000,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "edit_ns": 68846042,
+                "eval_ns": 57936083,
+                "received": 769,
+                "sent": 113,
+                "total_ns": 126782125
+              },
+              {
+                "edit": "selected-body",
+                "edit_ns": 68272792,
+                "eval_ns": 58051083,
+                "received": 786,
+                "sent": 111,
+                "total_ns": 126323875
+              },
+              {
+                "edit": "imported-contract",
+                "edit_ns": 67664792,
+                "eval_ns": 57773542,
+                "received": 785,
+                "sent": 172,
+                "total_ns": 125438334
+              },
+              {
+                "edit": "local-variant",
+                "edit_ns": 68475958,
+                "eval_ns": 59159084,
+                "received": 783,
+                "sent": 566,
+                "total_ns": 127635042
+              }
+            ],
+            "opening_bytes": {
+              "received": 1019,
+              "sent": 159
+            },
+            "peak_kib": 44592,
+            "startup_ns": 76839125
+          }
+        },
+        {
+          "cold": {
+            "edits": [
+              {
+                "check_ns": 8694208,
+                "edit": "imported-body",
+                "interpret_ns": 8210041,
+                "module_ns": 16904249,
+                "peak_kib": 39056,
+                "project_check_ns": 83332250,
+                "received": 1267,
+                "sent": 1445,
+                "total_ns": 100236499
+              },
+              {
+                "check_ns": 8625084,
+                "edit": "selected-body",
+                "interpret_ns": 8306416,
+                "module_ns": 16931500,
+                "peak_kib": 38832,
+                "project_check_ns": 81137208,
+                "received": 1267,
+                "sent": 1297,
+                "total_ns": 98068708
+              },
+              {
+                "check_ns": 8363167,
+                "edit": "imported-contract",
+                "interpret_ns": 8011541,
+                "module_ns": 16374708,
+                "peak_kib": 39632,
+                "project_check_ns": 91645834,
+                "received": 1636,
+                "sent": 1487,
+                "total_ns": 108020542
+              },
+              {
+                "check_ns": 8795458,
+                "edit": "local-variant",
+                "interpret_ns": 8349375,
+                "module_ns": 17144833,
+                "peak_kib": 39904,
+                "project_check_ns": 92607958,
+                "received": 1633,
+                "sent": 2223,
+                "total_ns": 109752791
+              }
+            ],
+            "peak_kib": 39904
+          },
+          "combined": {
+            "bindings_ns": 90816166,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "received": 426,
+                "sent": 97,
+                "total_ns": 93509333
+              },
+              {
+                "edit": "selected-body",
+                "received": 443,
+                "sent": 95,
+                "total_ns": 93518417
+              },
+              {
+                "edit": "imported-contract",
+                "received": 442,
+                "sent": 156,
+                "total_ns": 93257042
+              },
+              {
+                "edit": "local-variant",
+                "received": 440,
+                "sent": 550,
+                "total_ns": 95868250
+              }
+            ],
+            "peak_kib": 44368,
+            "startup_ns": 77255208
+          },
+          "order": [
+            "combined",
+            "cold",
+            "separate"
+          ],
+          "separate": {
+            "bindings_ns": 91787208,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "edit_ns": 69517541,
+                "eval_ns": 57726750,
+                "received": 769,
+                "sent": 113,
+                "total_ns": 127244291
+              },
+              {
+                "edit": "selected-body",
+                "edit_ns": 68539125,
+                "eval_ns": 57398791,
+                "received": 786,
+                "sent": 111,
+                "total_ns": 125937916
+              },
+              {
+                "edit": "imported-contract",
+                "edit_ns": 68154875,
+                "eval_ns": 58328250,
+                "received": 785,
+                "sent": 172,
+                "total_ns": 126483125
+              },
+              {
+                "edit": "local-variant",
+                "edit_ns": 68553208,
+                "eval_ns": 59703042,
+                "received": 783,
+                "sent": 566,
+                "total_ns": 128256250
+              }
+            ],
+            "opening_bytes": {
+              "received": 1019,
+              "sent": 159
+            },
+            "peak_kib": 44608,
+            "startup_ns": 76344084
+          }
+        },
+        {
+          "cold": {
+            "edits": [
+              {
+                "check_ns": 9131834,
+                "edit": "imported-body",
+                "interpret_ns": 8509833,
+                "module_ns": 17641667,
+                "peak_kib": 38848,
+                "project_check_ns": 85863583,
+                "received": 1267,
+                "sent": 1445,
+                "total_ns": 103505250
+              },
+              {
+                "check_ns": 9014375,
+                "edit": "selected-body",
+                "interpret_ns": 8445000,
+                "module_ns": 17459375,
+                "peak_kib": 39072,
+                "project_check_ns": 84195583,
+                "received": 1267,
+                "sent": 1297,
+                "total_ns": 101654958
+              },
+              {
+                "check_ns": 8915625,
+                "edit": "imported-contract",
+                "interpret_ns": 8427541,
+                "module_ns": 17343166,
+                "peak_kib": 39792,
+                "project_check_ns": 95084167,
+                "received": 1636,
+                "sent": 1487,
+                "total_ns": 112427333
+              },
+              {
+                "check_ns": 9221167,
+                "edit": "local-variant",
+                "interpret_ns": 8653041,
+                "module_ns": 17874208,
+                "peak_kib": 39712,
+                "project_check_ns": 95342666,
+                "received": 1633,
+                "sent": 2223,
+                "total_ns": 113216874
+              }
+            ],
+            "peak_kib": 39792
+          },
+          "combined": {
+            "bindings_ns": 90987708,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "received": 426,
+                "sent": 97,
+                "total_ns": 96567750
+              },
+              {
+                "edit": "selected-body",
+                "received": 443,
+                "sent": 95,
+                "total_ns": 96996834
+              },
+              {
+                "edit": "imported-contract",
+                "received": 442,
+                "sent": 156,
+                "total_ns": 97042291
+              },
+              {
+                "edit": "local-variant",
+                "received": 440,
+                "sent": 550,
+                "total_ns": 96077417
+              }
+            ],
+            "peak_kib": 44416,
+            "startup_ns": 77140083
+          },
+          "order": [
+            "separate",
+            "combined",
+            "cold"
+          ],
+          "separate": {
+            "bindings_ns": 91254541,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "edit_ns": 68068542,
+                "eval_ns": 57472416,
+                "received": 769,
+                "sent": 113,
+                "total_ns": 125540958
+              },
+              {
+                "edit": "selected-body",
+                "edit_ns": 67785709,
+                "eval_ns": 60139875,
+                "received": 786,
+                "sent": 111,
+                "total_ns": 127925584
+              },
+              {
+                "edit": "imported-contract",
+                "edit_ns": 67852708,
+                "eval_ns": 57488000,
+                "received": 785,
+                "sent": 172,
+                "total_ns": 125340708
+              },
+              {
+                "edit": "local-variant",
+                "edit_ns": 68214791,
+                "eval_ns": 59391708,
+                "received": 783,
+                "sent": 566,
+                "total_ns": 127606499
+              }
+            ],
+            "opening_bytes": {
+              "received": 1019,
+              "sent": 159
+            },
+            "peak_kib": 44336,
+            "startup_ns": 77154083
+          }
+        },
+        {
+          "cold": {
+            "edits": [
+              {
+                "check_ns": 8329375,
+                "edit": "imported-body",
+                "interpret_ns": 8059125,
+                "module_ns": 16388500,
+                "peak_kib": 39088,
+                "project_check_ns": 82853292,
+                "received": 1267,
+                "sent": 1445,
+                "total_ns": 99241792
+              },
+              {
+                "check_ns": 8089416,
+                "edit": "selected-body",
+                "interpret_ns": 7924083,
+                "module_ns": 16013499,
+                "peak_kib": 38736,
+                "project_check_ns": 81211541,
+                "received": 1267,
+                "sent": 1297,
+                "total_ns": 97225040
+              },
+              {
+                "check_ns": 8443792,
+                "edit": "imported-contract",
+                "interpret_ns": 8131709,
+                "module_ns": 16575501,
+                "peak_kib": 39824,
+                "project_check_ns": 91729125,
+                "received": 1636,
+                "sent": 1487,
+                "total_ns": 108304626
+              },
+              {
+                "check_ns": 9102834,
+                "edit": "local-variant",
+                "interpret_ns": 8966834,
+                "module_ns": 18069668,
+                "peak_kib": 39856,
+                "project_check_ns": 93442375,
+                "received": 1633,
+                "sent": 2223,
+                "total_ns": 111512043
+              }
+            ],
+            "peak_kib": 39856
+          },
+          "combined": {
+            "bindings_ns": 91950792,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "received": 426,
+                "sent": 97,
+                "total_ns": 93719417
+              },
+              {
+                "edit": "selected-body",
+                "received": 443,
+                "sent": 95,
+                "total_ns": 93151042
+              },
+              {
+                "edit": "imported-contract",
+                "received": 442,
+                "sent": 156,
+                "total_ns": 92957708
+              },
+              {
+                "edit": "local-variant",
+                "received": 440,
+                "sent": 550,
+                "total_ns": 94484042
+              }
+            ],
+            "peak_kib": 44400,
+            "startup_ns": 77367208
+          },
+          "order": [
+            "separate",
+            "cold",
+            "combined"
+          ],
+          "separate": {
+            "bindings_ns": 94318917,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "edit_ns": 71753583,
+                "eval_ns": 59327083,
+                "received": 769,
+                "sent": 113,
+                "total_ns": 131080666
+              },
+              {
+                "edit": "selected-body",
+                "edit_ns": 70036500,
+                "eval_ns": 59680417,
+                "received": 786,
+                "sent": 111,
+                "total_ns": 129716917
+              },
+              {
+                "edit": "imported-contract",
+                "edit_ns": 73190083,
+                "eval_ns": 58892167,
+                "received": 785,
+                "sent": 172,
+                "total_ns": 132082250
+              },
+              {
+                "edit": "local-variant",
+                "edit_ns": 68606667,
+                "eval_ns": 59779542,
+                "received": 783,
+                "sent": 566,
+                "total_ns": 128386209
+              }
+            ],
+            "opening_bytes": {
+              "received": 1019,
+              "sent": 159
+            },
+            "peak_kib": 44704,
+            "startup_ns": 86373417
+          }
+        },
+        {
+          "cold": {
+            "edits": [
+              {
+                "check_ns": 8691209,
+                "edit": "imported-body",
+                "interpret_ns": 8084958,
+                "module_ns": 16776167,
+                "peak_kib": 38880,
+                "project_check_ns": 190726416,
+                "received": 1267,
+                "sent": 1445,
+                "total_ns": 207502583
+              },
+              {
+                "check_ns": 8596292,
+                "edit": "selected-body",
+                "interpret_ns": 8048208,
+                "module_ns": 16644500,
+                "peak_kib": 38736,
+                "project_check_ns": 81098958,
+                "received": 1267,
+                "sent": 1297,
+                "total_ns": 97743458
+              },
+              {
+                "check_ns": 8886833,
+                "edit": "imported-contract",
+                "interpret_ns": 8156875,
+                "module_ns": 17043708,
+                "peak_kib": 39664,
+                "project_check_ns": 91681500,
+                "received": 1636,
+                "sent": 1487,
+                "total_ns": 108725208
+              },
+              {
+                "check_ns": 9092875,
+                "edit": "local-variant",
+                "interpret_ns": 8442500,
+                "module_ns": 17535375,
+                "peak_kib": 39904,
+                "project_check_ns": 92353375,
+                "received": 1633,
+                "sent": 2223,
+                "total_ns": 109888750
+              }
+            ],
+            "peak_kib": 39904
+          },
+          "combined": {
+            "bindings_ns": 90995167,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "received": 426,
+                "sent": 97,
+                "total_ns": 94328917
+              },
+              {
+                "edit": "selected-body",
+                "received": 443,
+                "sent": 95,
+                "total_ns": 94062541
+              },
+              {
+                "edit": "imported-contract",
+                "received": 442,
+                "sent": 156,
+                "total_ns": 93139917
+              },
+              {
+                "edit": "local-variant",
+                "received": 440,
+                "sent": 550,
+                "total_ns": 94590833
+              }
+            ],
+            "peak_kib": 44160,
+            "startup_ns": 75887208
+          },
+          "order": [
+            "cold",
+            "combined",
+            "separate"
+          ],
+          "separate": {
+            "bindings_ns": 90970334,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "edit_ns": 68582417,
+                "eval_ns": 58003000,
+                "received": 769,
+                "sent": 113,
+                "total_ns": 126585417
+              },
+              {
+                "edit": "selected-body",
+                "edit_ns": 69194834,
+                "eval_ns": 59528375,
+                "received": 786,
+                "sent": 111,
+                "total_ns": 128723209
+              },
+              {
+                "edit": "imported-contract",
+                "edit_ns": 68553875,
+                "eval_ns": 58340750,
+                "received": 785,
+                "sent": 172,
+                "total_ns": 126894625
+              },
+              {
+                "edit": "local-variant",
+                "edit_ns": 68425750,
+                "eval_ns": 59372167,
+                "received": 783,
+                "sent": 566,
+                "total_ns": 127797917
+              }
+            ],
+            "opening_bytes": {
+              "received": 1019,
+              "sent": 159
+            },
+            "peak_kib": 44640,
+            "startup_ns": 77422542
+          }
+        },
+        {
+          "cold": {
+            "edits": [
+              {
+                "check_ns": 8873625,
+                "edit": "imported-body",
+                "interpret_ns": 8495000,
+                "module_ns": 17368625,
+                "peak_kib": 39072,
+                "project_check_ns": 83760875,
+                "received": 1267,
+                "sent": 1445,
+                "total_ns": 101129500
+              },
+              {
+                "check_ns": 8401916,
+                "edit": "selected-body",
+                "interpret_ns": 8261208,
+                "module_ns": 16663124,
+                "peak_kib": 39056,
+                "project_check_ns": 81823625,
+                "received": 1267,
+                "sent": 1297,
+                "total_ns": 98486749
+              },
+              {
+                "check_ns": 8672791,
+                "edit": "imported-contract",
+                "interpret_ns": 8304375,
+                "module_ns": 16977166,
+                "peak_kib": 39632,
+                "project_check_ns": 96029833,
+                "received": 1636,
+                "sent": 1487,
+                "total_ns": 113006999
+              },
+              {
+                "check_ns": 9065125,
+                "edit": "local-variant",
+                "interpret_ns": 9317375,
+                "module_ns": 18382500,
+                "peak_kib": 39760,
+                "project_check_ns": 92133958,
+                "received": 1633,
+                "sent": 2223,
+                "total_ns": 110516458
+              }
+            ],
+            "peak_kib": 39760
+          },
+          "combined": {
+            "bindings_ns": 91032333,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "received": 426,
+                "sent": 97,
+                "total_ns": 93628667
+              },
+              {
+                "edit": "selected-body",
+                "received": 443,
+                "sent": 95,
+                "total_ns": 93313125
+              },
+              {
+                "edit": "imported-contract",
+                "received": 442,
+                "sent": 156,
+                "total_ns": 93408083
+              },
+              {
+                "edit": "local-variant",
+                "received": 440,
+                "sent": 550,
+                "total_ns": 94793542
+              }
+            ],
+            "peak_kib": 44224,
+            "startup_ns": 77157500
+          },
+          "order": [
+            "cold",
+            "separate",
+            "combined"
+          ],
+          "separate": {
+            "bindings_ns": 91600208,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "edit_ns": 69945334,
+                "eval_ns": 59820292,
+                "received": 769,
+                "sent": 113,
+                "total_ns": 129765626
+              },
+              {
+                "edit": "selected-body",
+                "edit_ns": 68474583,
+                "eval_ns": 57549416,
+                "received": 786,
+                "sent": 111,
+                "total_ns": 126023999
+              },
+              {
+                "edit": "imported-contract",
+                "edit_ns": 68222667,
+                "eval_ns": 57312750,
+                "received": 785,
+                "sent": 172,
+                "total_ns": 125535417
+              },
+              {
+                "edit": "local-variant",
+                "edit_ns": 68397041,
+                "eval_ns": 59444083,
+                "received": 783,
+                "sent": 566,
+                "total_ns": 127841124
+              }
+            ],
+            "opening_bytes": {
+              "received": 1019,
+              "sent": 159
+            },
+            "peak_kib": 44448,
+            "startup_ns": 76364208
+          }
+        }
+      ],
+      "source_bytes": 24381,
+      "summary": {
+        "cold": {
+          "edit_p50_ns": 107913416,
+          "edit_p95_ns": 113006999,
+          "edit_samples": 48,
+          "edits": {
+            "imported-body": 100162832,
+            "imported-contract": 108370000,
+            "local-variant": 109969625,
+            "selected-body": 98485750
+          },
+          "expected_entry_links_per_edit": 0,
+          "expected_project_checks_per_edit": 1,
+          "inferred_project_holds_per_edit": 1,
+          "listed_sources_per_load": 16,
+          "peak_kib_max": 39936,
+          "peak_kib_p50": 39904,
+          "per_edit_p95_ns": {
+            "imported-body": 207502583,
+            "imported-contract": 113006999,
+            "local-variant": 113216874,
+            "selected-body": 101654958
+          },
+          "processes_per_edit": 3,
+          "wire_bytes": 12255
+        },
+        "combined": {
+          "bindings_ns": {
+            "p50": 90980437,
+            "p95": 91950792
+          },
+          "edit_p50_ns": 93876542,
+          "edit_p95_ns": 96567750,
+          "edit_samples": 48,
+          "edits": {
+            "imported-body": 94019708,
+            "imported-contract": 93332562,
+            "local-variant": 94816896,
+            "selected-body": 93522958
+          },
+          "expected_entry_links_per_edit": 2,
+          "expected_project_checks_per_edit": 1,
+          "inferred_project_holds_per_edit": 1,
+          "listed_sources_per_load": 16,
+          "peak_kib_max": 44448,
+          "peak_kib_p50": 44376,
+          "per_edit_p95_ns": {
+            "imported-body": 96567750,
+            "imported-contract": 97042291,
+            "local-variant": 96077417,
+            "selected-body": 96996834
+          },
+          "processes_per_edit": 0,
+          "startup_ns": {
+            "p50": 76944438,
+            "p95": 77367208
+          },
+          "wire_bytes": 2649
+        },
+        "separate": {
+          "bindings_ns": {
+            "p50": 91188437,
+            "p95": 94318917
+          },
+          "edit_p50_ns": 126568354,
+          "edit_p95_ns": 129765626,
+          "edit_samples": 48,
+          "edits": {
+            "imported-body": 126683771,
+            "imported-contract": 125647562,
+            "local-variant": 127834958,
+            "selected-body": 126071916
+          },
+          "expected_entry_links_per_edit": 3,
+          "expected_project_checks_per_edit": 1,
+          "inferred_project_holds_per_edit": 2,
+          "listed_sources_per_load": 16,
+          "peak_kib_max": 44704,
+          "peak_kib_p50": 44584,
+          "per_edit_p95_ns": {
+            "imported-body": 131080666,
+            "imported-contract": 132082250,
+            "local-variant": 128386209,
+            "selected-body": 129716917
+          },
+          "processes_per_edit": 0,
+          "startup_ns": {
+            "p50": 76852354,
+            "p95": 86373417
+          },
+          "wire_bytes": 4085
+        }
+      },
+      "warm_read_only_p50_ns": 232291
+    },
+    "shop": {
+      "answers": [
+        {
+          "module": "sha256:8adfbbc54d9659f57cf9e2c6b8d59ebc19d7b883136e81a5f7c3db79656c4e9b",
+          "steps": 53,
+          "type": "i64",
+          "value": "4201"
+        },
+        {
+          "module": "sha256:707822da569a8a9bfc581ed4dbb7128e1d707dc77dbfbdcedd129092781658c4",
+          "steps": 53,
+          "type": "i64",
+          "value": "4202"
+        },
+        {
+          "module": "sha256:13e7ddb11eac79bc916c39a232f4b1dcb12ddd487ef955b43db241ecf6b0f551",
+          "steps": 61,
+          "type": "i64",
+          "value": "4202"
+        },
+        {
+          "module": "sha256:5706de7022f2b5638766b123c78a4dc20c93f23750353057482a6cb36aca7099",
+          "steps": 72,
+          "type": "i64",
+          "value": "9"
+        }
+      ],
+      "fixture": "sha256:4ac4ecad57c3aa5fa1a423c576f2255c2fa14bd03b5f95ed0b034b36061dddf2",
+      "modules": 5,
+      "refusals": {
+        "refused": 12,
+        "requests": 66
+      },
+      "samples": [
+        {
+          "cold": {
+            "edits": [
+              {
+                "check_ns": 8185833,
+                "edit": "imported-body",
+                "interpret_ns": 8485834,
+                "module_ns": 16671667,
+                "peak_kib": 33088,
+                "project_check_ns": 17866709,
+                "received": 1265,
+                "sent": 1445,
+                "total_ns": 34538376
+              },
+              {
+                "check_ns": 7708750,
+                "edit": "selected-body",
+                "interpret_ns": 7979375,
+                "module_ns": 15688125,
+                "peak_kib": 33104,
+                "project_check_ns": 17045500,
+                "received": 1265,
+                "sent": 1297,
+                "total_ns": 32733625
+              },
+              {
+                "check_ns": 7652291,
+                "edit": "imported-contract",
+                "interpret_ns": 8006000,
+                "module_ns": 15658291,
+                "peak_kib": 33424,
+                "project_check_ns": 16966334,
+                "received": 1265,
+                "sent": 1487,
+                "total_ns": 32624625
+              },
+              {
+                "check_ns": 7935375,
+                "edit": "local-variant",
+                "interpret_ns": 8221500,
+                "module_ns": 16156875,
+                "peak_kib": 33472,
+                "project_check_ns": 17402792,
+                "received": 1262,
+                "sent": 2223,
+                "total_ns": 33559667
+              }
+            ],
+            "peak_kib": 33472
+          },
+          "combined": {
+            "bindings_ns": 14235208,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "received": 426,
+                "sent": 97,
+                "total_ns": 12629291
+              },
+              {
+                "edit": "selected-body",
+                "received": 443,
+                "sent": 95,
+                "total_ns": 11896833
+              },
+              {
+                "edit": "imported-contract",
+                "received": 442,
+                "sent": 156,
+                "total_ns": 12066042
+              },
+              {
+                "edit": "local-variant",
+                "received": 440,
+                "sent": 550,
+                "total_ns": 13717042
+              }
+            ],
+            "peak_kib": 35584,
+            "startup_ns": 16039875
+          },
+          "order": [
+            "combined",
+            "separate",
+            "cold"
+          ],
+          "separate": {
+            "bindings_ns": 14308584,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "edit_ns": 8837750,
+                "eval_ns": 8619000,
+                "received": 769,
+                "sent": 113,
+                "total_ns": 17456750
+              },
+              {
+                "edit": "selected-body",
+                "edit_ns": 8588833,
+                "eval_ns": 8415000,
+                "received": 786,
+                "sent": 111,
+                "total_ns": 17003833
+              },
+              {
+                "edit": "imported-contract",
+                "edit_ns": 8771583,
+                "eval_ns": 8603625,
+                "received": 785,
+                "sent": 172,
+                "total_ns": 17375208
+              },
+              {
+                "edit": "local-variant",
+                "edit_ns": 9357666,
+                "eval_ns": 10315542,
+                "received": 783,
+                "sent": 566,
+                "total_ns": 19673208
+              }
+            ],
+            "opening_bytes": {
+              "received": 1019,
+              "sent": 159
+            },
+            "peak_kib": 35776,
+            "startup_ns": 15850750
+          }
+        },
+        {
+          "cold": {
+            "edits": [
+              {
+                "check_ns": 7997125,
+                "edit": "imported-body",
+                "interpret_ns": 7973625,
+                "module_ns": 15970750,
+                "peak_kib": 33072,
+                "project_check_ns": 17538417,
+                "received": 1265,
+                "sent": 1445,
+                "total_ns": 33509167
+              },
+              {
+                "check_ns": 7754958,
+                "edit": "selected-body",
+                "interpret_ns": 8177959,
+                "module_ns": 15932917,
+                "peak_kib": 33152,
+                "project_check_ns": 17249625,
+                "received": 1265,
+                "sent": 1297,
+                "total_ns": 33182542
+              },
+              {
+                "check_ns": 7698292,
+                "edit": "imported-contract",
+                "interpret_ns": 7764625,
+                "module_ns": 15462917,
+                "peak_kib": 33376,
+                "project_check_ns": 17031750,
+                "received": 1265,
+                "sent": 1487,
+                "total_ns": 32494667
+              },
+              {
+                "check_ns": 7915792,
+                "edit": "local-variant",
+                "interpret_ns": 8528584,
+                "module_ns": 16444376,
+                "peak_kib": 33424,
+                "project_check_ns": 17382667,
+                "received": 1262,
+                "sent": 2223,
+                "total_ns": 33827043
+              }
+            ],
+            "peak_kib": 33424
+          },
+          "combined": {
+            "bindings_ns": 14256750,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "received": 426,
+                "sent": 97,
+                "total_ns": 12155875
+              },
+              {
+                "edit": "selected-body",
+                "received": 443,
+                "sent": 95,
+                "total_ns": 11725750
+              },
+              {
+                "edit": "imported-contract",
+                "received": 442,
+                "sent": 156,
+                "total_ns": 12009292
+              },
+              {
+                "edit": "local-variant",
+                "received": 440,
+                "sent": 550,
+                "total_ns": 13587041
+              }
+            ],
+            "peak_kib": 35632,
+            "startup_ns": 16029208
+          },
+          "order": [
+            "combined",
+            "cold",
+            "separate"
+          ],
+          "separate": {
+            "bindings_ns": 14271333,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "edit_ns": 8769791,
+                "eval_ns": 8812125,
+                "received": 769,
+                "sent": 113,
+                "total_ns": 17581916
+              },
+              {
+                "edit": "selected-body",
+                "edit_ns": 8607083,
+                "eval_ns": 8491417,
+                "received": 786,
+                "sent": 111,
+                "total_ns": 17098500
+              },
+              {
+                "edit": "imported-contract",
+                "edit_ns": 8751125,
+                "eval_ns": 8571333,
+                "received": 785,
+                "sent": 172,
+                "total_ns": 17322458
+              },
+              {
+                "edit": "local-variant",
+                "edit_ns": 9356125,
+                "eval_ns": 10395125,
+                "received": 783,
+                "sent": 566,
+                "total_ns": 19751250
+              }
+            ],
+            "opening_bytes": {
+              "received": 1019,
+              "sent": 159
+            },
+            "peak_kib": 35776,
+            "startup_ns": 15166333
+          }
+        },
+        {
+          "cold": {
+            "edits": [
+              {
+                "check_ns": 7885000,
+                "edit": "imported-body",
+                "interpret_ns": 7825875,
+                "module_ns": 15710875,
+                "peak_kib": 33152,
+                "project_check_ns": 17288792,
+                "received": 1265,
+                "sent": 1445,
+                "total_ns": 32999667
+              },
+              {
+                "check_ns": 7732459,
+                "edit": "selected-body",
+                "interpret_ns": 8619250,
+                "module_ns": 16351709,
+                "peak_kib": 33120,
+                "project_check_ns": 17096875,
+                "received": 1265,
+                "sent": 1297,
+                "total_ns": 33448584
+              },
+              {
+                "check_ns": 7948125,
+                "edit": "imported-contract",
+                "interpret_ns": 7950833,
+                "module_ns": 15898958,
+                "peak_kib": 33376,
+                "project_check_ns": 17470209,
+                "received": 1265,
+                "sent": 1487,
+                "total_ns": 33369167
+              },
+              {
+                "check_ns": 7924500,
+                "edit": "local-variant",
+                "interpret_ns": 8358917,
+                "module_ns": 16283417,
+                "peak_kib": 33536,
+                "project_check_ns": 17428709,
+                "received": 1262,
+                "sent": 2223,
+                "total_ns": 33712126
+              }
+            ],
+            "peak_kib": 33536
+          },
+          "combined": {
+            "bindings_ns": 14201666,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "received": 426,
+                "sent": 97,
+                "total_ns": 12237750
+              },
+              {
+                "edit": "selected-body",
+                "received": 443,
+                "sent": 95,
+                "total_ns": 11865500
+              },
+              {
+                "edit": "imported-contract",
+                "received": 442,
+                "sent": 156,
+                "total_ns": 11968875
+              },
+              {
+                "edit": "local-variant",
+                "received": 440,
+                "sent": 550,
+                "total_ns": 13568375
+              }
+            ],
+            "peak_kib": 35600,
+            "startup_ns": 15385084
+          },
+          "order": [
+            "separate",
+            "combined",
+            "cold"
+          ],
+          "separate": {
+            "bindings_ns": 14188791,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "edit_ns": 9008625,
+                "eval_ns": 8571000,
+                "received": 769,
+                "sent": 113,
+                "total_ns": 17579625
+              },
+              {
+                "edit": "selected-body",
+                "edit_ns": 8695750,
+                "eval_ns": 8396042,
+                "received": 786,
+                "sent": 111,
+                "total_ns": 17091792
+              },
+              {
+                "edit": "imported-contract",
+                "edit_ns": 8780916,
+                "eval_ns": 8620583,
+                "received": 785,
+                "sent": 172,
+                "total_ns": 17401499
+              },
+              {
+                "edit": "local-variant",
+                "edit_ns": 9350375,
+                "eval_ns": 10365292,
+                "received": 783,
+                "sent": 566,
+                "total_ns": 19715667
+              }
+            ],
+            "opening_bytes": {
+              "received": 1019,
+              "sent": 159
+            },
+            "peak_kib": 35728,
+            "startup_ns": 15519292
+          }
+        },
+        {
+          "cold": {
+            "edits": [
+              {
+                "check_ns": 8006500,
+                "edit": "imported-body",
+                "interpret_ns": 8118084,
+                "module_ns": 16124584,
+                "peak_kib": 33136,
+                "project_check_ns": 17634125,
+                "received": 1265,
+                "sent": 1445,
+                "total_ns": 33758709
+              },
+              {
+                "check_ns": 7676083,
+                "edit": "selected-body",
+                "interpret_ns": 7818416,
+                "module_ns": 15494499,
+                "peak_kib": 33136,
+                "project_check_ns": 16975833,
+                "received": 1265,
+                "sent": 1297,
+                "total_ns": 32470332
+              },
+              {
+                "check_ns": 7877417,
+                "edit": "imported-contract",
+                "interpret_ns": 9049375,
+                "module_ns": 16926792,
+                "peak_kib": 33376,
+                "project_check_ns": 16876333,
+                "received": 1265,
+                "sent": 1487,
+                "total_ns": 33803125
+              },
+              {
+                "check_ns": 8157042,
+                "edit": "local-variant",
+                "interpret_ns": 7985166,
+                "module_ns": 16142208,
+                "peak_kib": 33552,
+                "project_check_ns": 17759500,
+                "received": 1262,
+                "sent": 2223,
+                "total_ns": 33901708
+              }
+            ],
+            "peak_kib": 33552
+          },
+          "combined": {
+            "bindings_ns": 14358750,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "received": 426,
+                "sent": 97,
+                "total_ns": 12242334
+              },
+              {
+                "edit": "selected-body",
+                "received": 443,
+                "sent": 95,
+                "total_ns": 11833542
+              },
+              {
+                "edit": "imported-contract",
+                "received": 442,
+                "sent": 156,
+                "total_ns": 12057750
+              },
+              {
+                "edit": "local-variant",
+                "received": 440,
+                "sent": 550,
+                "total_ns": 13703875
+              }
+            ],
+            "peak_kib": 35664,
+            "startup_ns": 14971833
+          },
+          "order": [
+            "separate",
+            "cold",
+            "combined"
+          ],
+          "separate": {
+            "bindings_ns": 14192125,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "edit_ns": 9079417,
+                "eval_ns": 8617791,
+                "received": 769,
+                "sent": 113,
+                "total_ns": 17697208
+              },
+              {
+                "edit": "selected-body",
+                "edit_ns": 9180250,
+                "eval_ns": 8578083,
+                "received": 786,
+                "sent": 111,
+                "total_ns": 17758333
+              },
+              {
+                "edit": "imported-contract",
+                "edit_ns": 8930666,
+                "eval_ns": 8624458,
+                "received": 785,
+                "sent": 172,
+                "total_ns": 17555124
+              },
+              {
+                "edit": "local-variant",
+                "edit_ns": 9371542,
+                "eval_ns": 10349666,
+                "received": 783,
+                "sent": 566,
+                "total_ns": 19721208
+              }
+            ],
+            "opening_bytes": {
+              "received": 1019,
+              "sent": 159
+            },
+            "peak_kib": 35760,
+            "startup_ns": 16117375
+          }
+        },
+        {
+          "cold": {
+            "edits": [
+              {
+                "check_ns": 7759625,
+                "edit": "imported-body",
+                "interpret_ns": 8060833,
+                "module_ns": 15820458,
+                "peak_kib": 33136,
+                "project_check_ns": 17231125,
+                "received": 1265,
+                "sent": 1445,
+                "total_ns": 33051583
+              },
+              {
+                "check_ns": 7784125,
+                "edit": "selected-body",
+                "interpret_ns": 7852791,
+                "module_ns": 15636916,
+                "peak_kib": 33056,
+                "project_check_ns": 17150292,
+                "received": 1265,
+                "sent": 1297,
+                "total_ns": 32787208
+              },
+              {
+                "check_ns": 7758083,
+                "edit": "imported-contract",
+                "interpret_ns": 8124791,
+                "module_ns": 15882874,
+                "peak_kib": 33472,
+                "project_check_ns": 17089708,
+                "received": 1265,
+                "sent": 1487,
+                "total_ns": 32972582
+              },
+              {
+                "check_ns": 8121250,
+                "edit": "local-variant",
+                "interpret_ns": 8309417,
+                "module_ns": 16430667,
+                "peak_kib": 33440,
+                "project_check_ns": 17634166,
+                "received": 1262,
+                "sent": 2223,
+                "total_ns": 34064833
+              }
+            ],
+            "peak_kib": 33472
+          },
+          "combined": {
+            "bindings_ns": 14674750,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "received": 426,
+                "sent": 97,
+                "total_ns": 12231833
+              },
+              {
+                "edit": "selected-body",
+                "received": 443,
+                "sent": 95,
+                "total_ns": 12259167
+              },
+              {
+                "edit": "imported-contract",
+                "received": 442,
+                "sent": 156,
+                "total_ns": 12794792
+              },
+              {
+                "edit": "local-variant",
+                "received": 440,
+                "sent": 550,
+                "total_ns": 14056083
+              }
+            ],
+            "peak_kib": 35632,
+            "startup_ns": 14787750
+          },
+          "order": [
+            "cold",
+            "combined",
+            "separate"
+          ],
+          "separate": {
+            "bindings_ns": 14263875,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "edit_ns": 9005583,
+                "eval_ns": 8524375,
+                "received": 769,
+                "sent": 113,
+                "total_ns": 17529958
+              },
+              {
+                "edit": "selected-body",
+                "edit_ns": 8691666,
+                "eval_ns": 8375875,
+                "received": 786,
+                "sent": 111,
+                "total_ns": 17067541
+              },
+              {
+                "edit": "imported-contract",
+                "edit_ns": 8807833,
+                "eval_ns": 8600167,
+                "received": 785,
+                "sent": 172,
+                "total_ns": 17408000
+              },
+              {
+                "edit": "local-variant",
+                "edit_ns": 9363917,
+                "eval_ns": 10421417,
+                "received": 783,
+                "sent": 566,
+                "total_ns": 19785334
+              }
+            ],
+            "opening_bytes": {
+              "received": 1019,
+              "sent": 159
+            },
+            "peak_kib": 35776,
+            "startup_ns": 15773666
+          }
+        },
+        {
+          "cold": {
+            "edits": [
+              {
+                "check_ns": 8014083,
+                "edit": "imported-body",
+                "interpret_ns": 8102458,
+                "module_ns": 16116541,
+                "peak_kib": 33120,
+                "project_check_ns": 17881500,
+                "received": 1265,
+                "sent": 1445,
+                "total_ns": 33998041
+              },
+              {
+                "check_ns": 7919041,
+                "edit": "selected-body",
+                "interpret_ns": 7927583,
+                "module_ns": 15846624,
+                "peak_kib": 33040,
+                "project_check_ns": 17151792,
+                "received": 1265,
+                "sent": 1297,
+                "total_ns": 32998416
+              },
+              {
+                "check_ns": 7834792,
+                "edit": "imported-contract",
+                "interpret_ns": 8268000,
+                "module_ns": 16102792,
+                "peak_kib": 33408,
+                "project_check_ns": 16947209,
+                "received": 1265,
+                "sent": 1487,
+                "total_ns": 33050001
+              },
+              {
+                "check_ns": 8033458,
+                "edit": "local-variant",
+                "interpret_ns": 8413334,
+                "module_ns": 16446792,
+                "peak_kib": 33472,
+                "project_check_ns": 17844750,
+                "received": 1262,
+                "sent": 2223,
+                "total_ns": 34291542
+              }
+            ],
+            "peak_kib": 33472
+          },
+          "combined": {
+            "bindings_ns": 14870583,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "received": 426,
+                "sent": 97,
+                "total_ns": 12128667
+              },
+              {
+                "edit": "selected-body",
+                "received": 443,
+                "sent": 95,
+                "total_ns": 11786334
+              },
+              {
+                "edit": "imported-contract",
+                "received": 442,
+                "sent": 156,
+                "total_ns": 11973000
+              },
+              {
+                "edit": "local-variant",
+                "received": 440,
+                "sent": 550,
+                "total_ns": 13522084
+              }
+            ],
+            "peak_kib": 35632,
+            "startup_ns": 15443834
+          },
+          "order": [
+            "cold",
+            "separate",
+            "combined"
+          ],
+          "separate": {
+            "bindings_ns": 14320500,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "edit_ns": 8748625,
+                "eval_ns": 8783667,
+                "received": 769,
+                "sent": 113,
+                "total_ns": 17532292
+              },
+              {
+                "edit": "selected-body",
+                "edit_ns": 8617667,
+                "eval_ns": 8502708,
+                "received": 786,
+                "sent": 111,
+                "total_ns": 17120375
+              },
+              {
+                "edit": "imported-contract",
+                "edit_ns": 8842792,
+                "eval_ns": 9221833,
+                "received": 785,
+                "sent": 172,
+                "total_ns": 18064625
+              },
+              {
+                "edit": "local-variant",
+                "edit_ns": 9627417,
+                "eval_ns": 10421750,
+                "received": 783,
+                "sent": 566,
+                "total_ns": 20049167
+              }
+            ],
+            "opening_bytes": {
+              "received": 1019,
+              "sent": 159
+            },
+            "peak_kib": 35776,
+            "startup_ns": 15044250
+          }
+        },
+        {
+          "cold": {
+            "edits": [
+              {
+                "check_ns": 8010500,
+                "edit": "imported-body",
+                "interpret_ns": 8085875,
+                "module_ns": 16096375,
+                "peak_kib": 33040,
+                "project_check_ns": 17572167,
+                "received": 1265,
+                "sent": 1445,
+                "total_ns": 33668542
+              },
+              {
+                "check_ns": 7816250,
+                "edit": "selected-body",
+                "interpret_ns": 7803458,
+                "module_ns": 15619708,
+                "peak_kib": 33120,
+                "project_check_ns": 17022958,
+                "received": 1265,
+                "sent": 1297,
+                "total_ns": 32642666
+              },
+              {
+                "check_ns": 7672167,
+                "edit": "imported-contract",
+                "interpret_ns": 7791083,
+                "module_ns": 15463250,
+                "peak_kib": 33312,
+                "project_check_ns": 16869291,
+                "received": 1265,
+                "sent": 1487,
+                "total_ns": 32332541
+              },
+              {
+                "check_ns": 8007583,
+                "edit": "local-variant",
+                "interpret_ns": 8267167,
+                "module_ns": 16274750,
+                "peak_kib": 33408,
+                "project_check_ns": 17965375,
+                "received": 1262,
+                "sent": 2223,
+                "total_ns": 34240125
+              }
+            ],
+            "peak_kib": 33408
+          },
+          "combined": {
+            "bindings_ns": 14279458,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "received": 426,
+                "sent": 97,
+                "total_ns": 12283167
+              },
+              {
+                "edit": "selected-body",
+                "received": 443,
+                "sent": 95,
+                "total_ns": 12031833
+              },
+              {
+                "edit": "imported-contract",
+                "received": 442,
+                "sent": 156,
+                "total_ns": 12192084
+              },
+              {
+                "edit": "local-variant",
+                "received": 440,
+                "sent": 550,
+                "total_ns": 13679750
+              }
+            ],
+            "peak_kib": 35616,
+            "startup_ns": 14972000
+          },
+          "order": [
+            "combined",
+            "separate",
+            "cold"
+          ],
+          "separate": {
+            "bindings_ns": 14213834,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "edit_ns": 8989958,
+                "eval_ns": 8542500,
+                "received": 769,
+                "sent": 113,
+                "total_ns": 17532458
+              },
+              {
+                "edit": "selected-body",
+                "edit_ns": 8710625,
+                "eval_ns": 8388125,
+                "received": 786,
+                "sent": 111,
+                "total_ns": 17098750
+              },
+              {
+                "edit": "imported-contract",
+                "edit_ns": 8821500,
+                "eval_ns": 8636333,
+                "received": 785,
+                "sent": 172,
+                "total_ns": 17457833
+              },
+              {
+                "edit": "local-variant",
+                "edit_ns": 9417625,
+                "eval_ns": 10440792,
+                "received": 783,
+                "sent": 566,
+                "total_ns": 19858417
+              }
+            ],
+            "opening_bytes": {
+              "received": 1019,
+              "sent": 159
+            },
+            "peak_kib": 35776,
+            "startup_ns": 15372625
+          }
+        },
+        {
+          "cold": {
+            "edits": [
+              {
+                "check_ns": 7697208,
+                "edit": "imported-body",
+                "interpret_ns": 8913791,
+                "module_ns": 16610999,
+                "peak_kib": 33120,
+                "project_check_ns": 17222208,
+                "received": 1265,
+                "sent": 1445,
+                "total_ns": 33833207
+              },
+              {
+                "check_ns": 7870834,
+                "edit": "selected-body",
+                "interpret_ns": 8123541,
+                "module_ns": 15994375,
+                "peak_kib": 32992,
+                "project_check_ns": 17337542,
+                "received": 1265,
+                "sent": 1297,
+                "total_ns": 33331917
+              },
+              {
+                "check_ns": 7717292,
+                "edit": "imported-contract",
+                "interpret_ns": 7800417,
+                "module_ns": 15517709,
+                "peak_kib": 33344,
+                "project_check_ns": 16889458,
+                "received": 1265,
+                "sent": 1487,
+                "total_ns": 32407167
+              },
+              {
+                "check_ns": 8037000,
+                "edit": "local-variant",
+                "interpret_ns": 8687667,
+                "module_ns": 16724667,
+                "peak_kib": 33520,
+                "project_check_ns": 17462541,
+                "received": 1262,
+                "sent": 2223,
+                "total_ns": 34187208
+              }
+            ],
+            "peak_kib": 33520
+          },
+          "combined": {
+            "bindings_ns": 14337333,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "received": 426,
+                "sent": 97,
+                "total_ns": 12691084
+              },
+              {
+                "edit": "selected-body",
+                "received": 443,
+                "sent": 95,
+                "total_ns": 11882166
+              },
+              {
+                "edit": "imported-contract",
+                "received": 442,
+                "sent": 156,
+                "total_ns": 12265583
+              },
+              {
+                "edit": "local-variant",
+                "received": 440,
+                "sent": 550,
+                "total_ns": 13605167
+              }
+            ],
+            "peak_kib": 35616,
+            "startup_ns": 14688667
+          },
+          "order": [
+            "combined",
+            "cold",
+            "separate"
+          ],
+          "separate": {
+            "bindings_ns": 15321708,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "edit_ns": 9615209,
+                "eval_ns": 8538083,
+                "received": 769,
+                "sent": 113,
+                "total_ns": 18153292
+              },
+              {
+                "edit": "selected-body",
+                "edit_ns": 8632167,
+                "eval_ns": 8598667,
+                "received": 786,
+                "sent": 111,
+                "total_ns": 17230834
+              },
+              {
+                "edit": "imported-contract",
+                "edit_ns": 8822500,
+                "eval_ns": 8653500,
+                "received": 785,
+                "sent": 172,
+                "total_ns": 17476000
+              },
+              {
+                "edit": "local-variant",
+                "edit_ns": 9402459,
+                "eval_ns": 10318542,
+                "received": 783,
+                "sent": 566,
+                "total_ns": 19721001
+              }
+            ],
+            "opening_bytes": {
+              "received": 1019,
+              "sent": 159
+            },
+            "peak_kib": 35696,
+            "startup_ns": 15694458
+          }
+        },
+        {
+          "cold": {
+            "edits": [
+              {
+                "check_ns": 8874000,
+                "edit": "imported-body",
+                "interpret_ns": 8770792,
+                "module_ns": 17644792,
+                "peak_kib": 33136,
+                "project_check_ns": 18600250,
+                "received": 1265,
+                "sent": 1445,
+                "total_ns": 36245042
+              },
+              {
+                "check_ns": 8953834,
+                "edit": "selected-body",
+                "interpret_ns": 8598708,
+                "module_ns": 17552542,
+                "peak_kib": 33056,
+                "project_check_ns": 17962583,
+                "received": 1265,
+                "sent": 1297,
+                "total_ns": 35515125
+              },
+              {
+                "check_ns": 8634750,
+                "edit": "imported-contract",
+                "interpret_ns": 8752750,
+                "module_ns": 17387500,
+                "peak_kib": 33472,
+                "project_check_ns": 18105875,
+                "received": 1265,
+                "sent": 1487,
+                "total_ns": 35493375
+              },
+              {
+                "check_ns": 8747167,
+                "edit": "local-variant",
+                "interpret_ns": 8746500,
+                "module_ns": 17493667,
+                "peak_kib": 33504,
+                "project_check_ns": 18685167,
+                "received": 1262,
+                "sent": 2223,
+                "total_ns": 36178834
+              }
+            ],
+            "peak_kib": 33504
+          },
+          "combined": {
+            "bindings_ns": 14830916,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "received": 426,
+                "sent": 97,
+                "total_ns": 12735125
+              },
+              {
+                "edit": "selected-body",
+                "received": 443,
+                "sent": 95,
+                "total_ns": 12725208
+              },
+              {
+                "edit": "imported-contract",
+                "received": 442,
+                "sent": 156,
+                "total_ns": 12456708
+              },
+              {
+                "edit": "local-variant",
+                "received": 440,
+                "sent": 550,
+                "total_ns": 14449833
+              }
+            ],
+            "peak_kib": 35632,
+            "startup_ns": 16172417
+          },
+          "order": [
+            "separate",
+            "combined",
+            "cold"
+          ],
+          "separate": {
+            "bindings_ns": 15370500,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "edit_ns": 9660917,
+                "eval_ns": 9157166,
+                "received": 769,
+                "sent": 113,
+                "total_ns": 18818083
+              },
+              {
+                "edit": "selected-body",
+                "edit_ns": 9327084,
+                "eval_ns": 8998166,
+                "received": 786,
+                "sent": 111,
+                "total_ns": 18325250
+              },
+              {
+                "edit": "imported-contract",
+                "edit_ns": 9347958,
+                "eval_ns": 9266667,
+                "received": 785,
+                "sent": 172,
+                "total_ns": 18614625
+              },
+              {
+                "edit": "local-variant",
+                "edit_ns": 9952166,
+                "eval_ns": 10763584,
+                "received": 783,
+                "sent": 566,
+                "total_ns": 20715750
+              }
+            ],
+            "opening_bytes": {
+              "received": 1019,
+              "sent": 159
+            },
+            "peak_kib": 35760,
+            "startup_ns": 15644750
+          }
+        },
+        {
+          "cold": {
+            "edits": [
+              {
+                "check_ns": 8602000,
+                "edit": "imported-body",
+                "interpret_ns": 9148375,
+                "module_ns": 17750375,
+                "peak_kib": 33136,
+                "project_check_ns": 18632250,
+                "received": 1265,
+                "sent": 1445,
+                "total_ns": 36382625
+              },
+              {
+                "check_ns": 8571416,
+                "edit": "selected-body",
+                "interpret_ns": 8591458,
+                "module_ns": 17162874,
+                "peak_kib": 33040,
+                "project_check_ns": 18097625,
+                "received": 1265,
+                "sent": 1297,
+                "total_ns": 35260499
+              },
+              {
+                "check_ns": 8385792,
+                "edit": "imported-contract",
+                "interpret_ns": 8494166,
+                "module_ns": 16879958,
+                "peak_kib": 33280,
+                "project_check_ns": 17605000,
+                "received": 1265,
+                "sent": 1487,
+                "total_ns": 34484958
+              },
+              {
+                "check_ns": 8627042,
+                "edit": "local-variant",
+                "interpret_ns": 8831167,
+                "module_ns": 17458209,
+                "peak_kib": 33472,
+                "project_check_ns": 18216791,
+                "received": 1262,
+                "sent": 2223,
+                "total_ns": 35675000
+              }
+            ],
+            "peak_kib": 33472
+          },
+          "combined": {
+            "bindings_ns": 14935708,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "received": 426,
+                "sent": 97,
+                "total_ns": 12982959
+              },
+              {
+                "edit": "selected-body",
+                "received": 443,
+                "sent": 95,
+                "total_ns": 12510000
+              },
+              {
+                "edit": "imported-contract",
+                "received": 442,
+                "sent": 156,
+                "total_ns": 13133583
+              },
+              {
+                "edit": "local-variant",
+                "received": 440,
+                "sent": 550,
+                "total_ns": 14180666
+              }
+            ],
+            "peak_kib": 35600,
+            "startup_ns": 15590250
+          },
+          "order": [
+            "separate",
+            "cold",
+            "combined"
+          ],
+          "separate": {
+            "bindings_ns": 15123125,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "edit_ns": 9785667,
+                "eval_ns": 9418584,
+                "received": 769,
+                "sent": 113,
+                "total_ns": 19204251
+              },
+              {
+                "edit": "selected-body",
+                "edit_ns": 9629542,
+                "eval_ns": 8933750,
+                "received": 786,
+                "sent": 111,
+                "total_ns": 18563292
+              },
+              {
+                "edit": "imported-contract",
+                "edit_ns": 9548708,
+                "eval_ns": 8978542,
+                "received": 785,
+                "sent": 172,
+                "total_ns": 18527250
+              },
+              {
+                "edit": "local-variant",
+                "edit_ns": 9710916,
+                "eval_ns": 10652917,
+                "received": 783,
+                "sent": 566,
+                "total_ns": 20363833
+              }
+            ],
+            "opening_bytes": {
+              "received": 1019,
+              "sent": 159
+            },
+            "peak_kib": 35744,
+            "startup_ns": 15768834
+          }
+        },
+        {
+          "cold": {
+            "edits": [
+              {
+                "check_ns": 8077500,
+                "edit": "imported-body",
+                "interpret_ns": 8035083,
+                "module_ns": 16112583,
+                "peak_kib": 33120,
+                "project_check_ns": 18169625,
+                "received": 1265,
+                "sent": 1445,
+                "total_ns": 34282208
+              },
+              {
+                "check_ns": 7788708,
+                "edit": "selected-body",
+                "interpret_ns": 7862875,
+                "module_ns": 15651583,
+                "peak_kib": 33168,
+                "project_check_ns": 17029708,
+                "received": 1265,
+                "sent": 1297,
+                "total_ns": 32681291
+              },
+              {
+                "check_ns": 7898042,
+                "edit": "imported-contract",
+                "interpret_ns": 7965709,
+                "module_ns": 15863751,
+                "peak_kib": 33392,
+                "project_check_ns": 16863958,
+                "received": 1265,
+                "sent": 1487,
+                "total_ns": 32727709
+              },
+              {
+                "check_ns": 8000208,
+                "edit": "local-variant",
+                "interpret_ns": 8087375,
+                "module_ns": 16087583,
+                "peak_kib": 33408,
+                "project_check_ns": 17543792,
+                "received": 1262,
+                "sent": 2223,
+                "total_ns": 33631375
+              }
+            ],
+            "peak_kib": 33408
+          },
+          "combined": {
+            "bindings_ns": 14293958,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "received": 426,
+                "sent": 97,
+                "total_ns": 12672667
+              },
+              {
+                "edit": "selected-body",
+                "received": 443,
+                "sent": 95,
+                "total_ns": 11863959
+              },
+              {
+                "edit": "imported-contract",
+                "received": 442,
+                "sent": 156,
+                "total_ns": 12168292
+              },
+              {
+                "edit": "local-variant",
+                "received": 440,
+                "sent": 550,
+                "total_ns": 13791375
+              }
+            ],
+            "peak_kib": 35632,
+            "startup_ns": 15102500
+          },
+          "order": [
+            "cold",
+            "combined",
+            "separate"
+          ],
+          "separate": {
+            "bindings_ns": 14274833,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "edit_ns": 9300750,
+                "eval_ns": 8569417,
+                "received": 769,
+                "sent": 113,
+                "total_ns": 17870167
+              },
+              {
+                "edit": "selected-body",
+                "edit_ns": 8753334,
+                "eval_ns": 8395500,
+                "received": 786,
+                "sent": 111,
+                "total_ns": 17148834
+              },
+              {
+                "edit": "imported-contract",
+                "edit_ns": 8808291,
+                "eval_ns": 8592958,
+                "received": 785,
+                "sent": 172,
+                "total_ns": 17401249
+              },
+              {
+                "edit": "local-variant",
+                "edit_ns": 9358791,
+                "eval_ns": 10667334,
+                "received": 783,
+                "sent": 566,
+                "total_ns": 20026125
+              }
+            ],
+            "opening_bytes": {
+              "received": 1019,
+              "sent": 159
+            },
+            "peak_kib": 35760,
+            "startup_ns": 15198667
+          }
+        },
+        {
+          "cold": {
+            "edits": [
+              {
+                "check_ns": 7911083,
+                "edit": "imported-body",
+                "interpret_ns": 7969709,
+                "module_ns": 15880792,
+                "peak_kib": 33104,
+                "project_check_ns": 17328083,
+                "received": 1265,
+                "sent": 1445,
+                "total_ns": 33208875
+              },
+              {
+                "check_ns": 7775084,
+                "edit": "selected-body",
+                "interpret_ns": 7923083,
+                "module_ns": 15698167,
+                "peak_kib": 33072,
+                "project_check_ns": 17485666,
+                "received": 1265,
+                "sent": 1297,
+                "total_ns": 33183833
+              },
+              {
+                "check_ns": 7718875,
+                "edit": "imported-contract",
+                "interpret_ns": 8040542,
+                "module_ns": 15759417,
+                "peak_kib": 33376,
+                "project_check_ns": 16849917,
+                "received": 1265,
+                "sent": 1487,
+                "total_ns": 32609334
+              },
+              {
+                "check_ns": 7979750,
+                "edit": "local-variant",
+                "interpret_ns": 8104416,
+                "module_ns": 16084166,
+                "peak_kib": 33392,
+                "project_check_ns": 17315958,
+                "received": 1262,
+                "sent": 2223,
+                "total_ns": 33400124
+              }
+            ],
+            "peak_kib": 33392
+          },
+          "combined": {
+            "bindings_ns": 15094708,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "received": 426,
+                "sent": 97,
+                "total_ns": 12694625
+              },
+              {
+                "edit": "selected-body",
+                "received": 443,
+                "sent": 95,
+                "total_ns": 12276000
+              },
+              {
+                "edit": "imported-contract",
+                "received": 442,
+                "sent": 156,
+                "total_ns": 12261417
+              },
+              {
+                "edit": "local-variant",
+                "received": 440,
+                "sent": 550,
+                "total_ns": 13684875
+              }
+            ],
+            "peak_kib": 35632,
+            "startup_ns": 16085209
+          },
+          "order": [
+            "cold",
+            "separate",
+            "combined"
+          ],
+          "separate": {
+            "bindings_ns": 14243750,
+            "edits": [
+              {
+                "edit": "imported-body",
+                "edit_ns": 9335750,
+                "eval_ns": 8920709,
+                "received": 769,
+                "sent": 113,
+                "total_ns": 18256459
+              },
+              {
+                "edit": "selected-body",
+                "edit_ns": 10269375,
+                "eval_ns": 9671958,
+                "received": 786,
+                "sent": 111,
+                "total_ns": 19941333
+              },
+              {
+                "edit": "imported-contract",
+                "edit_ns": 9980584,
+                "eval_ns": 9446334,
+                "received": 785,
+                "sent": 172,
+                "total_ns": 19426918
+              },
+              {
+                "edit": "local-variant",
+                "edit_ns": 10904791,
+                "eval_ns": 11750333,
+                "received": 783,
+                "sent": 566,
+                "total_ns": 22655124
+              }
+            ],
+            "opening_bytes": {
+              "received": 1019,
+              "sent": 159
+            },
+            "peak_kib": 35744,
+            "startup_ns": 14714208
+          }
+        }
+      ],
+      "source_bytes": 1577,
+      "summary": {
+        "cold": {
+          "edit_p50_ns": 33534417,
+          "edit_p95_ns": 36178834,
+          "edit_samples": 48,
+          "edits": {
+            "imported-body": 33795958,
+            "imported-contract": 32850145,
+            "local-variant": 33983270,
+            "selected-body": 33090479
+          },
+          "expected_entry_links_per_edit": 0,
+          "expected_project_checks_per_edit": 1,
+          "inferred_project_holds_per_edit": 1,
+          "listed_sources_per_load": 5,
+          "peak_kib_max": 33552,
+          "peak_kib_p50": 33472,
+          "per_edit_p95_ns": {
+            "imported-body": 36382625,
+            "imported-contract": 35493375,
+            "local-variant": 36178834,
+            "selected-body": 35515125
+          },
+          "processes_per_edit": 3,
+          "wire_bytes": 11509
+        },
+        "combined": {
+          "bindings_ns": {
+            "p50": 14348041,
+            "p95": 15094708
+          },
+          "edit_p50_ns": 12279583,
+          "edit_p95_ns": 14056083,
+          "edit_samples": 48,
+          "edits": {
+            "imported-body": 12456229,
+            "imported-contract": 12180188,
+            "local-variant": 13694375,
+            "selected-body": 11889499
+          },
+          "expected_entry_links_per_edit": 2,
+          "expected_project_checks_per_edit": 1,
+          "inferred_project_holds_per_edit": 1,
+          "listed_sources_per_load": 5,
+          "peak_kib_max": 35664,
+          "peak_kib_p50": 35632,
+          "per_edit_p95_ns": {
+            "imported-body": 12982959,
+            "imported-contract": 13133583,
+            "local-variant": 14449833,
+            "selected-body": 12725208
+          },
+          "processes_per_edit": 0,
+          "startup_ns": {
+            "p50": 15414459,
+            "p95": 16172417
+          },
+          "wire_bytes": 2649
+        },
+        "separate": {
+          "bindings_ns": {
+            "p50": 14273083,
+            "p95": 15370500
+          },
+          "edit_p50_ns": 17814250,
+          "edit_p95_ns": 20363833,
+          "edit_samples": 48,
+          "edits": {
+            "imported-body": 17639562,
+            "imported-contract": 17466916,
+            "local-variant": 19821875,
+            "selected-body": 17134604
+          },
+          "expected_entry_links_per_edit": 3,
+          "expected_project_checks_per_edit": 1,
+          "inferred_project_holds_per_edit": 2,
+          "listed_sources_per_load": 5,
+          "peak_kib_max": 35776,
+          "peak_kib_p50": 35760,
+          "per_edit_p95_ns": {
+            "imported-body": 19204251,
+            "imported-contract": 19426918,
+            "local-variant": 22655124,
+            "selected-body": 19941333
+          },
+          "processes_per_edit": 0,
+          "startup_ns": {
+            "p50": 15582021,
+            "p95": 16117375
+          },
+          "wire_bytes": 4085
+        }
+      },
+      "warm_read_only_p50_ns": 78479
+    }
+  }
+}

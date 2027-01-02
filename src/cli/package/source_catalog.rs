@@ -1,5 +1,6 @@
 //! An explicitly pinned catalog of source subjects. No compiled artifact or
 //! authority from the signed Registry-v3 host is imported by this route.
+use super::command::Declaration;
 use super::source_stage::{read_input, Stage};
 use super::source_transport::Source;
 use semaprax::package_lock_v3::verify_dependency_subject_with_minimum_compiler;
@@ -107,6 +108,9 @@ struct Catalog {
     issued: u64,
     expires: u64,
     packages: Vec<Entry>,
+    /// Commands an operator may install by name. Library resolution ignores them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    commands: Vec<Declaration>,
 }
 
 impl Catalog {
@@ -139,14 +143,64 @@ impl Catalog {
         {
             return Err("invalid or duplicate catalog entry".into());
         }
+        if self.commands.len() > MAX_ENTRIES
+            || self.commands.windows(2).any(|p| p[0].key() >= p[1].key())
+            || self.commands.iter().any(|c| {
+                !c.well_formed()
+                    || !self
+                        .packages
+                        .iter()
+                        .any(|e| e.package == c.package && e.version == c.version)
+            })
+        {
+            return Err("invalid, duplicate or unmatched command declaration".into());
+        }
         Ok(())
     }
 }
 
+fn read_named(file: &str, max: usize) -> Result<Vec<u8>, String> {
+    let path = Path::new(file);
+    let parent = path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let name = path
+        .file_name()
+        .and_then(|n| n.to_str())
+        .ok_or("invalid input path")?;
+    read_input(parent, name, max)
+}
+
+fn declarations(options: &[String]) -> Result<Vec<Declaration>, String> {
+    if options.len() % 2 != 0 || options.len() / 2 > MAX_ENTRIES {
+        return Err("expected at most 64 --command FILE pairs after the subjects".into());
+    }
+    let mut commands = options
+        .chunks_exact(2)
+        .map(|pair| {
+            if pair[0] != "--command" {
+                return Err("expected --command FILE after the subjects".to_owned());
+            }
+            serde_json::from_slice(&read_named(&pair[1], 64 * 1024)?)
+                .map_err(|e| format!("invalid command declaration: {e}"))
+        })
+        .collect::<Result<Vec<Declaration>, String>>()?;
+    commands.sort_by(|a, b| a.key().cmp(&b.key()));
+    Ok(commands)
+}
+
 pub(super) fn create(args: &[String]) -> Result<Value, String> {
-    let [out, dir, i, issued, e, expires, paths @ ..] = args else {
-        return Err("expected --out DIR --issued N --expires N SUBJECT...".into());
+    let [out, dir, i, issued, e, expires, rest @ ..] = args else {
+        return Err(
+            "expected --out DIR --issued N --expires N SUBJECT... [--command FILE]...".into(),
+        );
     };
+    let split = rest
+        .iter()
+        .position(|a| a == "--command")
+        .unwrap_or(rest.len());
+    let (paths, commands) = rest.split_at(split);
     if out != "--out"
         || i != "--issued"
         || e != "--expires"
@@ -159,24 +213,21 @@ pub(super) fn create(args: &[String]) -> Result<Value, String> {
         issued: seconds(issued)?,
         expires: seconds(expires)?,
         packages: Vec::new(),
+        commands: declarations(commands)?,
     };
     let stage = Stage::new(&std::path::absolute(dir).map_err(|_| "invalid catalog path")?)?;
     let mut budget = MAX_MIRROR_TOTAL_BYTES;
     for file in paths {
-        let path = Path::new(file);
-        let parent = path
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
-        let data = read_input(
-            parent,
-            path.file_name()
-                .and_then(|n| n.to_str())
-                .ok_or("invalid subject path")?,
-            budget.min(MAX_MIRROR_ARTIFACT_BYTES),
-        )?;
+        let data = read_named(file, budget.min(MAX_MIRROR_ARTIFACT_BYTES))?;
         budget -= data.len();
         let entry = Entry::replay(&data)?;
+        for declared in index
+            .commands
+            .iter()
+            .filter(|c| c.package == entry.package && c.version == entry.version)
+        {
+            declared.check(std::str::from_utf8(&data).map_err(|_| "invalid subject")?)?;
+        }
         std::fs::write(stage.path().join(entry.path()), data)
             .map_err(|_| "cannot stage subject")?;
         index.packages.push(entry);
@@ -190,7 +241,7 @@ pub(super) fn create(args: &[String]) -> Result<Value, String> {
         return Err("source catalog too large".into());
     }
     std::fs::write(stage.path().join("index.json"), &wire).map_err(|_| "cannot stage catalog")?;
-    let receipt = json!({"schema":SCHEMA,"pin":digest(&wire),"count":paths.len()});
+    let receipt = json!({"schema":SCHEMA,"pin":digest(&wire),"count":paths.len(),"commands":index.commands.len()});
     stage.publish()?;
     Ok(receipt)
 }
@@ -250,6 +301,76 @@ impl Pinned {
         Ok(
             json!({"schema":"semaprax.source-search.v1","pin":self.pin,"at":self.at,"expires":self.index.expires,"packages":matches}),
         )
+    }
+
+    fn listed(&self, package: &str, version: &str, command: &str) -> Option<&Declaration> {
+        self.index
+            .commands
+            .iter()
+            .find(|c| c.key() == (package, version, command))
+    }
+
+    /// The live declaration of one exact command. This fetches nothing.
+    pub(super) fn command(
+        &self,
+        package: &str,
+        version: &str,
+        command: &str,
+    ) -> Result<Declaration, String> {
+        match self.listed(package, version, command) {
+            None => Err("package version does not declare this command".into()),
+            Some(declared) if declared.revoked => {
+                Err("command is revoked by the selected catalog".into())
+            }
+            Some(declared) => Ok(declared.clone()),
+        }
+    }
+
+    /// What this catalog says about an installed command. Revocation is an
+    /// error, so a caller cannot overlook it.
+    pub(super) fn revocation(
+        &self,
+        package: &str,
+        version: &str,
+        command: &str,
+        subject: &str,
+    ) -> Result<&'static str, String> {
+        if self
+            .index
+            .packages
+            .iter()
+            .any(|e| e.package == package && e.version == version && e.digest != subject)
+        {
+            return Err("catalog holds different bytes for the installed package".into());
+        }
+        match self.listed(package, version, command) {
+            None => Ok("unlisted"),
+            Some(declared) if declared.revoked => {
+                Err("installed command is revoked by the selected catalog".into())
+            }
+            Some(_) => Ok("listed"),
+        }
+    }
+
+    /// The verified subject of a command package, and of no other package.
+    pub(super) fn command_subject(
+        &mut self,
+        package: &str,
+        version: &str,
+    ) -> Result<String, String> {
+        let entry = self
+            .index
+            .packages
+            .iter()
+            .find(|e| e.package == package && e.version == version)
+            .ok_or("requested package version is absent")?;
+        let data = self
+            .source
+            .fetch(&entry.path(), &entry.digest, entry.bytes, false)?;
+        if Entry::replay(&data)? != *entry {
+            return Err("catalog metadata differs from verified subject".into());
+        }
+        String::from_utf8(data).map_err(|_| "invalid subject".into())
     }
 
     /// Traverse only dependencies recovered from verified subjects. Index hints

@@ -21,7 +21,8 @@
 //! `completed_job_export_is_admitted`, and the opt-in v2 webhook decision are invoked through the checked
 //! public-API seam before their corresponding host work. The optional
 //! trace-context decision gates incoming traceparent metadata before routing.
-//! Migration decisions retain fixture-mode coverage until a host route needs them.
+//! Migration decisions retain fixture-mode coverage only: the SQLite adapter
+//! checks its own compiled-in migration history and does not invoke them.
 //!
 //! [`ProjectRevision::evaluate_service_decision_v1`]: semaprax::project::ProjectRevision::evaluate_service_decision_v1
 
@@ -221,6 +222,7 @@ fn prefix_of(identity: &str) -> Option<&str> {
 }
 
 /// One bound decision engine over an operator-retained revision.
+#[derive(Clone)]
 pub struct DecisionEngine<'revision> {
     revision: &'revision ProjectRevision,
     identities: DecisionIdentities,

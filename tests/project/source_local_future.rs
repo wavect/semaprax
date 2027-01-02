@@ -1,5 +1,10 @@
 //! RI-09: held-input Project admission to an interpreter-backed Rust Future.
 
+#[path = "source_local_future/workflow.rs"]
+mod workflow;
+#[path = "source_local_future/workflow_sdk.rs"]
+mod workflow_sdk;
+
 use crate::temp_dir::TempDir;
 use semaprax::project::{with_authenticated_project, ProjectManifest, ProjectProfile};
 use semaprax::resumable_effects::source_local_future::SourceLocalFuture;

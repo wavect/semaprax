@@ -44,6 +44,8 @@ mod full_toolchain;
 mod image_project;
 #[path = "support/law_fixture.rs"]
 mod law_fixture;
+#[path = "project/mailbox.rs"]
+mod mailbox;
 #[path = "support/native_probe.rs"]
 mod native_probe;
 #[path = "support/native_project.rs"]
@@ -147,6 +149,8 @@ mod joined_instances;
 mod language_command_native;
 #[path = "project/line_command_native.rs"]
 mod line_command_native;
+#[path = "project/package_exports.rs"]
+mod package_exports;
 #[path = "project/package_inspect.rs"]
 mod package_inspect;
 
@@ -273,6 +277,16 @@ mod scalar_payloads;
 mod scalar_web_records;
 #[path = "project/scalar_wit_interface.rs"]
 mod scalar_wit_interface;
+#[path = "project/returned_view_names.rs"]
+mod returned_view_names;
+#[path = "project/returned_view_windows.rs"]
+mod returned_view_windows;
+#[path = "project/returned_views.rs"]
+mod returned_views;
+#[path = "project/view_report.rs"]
+mod view_report;
+#[path = "project/scoped_tasks.rs"]
+mod scoped_tasks;
 #[path = "project/semantic_cache.rs"]
 mod semantic_cache;
 #[path = "project/semantic_image_cli.rs"]
@@ -301,6 +315,8 @@ mod static_text_returns;
 mod std_mem;
 #[path = "project/test_coverage.rs"]
 mod test_coverage;
+#[path = "project/test_dependencies_v1.rs"]
+mod test_dependencies_v1;
 #[path = "project/tuple_modules.rs"]
 mod tuple_modules;
 #[path = "project/type_imports.rs"]

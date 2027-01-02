@@ -157,9 +157,121 @@ an already-committed `&[AttemptReservation]` prefix, mirroring
 `CumulativeBudgetLedger::resume`'s "resume from the journal, not from a
 second counter" discipline.
 
+## Planning the next request
+
+Status: implemented in source for local hosts. Regression tests are included;
+they use local fixtures only.
+
+A host attaches a `ModelLimitGrant` with `with_model_limits` on
+`ModelPolicyLedger`, `LiveModelPolicyHook` or `RetryFailoverScheduler`.
+`ModelPolicyLedger::request_limits(cancellation, &ModelLimitQuery)` then
+returns `ModelRequestLimits`. An approved routing profile offers the same query
+for a new invocation through `ApprovedProfile::request_limits`.
+
+| Report field | Meaning |
+| --- | --- |
+| `provider_*_tokens` | Host-declared provider ceiling, `Known(n)` or `Unknown`. Unknown never means unlimited. |
+| `output_shares_context` | Output also counts against the provider context ceiling, so the two together must fit in it. |
+| `policy_*_tokens` | Intersected per-attempt policy ceiling. The integer maximum means no policy limit. |
+| `remaining_*` | Calls, aggregate tokens and estimated cost left after committed reservations. |
+| `output_reservation` | Output tokens the caller asked to keep available. |
+| `max_context_tokens` | Largest context that fits beside that reservation. |
+| `max_output_tokens` | Largest output when the context is empty. |
+| `blocked` | The refusal dispatch would return now, such as exhaustion, cancellation or a passed deadline. Both maxima are then zero. |
+
+A query takes `&self`. It reserves nothing and constructs no adapter, so it
+needs no credential, network access or spending. Names resolve exactly against
+the granted provider ids, model ids and aliases. An absent name and an
+unauthorized name both return `NotGranted`, an ambiguous name is refused, and
+there is no listing operation. A grant may only cover providers the policy
+already authorizes.
+
+The report carries no authority. `reserve_attempt` repeats the same admission
+check and also enforces known provider ceilings. Before `start`, the scheduler
+checks the plan against the constructed adapter's own declared token ceilings;
+this applies with or without a grant. Resuming from the same reservations,
+grant, clock and cancellation state reproduces the same report.
+
+When `ModelLimitMetadata::output_shares_context` is set, the output reservation
+is subtracted from the known context ceiling, and `reserve_attempt` refuses an
+attempt whose context plus output exceeds it (`context_window_tokens`).
+Deployments do not say whether output has its own allowance. Approved profiles
+therefore plan with a shared window, and durable dispatch refuses a larger sum
+before `start`.
+
+### Asking from source
+
+A checked program asks with the existing [`yields`](RESUMABLE-EFFECTS-V1.md)
+interaction. It includes the declarations in `REQUEST_LIMITS_DECLARATIONS` and
+yields a `ModelLimitRequest` holding a provider id, model id or alias as UTF-8
+`Bytes`, plus an output reservation:
+
+```text
+fn plan_context(wanted: i64, reply: i64) -> i64
+    yields ModelLimitRequest -> RequestLimits
+{
+    let limits = yield ModelLimitRequest { name: model_name(), output_reservation: reply };
+    match limits { ... }
+}
+```
+
+The function suspends and gains no authority. The host answers with
+`answer_source_query(&program.declarations, request, query)`, where `query`
+calls `request_limits` on its own ledger, live hook or approved profile, and
+then resumes the program. The answer is one `RequestLimits` case:
+
+| Case | Meaning |
+| --- | --- |
+| `Known` | Both provider ceilings are known. |
+| `OutputUnknown`, `ContextUnknown`, `ProviderUnknown` | The named ceiling, or both, is unknown and has no field. |
+| `Blocked` | No request with this reservation is admissible now. |
+| `Refused` | The query itself was refused. No limits are disclosed. |
+
+The first four cases also carry the policy ceilings, remaining calls, tokens and
+cost, and `max_context`, the largest context beside the requested reservation.
+`Blocked` carries the remaining budget.
+
+| `reason` | `Blocked` | `Refused` |
+| --- | --- | --- |
+| 1 | Cancelled | Invalid name encoding or negative reservation |
+| 2 | Deadline passed | Not granted: absent or unauthorized |
+| 3 | No calls left | Ambiguous name |
+| 4 | Reservation exceeds the output policy | Granted, but not the provider a fresh attempt uses |
+| 5 | Reservation exceeds a provider ceiling | Invalid host grant or deadline |
+| 6 | Not enough aggregate tokens left | |
+| 7 | Any other refusal | |
+
+Resuming replays the recorded answer without repeating the query. Like the
+report, that answer can be stale, and dispatch checks every limit again.
+
+Limits of this query:
+
+- The source interaction runs on the interpreter's resumable channel. Public
+  native and Wasm emission still refuse `yields` functions.
+- A function can ask once, because a request carrying `Bytes` admits one direct
+  `yield`. Source queries describe a fresh attempt, not a retry or failover.
+- The answer omits `max_output_tokens` and `output_shares_context`, because a
+  `yields` case holds at most eight fields. `max_context` already accounts for
+  a shared window.
+- Provider ceilings are host declarations, not values verified with a provider.
+- Token counts need the host's tokenizer. Remaining cost is reported but is not
+  converted to tokens.
+- `LiveModelPolicyHook::request_limits` does not query its inner work hook,
+  which may still refuse.
+- `ApprovedProfile::request_limits` describes a new invocation. It does not
+  include reservations from a running or recovered one.
+
+Focused checks:
+
+```sh
+cargo test --locked -p semaprax --test agent_runtime_v1 model_request_limits
+cargo test --locked -p semaprax --test agent_runtime_v1 durable_policy_dispatch_binds
+cargo test --locked -p semaprax --lib model_budget_policy::request_limits
+```
+
 ## Tests
 
-38 tests across `classification.rs`, `provider_policy.rs`, `limits.rs`,
+The original 38 tests are across `classification.rs`, `provider_policy.rs`, `limits.rs`,
 and `ledger.rs` (`cargo test --locked -p semaprax --lib model_budget_policy`),
 including:
 

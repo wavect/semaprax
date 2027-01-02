@@ -1052,7 +1052,11 @@ fn replay_inherited_classes(
             return refuse(class.id.as_str());
         }
     }
-    for declaration in source.types.iter().filter(|item| item.extends.is_some()) {
+    for declaration in source
+        .types
+        .iter()
+        .filter(|item| item.class_parent().is_some())
+    {
         let class = declaration.stable_id.as_str();
         let Some(authored) = authored_class(programs, class) else {
             return refuse(class);

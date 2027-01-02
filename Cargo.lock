@@ -1778,6 +1778,7 @@ version = "0.1.0"
 dependencies = [
  "getrandom 0.4.3",
  "hmac",
+ "libc",
  "semaprax",
  "semaprax-native-loader",
  "semaprax-native-rust-interop-platform",

@@ -1,0 +1,87 @@
+{
+  "platform": "macOS-26.5.1-arm64-arm-64bit-Mach-O",
+  "examples": {
+    "indexed-updates": {
+      "revision": "sha256:ca0622a0abe2c00ec1696b92aaf8d34d5676e28cda717d4edb97fd2e36db5a44",
+      "modes": {
+        "canonical_round_trip": {
+          "calls": 3,
+          "bytes_rewritten": 16040,
+          "elapsed_ms": [
+            387.614874,
+            211.686834,
+            210.402835,
+            209.501417
+          ],
+          "median_ms": 211.0448345
+        },
+        "readable_check": {
+          "calls": 1,
+          "bytes_rewritten": 0,
+          "elapsed_ms": [
+            151.193166,
+            148.361667,
+            147.501459,
+            148.202042
+          ],
+          "median_ms": 148.2818545
+        }
+      }
+    },
+    "analytics-pipeline-project": {
+      "revision": "sha256:8b9d28fd2e0e9bcb5373fed9b53d0820a6c49191c76e7b7c46166da5e7801ddf",
+      "modes": {
+        "canonical_round_trip": {
+          "calls": 3,
+          "bytes_rewritten": 3030,
+          "elapsed_ms": [
+            373.374874,
+            336.700958,
+            279.494959,
+            213.421001
+          ],
+          "median_ms": 308.0979585
+        },
+        "readable_check": {
+          "calls": 1,
+          "bytes_rewritten": 0,
+          "elapsed_ms": [
+            169.799042,
+            165.764958,
+            164.846166,
+            165.397875
+          ],
+          "median_ms": 165.5814165
+        }
+      }
+    },
+    "config-validator-project": {
+      "revision": "sha256:5e3f060160de45f1a4c9fd281623b15668f08a01fcf8d2dd1f725ff4b2ec0aee",
+      "modes": {
+        "canonical_round_trip": {
+          "calls": 3,
+          "bytes_rewritten": 1554,
+          "elapsed_ms": [
+            72.743084,
+            73.394875,
+            73.139751,
+            74.348583
+          ],
+          "median_ms": 73.267313
+        },
+        "readable_check": {
+          "calls": 1,
+          "bytes_rewritten": 0,
+          "elapsed_ms": [
+            42.314667,
+            42.347792,
+            41.995334,
+            42.201833
+          ],
+          "median_ms": 42.258250000000004
+        }
+      }
+    }
+  },
+  "compiler_sha256": "0fd05e95c5781f76645785916a1b28427436114a5112d9f60d7eb3e650b8a017"
+}

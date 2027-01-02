@@ -6,6 +6,7 @@
 //! bytes.
 
 pub mod flow;
+pub mod terminal_events;
 
 use crate::diagnostic::Diagnostic;
 use crate::environment_snapshot::EnvironmentSnapshot;
@@ -244,6 +245,10 @@ fn execute_budgeted(
 pub struct HostedCommandAccess<'a> {
     /// Admits a module that permits `fs.read` beside the four command effects.
     pub files: Option<&'a mut crate::filesystem_provider::FileReadAllowlist>,
+    /// Separate metadata, listing and single-write grants. The first two admit
+    /// a module that permits `fs.read`, the last one `fs.write`. They cannot be
+    /// combined with a journal.
+    pub updates: Option<&'a mut crate::filesystem_provider::FileUpdates>,
     /// Records every charged operation, or replays a recording.
     pub journal: Option<crate::interpreter::command_journal::CommandJournal>,
     /// The time that `clock_read` returns, in milliseconds since 1970. A module
@@ -251,10 +256,21 @@ pub struct HostedCommandAccess<'a> {
     pub clock_ms: Option<i64>,
 }
 
-/// Execute the command profile with directory-limited file reads, a journal,
-/// or both. Every refused read is a guard failure without a language status and
-/// without output, as for a denied channel; `files` keeps the reason and the
-/// counts. A journal that stopped the command keeps its reason as well.
+/// Withhold both transcripts of a command that the host stopped.
+fn withhold(result: &mut HostedBudgetedCommandResult, reason: &str) {
+    result.completed = false;
+    result.command.stdout = Vec::new();
+    result.command.stderr = Vec::new();
+    result.command.evaluation.outcome =
+        crate::interpreter::CommandEvaluationOutcome::GuardError(reason.to_owned());
+}
+
+/// Execute the command profile with directory-limited file operations, a
+/// journal of reads, or both. Every refused operation is a guard failure
+/// without a language status and without output, as for a denied channel;
+/// `files` and `updates` keep the reason and the counts. A journal that stopped
+/// the command keeps its reason as well. A staged write is published last, only
+/// after the command, its budget and its publication policy have succeeded.
 pub fn execute_language_command_with_access(
     program: &ResolvedProgram,
     entry_id: &str,
@@ -265,42 +281,68 @@ pub fn execute_language_command_with_access(
     access: HostedCommandAccess<'_>,
 ) -> Result<HostedPolicyCommandResult, Vec<Diagnostic>> {
     use crate::filesystem_ops::{INVALID_PATH, STATUS_DOMAIN};
+    use crate::filesystem_provider::{module_effects, FileProvider, GrantedFiles};
     use crate::interpreter::CommandEvaluationOutcome;
     let HostedCommandAccess {
         mut files,
+        mut updates,
         journal,
         clock_ms,
     } = access;
+    if updates.is_some() && journal.is_some() {
+        return Err(vec![Diagnostic::io(
+            "SPX-F101",
+            "a command journal covers neither file metadata, listings nor writes",
+        )]);
+    }
     if let (Some(files), Some(journal)) = (&mut files, &journal) {
         files.follow(journal.clone());
     }
+    let inspects = updates.as_ref().is_some_and(|updates| updates.inspects());
+    let writes = updates.as_ref().is_some_and(|updates| updates.writes());
+    let file_effects = module_effects(files.is_some() || inspects, writes);
+    let mut granted;
+    let provider = match (files.as_deref_mut(), updates.as_deref_mut()) {
+        (reads, Some(updates)) => {
+            granted = GrantedFiles { reads, updates };
+            Some(&mut granted as &mut dyn FileProvider)
+        }
+        (Some(files), None) => Some(files as &mut dyn FileProvider),
+        (None, None) => None,
+    };
     let extras = HostedExtras {
-        files: files
-            .as_deref_mut()
-            .map(|files| files as &mut dyn crate::filesystem_provider::FileProvider),
+        files: provider,
+        file_effects,
         journal: journal.clone(),
         clock_ms,
     };
     let mut result = execute_budgeted(program, entry_id, input, max_steps, budget, extras)?;
-    let mut stopped = journal.and_then(|journal| journal.stop()).is_some();
-    if let Some(files) = files {
-        // The evaluator checks the path grammar before it calls a provider.
-        if matches!(&result.command.evaluation.outcome,
-            CommandEvaluationOutcome::LanguageFailure(status)
-                if status.domain_id() == STATUS_DOMAIN && status.code() == INVALID_PATH)
-        {
-            files.deny_path();
+    // The evaluator checks the path grammar before it calls a provider.
+    if matches!(&result.command.evaluation.outcome,
+        CommandEvaluationOutcome::LanguageFailure(status)
+            if status.domain_id() == STATUS_DOMAIN && status.code() == INVALID_PATH)
+    {
+        match (files.as_deref_mut(), updates.as_deref_mut()) {
+            (reads, Some(updates)) => updates.deny_path(reads),
+            (Some(files), None) => files.deny_path(),
+            (None, None) => {}
         }
-        stopped |= files.denial().is_some();
     }
-    if stopped {
-        result.completed = false;
-        result.command.stdout = Vec::new();
-        result.command.stderr = Vec::new();
-        result.command.evaluation.outcome =
-            CommandEvaluationOutcome::GuardError("hosted command access denied".to_owned());
+    if journal.and_then(|journal| journal.stop()).is_some()
+        || files.is_some_and(|files| files.denial().is_some())
+        || updates
+            .as_ref()
+            .is_some_and(|updates| updates.denial().is_some())
+    {
+        withhold(&mut result, "hosted command access denied");
     }
-    Ok(settle_publication(result, policy))
+    let mut settled = settle_publication(result, policy);
+    if let Some(updates) = updates {
+        if !updates.finish(settled.result.completed) {
+            withhold(&mut settled.result, "hosted command write not published");
+        }
+    }
+    Ok(settled)
 }
 
 /// Execute one Environment I/O v1 command against caller-owned argv, stdin,
@@ -451,6 +493,13 @@ pub struct HostedSourceCommand {
 /// outside the years 1970 to 9999. A test passes a fixed number instead.
 pub use crate::clock_ops::{system_time_ms, MAX_MS as MAX_CLOCK_MS};
 
+/// The host randomness of `host_random_bytes` and `host_uuid_v4`: an explicit
+/// grant with a byte budget, from the operating system or from a provider.
+pub use crate::random_ops::{
+    HostRandom, RandomProvider, RandomUnavailable, MAX_BUDGET_BYTES as MAX_RANDOM_BUDGET_BYTES,
+    MAX_CALL_BYTES as MAX_RANDOM_CALL_BYTES,
+};
+
 /// The step budget of a command-line program: a number, or the default that
 /// grows with what the program reads.
 pub use crate::interpreter::source_command::CommandSteps;
@@ -549,8 +598,33 @@ pub fn execute_source_command_into(
     })
 }
 
+/// [`execute_source_command`] of a program that permits `random.read`, with the
+/// grant that answers it and no file, environment or clock authority. A module
+/// without the permit is refused. What the run drew stays charged to `random`.
+pub fn execute_random_source_command(
+    program: &ResolvedProgram,
+    entry_id: &str,
+    arguments: &[String],
+    random: &mut HostRandom,
+    max_steps: usize,
+) -> Result<HostedSourceCommand, Vec<Diagnostic>> {
+    execute_granted_source_command(
+        program,
+        entry_id,
+        arguments,
+        &[],
+        None,
+        Vec::new(),
+        None,
+        Some(random),
+        None,
+        CommandSteps::Exactly(max_steps),
+        None,
+    )
+}
+
 /// [`execute_source_command_with_stdin`] for a run whose flags grant
-/// directories or variables (`source_grants`). `files` answers the paths in
+/// directories, variables or randomness (`source_grants`). `files` answers the paths in
 /// `directories`, the text each such path begins with; the caller has checked
 /// the flags against the permits with `source_grants::refusal`.
 #[allow(clippy::too_many_arguments)]
@@ -562,6 +636,7 @@ pub fn execute_granted_source_command(
     files: Option<&mut dyn crate::filesystem_provider::FileProvider>,
     directories: Vec<Vec<u8>>,
     environment: Option<EnvironmentSnapshot>,
+    random: Option<&mut HostRandom>,
     clock_ms: Option<i64>,
     steps: CommandSteps,
     output: Option<crate::source_command::ProgramSink<'_>>,
@@ -569,6 +644,7 @@ pub fn execute_granted_source_command(
     let granted = crate::interpreter::source_command::Granted {
         directories,
         environment,
+        random,
     };
     let settled = crate::interpreter::source_command::evaluate_granted_source_command(
         program,

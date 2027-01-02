@@ -2,7 +2,31 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use super::{CapacityFlow, FunctionCapacityInput};
+use super::{AllocationSummary, CapacityFlow, FunctionCapacityInput};
+
+/// The one allocating operation an unbounded loop body may repeat. Spelled
+/// here because this module is also compiled outside the compiler crate.
+const RECEIVE: &str = "net_recv";
+
+/// Whether the allocations of an unbounded `Loop` refuse it. A body whose only
+/// owned bytes are received chunks repeats: loop-call admission confines each
+/// chunk to the callee's frame, so the charge of one pass is the peak, and the
+/// provider state bounds the cumulative transfer. Conditions never allocate.
+pub(super) fn unrepeatable(
+    flow: &CapacityFlow,
+    allocation: &AllocationSummary,
+    functions: &BTreeMap<&str, &FunctionCapacityInput>,
+) -> bool {
+    if allocation.sites == 0 && allocation.stdin_sites == 0 {
+        return false;
+    }
+    let CapacityFlow::Loop { condition, body } = flow else {
+        return true;
+    };
+    allocation.stdin_sites != 0
+        || !named(condition, functions).is_empty()
+        || named(body, functions) != RECEIVE
+}
 
 /// The allocating builtins `flow` reaches, through calls, in byte order.
 /// Runs only while a refusal is rendered; each function is visited once.

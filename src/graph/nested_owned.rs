@@ -11,6 +11,34 @@ use crate::hir::{PlaceProjection, ResolvedFunction, ResolvedProgram};
 
 pub(super) use super::retained_authority::RetainedAuthority;
 
+#[path = "nested_owned/direct_byte_read.rs"]
+mod direct_byte_read;
+
+/// Frozen projections share the inner nested selector with the current
+/// renderer, so they refuse the additive direct-reader profiles by name: v87,
+/// or v88 when the program also copies local array-rooted constant ranges.
+pub(super) fn direct_byte_read_refusal(program: &ResolvedProgram) -> Option<Diagnostic> {
+    if !direct_byte_read::requires(program) {
+        return None;
+    }
+    Some(Diagnostic::io(
+        "SPX-G410",
+        if direct_byte_read::schema(program) == direct_byte_read::PARAMETERIZED_TASK_SCHEMA {
+            "mixed projected tasks with scalar arguments require Graph v92"
+        } else if direct_byte_read::schema(program) == direct_byte_read::RECORD_TASK_SCHEMA {
+            "mixed tasks with projected byte loans and record transfers require Graph v91"
+        } else if direct_byte_read::schema(program) == direct_byte_read::SIBLING_SCHEMA {
+            "mixed tasks with views of sibling byte fields require Graph v90"
+        } else if direct_byte_read::schema(program) == direct_byte_read::TASK_SCHEMA {
+            "nested byte loans in mixed tasks with direct helper reads require Graph v89"
+        } else if direct_byte_read::schema(program) == direct_byte_read::RANGED_SCHEMA {
+            "nested owned records with direct helper byte reads and local array ranges require Graph v88"
+        } else {
+            "nested owned records with direct helper byte reads require Graph v87"
+        },
+    ))
+}
+
 pub(super) fn nested_cleanup_graph_schema<'a>(
     program: Option<&ResolvedProgram>,
     functions: impl IntoIterator<Item = &'a ResolvedFunction>,
@@ -115,6 +143,12 @@ pub(super) fn nested_cleanup_graph_schema<'a>(
                     })?;
                     crate::hir::validate(program)?;
                     return Ok(Some("semaprax.graph.v34"));
+                }
+                // Only the complete current program can replace this refusal.
+                if let Some(program) = program {
+                    if direct_byte_read::authenticate(program, &functions)? {
+                        return Ok(Some(direct_byte_read::schema(program)));
+                    }
                 }
                 return Err(composition_error(
                     "nested owned-record Graph composition contains a loan that is not an exactly authenticated nested projected Bytes loan",
@@ -723,6 +757,12 @@ pub(super) fn graph_schema_includes_modern_composite_facts(schema: &str) -> bool
             | "semaprax.graph.v84"
             | "semaprax.graph.v85"
             | super::byte_partition::SCHEMA
+            | direct_byte_read::SCHEMA
+            | direct_byte_read::RANGED_SCHEMA
+            | direct_byte_read::TASK_SCHEMA
+            | direct_byte_read::SIBLING_SCHEMA
+            | direct_byte_read::RECORD_TASK_SCHEMA
+            | direct_byte_read::PARAMETERIZED_TASK_SCHEMA
             | "semaprax.graph.v77"
             | "semaprax.graph.v75"
     )
@@ -773,6 +813,12 @@ pub(super) fn graph_schema_includes_loans(schema: &str) -> bool {
             | "semaprax.graph.v84"
             | "semaprax.graph.v85"
             | super::byte_partition::SCHEMA
+            | direct_byte_read::SCHEMA
+            | direct_byte_read::RANGED_SCHEMA
+            | direct_byte_read::TASK_SCHEMA
+            | direct_byte_read::SIBLING_SCHEMA
+            | direct_byte_read::RECORD_TASK_SCHEMA
+            | direct_byte_read::PARAMETERIZED_TASK_SCHEMA
             | "semaprax.graph.v77"
             | "semaprax.graph.v75"
     )
@@ -821,6 +867,12 @@ pub(super) fn graph_schema_includes_projected_provenance(schema: &str) -> bool {
             | "semaprax.graph.v84"
             | "semaprax.graph.v85"
             | super::byte_partition::SCHEMA
+            | direct_byte_read::SCHEMA
+            | direct_byte_read::RANGED_SCHEMA
+            | direct_byte_read::TASK_SCHEMA
+            | direct_byte_read::SIBLING_SCHEMA
+            | direct_byte_read::RECORD_TASK_SCHEMA
+            | direct_byte_read::PARAMETERIZED_TASK_SCHEMA
             | "semaprax.graph.v77"
             | "semaprax.graph.v75"
     )
@@ -829,6 +881,12 @@ pub(super) fn graph_schema_includes_projected_provenance(schema: &str) -> bool {
 pub(super) fn rejected_evidence_schema(schema: &str) -> Option<Diagnostic> {
     let message = match schema {
         super::byte_partition::SCHEMA => "byte partition graph is outside this evidence flow's admission",
+        direct_byte_read::SCHEMA => "nested owned records composed with direct helper byte reads select `semaprax.graph.v87`, which is outside this evidence flow's admission",
+        direct_byte_read::PARAMETERIZED_TASK_SCHEMA => "mixed projected tasks with scalar arguments require Graph v92 outside this evidence flow",
+        direct_byte_read::RECORD_TASK_SCHEMA => "mixed task record transfers require Graph v91 outside this evidence flow",
+        direct_byte_read::SIBLING_SCHEMA => "mixed tasks with views of sibling byte fields require Graph v90 outside this evidence flow",
+        direct_byte_read::TASK_SCHEMA => "mixed task scopes with projected byte loans and direct reads require Graph v89 outside this evidence flow",
+        direct_byte_read::RANGED_SCHEMA => "nested owned records composed with direct helper byte reads and local array ranges select `semaprax.graph.v88`, which is outside this evidence flow's admission",
         "semaprax.graph.v85" => { "scoped Vec field source forms select `semaprax.graph.v85`, which is outside this evidence flow's admission" }
         "semaprax.graph.v75" => {
             "scoped Vec field reads select `semaprax.graph.v75`, which is outside this evidence flow's admission"

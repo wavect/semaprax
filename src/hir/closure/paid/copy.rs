@@ -20,11 +20,13 @@ fn statements(values: &[ResolvedStatement]) -> Result<Vec<ResolvedStatement>, Di
     for value in values {
         output.push(match value {
             ResolvedStatement::Let {
+                task,
                 binding: target,
                 mutable,
                 value,
                 span,
             } => ResolvedStatement::Let {
+                task: *task,
                 binding: binding(target)?,
                 mutable: *mutable,
                 value: expression(value)?,

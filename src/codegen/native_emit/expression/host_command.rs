@@ -65,7 +65,9 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                     Operation::StdinStreamOpen | Operation::StdinStreamNext => {
                         self.emit_stdin_stream_host(expr, call)?
                     }
-                    Operation::ProcessRun => self.emit_process_command_expr(expr, call)?,
+                    Operation::ProcessRun | Operation::ProcessRunChecked => {
+                        self.emit_process_command_expr(expr, call)?
+                    }
                     Operation::EnvLen | Operation::EnvNameUtf8 | Operation::EnvValueUtf8 => {
                         if !matches!(
                             self.output_profile,
@@ -124,6 +126,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                     | Operation::FileWriteNew
                     | Operation::FileStat
                     | Operation::FileList
+                    | Operation::FileListChecked
                     | Operation::FileCreateDir
                     | Operation::FileRemove
                     | Operation::FileWriteAtomic
@@ -132,6 +135,17 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                     }
                     Operation::HttpsGet | Operation::HttpsPost => {
                         self.emit_https_command_expr(expr, call)?
+                    }
+                    // Every native entry refuses this earlier; see
+                    // `source_command::refuse_https_redirect`.
+                    Operation::HttpsGetRedirect => {
+                        return Err(backend_error(crate::source_command::HTTPS_REDIRECT_REFUSAL));
+                    }
+                    Operation::HttpsGetPublic => {
+                        return Err(backend_error(crate::source_command::HTTPS_PUBLIC_REFUSAL));
+                    }
+                    Operation::HostRandomBytes | Operation::HostUuidV4 => {
+                        return Err(backend_error(crate::random_ops::NATIVE_REFUSAL));
                     }
                     Operation::NetTlsConnect
                     | Operation::NetListen
@@ -373,18 +387,30 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         expr: &ResolvedExpr,
         call: &hir::ResolvedHostCommandCall,
     ) -> Result<CValue, Diagnostic> {
+        use hir::ResolvedHostCommandOperation as Operation;
+
+        let helper = match call.operation {
+            Operation::ProcessRun => "spx_host_process_run_v1",
+            Operation::ProcessRunChecked => "spx_host_process_run_checked_v1",
+            _ => {
+                return Err(backend_error(
+                    "non-process operation reached process lowering",
+                ));
+            }
+        };
+        let name = crate::command_io_ops::name(call.operation);
         if self.output_profile != NativeOutputProfile::ProcessCommandIo || call.args.len() != 8 {
-            return Err(backend_error(
-                "process_run requires Process I/O v1 and eight arguments",
-            ));
+            return Err(backend_error(format!(
+                "{name} requires Process I/O v1 and eight arguments"
+            )));
         }
         let mut staged = Vec::with_capacity(8);
         for (index, argument) in call.args.iter().enumerate() {
             let value = self.emit_expr(argument)?;
             if !crate::process_ops::accepts_resolved(index, &value.ty) {
-                return Err(backend_error(
-                    "process_run argument type disagrees with HIR",
-                ));
+                return Err(backend_error(format!(
+                    "{name} argument type disagrees with HIR"
+                )));
             }
             // Freeze each argument before evaluating a later effectful expression.
             let temporary = self.temporary(&value.ty)?;
@@ -399,7 +425,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             .value(&crate::cleanup_plan::StorageId::Temporary(expr.id.clone()))?
             .to_owned();
         self.line(&format!(
-            "spx_status = spx_host_process_run_v1(spx_ctx, {arguments}, &{temporary});"
+            "spx_status = {helper}(spx_ctx, {arguments}, &{temporary});"
         ));
         self.emit_operation_failure_check()?;
         for line in plan.apply_at(&expr.id)?.lines() {
@@ -437,6 +463,13 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             ));
         }
         let name = ops::name(call.operation);
+        if call.operation == Operation::FileListChecked
+            && self.output_profile != NativeOutputProfile::FilesystemCommandIoV3
+        {
+            return Err(backend_error(format!(
+                "{name} requires the native filesystem v3 command profile"
+            )));
+        }
         if call.args.len() != ops::arity(call.operation) {
             return Err(backend_error(format!("{name} arity disagrees with HIR")));
         }
@@ -488,6 +521,7 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                     "spx_host_file_list_v2"
                 }
             }
+            Operation::FileListChecked => "spx_host_file_list_checked_v3",
             Operation::FileCreateDir => {
                 if self.output_profile == NativeOutputProfile::FilesystemCommandIoV3 {
                     "spx_host_file_create_dir_v3"
@@ -513,7 +547,10 @@ impl<'a, O: COutput> CEmitter<'a, O> {
             _ => unreachable!("filesystem operation membership was checked above"),
         };
         let arguments = staged.join(", ");
-        if matches!(call.operation, Operation::FileRead | Operation::FileList) {
+        if matches!(
+            call.operation,
+            Operation::FileRead | Operation::FileList | Operation::FileListChecked
+        ) {
             let plan = self
                 .bytes_plan
                 .ok_or_else(|| backend_error("filesystem owned result has no cleanup plan"))?;

@@ -37,6 +37,7 @@ use crate::lexer::{Token, TokenKind};
 
 mod blocks;
 mod declarations;
+mod nested;
 mod uses;
 
 /// The three parts of a map, as names end and as the generated record has them.
@@ -57,7 +58,7 @@ struct Rows {
 impl Rows {
     /// A row that no list holds as it is: a list of texts or of records.
     fn wrapped(&self) -> bool {
-        self.row.len() > 1 && !scalar(&self.row[2])
+        self.row.len() > 1 && !self.nested() && !scalar(&self.row[2])
     }
 }
 
@@ -112,8 +113,11 @@ struct Rewrite<'a> {
     joined: BTreeMap<Rows, String>,
     wrappers: BTreeMap<Vec<String>, String>,
     added: Vec<Added>,
+    /// The functions over the entries of nested maps, by the inner value type.
+    grouped: BTreeMap<String, [String; 5]>,
     scope: Vec<Binding>,
-    /// Source paths and scope depths of maps whose fallback is being read.
+    /// Source paths and scope depths of maps whose fallback is being read, or
+    /// one of whose groups a loop visits.
     fallback_maps: Vec<(uses::Range, usize)>,
     /// The result of the function that is read.
     result: Option<Rows>,
@@ -161,6 +165,7 @@ fn rewritten(tokens: &[Token], path: &str) -> Read<Option<Vec<Token>>> {
         joined: BTreeMap::new(),
         wrappers: BTreeMap::new(),
         added: Vec::new(),
+        grouped: BTreeMap::new(),
         scope: Vec::new(),
         fallback_maps: Vec::new(),
         result: None,
@@ -197,12 +202,21 @@ fn kind(text: &str) -> TokenKind {
         "<" => TokenKind::Lt,
         ">" => TokenKind::Gt,
         ">=" => TokenKind::Ge,
+        "==" => TokenKind::EqEq,
+        "->" => TokenKind::Arrow,
+        "*" => TokenKind::Star,
+        "/" => TokenKind::Slash,
         "@" => TokenKind::At,
-        "0" => TokenKind::Int(0),
-        "1" => TokenKind::Int(1),
-        "1usize" => TokenKind::Usize(1),
         "\"\"" => TokenKind::String(String::new()),
-        name => TokenKind::Ident(name.to_owned()),
+        name => {
+            if let Ok(number) = name.parse() {
+                TokenKind::Int(number)
+            } else if let Some(Ok(number)) = name.strip_suffix("usize").map(str::parse) {
+                TokenKind::Usize(number)
+            } else {
+                TokenKind::Ident(name.to_owned())
+            }
+        }
     }
 }
 
@@ -301,6 +315,8 @@ impl<'a> Rewrite<'a> {
         let row = self.word(at + 4)?;
         let (row, end) = if self.records.contains(row) || self.variants.contains(row) {
             (vec![row.to_owned()], at + 5)
+        } else if let Some(inner) = self.inner_map(at + 4) {
+            inner
         } else {
             let element = self.word(at + 6)?;
             let list = row == "Vec"
@@ -412,10 +428,11 @@ impl<'a> Rewrite<'a> {
     fn part_types(&mut self, rows: &Rows) -> [Vec<Token>; 3] {
         let key = self.name(&rows.key);
         let row = self.row_type(rows);
+        let held = if rows.nested() { "$0" } else { "Vec < $0 >" };
         [
             self.code("Map < $0 , i64 >", &[&key]),
             self.code("Vec < $0 >", &[&key]),
-            self.code("Vec < $0 >", &[&row]),
+            self.code(held, &[&row]),
         ]
     }
 
@@ -427,7 +444,7 @@ impl<'a> Rewrite<'a> {
         let words = rows
             .row
             .iter()
-            .filter(|word| !matches!(word.as_str(), "<" | ">"));
+            .filter(|word| !matches!(word.as_str(), "<" | "," | ">"));
         let row: String = words.map(|word| capital(word)).collect();
         let name = self.fresh(&format!("MapOf{}To{row}", capital(&rows.key)));
         self.joined.insert(rows.clone(), name.clone());
@@ -522,9 +539,27 @@ impl<'a> Rewrite<'a> {
                 && call(from + 3, false)
     }
 
-    fn empty_parts(&self) -> [Vec<Token>; 3] {
+    /// The parts of the empty map in `from..end`. The capacity of a nested map
+    /// bounds its groups, and all of its entries together.
+    fn empty_parts(&self, rows: &Rows, from: usize, end: usize) -> Read<[Vec<Token>; 3]> {
         // `{ }` itself is read before this pass (`case_values`).
-        ["map_new ( )", "[ ]", "[ ]"].map(|empty| self.code(empty, &[]))
+        if !rows.nested() {
+            return Ok(["map_new ( )", "[ ]", "[ ]"].map(|empty| self.code(empty, &[])));
+        }
+        let given = if self.word(from) == Some("map_new") {
+            &self.tokens[from + 2..end - 1]
+        } else {
+            &[]
+        };
+        if given.len() > 1 {
+            return self.refuse(
+                from,
+                "the capacity of a nested map is computed where it is read twice",
+                "give it a name first: `let room = …;`, then `map_new(room)`",
+            );
+        }
+        let map = self.code("map_new ( $0 )", &[&copy(given)]);
+        Ok([map.clone(), self.code("[ ]", &[]), map])
     }
 
     /// Rewrite the tokens in `from..end`.
@@ -667,6 +702,7 @@ impl<'a> Rewrite<'a> {
             }
             self.put("}", &[]);
         }
+        self.finish_functions();
         self.output
     }
 

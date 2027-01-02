@@ -1,0 +1,575 @@
+module fieldwork.dashboard;
+
+variant Condition {
+    Unknown,
+    Normal,
+    Attention,
+}
+
+variant Verdict {
+    Pending,
+    Accepted,
+    Rejected,
+}
+
+record Member {
+    email: string,
+    active: bool,
+    admin: bool,
+    supervisor: bool,
+    team: i64,
+}
+    requires email.contains("@")
+    requires team >= 0
+
+record Assignment {
+    title: string,
+    team: i64,
+}
+    requires string_len(title) > 0
+    requires team >= 1
+
+record Device {
+    label: string,
+    member_id: i64,
+    team: i64,
+}
+    requires string_len(label) > 0
+    requires team >= 1
+
+record Observation {
+    assignment_id: i64,
+    device_id: i64,
+    member_id: i64,
+    team: i64,
+    sequence: i64,
+    reading: i64,
+    condition: Condition,
+    verdict: Verdict,
+}
+    requires team >= 1
+    requires valid_sequence(sequence)
+    requires valid_reading(reading)
+
+record ObservationChanges {
+    reading: i64,
+    verdict: Verdict,
+}
+
+record AssignmentTable {
+    title: string,
+    state: string,
+    team: string,
+}
+
+record ObservationTable {
+    reading: string,
+    condition: string,
+    verdict: string,
+    member_id: string,
+    device_id: string,
+    sequence: string,
+    assignment_id: string,
+}
+
+record ObservationForm {
+    assignment_id: string,
+    device_id: string,
+    member_id: string,
+    team: string,
+    sequence: string,
+    reading: string,
+    condition: string,
+    verdict: string,
+}
+
+record ObservationView {
+    title: string,
+    subtitle: string,
+    badge: string,
+    highlight: bool,
+}
+
+fn member_account(email: string, active: bool) -> bool
+{
+    active
+}
+
+fn member_can_read(team: i64, my_admin: bool, my_team: i64) -> bool
+{
+    my_admin || team_allows(team, my_team)
+}
+
+fn member_can_write(team: i64, admin: bool, supervisor: bool, my_admin: bool, my_supervisor: bool, my_team: i64) -> bool
+{
+    my_admin || !admin && !supervisor && may_decide(team, my_team, my_supervisor)
+}
+
+fn assignment_can_read(team: i64, my_team: i64) -> bool
+{
+    team_allows(team, my_team)
+}
+
+fn assignment_can_write(team: i64, my_supervisor: bool, my_team: i64) -> bool
+{
+    may_decide(team, my_team, my_supervisor)
+}
+
+fn assignment_state(count_observation: i64, count_observation_accepted: i64) -> string
+{
+    if count_observation_accepted > 0 {
+        "Settled"
+    } else if count_observation > 1 {
+        "Conflict: choose one observation"
+    } else if count_observation == 1 {
+        "Needs review"
+    } else {
+        "Waiting for an observation"
+    }
+}
+
+fn device_can_read(team: i64, my_team: i64) -> bool
+{
+    team_allows(team, my_team)
+}
+
+fn device_can_write(team: i64, my_supervisor: bool, my_team: i64) -> bool
+{
+    may_decide(team, my_team, my_supervisor)
+}
+
+fn device_constraint_member(member_id: i64, team: i64, other_member_id: i64, other_member_team: i64) -> bool
+{
+    member_id != other_member_id || team == other_member_team
+}
+
+fn observation_key(device_id: i64, sequence: i64) -> string
+{
+    string_from_i64(device_id) + (":" + string_from_i64(sequence))
+}
+
+fn observation_can_read(team: i64, my_team: i64) -> bool
+{
+    team_allows(team, my_team)
+}
+
+fn observation_can_write(team: i64, member_id: i64, verdict: Verdict, me: i64, my_supervisor: bool, my_team: i64) -> bool
+{
+    may_decide(team, my_team, my_supervisor) || may_submit(team, my_team, member_id, me, verdict == Verdict::Pending {})
+}
+
+fn observation_constraint_assignment(assignment_id: i64, team: i64, other_assignment_id: i64, other_assignment_team: i64) -> bool
+{
+    assignment_id != other_assignment_id || team == other_assignment_team
+}
+
+fn observation_constraint_device(device_id: i64, member_id: i64, team: i64, other_device_id: i64, other_device_member_id: i64, other_device_team: i64) -> bool
+{
+    device_id != other_device_id || member_id == other_device_member_id && team == other_device_team
+}
+
+fn observation_constraint_one_accepted(assignment_id: i64, verdict: Verdict, other_observation_assignment_id: i64, other_observation_verdict: Verdict) -> bool
+{
+    assignment_id != other_observation_assignment_id || verdict != Verdict::Accepted {} || other_observation_verdict != Verdict::Accepted {}
+}
+
+fn observation_verdict_step(from: Verdict, to: Verdict) -> bool
+{
+    from != to && to != Verdict::Pending {}
+}
+
+fn observation_accepted(verdict: Verdict) -> bool
+{
+    verdict == Verdict::Accepted {}
+}
+
+fn observation_action_accept(reading: i64, verdict: Verdict) -> ObservationChanges
+    requires (verdict != Verdict::Accepted {})
+{
+    ObservationChanges { reading: reading, verdict: Verdict::Accepted {} }
+}
+
+fn observation_action_reject(reading: i64, verdict: Verdict) -> ObservationChanges
+    requires (verdict != Verdict::Rejected {})
+{
+    ObservationChanges { reading: reading, verdict: Verdict::Rejected {} }
+}
+
+fn observation_action_correct(reading: i64, verdict: Verdict, input_reading: i64) -> ObservationChanges
+    requires (verdict == Verdict::Pending {})
+    requires valid_reading(input_reading)
+    requires input_reading != reading
+{
+    ObservationChanges { reading: input_reading, verdict: verdict }
+}
+
+fn assignment_table() -> AssignmentTable
+{
+    AssignmentTable { title: "Assignment", state: "Review state", team: "Team" }
+}
+
+fn observation_table() -> ObservationTable
+{
+    ObservationTable { reading: "Reading", condition: "Condition", verdict: "Decision", member_id: "Submitted by", device_id: "Device", sequence: "Entry number", assignment_id: "Assignment" }
+}
+
+fn observation_form() -> ObservationForm
+{
+    ObservationForm { assignment_id: "Assignment", device_id: "Device", member_id: "Submitted by", team: "Team", sequence: "Entry number", reading: "Reading", condition: "Condition", verdict: "Decision" }
+}
+
+fn observation_view(reading: i64, condition: Condition, verdict: Verdict) -> ObservationView
+{
+    ObservationView { title: "Reading " + string_from_i64(reading), subtitle: if (condition == Condition::Attention {}) { "Condition: needs attention" } else { if (condition == Condition::Normal {}) { "Condition: normal" } else { "Condition: not recorded" } }, badge: if (verdict == Verdict::Accepted {}) { "Accepted" } else { if (verdict == Verdict::Rejected {}) { "Rejected" } else { "Needs review" } }, highlight: condition == Condition::Attention {} }
+}
+
+@id("fieldwork.offline.queue")
+fn offline_queue() -> string
+{
+    "observation"
+}
+
+@id("fieldwork.offline.choices")
+fn offline_choices() -> string
+{
+    "assignment"
+}
+
+@id("fieldwork.offline.devices")
+fn offline_devices() -> string
+{
+    "device"
+}
+
+@id("fieldwork.offline.group")
+fn offline_group() -> string
+{
+    "team"
+}
+
+@id("fieldwork.offline.sequence")
+fn offline_sequence() -> string
+{
+    "sequence"
+}
+
+@id("fieldwork.offline.label")
+fn offline_label() -> string
+{
+    "title"
+}
+
+@id("fieldwork.offline.text")
+fn offline_text(key: string) -> string
+{
+    if key == "title" {
+        "Offline readings"
+    } else if key == "device" {
+        "Device number"
+    } else if key == "prepare" {
+        "Prepare device"
+    } else if key == "recovery" {
+        "Recovery key"
+    } else if key == "confirm" {
+        "I saved my key"
+    } else if key == "key" {
+        "Unlock key"
+    } else if key == "unlock" {
+        "Unlock queue"
+    } else if key == "refresh" {
+        "Refresh assignments"
+    } else if key == "lock" {
+        "Lock queue"
+    } else if key == "sync" {
+        "Sync readings"
+    } else if key == "capture" {
+        "Queue reading"
+    } else if key == "local" {
+        "Local reading"
+    } else if key == "remote" {
+        "Server reading"
+    } else if key == "keep" {
+        "Keep both"
+    } else if key == "pending" {
+        "Queued readings"
+    } else if key == "empty" {
+        "No queued readings"
+    } else if key == "ready" {
+        "Ready for offline use"
+    } else if key == "saved" {
+        "Reading queued"
+    } else if key == "sent" {
+        "All readings synced"
+    } else if key == "held" {
+        "Access on hold. Sign in and refresh assignments."
+    } else if key == "review" {
+        "Review required. Your queue is unchanged."
+    } else if key == "retry" {
+        "Connection interrupted. Retry when online."
+    } else if key == "conflict" {
+        "Different readings share this number."
+    } else if key == "stale" {
+        "Queue changed. Unlock again."
+    } else if key == "error" {
+        "Cannot open or save this queue."
+    } else if key == "full" {
+        "Queue full. Sync before recording more."
+    } else if key == "invalid" {
+        "Check the reading and assignment."
+    } else if key == "locked" {
+        "Queue locked"
+    } else if key == "copied" {
+        "Both readings kept. Sync to submit the local copy."
+    } else if key == "warning" {
+        "Keep this key outside the browser. Losing it can mean losing unsynced readings."
+    } else {
+        ""
+    }
+}
+
+@id("fieldwork.offline.revision")
+fn offline_revision(format: i64, revision: i64) -> bool
+{
+    format == 1 && revision == 0 || format == 2 && revision >= 1 && revision <= 2147483647
+}
+
+@id("fieldwork.offline.advance")
+fn offline_advance(revision: i64) -> i64
+    requires revision >= 0 && revision < 2147483647
+    ensures offline_revision(2, result)
+{
+    revision + 1
+}
+
+@id("fieldwork.offline.next")
+fn offline_next(state: i64) -> i64
+    requires state >= 0
+{
+    i64_ushr(state, 31)
+}
+
+@id("fieldwork.offline.first")
+fn offline_first(state: i64) -> i64
+    requires state >= 0
+{
+    i64_bit_and(state, 2147483647)
+}
+
+@id("fieldwork.offline.valid")
+fn offline_valid(state: i64) -> bool
+{
+    state >= 0 && offline_next(state) <= 1073741824 && offline_first(state) <= offline_next(state) && offline_next(state) - offline_first(state) <= 8
+}
+
+@id("fieldwork.outbox.pending")
+fn outbox_pending(state: i64) -> i64
+    requires offline_valid(state)
+    ensures result >= 0 && result <= 8
+{
+    offline_next(state) - offline_first(state)
+}
+
+@id("fieldwork.offline.can_capture")
+fn offline_can_capture(state: i64) -> bool
+    requires offline_valid(state)
+{
+    outbox_pending(state) < 8 && offline_next(state) < 1073741824
+}
+
+@id("fieldwork.offline.capture")
+fn offline_capture(state: i64) -> i64
+    requires offline_valid(state)
+    requires offline_can_capture(state)
+    ensures offline_valid(result)
+    ensures offline_next(result) == offline_next(state) + 1
+    ensures offline_first(result) == offline_first(state)
+{
+    state + 2147483648
+}
+
+@id("fieldwork.offline.acknowledge")
+fn offline_acknowledge(state: i64, sequence: i64) -> i64
+    requires offline_valid(state)
+    requires sequence >= 0 && sequence < offline_next(state)
+    ensures offline_valid(result)
+    ensures offline_next(result) == offline_next(state)
+    ensures offline_first(result) == if sequence == offline_first(state) {
+        sequence + 1
+    } else {
+        offline_first(state)
+    }
+{
+    if sequence == offline_first(state) { state + 1 } else { state }
+}
+
+@id("fieldwork.offline.requeue")
+fn offline_requeue(state: i64, sequence: i64, lookup: i64) -> i64
+    requires offline_valid(state)
+    requires sequence >= 0 && sequence < offline_next(state)
+    requires lookup == 5
+    requires offline_next(state) < 1073741824
+    ensures offline_valid(result)
+    ensures outbox_pending(result) == outbox_pending(state)
+    ensures offline_first(result) == if sequence == offline_first(state) {
+        sequence + 1
+    } else {
+        offline_first(state)
+    }
+{
+    if sequence == offline_first(state) { state + 2147483649 } else { state }
+}
+
+@id("fieldwork.offline.reply")
+fn offline_reply(status: i64) -> i64
+    requires status >= 0 && status <= 599
+    ensures result >= 0 && result <= 4
+    ensures result == 0 == (status == 201)
+{
+    match status { 201 => 0, 400 => 1, 401 => 2, 0 | 409 | 429 => 4, n if n >= 500 => 4, _ => 3, }
+}
+
+@id("fieldwork.sync.lookup")
+fn sync_lookup(found: bool, same: bool) -> i64
+    ensures result == 0 || result == 3 || result == 5
+    ensures result != 0 || found && same
+    ensures result != 5 || found && !same
+{
+    if found { if same { 0 } else { 5 } } else { 3 }
+}
+
+// Only the submission may use 201 as an acknowledgement. The credential
+// preflight can permit a write, request a retry or stop, never confirm one.
+@id("fieldwork.offline.preflight")
+fn offline_preflight(status: i64) -> i64
+    requires status >= 0 && status <= 599
+    ensures result >= 0 && result <= 599
+    ensures result == 200 == (status == 200)
+    ensures result != 201 && result != 400
+{
+    match status { 0 | 200 | 401 | 409 | 429 => status, n if n >= 500 => status, _ => 422, }
+}
+
+// A read can confirm an earlier submission only by comparing actual content.
+@id("fieldwork.offline.reconcile")
+fn offline_reconcile(status: i64, found: bool, same: bool) -> i64
+    requires status >= 0 && status <= 599
+    ensures result >= 0 && result <= 5 && result != 1
+    ensures result == 0 == (status == 200 && found && same)
+    ensures result == 5 == (status == 200 && found && !same)
+{
+    if status == 200 { sync_lookup(found, same) } else { offline_reply(offline_preflight(status)) }
+}
+
+@id("fieldwork.offline.access")
+fn offline_access(state: i64) -> i64
+    requires state >= 0
+{
+    i64_bit_and(state, 3)
+}
+
+@id("fieldwork.offline.snapshot_valid")
+fn offline_snapshot_valid(state: i64, count: i64) -> bool
+{
+    state >= 0 && state < 4294967296 && offline_access(state) <= 2 && count >= 0 && count <= 32 && (offline_access(state) != 0 || state == 0 && count == 0)
+}
+
+@id("fieldwork.offline.refresh")
+fn offline_refresh(state: i64, started: i64, status: i64) -> i64
+    requires offline_snapshot_valid(state, 0) && offline_snapshot_valid(started, 0)
+    requires status >= 0 && status <= 599
+    ensures result >= 0 && result <= 4
+    ensures result != 0 || state == started && status == 200
+{
+    if state != started {
+        3
+    } else {
+        match status { 200 => 0, 401 | 403 => 1, 0 | 409 | 429 => 2, n if n >= 500 => 2, _ => 4, }
+    }
+}
+
+@id("fieldwork.offline.identity")
+fn offline_identity(session_member: i64, session_team: i64, device_id: i64, device_member: i64, device_team: i64, member: i64, team: i64, device: i64) -> i64
+    requires member >= 1 && team >= 1 && device >= 1
+    ensures result == 0 || result == 1 || result == 4
+    ensures result != 0 || session_member == member && team_allows(session_team, team)
+{
+    if session_member != member {
+        4
+    } else if team_allows(session_team, team) && device_id == device && device_member == member && team_allows(device_team, team) {
+        0
+    } else {
+        1
+    }
+}
+
+@id("fieldwork.offline.row")
+fn offline_row(assignment: i64, row_team: i64, my_team: i64, previous: i64, label_bytes: i64) -> bool
+    requires previous >= 0
+{
+    assignment > previous && assignment <= 16777215 && team_allows(row_team, my_team) && label_bytes >= 1 && label_bytes <= 120
+}
+
+@id("fieldwork.snapshot.can_publish")
+fn snapshot_can_publish(state: i64, count: i64) -> bool
+    requires offline_snapshot_valid(state, 0)
+{
+    count >= 0 && count <= 32 && i64_ushr(state, 2) < 1073741823
+}
+
+@id("fieldwork.offline.publish")
+fn offline_publish(state: i64, count: i64) -> i64
+    requires offline_snapshot_valid(state, 0)
+    requires snapshot_can_publish(state, count)
+    ensures offline_snapshot_valid(result, count)
+    ensures offline_access(result) == 1
+    ensures i64_ushr(result, 2) == i64_ushr(state, 2) + 1
+{
+    state - offline_access(state) + 5
+}
+
+@id("fieldwork.offline.hold")
+fn offline_hold(state: i64) -> i64
+    requires offline_snapshot_valid(state, 0)
+    ensures offline_snapshot_valid(result, 0)
+    ensures offline_access(result) == 2
+    ensures i64_ushr(result, 2) == i64_ushr(state, 2)
+{
+    state - offline_access(state) + 2
+}
+
+@id("fieldwork.offline.may_capture")
+fn offline_may_capture(state: i64, cached: i64, selected: i64, row_team: i64, my_team: i64) -> bool
+    requires offline_snapshot_valid(state, 0)
+{
+    offline_access(state) == 1 && cached > 0 && cached == selected && team_allows(row_team, my_team)
+}
+
+@id("fieldwork.valid_reading")
+fn valid_reading(reading: i64) -> bool
+{
+    reading >= 0 && reading <= 16777215
+}
+
+@id("fieldwork.valid_sequence")
+fn valid_sequence(sequence: i64) -> bool
+{
+    sequence >= 0 && sequence < 1073741824
+}
+
+@id("fieldwork.team_allows")
+fn team_allows(row_team: i64, my_team: i64) -> bool
+{
+    row_team >= 1 && row_team == my_team
+}
+
+@id("fieldwork.may_decide")
+fn may_decide(row_team: i64, my_team: i64, supervisor: bool) -> bool
+{
+    supervisor && team_allows(row_team, my_team)
+}
+
+@id("fieldwork.may_submit")
+fn may_submit(row_team: i64, my_team: i64, owner: i64, me: i64, pending: bool) -> bool
+{
+    pending && owner == me && team_allows(row_team, my_team)
+}

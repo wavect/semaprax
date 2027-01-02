@@ -863,6 +863,18 @@ mod source_agent_embedded;
 #[path = "agent_runtime_v1/runtime_routing.rs"]
 mod runtime_routing;
 
+#[path = "agent_runtime_v1/model_request_limits.rs"]
+mod model_request_limits;
+#[path = "agent_runtime_v1/shared_store.rs"]
+mod shared_store;
+#[path = "agent_runtime_v1/shared_counter.rs"]
+mod shared_counter;
+#[path = "agent_runtime_v1/media.rs"]
+mod media;
+
+#[path = "agent_runtime_v1/speech.rs"]
+mod speech;
+
 #[path = "agent_runtime_v1/runtime_reroute.rs"]
 mod runtime_reroute;
 

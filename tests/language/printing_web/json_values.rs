@@ -365,3 +365,135 @@ fn main() {
     }
     prints(&source, 0, &expected);
 }
+
+/// Both spellings move a selected Json into the result. A missing field and
+/// a parser error are different outcomes, even if the default is empty.
+const FIELD_RESULT: &str = r#"module p.fallback;
+
+@id("read")
+fn read(text: string) -> Result<Json, string> {
+    let v = json_parse(text)?;
+    match own v.get("fields") { Some(fields) => Ok(fields), None => Ok(json_object()), }
+}
+
+@id("early")
+fn early(text: string) -> Result<Json, string> {
+    let v = json_parse(text)?;
+    if let Some(fields) = v.get("fields") { return Ok(fields); }
+    Ok(json_object())
+}
+
+@id("strict")
+fn strict(text: string) -> Result<Json, string> {
+    let v = json_parse(text)?;
+    match own v.get("fields") { Some(fields) => Ok(fields), None => Err("missing"), }
+}
+
+@id("emit")
+fn emit(doc: own Json) { println(doc); }
+
+@id("explain")
+fn explain(problem: string) { println(problem); }
+
+@id("example")
+fn example(input: string) {
+    match own read(input) { Ok(a) => emit(a), Err(problem) => explain(problem), }
+    match own early(input) { Ok(b) => emit(b), Err(problem) => explain(problem), }
+    match own strict(input) { Ok(c) => emit(c), Err(problem) => explain(problem), }
+}
+
+@id("main")
+fn main() {
+    example("{}");
+    example("{\"fields\":{}}");
+    example("{\"fields\":{\"é\":[1,true]}}");
+    example("");
+}
+"#;
+
+#[test]
+fn owned_json_field_results_round_trip_and_settle_on_every_engine() {
+    let path = Path::new("fields.spx");
+    let program = parse(FIELD_RESULT, path).unwrap();
+    let graph = graph::to_json(&program).unwrap();
+    let short = formatted(FIELD_RESULT, path).unwrap();
+    assert_eq!(formatted(&short, path).unwrap(), short);
+    let restored = parse(&short, path).unwrap();
+    assert_eq!(graph::to_json(&restored).unwrap(), graph);
+    let graph: serde_json::Value = serde_json::from_str(&graph).unwrap();
+    for id in ["read", "early", "strict"] {
+        let function = graph["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["id"] == id)
+            .unwrap();
+        assert_eq!(function["result"]["ownership_mode"], "own");
+        assert!(function["calls"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|callee| callee == "p.fallback.json_get"));
+        let exits = function["cleanup"]["exits"].as_array().unwrap();
+        let commits = exits
+            .iter()
+            .filter(|exit| exit["continuation"]["kind"] == "commit_result")
+            .collect::<Vec<_>>();
+        assert!(!commits.is_empty());
+        for exit in commits {
+            assert_eq!(exit["continuation"]["source"]["kind"], "owned");
+            let plan = exit["finalize_in_order"].as_array().unwrap();
+            assert!(
+                plan.iter()
+                    .any(|action| action["lifecycle_id"] == "core.vec.drop"),
+                "{plan:?}"
+            );
+            assert!(
+                plan.iter()
+                    .any(|action| action["lifecycle_id"] == "core.string.drop"),
+                "{plan:?}"
+            );
+        }
+    }
+    let missing = "{}\n{}\nmissing\n";
+    let present = "{\"é\":[1,true]}\n".repeat(3);
+    let invalid = "expected a value at byte 0 (line 1, column 1)\n".repeat(3);
+    prints(
+        &short,
+        0,
+        &format!("{missing}{}{}{}", "{}\n".repeat(3), present, invalid),
+    );
+}
+
+#[test]
+fn owned_json_field_results_keep_move_and_borrow_refusals() {
+    for (mode, body, code) in [
+        ("own", "consume(fields) + consume(fields)", "SPX-O101"),
+        (
+            "own",
+            "let first: Json = fields; consume(first) + consume(fields)",
+            "SPX-O101",
+        ),
+        ("borrow", "consume(fields)", "SPX-M103"),
+    ] {
+        let source = format!(
+            r#"module p.fallback;
+@id("read") fn read(text: string) -> i64 {{
+    let v = json_parse(text).unwrap();
+    let selected = v.get("fields");
+    match {mode} selected {{ Some(fields) => {{ {body} }}, None => 0, }}
+}}
+@id("consume") fn consume(x: own Json) -> i64 {{ x.len() }}
+@id("main") fn main() -> i64 {{ 0 }}
+"#
+        );
+        let program = parse(&source, Path::new("fields.spx")).unwrap();
+        let errors = verify::verify(&program);
+        assert!(
+            errors
+                .iter()
+                .any(|error| error.code == code && error.severity.is_error()),
+            "{errors:?}"
+        );
+    }
+}

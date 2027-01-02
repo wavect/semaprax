@@ -100,11 +100,20 @@ semaprax check examples/meaning.spx
 semaprax run examples/meaning.spx
 ```
 
+When reading part of a report through a pipe, expect the producer to exit
+with status 1 if it detects the closed pipe. Ordinary `check`, `check --lint`,
+`check --type-detail` and `graph` stop at that write without printing a panic
+or a later completion row. Other write failures report `SPX-I101` if stderr
+is available. A missing report from a command with effects cannot tell you
+whether it committed. Check the resulting state before retrying.
+
 By default, single-file `run` evaluates `@id("app.main")` in the bounded
 reference interpreter, not a generated executable. Set `--max-steps` and
 `--max-bytes` to control limits and `--json` for machine-readable results.
 `--step-profile N` prints the `N` functions with the most interpreter steps to
 stderr ([step profile](INTERPRETER-V1.md#step-profile)).
+`--call-trace N` prints the first `N` function entries and exits of one source
+file in order, without values ([call trace](INTERPRETER-V1.md#call-trace)).
 When the step budget runs out, the message names the `--max-steps` value the
 program needs, if a few seconds suffice to measure it. The largest value is
 160,000,000; a program that needs more runs with `--native`, which has no step
@@ -131,6 +140,7 @@ For development builds, choose the smallest response that answers your question.
 | How do I retrieve repeated errors with their locations? | `semaprax check examples/meaning.spx --diagnostics runs` | [Expand runs](DIAGNOSTIC-WRITER-V1.md#single-source-diagnostic-runs) and follow `next` until null. |
 | Which errors share this code? | `semaprax check examples/meaning.spx --diagnostics 4 --code SPX-T202` | [Check the global counts](DIAGNOSTIC-WRITER-V1.md#single-source-check-pages) even on an empty page. |
 | Does the manifest allow OCI? | `semaprax check examples/source-command-project --targets --target oci` | [Expect SPX-J122](RATTLE-SEVENTH-REVIEW.md) for this native-only project. |
+| What in the source blocks a target? | `semaprax check examples/calculator-project --targets --target native --explain` | [Source only](BACKEND-BLOCKERS-V1.md#limits): tools and hosts stay `unobserved`. |
 
 Use `fmt <file> --check` to report formatting changes without writing, or
 `fmt <file>` to write canonical source. Both accept a project directory or
@@ -138,6 +148,13 @@ Use `fmt <file> --check` to report formatting changes without writing, or
 order. `fmt .` parses every file before rewriting any. Write-capable formatting rejects path aliases
 with `SPX-J102`. The formatter keeps `//` comments; the
 [comment contract](CANONICAL-COMMENTS-V1.md) defines exact placement.
+
+To review or edit long expressions, use `fmt --readable <input>`. It breaks lines
+over 100 characters. Add `--print` to read the result without writing. While you
+edit a project in this layout, `check --readable <dir>` checks it without
+writing and reports positions in your text. Run `fmt <input>` before every other
+project command, because those admit the canonical text only.
+See the [readable layout](CANONICAL-COMMENTS-V1.md#readable-layout).
 
 Inspect checked meaning by stable identity:
 
@@ -196,6 +213,7 @@ Inspect an agent definition without running it:
 ```sh
 semaprax agent inspect agent.json
 semaprax agent inspect agent.json --profile
+semaprax agent client examples/browser-agent/semaprax.toml --agent everyday.v2.agent
 ```
 
 [Unified CLI v1](UNIFIED-CLI-V1.md) lists the admitted capsule schemas and
@@ -259,6 +277,24 @@ destination. `build --json` reports `status`, `target`, `product`, and
 
 Explicit single-file build outputs must be new. An existing path fails with
 `SPX-I307`. Builds do not merge into an existing directory or overwrite source.
+
+For a local tool running a verified single-file program without permits, use
+`semaprax build <file> --target native --profile native-status-v1 -o <fresh-path>`.
+The generated executable writes one `semaprax.status.v1 <domain> <code>` line
+to stderr before the ordinary failure diagnostic. The code is unsigned decimal
+and comes from the resolved status at the public failure boundary. For example,
+`semaprax.arithmetic.v1` uses 4 and 5 for division by zero and signed overflow,
+and 6 and 7 for the corresponding remainder failures. Successful executions
+keep stdout unchanged and emit no status. Check the process exit as well
+(70 contract, 71 arithmetic, 73 operation). A crash, exit 72, missing line or
+contradictory report is inconclusive. This profile requires the scalar runtime
+reporter and excludes projects, exports, development builds and certificates.
+
+For a short edit cycle, `build <file> --target native --dev` compiles the
+generated C with `clang -O0` instead of `-O2`. It works only for one source
+file without `--profile`. The checks and the output rules stay the same. The
+executable is slower and needs more stack, so build without `--dev` to ship or
+to measure a program. See [Development builds](WORKFLOW-PROFILING-V1.md#development-builds).
 
 For `--target native` executables and Web packages built with `--export`, the
 output's parent directory must already exist and be a real directory, not a

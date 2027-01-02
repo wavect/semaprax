@@ -29,6 +29,7 @@ mod api_contract;
 mod emit;
 mod model;
 mod output;
+mod publication;
 mod rust_client;
 mod translate;
 
@@ -45,6 +46,36 @@ pub const RUNTIME_FILES: [(&str, &str); 7] = [
     ("app.js", include_str!("webapp/runtime/app.js")),
     ("style.css", include_str!("webapp/runtime/style.css")),
 ];
+
+#[derive(Clone, Copy, Debug)]
+struct Features {
+    uploads: bool,
+    live: bool,
+    projected: bool,
+}
+
+impl Features {
+    fn new(model: &model::Model) -> Self {
+        Self {
+            uploads: model.has_uploads(),
+            live: model.has_live(),
+            projected: model.server_module.is_some(),
+        }
+    }
+
+    fn runtime(self) -> impl Iterator<Item = (&'static str, &'static str)> {
+        RUNTIME_FILES
+            .into_iter()
+            .chain(
+                self.uploads
+                    .then_some(("uploads.mjs", include_str!("webapp/runtime/uploads.mjs"))),
+            )
+            .chain(
+                self.live
+                    .then_some(("live.mjs", include_str!("webapp/runtime/live.mjs"))),
+            )
+    }
+}
 
 /// The first line of every generated `schema.js`; an existing output
 /// directory is replaced only when its `schema.js` starts with it.
@@ -95,6 +126,13 @@ pub(crate) enum Ty {
     Str,
     Char,
     Enum(String),
+    /// A stored `Bytes` field and its declared byte bound.
+    Upload(u32),
+    /// Expression-only types for reading a borrowed upload.
+    ByteView,
+    Usize,
+    Byte,
+    MaybeByte,
 }
 
 impl Ty {
@@ -106,6 +144,11 @@ impl Ty {
             Ty::Str => "string",
             Ty::Char => "char",
             Ty::Enum(_) => "enum",
+            Ty::Upload(_) => "upload",
+            Ty::ByteView => "bytes",
+            Ty::Usize => "usize",
+            Ty::Byte => "u8",
+            Ty::MaybeByte => "Option<u8>",
         }
     }
 }
@@ -152,6 +195,7 @@ impl Counts {
 /// What one successful projection produced.
 #[derive(Debug)]
 pub struct Projection {
+    features: Features,
     pub files: Vec<(String, String)>,
     pub counts: Counts,
     /// The plain-text API listing printed by `semaprax webapp --api`.
@@ -178,7 +222,7 @@ fn shape_error(message: impl Into<String>, span: Span, help: &str) -> Diagnostic
     Diagnostic::error("SPX-WA102", message, span).with_help(help)
 }
 
-const FIELD_TYPE_HELP: &str = "webapp fields are i64, f64, bool, char, string, a payload-free variant, or `<entity>_id: i64` referencing another record";
+const FIELD_TYPE_HELP: &str = "webapp fields are i64, f64, bool, char, string, a payload-free variant, `<entity>_id: i64` referencing another record, or Bytes with a bound in `<entity>_uploads`";
 
 /// Project one source file into the generated application files.
 pub fn generate(source_path: &Path) -> Result<Projection, Vec<Diagnostic>> {
@@ -212,8 +256,13 @@ fn pinned_schema(
     digest: &str,
     options: &ProjectionOptions,
 ) -> (String, Counts, String) {
-    let (body, counts) = emit::schema(model, module, &options.title(module));
-    let pin = projection_digest(digest, &body, &RUNTIME_FILES);
+    let (body, mut counts) = emit::schema(model, module, &options.title(module));
+    let mut runtime: Vec<(&str, &str)> = Features::new(model).runtime().collect();
+    if let Some((server, full_counts)) = &model.server_module {
+        runtime.push(("model.mjs", server.as_str()));
+        counts = *full_counts;
+    }
+    let pin = projection_digest(digest, &body, &runtime);
     (body, counts, pin)
 }
 
@@ -251,11 +300,19 @@ pub fn generate_with_options(
         schema.push_str(";\n");
         let mut files = vec![("schema.js".to_owned(), schema)];
         files.extend(
-            RUNTIME_FILES
-                .iter()
-                .map(|(name, text)| ((*name).to_owned(), (*text).to_owned())),
+            Features::new(&model)
+                .runtime()
+                .map(|(name, text)| (name.to_owned(), text.to_owned())),
         );
-        Ok(Projection { files, counts, api })
+        if let Some((server, _)) = &model.server_module {
+            files.push(("model.mjs".to_owned(), server.clone()));
+        }
+        Ok(Projection {
+            features: Features::new(&model),
+            files,
+            counts,
+            api,
+        })
     })
 }
 
@@ -432,8 +489,24 @@ fn select_entities(model: &mut model::Model, entities: &[&str]) -> Result<(), Ve
 
 /// Inspect the complete module under the same binding and snapshot checks as generation.
 pub fn graph_json(source_path: &Path) -> Result<String, Vec<Diagnostic>> {
-    project(source_path, |_, program, _| {
-        crate::graph::web_module_json(program)
+    project(source_path, |model, program, _| {
+        let mut graph = crate::graph::web_module_json(program)?;
+        let handlers: std::collections::BTreeMap<_, _> = model
+            .entities
+            .iter()
+            .filter(|e| !e.routes.is_empty())
+            .map(|e| (e.path.as_str(), api_contract::handlers(e)))
+            .collect();
+        if !handlers.is_empty() {
+            let Some(end) = graph.trim_end().strip_suffix('}') else {
+                return Err(vec![Diagnostic::io("SPX-G004", "invalid web module graph")]);
+            };
+            graph.insert_str(
+                end.len(),
+                &format!(",\"web_handlers\":{}", serde_json::json!(handlers)),
+            );
+        }
+        Ok(graph)
     })
 }
 
@@ -453,9 +526,10 @@ fn project<T>(
     if !errors.is_empty() {
         return Err(errors);
     }
-    let model = model::build(&program, source)?;
+    let mut model = model::build(&program, source)?;
     let hash = Sha256::digest(source.as_bytes());
     let digest = format!("sha256:{}", crate::digest_hex::encode_bytes(&hash[..]));
+    publication::split(&mut model, &program.module, &digest);
     let result = render(model, &program, &digest)?;
     patch::validate_source_unchanged(&canonical_source_path, &snapshot)?;
     Ok(result)

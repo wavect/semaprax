@@ -1,0 +1,14 @@
+module surface.set_example;
+
+@id("app.main")
+fn main() -> i64
+{
+    let mut keys = set_new<i64>(3usize);
+    keys = set_insert<i64>(keys, 9);
+    keys = set_insert<i64>(keys, -2);
+    keys = set_insert<i64>(keys, 9);
+    keys = set_remove<i64>(keys, 7);
+    if set_len<i64>(keys) == 2usize && set_has<i64>(keys, 9)
+        && set_key_at<i64>(keys, 0usize) == -2
+        && set_key_at<i64>(keys, 1usize) == 9 { 42 } else { -1 }
+}

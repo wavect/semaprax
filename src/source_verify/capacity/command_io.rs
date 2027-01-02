@@ -19,7 +19,8 @@ pub(super) fn flow(
 ) -> Option<CapacityFlow> {
     let site = path.to_owned();
     match operation {
-        ResolvedHostCommandOperation::ProcessRun => Some(CapacityFlow::BytesCopy {
+        ResolvedHostCommandOperation::ProcessRun
+        | ResolvedHostCommandOperation::ProcessRunChecked => Some(CapacityFlow::BytesCopy {
             site,
             operation: crate::command_io_ops::name(operation),
             conservative_payload_bytes: crate::process_ops::output_capacity(
@@ -66,20 +67,27 @@ pub(super) fn flow(
             operation: crate::command_io_ops::name(operation),
             conservative_payload_bytes: crate::network_io_ops::MAX_CHUNK_BYTES,
         }),
-        ResolvedHostCommandOperation::FileRead | ResolvedHostCommandOperation::FileList => {
-            Some(CapacityFlow::BytesCopy {
-                site,
-                operation: crate::command_io_ops::name(operation),
-                conservative_payload_bytes: crate::filesystem_ops::MAX_FILE_BYTES,
-            })
-        }
-        ResolvedHostCommandOperation::HttpsGet | ResolvedHostCommandOperation::HttpsPost => {
-            Some(CapacityFlow::BytesCopy {
-                site,
-                operation: crate::command_io_ops::name(operation),
-                conservative_payload_bytes: crate::network_io_ops::MAX_CHUNK_BYTES,
-            })
-        }
+        ResolvedHostCommandOperation::FileRead
+        | ResolvedHostCommandOperation::FileList
+        | ResolvedHostCommandOperation::FileListChecked => Some(CapacityFlow::BytesCopy {
+            site,
+            operation: crate::command_io_ops::name(operation),
+            conservative_payload_bytes: crate::filesystem_ops::MAX_FILE_BYTES,
+        }),
+        ResolvedHostCommandOperation::HttpsGet
+        | ResolvedHostCommandOperation::HttpsPost
+        | ResolvedHostCommandOperation::HttpsGetRedirect
+        | ResolvedHostCommandOperation::HttpsGetPublic => Some(CapacityFlow::BytesCopy {
+            site,
+            operation: crate::command_io_ops::name(operation),
+            conservative_payload_bytes: crate::network_io_ops::MAX_CHUNK_BYTES,
+        }),
+        ResolvedHostCommandOperation::HostRandomBytes
+        | ResolvedHostCommandOperation::HostUuidV4 => Some(CapacityFlow::BytesCopy {
+            site,
+            operation: crate::command_io_ops::name(operation),
+            conservative_payload_bytes: crate::random_ops::result_capacity(operation),
+        }),
         ResolvedHostCommandOperation::ClockRead
         | ResolvedHostCommandOperation::EnvLen
         | ResolvedHostCommandOperation::EnvNameUtf8

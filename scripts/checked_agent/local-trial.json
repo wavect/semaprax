@@ -1,0 +1,23 @@
+{
+  "ok": true,
+  "coverage": {
+    "local": [
+      "discovery",
+      "credentials_refused",
+      "version_required",
+      "authority_refused",
+      "task_executed",
+      "tenant_isolation",
+      "receipt_replayed",
+      "forged_receipts_refused",
+      "cancellation",
+      "quota_exhausted",
+      "runtime_failure"
+    ],
+    "hosted": "not exercised"
+  },
+  "compilerSha256": "d648c6e9879e7abd23fdf1139df1474ff864abb7cf01e9e52a9f2360439a28f9",
+  "modelSha256": "c5396e06af294bd101b30dce59131a76d2b773e76950acc870eda801d3ab0515",
+  "generatorSha256": "3ea8c0a6fc8dd1d9f577211321d07daecaa073cd28e139dd533dd4a69a6c7a88",
+  "scratchEmpty": true
+}

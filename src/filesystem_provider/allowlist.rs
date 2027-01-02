@@ -8,15 +8,16 @@
 use std::path::Path;
 
 use super::{
-    validate_path, FileFailure, FileProvider, MAX_OPERATIONS, MAX_TEXT_FILE_BYTES, MAX_TOTAL_BYTES,
+    validate_path, FileAccess, FileFailure, FileProvider, MAX_OPERATIONS, MAX_TEXT_FILE_BYTES,
+    MAX_TOTAL_BYTES,
 };
 use crate::interpreter::command_journal::CommandJournal;
 
 #[cfg(unix)]
-type Directory = super::ScopedFileProvider;
+pub(super) type Directory = super::ScopedFileProvider;
 /// Without descriptor-relative opens no allowlist can be built at all.
 #[cfg(not(unix))]
-type Directory = super::DeniedFileProvider;
+pub(super) type Directory = super::DeniedFileProvider;
 
 pub const MAX_ALLOWED_DIRECTORIES: usize = 64;
 
@@ -74,7 +75,7 @@ impl FileReadAllowlist {
         max_bytes: usize,
     ) -> Result<Self, FileFailure> {
         Self::validate(directories, max_reads, max_bytes)?;
-        let held = open_directories(root, directories)?;
+        let held = open_directories(root, directories, FileAccess::ReadOnly)?;
         Ok(Self::new(directories, held, max_reads, max_bytes))
     }
 
@@ -124,8 +125,9 @@ impl FileReadAllowlist {
         self.denial
     }
 
-    /// Record a path that the evaluator refused before calling the provider.
-    pub(crate) fn deny_path(&mut self) {
+    /// Record a path that the evaluator or a compiled guest refused before
+    /// calling the provider.
+    pub fn deny_path(&mut self) {
         self.note_denial(FileReadDenial::Scope);
     }
 
@@ -144,11 +146,12 @@ impl FileReadAllowlist {
 }
 
 #[cfg(unix)]
-fn open_directories(
+pub(super) fn open_directories(
     root: &Path,
     directories: &[String],
+    access: FileAccess,
 ) -> Result<Vec<Option<Directory>>, FileFailure> {
-    let root = Directory::open_read_root(root)?;
+    let root = Directory::open_scope_root(root, access)?;
     directories
         .iter()
         .map(|name| root.subdirectory(name.as_bytes()).map(Some))
@@ -156,7 +159,11 @@ fn open_directories(
 }
 
 #[cfg(not(unix))]
-fn open_directories(_: &Path, _: &[String]) -> Result<Vec<Option<Directory>>, FileFailure> {
+pub(super) fn open_directories(
+    _: &Path,
+    _: &[String],
+    _: FileAccess,
+) -> Result<Vec<Option<Directory>>, FileFailure> {
     Err(FileFailure::AuthorityDenied)
 }
 
@@ -211,6 +218,10 @@ impl FileProvider for FileReadAllowlist {
     }
 
     fn stat(&mut self, _: &[u8]) -> Result<super::FileMetadata, FileFailure> {
+        self.deny(FileReadDenial::Scope)
+    }
+
+    fn list_checked(&mut self, _: &[u8], _: usize) -> Result<Option<Vec<u8>>, FileFailure> {
         self.deny(FileReadDenial::Scope)
     }
 

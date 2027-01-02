@@ -139,6 +139,66 @@ class LockedContracts(unittest.TestCase):
                 all(row["status"] == "passed" and row["cases"] for row in rows)
             )
 
+    def test_tests_import_entry_helper(self):
+        app = APP.replace(
+            '@id("consumer.main")',
+            '@id("consumer.entry_value") fn entry_value()->i64 ensures result == 3 { 3 }\n'
+            '@id("consumer.main")',
+        ).replace("step(0) + first() + second()", "step(0) + entry_value()")
+        tests = """module consumer.tests;
+use function @id("consumer.entry_value") from consumer.app as entry_value;
+@id("consumer.tests.main") fn main()->i64 ensures result == 0 {
+    if entry_value() == 3 { 0 } else { 1 }
+}
+"""
+        with tempfile.TemporaryDirectory(prefix="locked-entry-import-", dir=TMPDIR) as work:
+            root = Path(work).resolve()
+            fixture(root, app=app)
+            (root / "src/tests.spx").write_text(tests)
+            ok(root, "fmt", ".")
+            ok(root, "lock", ".", "--write")
+            _, result = self.verify(root, 0, "--exercise", "--strict-coverage", "--full")
+            self.assertEqual(result["status"], "proved")
+            self.assertEqual(result["project"]["scope"], "scalar_entry")
+            self.assertIn(
+                "consumer.entry_value",
+                {row["id"] for row in result["project"]["declarations"]},
+            )
+            self.assertTrue(
+                all(row["status"] == "passed" and row["cases"]
+                    for row in result["exercise"]["functions"])
+            )
+
+    def test_test_root_cannot_import_app_main_or_hide_another_main(self):
+        for module, target in [("consumer.app", "consumer.main"), ("consumer.first.leaf", "first.value")]:
+            with self.subTest(module=module), tempfile.TemporaryDirectory(dir=TMPDIR) as work:
+                root = Path(work).resolve()
+                # Only the test can reach the extra provider, so entry
+                # linkage cannot reject it before the test root is checked.
+                app = APP.replace(
+                    'use function @id("first.value") from consumer.first.leaf as first;', ''
+                ).replace("first()", "1")
+                fixture(root, app=app)
+                if module == "consumer.first.leaf":
+                    (root / "src/first.spx").write_text(
+                        FIRST + '@id("first.main") fn main()->i64 { 0 }\n'
+                    )
+                (root / "src/tests.spx").write_text(
+                    'module consumer.tests;\n'
+                    f'use function @id("{target}") from {module} as other;\n'
+                    '@id("consumer.tests.main") fn main()->i64 { other() }\n'
+                )
+                ok(root, "fmt", ".")
+                message = f"workspace scalar provider module `{module}` may not declare `main`".encode()
+                if module == "consumer.first.leaf":
+                    # The unrelated main is already rejected at lock time.
+                    failed = command(root, "lock", ".", "--write")
+                    self.assertEqual(failed.returncode, 1)
+                    self.assertIn(b"error[SPX-G172]: " + message, failed.stderr)
+                else:
+                    ok(root, "lock", ".", "--write")
+                    self.verify(root, 2, "--full", diagnostic=b"SPX-G172: " + message)
+
     def test_project_receipt_replay_and_refusals(self):
         with tempfile.TemporaryDirectory(
             prefix="locked-contracts-", dir=TMPDIR

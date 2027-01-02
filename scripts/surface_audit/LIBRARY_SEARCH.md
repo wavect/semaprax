@@ -29,6 +29,9 @@ limit stdout including the final LF. The default is 2,048 and the range
 is 256–16,384. Raise it when an entry cannot fit. Invalid options, cursor
 drift and undersized pages exit 2 with diagnostics on stderr only.
 
+To start from an AILANG module name instead, use the
+[reference module comparison](REFERENCE_MODULES.md).
+
 ## Matching rules
 
 [Search](find_library.py) reads [the generated catalog](../../std/catalog.json).

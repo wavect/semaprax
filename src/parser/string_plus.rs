@@ -71,6 +71,8 @@ pub(super) struct Strings {
     /// calls on text that may bring one in.
     pub(super) provided: super::text_spellings::split::Provided,
     pub(super) text_methods: super::text_spellings::split::Methods,
+    /// A precision that conflicts with a known scalar in a project.
+    pub(super) invalid_precision: Option<crate::ast::Span>,
     /// The templates that held their values (`captured`).
     pub(super) written: super::captured::Written,
 }
@@ -256,6 +258,7 @@ impl Strings {
             names: BTreeMap::new(),
             node_texts: super::node_texts::inventory(tokens),
             imported: Default::default(),
+            invalid_precision: None,
             print_bindings: Default::default(),
             printed: Default::default(),
             provided: Default::default(),
@@ -472,7 +475,7 @@ impl Strings {
 }
 
 /// The token after `(…) ->` in the signature after a function name.
-fn result_type(tokens: &[Token], open: usize) -> Option<usize> {
+pub(super) fn result_type(tokens: &[Token], open: usize) -> Option<usize> {
     if tokens.get(open).map(|token| &token.kind) != Some(&TokenKind::LParen) {
         return None;
     }
@@ -608,6 +611,8 @@ impl Parser {
         });
         if ty.is_none() {
             let noted = self.noted_scalar(value);
+            // `let answer = solve(a);` of another file, for `answer.rcond`.
+            let noted = noted.or_else(|| self.printed_record(value));
             let noted = noted.or_else(|| self.hidden_note(name));
             self.declare_type(&super::casts::noted(name), noted);
         }

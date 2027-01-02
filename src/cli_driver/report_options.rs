@@ -274,18 +274,38 @@ pub(super) fn openapi_number(option: &str, value: &str) -> Result<usize, u8> {
     })
 }
 
+#[path = "report_options/fixtures.rs"]
+mod fixtures;
 #[path = "report_options/guided.rs"]
 mod guided;
 #[path = "report_options/instances.rs"]
 mod instances;
 
 pub(super) fn run_properties(args: &[String]) -> Result<(), u8> {
+    use super::declared_tests::case_timeout;
+    let mut args = args;
+    let (mut budget, rest);
+    budget = None;
+    if args.iter().any(|argument| argument == case_timeout::OPTION) {
+        let (limit_ms, others) = case_timeout::limit("properties", args)?;
+        let limit = std::time::Duration::from_millis(limit_ms);
+        budget = Some(semaprax::declared_inputs::CaseBudget::new(limit));
+        rest = others;
+        args = &rest;
+    }
     let path = required_path(args, 1)?;
+    if args.get(2).is_some_and(|s| s == "--fixtures") {
+        if budget.is_some() {
+            eprintln!("properties --fixtures accepts only the request's deterministic step limit");
+            return Err(2);
+        }
+        return fixtures::run(&path, &args[3..]);
+    }
     if args.get(2).is_some_and(|s| s == "--instance") {
-        return instances::run(&path, &args[2..]);
+        return instances::run(&path, &args[2..], budget.as_ref());
     }
     if args.get(2).is_some_and(|s| s == "--guided") {
-        return guided::run(&path, &args[3..]);
+        return guided::run(&path, &args[3..], budget.as_ref());
     }
     let mut strict = false;
     let mut brief = false;
@@ -307,7 +327,11 @@ pub(super) fn run_properties(args: &[String]) -> Result<(), u8> {
         }
     }
     let options = property_options(&plain)?;
-    let report = properties::generate(&path, &options).map_err(|errors| report(&errors, false))?;
+    let report = match &budget {
+        Some(budget) => properties::generate_within(&path, &options, budget),
+        None => properties::generate(&path, &options),
+    }
+    .map_err(|errors| report(&errors, false))?;
     if brief {
         let compact = brief_properties(&report)
             .filter(|text| text.len() <= options.max_bytes)
@@ -320,13 +344,14 @@ pub(super) fn run_properties(args: &[String]) -> Result<(), u8> {
         println!("{report}");
     }
     // Always decide from the original report, including truncated coverage.
-    let failures = if strict {
-        properties::strict_failures(&report)
+    // A function that had no time to finish fails the run without `--strict`.
+    let (mode, failures) = if strict {
+        ("properties --strict", properties::strict_failures(&report))
     } else {
-        Vec::new()
+        ("properties", properties::timeout_failures(&report))
     };
     for failure in &failures {
-        eprintln!("properties --strict: {failure}");
+        eprintln!("{mode}: {failure}");
     }
     if failures.is_empty() {
         Ok(())
@@ -348,24 +373,34 @@ fn brief_properties(report: &str) -> Option<String> {
             *ensures = Value::from(ensures.as_array()?.len());
         }
         fields.retain(|key, value| match key.as_str() {
-            "stable_id" | "outcome" | "reason" | "ensures" | "cases_attempted"
-            | "discharged_cases" | "filtered_cases" | "runtime_failures" | "runtime_reasons"
-            | "boundary_cases" | "boundary_held" => true,
+            "stable_id"
+            | "outcome"
+            | "reason"
+            | "ensures"
+            | "cases_attempted"
+            | "discharged_cases"
+            | "filtered_cases"
+            | "runtime_failures"
+            | "runtime_reasons"
+            | "boundary_cases"
+            | "boundary_held"
+            | "boundary_runtime_failures" => true,
             "counterexample" => !value.is_null(),
             _ => false,
         });
     }
-    Some(
-        json!({
-            "schema": "semaprax.properties-brief.v1",
-            "sha256": full["source"]["sha256"],
-            "seed": full["seed"],
-            "summary": full["summary"],
-            "truncation": full["truncation"],
-            "functions": full["functions"].take(),
-        })
-        .to_string(),
-    )
+    let mut brief = json!({
+        "schema": "semaprax.properties-brief.v1",
+        "sha256": full["source"]["sha256"],
+        "seed": full["seed"],
+        "summary": full["summary"],
+        "truncation": full["truncation"],
+        "functions": full["functions"].take(),
+    });
+    if let Some(limit) = full["limits"].get("case_timeout_ms") {
+        brief["case_timeout_ms"] = limit.clone();
+    }
+    Some(brief.to_string())
 }
 
 pub(super) fn property_options(args: &[String]) -> Result<properties::PropertyTestOptions, u8> {
@@ -412,6 +447,49 @@ pub(super) fn property_options(args: &[String]) -> Result<properties::PropertyTe
             2
         },
     )
+}
+
+pub(super) fn inline_views_selected(args: &[String]) -> bool {
+    args.get(2).is_some_and(|option| option == "--inline-views")
+}
+
+/// Print the checked core source, or its JSON report with `--json`.
+/// Read-only: nothing but the named source is opened.
+pub(super) fn run_inline_views(args: &[String]) -> Result<(), u8> {
+    let path = required_path(args, 1)?;
+    let json = match args.get(3..).unwrap_or_default() {
+        [] => false,
+        [option] if option == "--json" => true,
+        _ => {
+            eprintln!("hygienic-gen --inline-views accepts only an optional trailing `--json`");
+            return Err(2);
+        }
+    };
+    use std::io::Read;
+    let mut source = String::new();
+    std::fs::File::open(&path)
+        .and_then(|input| input.take(1_048_577).read_to_string(&mut source))
+        .map_err(|error| {
+            report(
+                &[Diagnostic::io(
+                    "SPX-I001",
+                    format!("cannot read {}: {error}", path.display()),
+                )],
+                json,
+            )
+        })?;
+    // Plain `report`: an expansion error may locate the lowered core, so no
+    // edit of the authored source is attached to it.
+    let expansion =
+        semaprax::inline_views::expand(&source, &path).map_err(|errors| report(&errors, json))?;
+    if json {
+        return publish_line(&expansion.report).map_err(lost_report);
+    }
+    let mut stdout = std::io::stdout().lock();
+    stdout
+        .write_all(expansion.source.as_bytes())
+        .and_then(|()| stdout.flush())
+        .map_err(lost_report)
 }
 
 pub(super) fn hygienic_options(args: &[String]) -> Result<hygienic::HygienicGenOptions, u8> {

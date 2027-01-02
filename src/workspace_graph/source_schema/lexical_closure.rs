@@ -3,7 +3,7 @@
 //!
 //! The retained modules are linked again into one validated program, which
 //! derives every loan, cleanup and lexical fact from the typed bodies. That
-//! program answers for a module only if each function the module retains equals
+//! program answers for a module only if each retained function it uses equals
 //! its linked counterpart, so a changed plan, target or latch has no authority
 //! and the module keeps its refusal.
 use super::*;
@@ -43,34 +43,21 @@ impl Linked {
         if matches!(self, Self::Unasked) {
             *self = Self::Workspace(link(modules, modules, facts)?, None);
         }
-        let Self::Workspace(workspace, _) = self else {
+        let Self::Workspace(workspace, agreed) = self else {
             return Ok(None);
         };
-        // An unrelated module may hold what does not link.
+        // Relinking derives fresh cleanup plans. Before relying on that
+        // program, compare the retained plans of its imported callees too.
+        // Another module's schema may be selected by an earlier profile.
         let program = match workspace {
-            Some(program) => Some(Rc::clone(program)),
-            None => link(std::slice::from_ref(module), modules, facts)?,
+            Some(program) if *agreed.get_or_insert_with(|| agrees(program, modules)) => {
+                Some(Rc::clone(program))
+            }
+            Some(_) => None,
+            None => link(std::slice::from_ref(module), modules, facts)?
+                .filter(|linked| agrees(linked, modules)),
         };
         Ok(program.filter(|program| answers(program, module)))
-    }
-
-    /// Whether the program answers for this module and nothing it holds
-    /// differs from what another module retains.
-    fn answers_for_all(
-        &mut self,
-        module: &WorkspaceResolvedModule,
-        modules: &[WorkspaceResolvedModule],
-        facts: &BTreeMap<String, WorkspaceDeclarationFact>,
-    ) -> Result<bool, Vec<Diagnostic>> {
-        let Some(program) = self.program(module, modules, facts)? else {
-            return Ok(false);
-        };
-        Ok(match self {
-            Self::Workspace(Some(_), agreed) => {
-                *agreed.get_or_insert_with(|| agrees(&program, modules))
-            }
-            _ => agrees(&program, modules),
-        })
     }
 }
 
@@ -100,13 +87,61 @@ fn link(
     let Ok((functions, parts)) = owned_generics::retained_closure(modules, facts, roots) else {
         return Ok(None);
     };
+    let Some(permits) = permitted_effects(modules, &functions, &parts) else {
+        return Ok(None);
+    };
     let interfaces = modules
         .iter()
         .flat_map(|module| module.interfaces.iter().cloned())
         .collect();
     let linked = retained_validation::linked_parts(interfaces, &functions, parts, facts)
-        .and_then(|parts| hir::link_retained_closure(functions, parts));
+        .and_then(|parts| hir::link_retained_closure(functions, parts, permits));
     Ok(linked.ok().map(Rc::new))
+}
+
+/// The effects that the closure declares, or `None` when the module that
+/// retains a member does not permit one of them. The linked program has one
+/// flat permit list, so this is the only place where a permit of one module
+/// cannot answer for a member of another.
+fn permitted_effects(
+    modules: &[WorkspaceResolvedModule],
+    functions: &[hir::LinkedScalarFunction],
+    parts: &owned_generics::RetainedScalarParts,
+) -> Option<BTreeSet<String>> {
+    let mut permitted = BTreeSet::new();
+    for module in modules {
+        // The closure lists its functions and templates in identity order.
+        let members = module.linked_functions().filter(|function| {
+            functions
+                .binary_search_by(|linked| linked.function.id.cmp(&function.id))
+                .is_ok()
+        });
+        let templates = module.function_templates.iter().filter(|template| {
+            parts
+                .function_templates
+                .binary_search_by(|linked| linked.id.cmp(&template.id))
+                .is_ok()
+        });
+        let instances = module.function_instances.iter().filter(|instance| {
+            let mut linked = parts.function_instances.iter();
+            linked.any(|linked| linked.id == instance.id)
+        });
+        let effects = members
+            .map(|function| &function.effects)
+            .chain(templates.map(|template| &template.effects))
+            .chain(instances.map(|instance| &instance.function.effects));
+        for effect in effects.flatten() {
+            // `unsafe` permits a boundary in a body. As an effect it would
+            // permit the boundaries of every other module too.
+            if effect == "unsafe" || !module.permits.contains(effect) {
+                return None;
+            }
+            if !permitted.contains(effect) {
+                permitted.insert(effect.clone());
+            }
+        }
+    }
+    Some(permitted)
 }
 
 /// Every function the module retains is exactly the linked one.
@@ -167,7 +202,7 @@ pub(super) fn answers_beside_text(
     let Some(imports) = Imports::discover(module, modules, facts) else {
         return Ok(false);
     };
-    Ok((own || imports.outside) && linked.answers_for_all(module, modules, facts)?)
+    Ok((own || imports.outside) && linked.program(module, modules, facts)?.is_some())
 }
 
 /// Why the capture of the closed profile declines, read again from what the

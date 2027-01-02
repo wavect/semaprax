@@ -1,5 +1,8 @@
 //! Summarize the checked Rust surface without rendering or parsing Rust source.
-use super::{account, has_reference_filter, ident, rust_type, stored_filters, Field, Model};
+use super::{
+    account, has_reference_filter, ident, routes, rust_type, stored_filters, Entity, Field, Model,
+    Ty,
+};
 use crate::webapp::api_contract::exposed_enums;
 use std::fmt::Write as _;
 
@@ -23,6 +26,25 @@ Read-write modules only
   client::Snapshot<Row> has row(), fields(), replace(&Fields)? and delete()? for guarded writes.
 ";
 
+const PROJECTED: &str = "\
+Projected modules
+  Rows carry only the Published fields. No Fields, create, replace, delete or tickets.
+";
+
+// A line continuation here would strip the indentation.
+const PROJECTED_ACTIONS: &str = "  With actions: snapshot(id, status, body, row_header)? or snapshot_with(id, send)? or snapshot_with_async(id, send).await?
+  The resulting client::Snapshot<Row> has row() and guards listed actions only.
+";
+
+const VERIFIED: &str = "\
+Paths listed with (verified:<name>)
+  Builders return client::Verified<T>. Supply one Authorization: Bearer credential for that operator-configured verifier in your transport. Send no cookie, session pin or CSRF token.
+  Forward source_header() and row_header() if present with method(), path() and body(). Then decode(status, body)? -> T.
+";
+
+const VERIFIED_ACTIONS: &str = "  actions::<verb>::request(id, &Input)? or guarded(id, row:&str, &Input)? -> client::Verified<Row>. row is X-Semaprax-Row from the verified GET for the same ID.
+";
+
 fn fields(out: &mut String, group: &str, members: &[Field]) {
     write!(out, "  {group} {{").unwrap();
     for (i, field) in members.iter().enumerate() {
@@ -32,6 +54,26 @@ fn fields(out: &mut String, group: &str, members: &[Field]) {
         write!(out, "{}:{}", ident(&field.name), rust_type(&field.ty, "")).unwrap();
     }
     out.push_str("}\n");
+}
+
+fn uploads(out: &mut String, entity: &Entity, read_only: bool) {
+    let names: Vec<_> = entity
+        .fields
+        .iter()
+        .filter(|f| matches!(f.ty, Ty::Upload(_)))
+        .map(|f| f.name.as_str())
+        .collect();
+    for name in &names {
+        writeln!(out, "  download_{name}(id:i64)? -> Vec<u8>").unwrap();
+    }
+    if read_only {
+        return;
+    }
+    let files: Vec<_> = names
+        .iter()
+        .map(|name| format!("{}:Option<client::File>", ident(name)))
+        .collect();
+    writeln!(out, "  Files {{{}}} holds the uploads listed above. The writable Fields struct omits them.\n  ticket.create(&Fields, &Files)? and snapshot.replace(&Fields, &Files)? -> client::UploadRequest<Row>. Send its content_type(). No unguarded create or replace.", files.join(", ")).unwrap();
 }
 
 pub(in crate::webapp) fn reference(model: &Model, module: &str, digest: &str) -> String {
@@ -54,10 +96,12 @@ pub(in crate::webapp) fn session_reference(
 fn render(model: &Model, module: &str, digest: &str, reads_only: bool, sessions: bool) -> String {
     let extra = if sessions { " --sessions" } else { "" };
     let flag = if reads_only { " --read-only" } else { "" };
-    let stored = if reads_only {
-        "Stored"
-    } else {
-        "Fields (or Stored)"
+    let projected = model.entities.iter().any(Entity::projected);
+    let stored = match (reads_only, projected) {
+        (true, false) => "Stored",
+        (true, true) => "Stored (or Published)",
+        (false, false) => "Fields (or Stored)",
+        (false, true) => "Fields (or Stored or Published)",
     };
     let mut out = format!("Rust API {module} {digest}\nReference only. Generate code with --rust-client{flag}{extra}. The server checks access.\nRow = id:i64 + {stored}{READS}");
     if sessions {
@@ -87,19 +131,55 @@ fn render(model: &Model, module: &str, digest: &str, reads_only: bool, sessions:
     if !reads_only {
         out.push_str("  client::csrf() -> client::CsrfToken   GET /api/session/csrf. Keep the seed cookie and send token.header() on mutations.\n");
     }
-    if !reads_only && model.entities.iter().any(|e| !account(model, e)) {
-        out.push_str(WRITES);
-    }
     if !reads_only
         && model
             .entities
             .iter()
-            .any(|e| !account(model, e) && !e.action_inputs.is_empty())
+            .any(|e| !account(model, e) && !e.projected())
+    {
+        out.push_str(WRITES);
+    }
+    if projected {
+        out.push_str(PROJECTED);
+        if !reads_only
+            && model
+                .entities
+                .iter()
+                .any(|e| e.projected() && !e.action_inputs.is_empty())
+        {
+            out.push_str(PROJECTED_ACTIONS);
+        }
+    }
+    // A verified action has its own builders, so describe these only if used.
+    if !reads_only
+        && model.entities.iter().any(|e| {
+            !account(model, e)
+                && e.action_inputs
+                    .iter()
+                    .any(|(verb, _)| !routes::action(e, verb).is_some_and(|r| r.verified()))
+        })
     {
         out.push_str("  actions::<verb>::request(id, &Input)? -> Row for listed actions\n");
         out.push_str(
             "  actions::<verb>::guarded(&client::Snapshot<Row>, &Input)? -> client::Guarded<Row>\n",
         );
+        if routes::declared(model) {
+            out.push_str("  Both builders POST to the path listed with the action. Only guarded sends X-Semaprax-If-Row.\n");
+        }
+    }
+    let verified = |action: bool| {
+        model
+            .entities
+            .iter()
+            .flat_map(|e| &e.routes)
+            .any(|route| route.verified() && route.action.is_some() == action)
+    };
+    let verified_actions = !reads_only && verified(true);
+    if verified_actions || verified(false) {
+        out.push_str(VERIFIED);
+    }
+    if verified_actions {
+        out.push_str(VERIFIED_ACTIONS);
     }
     for (name, cases) in exposed_enums(model, !reads_only) {
         let cases = cases.iter().map(|case| ident(case)).collect::<Vec<_>>();
@@ -107,7 +187,12 @@ fn render(model: &Model, module: &str, digest: &str, reads_only: bool, sessions:
     }
     for e in &model.entities {
         let read_only = reads_only || account(model, e);
-        let mode = if read_only { "read-only" } else { "read-write" };
+        let mode = match (e.projected(), read_only) {
+            (true, false) if !e.action_inputs.is_empty() => "projected, actions only",
+            (true, _) => "projected, read-only",
+            (false, true) => "read-only",
+            (false, false) => "read-write",
+        };
         let name = ident(&e.path);
         write!(out, "mod {name} [{mode}]").unwrap();
         if name != e.path {
@@ -116,7 +201,13 @@ fn render(model: &Model, module: &str, digest: &str, reads_only: bool, sessions:
         out.push('\n');
         fields(
             &mut out,
-            if read_only { "Stored" } else { "Fields" },
+            if e.projected() {
+                "Published"
+            } else if read_only {
+                "Stored"
+            } else {
+                "Fields"
+            },
             &e.fields,
         );
         if !e.computed_fields.is_empty() {
@@ -127,6 +218,9 @@ fn render(model: &Model, module: &str, digest: &str, reads_only: bool, sessions:
             write!(out, ", {name}:Option<{ty}>").unwrap();
         }
         out.push_str("}\n");
+        if e.has_uploads() {
+            uploads(&mut out, e, read_only);
+        }
         if !e.incoming.is_empty() {
             let groups = e
                 .incoming
@@ -143,6 +237,29 @@ fn render(model: &Model, module: &str, digest: &str, reads_only: bool, sessions:
                 .collect::<Vec<_>>();
             writeln!(out, "  labeled_window columns: {}", columns.join(", ")).unwrap();
         }
+        if let Some(route) = routes::view(e) {
+            let members = route
+                .view_fields
+                .iter()
+                .map(|name| {
+                    let ty = if routes::is_flag(name) {
+                        "bool"
+                    } else {
+                        "String"
+                    };
+                    format!("{}:{ty}", ident(name))
+                })
+                .collect::<Vec<_>>();
+            writeln!(
+                out,
+                "  view(id:i64)? -> View {{{}}}   {} {} ({})",
+                members.join(", "),
+                route.method,
+                route.path,
+                route.access
+            )
+            .unwrap();
+        }
         if !read_only {
             for (verb, inputs) in &e.action_inputs {
                 fields(
@@ -150,6 +267,17 @@ fn render(model: &Model, module: &str, digest: &str, reads_only: bool, sessions:
                     &format!("actions::{}::Input", ident(verb)),
                     inputs,
                 );
+                if let Some(route) = routes::action(e, verb) {
+                    writeln!(
+                        out,
+                        "  actions::{}   {} {} ({})",
+                        ident(verb),
+                        route.method,
+                        route.path,
+                        route.access
+                    )
+                    .unwrap();
+                }
             }
         }
     }

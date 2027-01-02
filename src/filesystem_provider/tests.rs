@@ -190,6 +190,65 @@ fn checked_atomic_fixture_reports_explicit_phase_outcomes_without_source_forgery
     );
 }
 
+#[test]
+fn checked_fixture_listing_distinguishes_absence_empty_and_failures() {
+    let mut provider = FixtureFileProvider::new(
+        [(b"dir/\xff".to_vec(), vec![]), (b"file".to_vec(), vec![])],
+        true,
+    )
+    .unwrap();
+    provider.create_dir(b"empty").unwrap();
+    assert_eq!(provider.list_checked(b"missing", 0), Ok(None));
+    assert_eq!(provider.list_checked(b"file", 0), Ok(None));
+    assert_eq!(provider.list_checked(b"empty", 0), Ok(Some(vec![])));
+    assert_eq!(provider.list_checked(b"dir", 2), Ok(Some(vec![255, 0])));
+    assert_eq!(
+        provider.list_checked(b"dir", 1),
+        Err(FileFailure::CapacityExceeded)
+    );
+    assert_eq!(
+        provider.list_checked(b"../bad", 0),
+        Err(FileFailure::InvalidPath)
+    );
+    let mut denied = DeniedFileProvider;
+    assert_eq!(
+        denied.list_checked(b"missing", 0),
+        Err(FileFailure::AuthorityDenied)
+    );
+    let mut restricted = ReadOnlyFileProvider::subtree(&mut provider, b"dir").unwrap();
+    assert_eq!(
+        restricted.list_checked(b"file", 0),
+        Err(FileFailure::AuthorityDenied)
+    );
+    assert_eq!(restricted.list_checked(b"dir", 2), Ok(Some(vec![255, 0])));
+}
+
+#[test]
+fn checked_readonly_delegates_once_and_preserves_provider_errors() {
+    struct FailingProvider {
+        calls: usize,
+    }
+    impl FileProvider for FailingProvider {
+        fn read(&mut self, _: &[u8], _: usize) -> Result<Vec<u8>, FileFailure> {
+            Err(FileFailure::AuthorityDenied)
+        }
+        fn write_new(&mut self, _: &[u8], _: &[u8]) -> Result<usize, FileFailure> {
+            Err(FileFailure::AuthorityDenied)
+        }
+        fn list_checked(&mut self, _: &[u8], _: usize) -> Result<Option<Vec<u8>>, FileFailure> {
+            self.calls += 1;
+            Err(FileFailure::IoFailure)
+        }
+    }
+    let mut inner = FailingProvider { calls: 0 };
+    let mut provider = ReadOnlyFileProvider::new(&mut inner);
+    assert_eq!(
+        provider.list_checked(b"dir", 20),
+        Err(FileFailure::IoFailure)
+    );
+    assert_eq!(inner.calls, 1);
+}
+
 #[cfg(unix)]
 mod physical {
     use super::*;
@@ -199,6 +258,24 @@ mod physical {
     #[cfg(target_os = "linux")]
     use std::os::unix::ffi::OsStrExt;
     use std::os::unix::fs::symlink;
+
+    #[test]
+    fn checked_listing_keeps_links_denied_and_distinguishes_empty() {
+        let root = TempDir::new("checked-list");
+        std::fs::create_dir(root.join("empty")).unwrap();
+        std::fs::write(root.join("file"), b"x").unwrap();
+        symlink("empty", root.join("link")).unwrap();
+        let mut provider = ScopedFileProvider::open(root.path(), FileAccess::ReadOnly).unwrap();
+        assert_eq!(provider.list_checked(b"empty", 0), Ok(Some(vec![])));
+        assert_eq!(provider.list_checked(b"missing", 0), Ok(None));
+        assert_eq!(provider.list_checked(b"file", 0), Ok(None));
+        assert!(provider.list_checked(b"link", 0).is_err());
+        assert!(provider.list_checked(b"link/child", 0).is_err());
+        assert_eq!(
+            provider.list_checked(b"", 0),
+            Err(FileFailure::CapacityExceeded)
+        );
+    }
 
     #[test]
     fn checked_physical_replace_and_precommit_refusals_preserve_inventory() {

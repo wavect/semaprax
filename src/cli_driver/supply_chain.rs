@@ -4,6 +4,12 @@
 use super::{cli, report, write_package_resolver_stdout};
 
 pub(super) fn package_subject(args: &[String]) -> Result<(), u8> {
+    #[cfg(not(any(target_arch = "wasm32", target_arch = "wasm64")))]
+    if let [option, directory] = args {
+        if option == "--project" && !directory.is_empty() && !directory.starts_with('-') {
+            return cli::package::project_subject(directory);
+        }
+    }
     let usage = || {
         eprintln!(
             "usage: semaprax package subject FILE --version X.Y.Z [--minimum-compiler SEMVER]"
@@ -42,10 +48,15 @@ pub(super) fn package_subject(args: &[String]) -> Result<(), u8> {
             &coordinate,
             &generated,
             &[],
-            &[],
+            &checked.permits,
             required,
         ),
-        None => semaprax::package_lock_v3::create_subject(&coordinate, &generated, &[], &[]),
+        None => semaprax::package_lock_v3::create_subject(
+            &coordinate,
+            &generated,
+            &[],
+            &checked.permits,
+        ),
     }
     .map_err(|errors| report(&errors, false))?;
     semaprax::package_lock_v3::verify_dependency_subject(&subject)
@@ -108,7 +119,7 @@ pub(super) fn instance_page(
     options: semaprax::project::ImageFacetOptions,
 ) -> Result<String, Vec<semaprax::diagnostic::Diagnostic>> {
     use semaprax::project::{self, ProjectSemanticImage};
-    project::with_authenticated_project(manifest, |snapshot| {
+    project::joined_instances(manifest, template, required, cursor, options, |snapshot| {
         // The image includes test roots. A caller requesting an executable
         // instance needs the exact template pair in the entry closure.
         if let Some(id) = required {
@@ -129,21 +140,6 @@ pub(super) fn instance_page(
         let image =
             ProjectSemanticImage::derive(snapshot.retain_revision(), snapshot.project_revision())?;
         image.function_instances(image.image_digest(), template, cursor, options)
-    })
-    .or_else(|errors| {
-        if !project::ProjectProgram::may_follow(&errors) {
-            return Err(errors);
-        }
-        project::joined_instances(manifest, template, required, cursor, options).map_err(
-            |mut cause| {
-                // Keep the original portability refusal when a replacement
-                // provider also breaks type checking in the joined linker.
-                if cause.is_empty() || cause.iter().any(|d| d.code.starts_with("SPX-T")) {
-                    cause.extend(errors);
-                }
-                cause
-            },
-        )
     })
 }
 

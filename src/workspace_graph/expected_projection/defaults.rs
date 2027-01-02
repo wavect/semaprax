@@ -96,7 +96,7 @@ pub(super) fn default_expr_expanded_cost_with_layout(
                 identity_carriers: 6,
             })
         }
-        ty if crate::prelude::ast_copy_outcome(ty) => copy_outcome_cost(ty),
+        ty if outcome_has_default(ty, allow_owned) => copy_outcome_cost(ty),
         Type::I64
         | Type::I32
         | Type::Char
@@ -333,7 +333,7 @@ pub(super) fn default_expr(
                 }],
             }
         }
-        ty if crate::prelude::ast_copy_outcome(ty) => {
+        ty if outcome_has_default(ty, allow_owned) => {
             let (name, arguments, case, payload) = copy_outcome_constructor(ty);
             reserve_builder_structure(copy_outcome_bytes(arguments, payload))?;
             let mut text = |text: &str| -> Result<String, Vec<Diagnostic>> {
@@ -456,13 +456,33 @@ fn collection_constructor(ty: &Type) -> (&'static str, &[Type]) {
 
 type CopyOutcome<'a> = (&'a str, &'a [Type], &'static str, Option<&'a Type>);
 
+/// Copy outcomes always have a default; one that owns `Bytes` has it only for
+/// an import that the owned signature route admitted.
+fn outcome_has_default(ty: &Type, allow_owned: bool) -> bool {
+    crate::prelude::ast_copy_outcome(ty)
+        || (allow_owned && crate::workspace_graph::owned_function_import::owned_byte_outcome(ty))
+}
+
 /// The first case of `Option` or `Result`, as for an authored variant, with the
-/// type of its `value`. `ast_copy_outcome` has admitted the type.
+/// type of its payload. `outcome_has_default` has admitted the type. A `Result`
+/// that owns `Bytes` uses `Err`, so that no prototype allocates: an allocation
+/// here would be refused in a caller loop that the real provider permits.
 fn copy_outcome_constructor(ty: &Type) -> CopyOutcome<'_> {
     match ty {
         Type::Named { name, arguments } if name == "Option" => (name, arguments, "None", None),
+        Type::Named { name, arguments } if arguments.first() == Some(&Type::Bytes) => {
+            (name, arguments, "Err", arguments.get(1))
+        }
         Type::Named { name, arguments } => (name, arguments, "Ok", arguments.first()),
         _ => unreachable!("admitted copy outcome default"),
+    }
+}
+
+fn copy_outcome_field(case: &str) -> &'static str {
+    if case == "Err" {
+        "error"
+    } else {
+        "value"
     }
 }
 
@@ -492,7 +512,7 @@ fn copy_outcome_default<E>(
             _ => ExprKind::Int(0),
         };
         fields = vec![FieldInitializer {
-            name: text("value")?,
+            name: text(copy_outcome_field(case))?,
             name_span: span,
             value: Expr { kind, span },
             span,
@@ -521,7 +541,7 @@ fn copy_outcome_cost(ty: &Type) -> Result<ExpandedDefaultCost, Vec<Diagnostic>> 
     let mut identity_slots = 6;
     if payload.is_some() {
         cost.add(std::mem::size_of::<FieldInitializer>() + std::mem::size_of::<Expr>())?;
-        cost.string("value")?;
+        cost.string(copy_outcome_field(case))?;
         cost.add_identity_carriers(3)?;
         identity_slots += 4;
     }

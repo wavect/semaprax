@@ -19,6 +19,7 @@ use crate::ast::{
 };
 use crate::diagnostic::Diagnostic;
 
+mod effect_caller;
 mod foreign_functions;
 pub(super) mod members;
 pub(crate) use foreign_functions::path_help;
@@ -1238,39 +1239,33 @@ pub(super) fn missing_effect_ref(
     caller: &crate::ast::program_source::FunctionRef<'_>,
     span: Span,
 ) -> Diagnostic {
-    let declared = &caller.payload().effects;
+    let (caller_name, declared) = effect_caller::authored(program, caller);
     let uses = if declared.is_empty() {
         format!("add `uses {{ {effect} }}` on its own line between the signature and `{{`")
     } else {
-        extended_set("uses", declared, effect)
+        extended_set("uses", &declared, effect)
     };
     let help = if program.permits().iter().any(|permit| permit == effect) {
         uses
     } else {
         format!("{uses}, and {}", permit_line(program, effect))
     };
-    let authored = callee
-        .starts_with("_spx_bound_")
-        .then(|| {
-            let functions = program.functions();
-            let instance = functions.iter().find(|f| f.name == callee)?;
-            let (template, target) = instance
-                .stable_id
-                .strip_suffix(']')?
-                .split_once("#callback[")?;
-            let helper = functions.iter().find(|f| f.stable_id == template)?;
-            let callback = functions.iter().find(|f| f.stable_id == target)?;
-            Some(format!("{}({})", helper.name, callback.name))
-        })
-        .flatten();
-    let callee = authored.as_deref().unwrap_or(callee);
+    let authored = effect_caller::instance_call(program, callee, effect);
+    let (callee, help) = match &authored {
+        Some((call, sources)) if !sources.is_empty() => (
+            call.as_str(),
+            format!(
+                "{help}; it comes from callback `{}`",
+                sources.join("` and `")
+            ),
+        ),
+        Some((call, _)) => (call.as_str(), help),
+        None => (callee, help),
+    };
     error(
         program,
         "SPX-E102",
-        format!(
-            "call to `{callee}` requires effect `{effect}`; add it to `{}`",
-            caller.name()
-        ),
+        format!("call to `{callee}` requires effect `{effect}`; add it to `{caller_name}`"),
         span,
     )
     .with_help(help)

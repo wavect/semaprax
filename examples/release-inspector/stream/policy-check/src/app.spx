@@ -1,0 +1,17 @@
+module policy_check.app;
+use function @id("release_stream.hex.value") from release.policy as hex_value;
+use function @id("release_stream.within_budget") from release.policy as within_budget;
+
+@id("policy_check.answer")
+fn answer() -> i64
+{
+    let hex_ok = hex_value(48) == 0 && hex_value(57) == 9 && hex_value(97) == 10 && hex_value(102) == 15 && hex_value(47) == -1 && hex_value(58) == -1 && hex_value(65) == -1 && hex_value(103) == -1;
+    let budget_ok = within_budget(3, 1, 2) && !within_budget(3, 1, 3) && within_budget(-1, 9223372036854775807, 1) && !within_budget(9223372036854775807, 9223372036854775807, 1) && !within_budget(-1, -1, 0) && !within_budget(-1, 0, -1);
+    if hex_ok && budget_ok { 42 } else { 0 }
+}
+
+@id("policy_check.app.main")
+fn main() -> i64
+{
+    answer()
+}

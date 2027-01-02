@@ -19,20 +19,7 @@ pub(super) fn execute(
     let [Ok(header), Ok(module)] = lengths else {
         return Err(invalid());
     };
-    // Resolve the operator's Node installation without forwarding NODE_OPTIONS,
-    // a user's preload hooks, home directory or other ambient configuration.
-    let mut command = Command::new("node");
-    command
-        .env_clear()
-        .env("PATH", std::env::var_os("PATH").unwrap_or_default());
-    // Windows may need the system directory for process startup. Keep the
-    // rest of the environment cleared, including Node's preload options.
-    #[cfg(windows)]
-    if let Some(root) = std::env::var_os("SystemRoot") {
-        command.env("SystemRoot", root);
-    }
-    let mut child = command
-        .args(["--input-type=commonjs", "--eval", RUNNER])
+    let mut child = node(RUNNER)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -50,6 +37,23 @@ pub(super) fn execute(
         return Err(invalid());
     }
     decode(&output.stdout)
+}
+
+/// Resolve the operator's Node installation without forwarding NODE_OPTIONS,
+/// a user's preload hooks, home directory or other ambient configuration.
+pub(super) fn node(runner: &str) -> Command {
+    let mut command = Command::new("node");
+    command
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default());
+    // Windows may need the system directory for process startup. Keep the
+    // rest of the environment cleared, including Node's preload options.
+    #[cfg(windows)]
+    if let Some(root) = std::env::var_os("SystemRoot") {
+        command.env("SystemRoot", root);
+    }
+    command.args(["--input-type=commonjs", "--eval", runner]);
+    command
 }
 
 fn decode(frame: &[u8]) -> io::Result<Transcript> {

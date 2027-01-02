@@ -102,6 +102,10 @@ def check(nodes, node, proved):
 
     ty = node["return_type_id"]
     layout = records.tuple_layout(nodes, ty)
+    require(
+        layout is None or all(field["type_id"] in records.SCALARS for field in layout),
+        "unsupported tuple uniqueness field",
+    )
     require(ty in records.SCALARS or layout is not None, "unsupported tuple result")
     answers, symbols = [], []
     for side in ("left_result", "right_result"):

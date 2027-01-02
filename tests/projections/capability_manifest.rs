@@ -218,6 +218,7 @@ fn every_language_effect_has_a_row_with_its_status_on_each_target() {
         ("process.stderr.write", [provided, provided, bound]),
         ("process.stdin.read", [provided, provided, bound]),
         ("process.stdout.write", [provided, provided, bound]),
+        ("random.read", [bound, none, bound]),
     ];
     let effects = rows.map(|(effect, _)| effect).join(", ");
     let expected: Vec<_> = rows

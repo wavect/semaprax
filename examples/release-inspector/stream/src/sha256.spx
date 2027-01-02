@@ -1,0 +1,95 @@
+module release_stream.sha256;
+use function @id("release_stream.hex.value") from release.policy as hex_value;
+use function @id("release_stream.within_budget") from release.policy as within_budget;
+use type @id("std.crypto.digest") from std.crypto as Sha;
+use function @id("std.crypto.stream_initial") from std.crypto as initial;
+use function @id("std.crypto.stream_zeros") from std.crypto as zeros;
+use function @id("std.crypto.stream_absorb") from std.crypto as absorb;
+use function @id("std.crypto.stream_rest") from std.crypto as rest;
+use function @id("std.crypto.stream_finish") from std.crypto as finish;
+
+// Digest text and size checks. The hash itself is std.crypto, whose caller keeps
+// the hash, the byte count and the two halves of the unfinished block.
+// The byte at `index`, or zero past the end.
+@id("release_stream.byte")
+fn byte_or_zero(data: borrow Slice<u8>, index: i64) -> i64
+{
+    match byte_get(data, usize_from_i64(index)) { Option::Some { value: byte } => i64_from_u8(byte), Option::None {} => 0, }
+}
+
+@id("release_stream.sha.word")
+fn word_of(value: Sha, slot: i64) -> i64
+{
+    match slot { 0 => value.h0, 1 => value.h1, 2 => value.h2, 3 => value.h3, 4 => value.h4, 5 => value.h5, 6 => value.h6, _ => value.h7, }
+}
+
+@id("release_stream.hex.shape")
+fn digest_shape(text: borrow Slice<u8>) -> bool
+{
+    let mut valid = byte_len(text) == 64usize;
+    let mut index = 0;
+    while valid && index < 64 {
+        valid = hex_value(byte_or_zero(text, index)) >= 0;
+        index = index + 1;
+        0
+    }
+    valid
+}
+
+@id("release_stream.hex.matches")
+fn digest_matches(digest: Sha, text: borrow Slice<u8>) -> bool
+{
+    let mut same = digest_shape(text);
+    let mut index = 0;
+    while same && index < 64 {
+        let found = i64_bit_and(i64_ushr(word_of(digest, index / 8), 4 * (7 - index % 8)), 15);
+        same = found == hex_value(byte_or_zero(text, index));
+        index = index + 1;
+        0
+    }
+    same
+}
+
+// A decimal byte count of 1 to 15 digits without leading zeros, or -1.
+@id("release_stream.size")
+fn parse_size(text: borrow Slice<u8>) -> i64
+{
+    let length = i64_from_usize(byte_len(text));
+    let shaped = length > 0 && length <= 15 && (length == 1 || byte_or_zero(text, 0) != 48);
+    let mut value = if shaped { 0 } else { -1 };
+    let mut index = 0;
+    while value >= 0 && index < length {
+        let digit = byte_or_zero(text, index) - 48;
+        value = if digit >= 0 && digit <= 9 { value * 10 + digit } else { -1 };
+        index = index + 1;
+        0
+    }
+    value
+}
+
+// Whether `length` bytes and then the chunk stay within `limit`; a negative
+// limit admits every chunk.
+@id("release_stream.fits")
+fn fits(limit: i64, length: i64, chunk: borrow Slice<u8>) -> bool
+{
+    within_budget(limit, length, i64_from_usize(byte_len(chunk)))
+}
+
+// Whether two chunks in order have the expected digest. Used by the pure tests.
+@id("release_stream.sha.pair_matches")
+fn pair_matches(first: borrow str, second: borrow str, expected: borrow str) -> bool
+{
+    let one = str_as_bytes(first);
+    let two = str_as_bytes(second);
+    let wanted = str_as_bytes(expected);
+    let empty = zeros();
+    let hash = absorb(initial(), empty, empty, 0, one);
+    let low = rest(empty, empty, 0, one, 0);
+    let high = rest(empty, empty, 0, one, 32);
+    let length = i64_from_usize(byte_len(one));
+    let fill = length % 64;
+    let next = absorb(hash, low, high, fill, two);
+    let next_low = rest(low, high, fill, two, 0);
+    let next_high = rest(low, high, fill, two, 32);
+    digest_matches(finish(next, next_low, next_high, length + i64_from_usize(byte_len(two))), wanted)
+}

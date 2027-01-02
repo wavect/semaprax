@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Checked frame input</title>
+  </head>
+  <body>
+    <main>
+      <h1>Checked frame input</h1>
+      <p><label for="marker">Position</label>
+        <progress id="marker" max="1000000" value="0"></progress></p>
+      <button id="pause" type="button" disabled>Pause</button>
+      <button id="cancel" type="button" disabled>Cancel</button>
+      <p id="status" role="status">Loading…</p>
+      <p><label for="trace">Recorded trace, shown after Cancel</label></p>
+      <textarea id="trace" rows="12" cols="48" readonly></textarea>
+    </main>
+    <script type="module" src="./app.mjs"></script>
+  </body>
+</html>

@@ -1,0 +1,412 @@
+module dense.solve;
+
+// Status: 0 solved, 1 shape, 2 tolerance, 3 nonfinite input, 4 singular,
+// 5 ill-conditioned, 6 nonfinite intermediate, 7 tolerance not met.
+// x is empty unless status is 0. A diagnostic that was not computed is -1.
+@id("dense.solve.solution")
+record Solution {
+    @id("dense.solve.solution.status")
+    status: i64,
+    @id("dense.solve.solution.x")
+    x: Vec<f64>,
+    @id("dense.solve.solution.backward-error")
+    backward_error: f64,
+    @id("dense.solve.solution.rcond")
+    rcond: f64,
+}
+
+// The matrix a is row-major with n * n cells. Both inputs are only borrowed.
+@id("dense.solve.solve")
+fn solve(n: usize, a: borrow Vec<f64>, b: borrow Vec<f64>, tolerance: f64) -> Solution
+{
+    let refusal = refuse_input(n, a, b, tolerance);
+    if refusal != 0 { Solution { status: refusal, x: vec_with_capacity<f64>(0usize), backward_error: -1.0, rcond: -1.0 } } else { solve_admitted(n, a, b, tolerance) }
+}
+
+@id("dense.solve.max-dimension")
+fn max_dimension() -> usize
+{
+    16usize
+}
+
+// 2^-40. Below this estimate fewer than about four digits are trustworthy.
+@id("dense.solve.rcond-floor")
+fn rcond_floor() -> f64
+{
+    1.0 / 1099511627776.0
+}
+
+@id("dense.solve.finite")
+fn finite(value: f64) -> bool
+{
+    value - value == 0.0
+}
+
+@id("dense.solve.all-finite")
+fn all_finite(values: borrow Vec<f64>) -> bool
+{
+    let count = vec_len<f64>(values);
+    let mut good = true;
+    let mut i = 0usize;
+    while i < count {
+        good = good && finite(vec_get<f64>(values, i));
+        i = i + 1usize;
+        0
+    }
+    good
+}
+
+// The bound on n comes first, so n * n cannot overflow.
+@id("dense.solve.refuse-input")
+fn refuse_input(n: usize, a: borrow Vec<f64>, b: borrow Vec<f64>, tolerance: f64) -> i64
+{
+    if n == 0usize || n > max_dimension() { 1 } else { if vec_len<f64>(a) != n * n || vec_len<f64>(b) != n { 1 } else { if !finite(tolerance) || tolerance < 0.0 { 2 } else { if !all_finite(a) || !all_finite(b) { 3 } else { 0 } } } }
+}
+
+@id("dense.solve.solve-admitted")
+fn solve_admitted(n: usize, a: borrow Vec<f64>, b: borrow Vec<f64>, tolerance: f64) -> Solution
+    requires n >= 1usize && n <= 16usize
+{
+    let scales = row_scales(n, a);
+    let reduced = eliminate(n, a, b, scales);
+    let singular = has_zero_pivot(n, reduced);
+    let rcond = if singular { 0.0 } else { reciprocal_condition(n, a, scales, reduced) };
+    let x = back_substitute(n, reduced);
+    let measured = backward_error(n, a, b, scales, x);
+    let usable = all_finite(x) && finite(measured);
+    let status = classify(singular, rcond, usable, measured, tolerance);
+    let reported = if status == 0 || status == 7 { measured } else { -1.0 };
+    let kept = if status == 0 { x } else { vec_clear<f64>(x) };
+    Solution { status: status, x: kept, backward_error: reported, rcond: rcond }
+}
+
+@id("dense.solve.classify")
+fn classify(singular: bool, rcond: f64, usable: bool, measured: f64, tolerance: f64) -> i64
+{
+    if singular { 4 } else { if !(rcond >= rcond_floor()) { 5 } else { if !usable { 6 } else { if !(measured <= tolerance) { 7 } else { 0 } } } }
+}
+
+@id("dense.solve.zeros")
+fn zeros(count: usize) -> Vec<f64>
+{
+    let mut values = vec_with_capacity<f64>(count);
+    let mut i = 0usize;
+    while i < count {
+        values = vec_push<f64>(values, 0.0);
+        i = i + 1usize;
+        0
+    }
+    values
+}
+
+// 2^512, by squaring 2^16 five times.
+@id("dense.solve.largest-step")
+fn largest_step() -> f64
+{
+    let p32 = 65536.0 * 65536.0;
+    let p64 = p32 * p32;
+    let p128 = p64 * p64;
+    let p256 = p128 * p128;
+    p256 * p256
+}
+
+// A power of two that brings magnitude into [1, 2), found with the ten steps
+// 2^512, 2^256, ..., 2. Their product limits the scale to 2^-1023 .. 2^1023.
+@id("dense.solve.scale-for")
+fn scale_for(magnitude: f64) -> f64
+{
+    let mut rest = magnitude;
+    let mut scale = 1.0;
+    let mut step = largest_step();
+    let mut round = 0;
+    while round < 10 {
+        let change = if rest >= step { 1.0 / step } else { if rest * step < 2.0 { step } else { 1.0 } };
+        rest = rest * change;
+        scale = scale * change;
+        step = f64_sqrt(step);
+        round = round + 1;
+        0
+    }
+    scale
+}
+
+@id("dense.solve.row-scales")
+fn row_scales(n: usize, a: borrow Vec<f64>) -> Vec<f64>
+{
+    let mut scales = vec_with_capacity<f64>(n);
+    let mut i = 0usize;
+    while i < n {
+        let mut largest = 0.0;
+        let mut j = 0usize;
+        while j < n {
+            let size = f64_abs(vec_get<f64>(a, i * n + j));
+            largest = if size > largest { size } else { largest };
+            j = j + 1usize;
+            0
+        }
+        let scale = scale_for(largest);
+        scales = vec_push<f64>(scales, scale);
+        i = i + 1usize;
+        0
+    }
+    scales
+}
+
+// The scaled matrix with the scaled right side as column n.
+@id("dense.solve.augment")
+fn augment(n: usize, a: borrow Vec<f64>, b: borrow Vec<f64>, scales: borrow Vec<f64>) -> Vec<f64>
+{
+    let mut cells = vec_with_capacity<f64>(n * (n + 1usize));
+    let mut i = 0usize;
+    while i < n {
+        let scale = vec_get<f64>(scales, i);
+        let mut j = 0usize;
+        while j < n {
+            let entry = vec_get<f64>(a, i * n + j) * scale;
+            cells = vec_push<f64>(cells, entry);
+            j = j + 1usize;
+            0
+        }
+        let side = vec_get<f64>(b, i) * scale;
+        cells = vec_push<f64>(cells, side);
+        i = i + 1usize;
+        0
+    }
+    cells
+}
+
+// The largest magnitude wins. An exact tie keeps the lowest row.
+@id("dense.solve.pivot-row")
+fn pivot_row(n: usize, cells: borrow Vec<f64>, column: usize) -> usize
+{
+    let width = n + 1usize;
+    let mut chosen = column;
+    let mut largest = 0.0;
+    let mut row = column;
+    while row < n {
+        let size = f64_abs(vec_get<f64>(cells, row * width + column));
+        let better = size > largest;
+        chosen = if better { row } else { chosen };
+        largest = if better { size } else { largest };
+        row = row + 1usize;
+        0
+    }
+    chosen
+}
+
+// A zero pivot is reported by has_zero_pivot. Here it only must not spread.
+@id("dense.solve.quotient")
+fn quotient(value: f64, pivot: f64) -> f64
+{
+    if pivot == 0.0 { 0.0 } else { value / pivot }
+}
+
+// Gaussian elimination with row exchange. Multipliers replace the zeros below
+// the diagonal. Products are bound first so that C cannot contract them.
+@id("dense.solve.eliminate")
+fn eliminate(n: usize, a: borrow Vec<f64>, b: borrow Vec<f64>, scales: borrow Vec<f64>) -> Vec<f64>
+{
+    let width = n + 1usize;
+    let mut cells = augment(n, a, b, scales);
+    let mut k = 0usize;
+    while k < n {
+        let chosen = pivot_row(n, cells, k);
+        let exchange = if chosen == k { 0usize } else { width };
+        let mut j = 0usize;
+        while j < exchange {
+            let upper = vec_get<f64>(cells, k * width + j);
+            let lower = vec_get<f64>(cells, chosen * width + j);
+            cells = vec_set<f64>(cells, k * width + j, lower);
+            cells = vec_set<f64>(cells, chosen * width + j, upper);
+            j = j + 1usize;
+            0
+        }
+        let pivot = vec_get<f64>(cells, k * width + k);
+        let mut i = k + 1usize;
+        while i < n {
+            let multiplier = quotient(vec_get<f64>(cells, i * width + k), pivot);
+            cells = vec_set<f64>(cells, i * width + k, multiplier);
+            let mut c = k + 1usize;
+            while c < width {
+                let product = multiplier * vec_get<f64>(cells, k * width + c);
+                let next = vec_get<f64>(cells, i * width + c) - product;
+                cells = vec_set<f64>(cells, i * width + c, next);
+                c = c + 1usize;
+                0
+            }
+            i = i + 1usize;
+            0
+        }
+        k = k + 1usize;
+        0
+    }
+    cells
+}
+
+@id("dense.solve.has-zero-pivot")
+fn has_zero_pivot(n: usize, cells: borrow Vec<f64>) -> bool
+{
+    let mut found = false;
+    let mut k = 0usize;
+    while k < n {
+        found = found || vec_get<f64>(cells, k * (n + 1usize) + k) == 0.0;
+        k = k + 1usize;
+        0
+    }
+    found
+}
+
+// initial minus the products of cells[start + j] and values[j], first <= j < last.
+@id("dense.solve.reduce")
+fn reduce(initial: f64, cells: borrow Vec<f64>, start: usize, values: borrow Vec<f64>, first: usize, last: usize) -> f64
+{
+    let mut rest = initial;
+    let mut j = first;
+    while j < last {
+        let product = vec_get<f64>(cells, start + j) * vec_get<f64>(values, j);
+        rest = rest - product;
+        j = j + 1usize;
+        0
+    }
+    rest
+}
+
+@id("dense.solve.back-substitute")
+fn back_substitute(n: usize, cells: borrow Vec<f64>) -> Vec<f64>
+{
+    let width = n + 1usize;
+    let mut values = zeros(n);
+    let mut remaining = n;
+    while remaining > 0usize {
+        let row = remaining - 1usize;
+        let rest = reduce(vec_get<f64>(cells, row * width + n), cells, row * width, values, remaining, n);
+        let value = quotient(rest, vec_get<f64>(cells, row * width + row));
+        values = vec_set<f64>(values, row, value);
+        remaining = row;
+        0
+    }
+    values
+}
+
+@id("dense.solve.scaled-norm")
+fn scaled_norm(n: usize, a: borrow Vec<f64>, scales: borrow Vec<f64>) -> f64
+{
+    let mut largest = 0.0;
+    let mut i = 0usize;
+    while i < n {
+        let sum = scaled_row_sum(n, a, i, vec_get<f64>(scales, i));
+        largest = if sum > largest { sum } else { largest };
+        i = i + 1usize;
+        0
+    }
+    largest
+}
+
+@id("dense.solve.scaled-row-sum")
+fn scaled_row_sum(n: usize, a: borrow Vec<f64>, row: usize, scale: f64) -> f64
+{
+    let mut sum = 0.0;
+    let mut j = 0usize;
+    while j < n {
+        let size = f64_abs(vec_get<f64>(a, row * n + j) * scale);
+        sum = sum + size;
+        j = j + 1usize;
+        0
+    }
+    sum
+}
+
+// The infinity norm of the computed inverse of the scaled matrix. The row
+// exchanges only permute its columns, which leaves the row sums unchanged.
+@id("dense.solve.inverse-norm")
+fn inverse_norm(n: usize, cells: borrow Vec<f64>) -> f64
+{
+    let width = n + 1usize;
+    let mut work = zeros(n);
+    let mut sums = zeros(n);
+    let mut k = 0usize;
+    while k < n {
+        let mut i = 0usize;
+        while i < n {
+            let unit = if i == k { 1.0 } else { 0.0 };
+            let forward = reduce(unit, cells, i * width, work, 0usize, i);
+            work = vec_set<f64>(work, i, forward);
+            i = i + 1usize;
+            0
+        }
+        let mut remaining = n;
+        while remaining > 0usize {
+            let row = remaining - 1usize;
+            let rest = reduce(vec_get<f64>(work, row), cells, row * width, work, remaining, n);
+            let value = quotient(rest, vec_get<f64>(cells, row * width + row));
+            let sum = vec_get<f64>(sums, row) + f64_abs(value);
+            work = vec_set<f64>(work, row, value);
+            sums = vec_set<f64>(sums, row, sum);
+            remaining = row;
+            0
+        }
+        k = k + 1usize;
+        0
+    }
+    largest_magnitude(sums)
+}
+
+// Infinity stays infinity. A NaN is caught by the finite check on x.
+@id("dense.solve.largest-magnitude")
+fn largest_magnitude(values: borrow Vec<f64>) -> f64
+{
+    let count = vec_len<f64>(values);
+    let mut largest = 0.0;
+    let mut i = 0usize;
+    while i < count {
+        let size = f64_abs(vec_get<f64>(values, i));
+        largest = if size <= largest { largest } else { size };
+        i = i + 1usize;
+        0
+    }
+    largest
+}
+
+@id("dense.solve.reciprocal-condition")
+fn reciprocal_condition(n: usize, a: borrow Vec<f64>, scales: borrow Vec<f64>, cells: borrow Vec<f64>) -> f64
+{
+    let product = scaled_norm(n, a, scales) * inverse_norm(n, cells);
+    if finite(product) { 1.0 / product } else { 0.0 }
+}
+
+// The largest |b - A x| / (sum |A| * max |x| + |b|) over the rows, read from
+// the original inputs. The power-of-two scale cancels and avoids overflow.
+@id("dense.solve.backward-error")
+fn backward_error(n: usize, a: borrow Vec<f64>, b: borrow Vec<f64>, scales: borrow Vec<f64>, x: borrow Vec<f64>) -> f64
+{
+    let size = largest_magnitude(x);
+    let mut worst = 0.0;
+    let mut i = 0usize;
+    while i < n {
+        let scale = vec_get<f64>(scales, i);
+        let side = vec_get<f64>(b, i) * scale;
+        let rest = f64_abs(row_residual(n, a, i, scale, side, x));
+        let reach = scaled_row_sum(n, a, i, scale) * size;
+        let bound = reach + f64_abs(side);
+        let ratio = if bound == 0.0 { rest } else { if finite(bound) { rest / bound } else { bound } };
+        worst = if finite(worst) && !(ratio <= worst) { ratio } else { worst };
+        i = i + 1usize;
+        0
+    }
+    worst
+}
+
+@id("dense.solve.row-residual")
+fn row_residual(n: usize, a: borrow Vec<f64>, row: usize, scale: f64, side: f64, x: borrow Vec<f64>) -> f64
+{
+    let mut rest = side;
+    let mut j = 0usize;
+    while j < n {
+        let entry = vec_get<f64>(a, row * n + j) * scale;
+        let product = entry * vec_get<f64>(x, j);
+        rest = rest - product;
+        j = j + 1usize;
+        0
+    }
+    rest
+}

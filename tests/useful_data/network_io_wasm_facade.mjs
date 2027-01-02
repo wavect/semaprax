@@ -75,6 +75,9 @@ const connections = (fixture ? fixture.connections : []).map(c => ({
   ready: c.ready !== false, sent: [], readStarted: false,
 }));
 let nextConnection = 0, nextHandle = 1, total = 0;
+// Virtual milliseconds left for the invocation. Only a wait that times out
+// takes any, as in the compiler's fixture provider.
+let left = fixture?.deadline_ms ?? 30000;
 const handles = new Map();
 const take = (c, max) => {
   while (c.pending.length && c.pending[0].length === 0) c.pending.shift();
@@ -94,6 +97,7 @@ const deliver = (h, max) => {
   const c = handles.get(h);
   if (!c) return [3];
   if (max > MAX_CHUNK) return [4];
+  if (left === 0) return [5];
   const early = firstRead(c);
   if (early) return [early];
   const chunk = take(c, max);
@@ -108,6 +112,7 @@ const network = {
     try { host = decoder.decode(read(carrier(root, len))); } catch { return 2; }
     if (len === 0 || len > MAX_HOST || host.includes('\0') || port < 1 || port > MAX_PORT) return 2;
     if (nextHandle > MAX_HANDLES) return 4;
+    if (left === 0) return 1;
     const c = connections[nextConnection];
     if (!c || c.host !== host || c.port !== port) return 1;
     nextConnection += 1;
@@ -122,6 +127,7 @@ const network = {
     if (!c) return 3;
     total += len;
     if (total > MAX_TOTAL) return 4;
+    if (left === 0) return 5;
     c.sent.push(new Uint8Array(read(carrier(root, len))));
     if (c.expectSend && !isPrefix(concat(c.sent), c.expectSend)) return 5;
     out(p, len);
@@ -147,7 +153,14 @@ const network = {
     const c = handles.get(h);
     if (!c) return 3;
     if (timeout > MAX_WAIT) return 4;
-    if (!c.ready) { c.ready = true; out(p, 0); return 0; }
+    if (left === 0) return 5;
+    if (!c.ready) {
+      c.ready = true;
+      left -= Math.min(timeout, left);
+      if (left === 0) return 5;
+      out(p, 0);
+      return 0;
+    }
     out(p, c.pending.some(b => b.length) ? 1 : 2);
     return 0;
   },

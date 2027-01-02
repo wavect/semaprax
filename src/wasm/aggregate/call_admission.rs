@@ -57,9 +57,16 @@ pub(crate) const CALL_DEPTH_STATUS: i32 = 18;
 /// Work v1's `spx_semantic_fuel_exhausted` sticky global.
 pub(crate) const CALL_DEPTH_EXCEEDED_EXPORT: &str = "spx_call_depth_exceeded";
 
-/// Number of globals `append_globals` appends: the live-frame counter, then
-/// the sticky exceeded flag.
-pub(super) const GLOBAL_COUNT: u32 = 2;
+/// Number of globals `append_globals` appends: the live-frame counter, the
+/// sticky exceeded flag, then the refused declaration of an opted-in build.
+pub(super) fn global_count() -> u32 {
+    2 + site_count()
+}
+
+/// One more global and export while `crate::depth_site` records, else none.
+pub(super) fn site_count() -> u32 {
+    u32::from(crate::depth_site::active())
+}
 
 thread_local! {
     static GLOBAL_INDEX: Cell<Option<u32>> = const { Cell::new(None) };
@@ -77,7 +84,7 @@ impl Drop for Scope {
 
 /// Activate call-depth admission for one top-level module build. `index` is
 /// the module's next free global index once every other global -- including
-/// `append_globals`' own two -- has been counted; callers append those two
+/// `append_globals`' own -- has been counted; callers append those
 /// globals themselves via [`append_globals`] before activating. Returns a
 /// guard that deactivates admission when the build function returns.
 pub(super) fn activate(index: u32) -> Result<Scope, Diagnostic> {
@@ -102,11 +109,34 @@ pub(super) fn is_active() -> bool {
     global_index().is_some()
 }
 
-/// Append the always-on live-frame counter and sticky exceeded-flag globals,
-/// both mutable `i32`, both initialized zero.
+/// Append the [`global_count`] globals, all mutable `i32`, all initialized zero.
 pub(super) fn append_globals(globals: &mut Vec<u8>) {
-    globals.extend([I32, 0x01, 0x41, 0x00, 0x0b]);
-    globals.extend([I32, 0x01, 0x41, 0x00, 0x0b]);
+    for _ in 0..global_count() {
+        globals.extend([I32, 0x01, 0x41, 0x00, 0x0b]);
+    }
+}
+
+/// Export the refused declaration of an opted-in build; see `site_count`.
+pub(super) fn append_site_export(exports: &mut Vec<u8>) {
+    if let Some(global) = site_global() {
+        write_name(exports, crate::depth_site::WASM_EXPORT);
+        exports.push(0x03);
+        write_u32(exports, global);
+    }
+}
+
+fn site_global() -> Option<u32> {
+    global_index()
+        .filter(|_| crate::depth_site::active())
+        .map(|base| base + 2)
+}
+
+/// Forget the refusal of an earlier invocation, at an export's own entry.
+pub(super) fn emit_site_reset(body: &mut Vec<u8>) {
+    if let Some(global) = site_global() {
+        body.extend([0x41, 0x00, 0x24]);
+        write_u32(body, global);
+    }
 }
 
 /// Export the sticky exceeded-flag global (the frame counter itself is a
@@ -144,6 +174,14 @@ impl Emitter<'_> {
         };
         let exceeded_global = depth_global + 1;
         let units = i64::from(self.call_units());
+        if site_global().is_some() {
+            // if depth == 0 { site = 0 }: a root entry, also of a direct export
+            self.output.push(0x23);
+            write_u32(self.output, depth_global);
+            self.output.extend([0x45, 0x04, 0x40]);
+            emit_site_reset(self.output);
+            self.output.push(0x0b);
+        }
         // depth += units, almost always 1
         self.output.push(0x23);
         write_u32(self.output, depth_global);
@@ -173,6 +211,14 @@ impl Emitter<'_> {
         self.output.extend([0x04, 0x40]); // if (void)
         self.output.extend([0x41, 0x01, 0x24]);
         write_u32(self.output, exceeded_global);
+        if let (Some(global), Some(ordinal)) =
+            (site_global(), crate::depth_site::ordinal(self.function))
+        {
+            self.output.push(0x41);
+            write_i64(self.output, i64::from(ordinal));
+            self.output.push(0x24);
+            write_u32(self.output, global);
+        }
         self.output.push(0x41);
         write_i64(self.output, i64::from(CALL_DEPTH_STATUS));
         self.output.push(0x21);

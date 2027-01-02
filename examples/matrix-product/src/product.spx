@@ -1,0 +1,138 @@
+module matrix.product;
+use type @id("std.array.view.view") from std.array.view as View;
+use function @id("std.array.view.admitted") from std.array.view as admitted;
+
+// Status: 0 computed, 1 shape or layout, 2 output or work bound, 3 nonfinite
+// product or sum. values is row-major and is empty unless status is 0.
+@id("matrix.product.product")
+record Product {
+    @id("matrix.product.product.status")
+    status: i64,
+    @id("matrix.product.product.values")
+    values: Vec<f64>,
+}
+
+// Both inputs are only borrowed. Each view needs a depth of one. Repeated rows
+// and columns are accepted. An inner extent of zero gives positive zeros.
+@id("matrix.product.matmul")
+fn matmul(a: borrow Vec<f64>, av: View, b: borrow Vec<f64>, bv: View) -> Product
+{
+    let refusal = refuse_input(vec_len<f64>(a), av, vec_len<f64>(b), bv);
+    if refusal != 0 { refused(refusal) } else { if av.columns == 0usize { Product { status: 0, values: zeros(av.rows * bv.columns) } } else { multiply_admitted(a, av, b, bv) } }
+}
+
+// The right side is a view with exactly one column.
+@id("matrix.product.matvec")
+fn matvec(a: borrow Vec<f64>, av: View, b: borrow Vec<f64>, bv: View) -> Product
+{
+    if bv.columns != 1usize { refused(1) } else { matmul(a, av, b, bv) }
+}
+
+@id("matrix.product.max-cells")
+fn max_cells() -> usize
+{
+    1048576usize
+}
+
+// The number of multiply-add steps in one call.
+@id("matrix.product.max-work")
+fn max_work() -> usize
+{
+    16777216usize
+}
+
+@id("matrix.product.refused")
+fn refused(status: i64) -> Product
+    requires status != 0
+{
+    Product { status: status, values: vec_with_capacity<f64>(0usize) }
+}
+
+@id("matrix.product.refuse-input")
+fn refuse_input(a_length: usize, av: View, b_length: usize, bv: View) -> i64
+{
+    let planar = av.depth == 1usize && bv.depth == 1usize;
+    let valid = planar && av.columns == bv.rows && admitted(a_length, av) && admitted(b_length, bv);
+    if !valid { 1 } else { if !within_bounds(av.rows, av.columns, bv.columns) { 2 } else { 0 } }
+}
+
+// An admitted view bounds each extent by 2^20, so no product here overflows.
+@id("matrix.product.within-bounds")
+fn within_bounds(rows: usize, inner: usize, columns: usize) -> bool
+    requires rows <= 1048576usize && inner <= 1048576usize && columns <= 1048576usize
+{
+    rows * columns <= max_cells() && rows * columns * inner <= max_work()
+}
+
+@id("matrix.product.finite")
+fn finite(value: f64) -> bool
+{
+    value - value == 0.0
+}
+
+@id("matrix.product.zeros")
+fn zeros(count: usize) -> Vec<f64>
+{
+    let mut values = vec_with_capacity<f64>(count);
+    let mut i = 0usize;
+    while i < count {
+        values = vec_push<f64>(values, 0.0);
+        i = i + 1usize;
+        0
+    }
+    values
+}
+
+// Both layouts were checked once by refuse_input. Positions are multiplied out
+// from indexes below their extents. Stepping a position instead could overflow
+// on the unused stride of an axis of extent one. The inner extent is nonzero
+// because an empty view may carry strides that were never bounded.
+@id("matrix.product.multiply-admitted")
+fn multiply_admitted(a: borrow Vec<f64>, av: View, b: borrow Vec<f64>, bv: View) -> Product
+    requires av.columns > 0usize && av.columns == bv.rows
+{
+    let rows = av.rows;
+    let inner = av.columns;
+    let columns = bv.columns;
+    let a_offset = av.offset;
+    let a_row = av.row_stride;
+    let a_column = av.column_stride;
+    let b_offset = bv.offset;
+    let b_row = bv.row_stride;
+    let b_column = bv.column_stride;
+    let mut values = vec_with_capacity<f64>(rows * columns);
+    let mut good = true;
+    let mut i = 0usize;
+    while good && i < rows {
+        let mut j = 0usize;
+        while good && j < columns {
+            let sum = dot(inner, a, a_offset + i * a_row, a_column, b, b_offset + j * b_column, b_row);
+            values = vec_push<f64>(values, sum);
+            good = finite(sum);
+            j = j + 1usize;
+            0
+        }
+        i = i + 1usize;
+        0
+    }
+    let status = if good { 0 } else { 3 };
+    let kept = if good { values } else { vec_clear<f64>(values) };
+    Product { status: status, values: kept }
+}
+
+// Adds the products to positive zero in increasing k, so a sum of negative
+// zeros is positive zero. The product is bound first so that C cannot contract
+// it. A nonfinite product or partial sum always leaves the result nonfinite.
+@id("matrix.product.dot")
+fn dot(count: usize, a: borrow Vec<f64>, a_start: usize, a_stride: usize, b: borrow Vec<f64>, b_start: usize, b_stride: usize) -> f64
+{
+    let mut sum = 0.0;
+    let mut k = 0usize;
+    while k < count {
+        let product = vec_get<f64>(a, a_start + k * a_stride) * vec_get<f64>(b, b_start + k * b_stride);
+        sum = sum + product;
+        k = k + 1usize;
+        0
+    }
+    sum
+}

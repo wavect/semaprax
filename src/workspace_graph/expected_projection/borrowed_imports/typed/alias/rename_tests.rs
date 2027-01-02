@@ -894,7 +894,7 @@ fn common_provider_binding<'p>(
         || source.interfaces() != authored.interfaces
         || source.protocols() != authored.protocols
         || source.implementations() != authored.implementations
-        || source.session_protocols() != authored.session_protocols
+        || source.session_protocols() != authored.session_protocols.as_ref()
         || source.agents() != authored.agents
         || source.types().len() < authored.types.len()
     {

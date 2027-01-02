@@ -51,8 +51,9 @@ syntax exists: the projection reads only existing declarations.
 - Every `record` is an entity. Its fields are `i64`, `f64`, `bool`, `char`,
   `string`, or a variant whose cases have no payload. A field named `id` is
   reserved. A field `<entity>_id: i64` whose prefix names another entity's
-  snake_case name is a reference. Generic records and other field types are
-  `SPX-WA102`.
+  snake_case name is a reference. A `Bytes` field is a
+  [bounded upload](WEBAPP-UPLOADS-V1.md). Generic records and other field
+  types are `SPX-WA102`.
 - Entity names must have distinct snake_case routes; route collisions are `SPX-WA102`.
 - A function named `<entity>_<suffix>` is an entity function. `<entity>` is
   the snake_case record name or its lowercase spelling, and the longest
@@ -139,7 +140,7 @@ semaprax webapp workboard.spx --verify-site site
 ```
 
 The compiler regenerates the expected [output](#output) in memory and
-compares all eight direct file names and contents byte for byte, including
+compares all eight base file names and each declared optional module and contents byte for byte, including
 the source filename comment in `schema.js`. It loads no JavaScript and
 writes nothing. Only `--title` can accompany this check.
 
@@ -212,7 +213,7 @@ also allows repeat visits to skip the request.
 The `-o` directory (default `webapp`) receives `schema.js`, the only
 generated file, and seven fixed runtime files embedded in the compiler.
 They are `runtime.js`, `server.mjs`, `security.mjs`, `state.mjs`,
-`index.html`, `app.js` and `style.css`. The
+`index.html`, `app.js` and `style.css`. Upload fields add `uploads.mjs`. Declared live feeds add `live.mjs`. The pinned inventory appends these modules in that order. Use a fresh directory when removing either feature. The
 output is deterministic. The first line of `schema.js` is a fixed header,
 and the second line binds the source file name and SHA-256 digest. The
 basename uses lossy UTF-8. Literal backslashes double. Tabs, carriage
@@ -393,11 +394,11 @@ temporary directory afterwards.
 
 ## Non-claims
 
-No authentication, styling system, localisation, file uploads, pagination on
-the server, transactions across rows, or schema migration of an existing
-`db.json` after fields change. Validation rules see one row; cross-row rules
-are not expressible. No hosted, browser-automation, or production evidence is
-claimed. The browser UI is exercised by its own module code only.
+No authentication, styling system, localisation, pagination on the server,
+transactions across rows, or schema migration of an existing `db.json` after
+fields change. Validation rules see one row; cross-row rules are not
+expressible. No hosted, browser-automation, or production evidence is claimed.
+The browser UI is exercised by its own module code only.
 
 ## Evidence
 

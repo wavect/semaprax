@@ -2,9 +2,23 @@
 use super::{interpret_options, interpreter, property_number, report, Path};
 use std::io::Read;
 
+#[path = "explain_admission.rs"]
+mod explain_admission;
+
+/// The result of an opt-in `interpret` report, if `args` select one.
+pub(super) fn route(args: &[String], path: &Path) -> Option<Result<(), u8>> {
+    if args[0] != "interpret" {
+        return None;
+    }
+    if explain_admission::selected(args) {
+        return Some(explain_admission::run(args, path));
+    }
+    selected(args).then(|| run(args, path))
+}
+
 // Every preceding option takes one value. A flag-shaped argument must remain
 // an argument. An earlier --contract-trace selects its own exclusive route.
-pub(super) fn selected(args: &[String]) -> bool {
+fn selected(args: &[String]) -> bool {
     for token in args.iter().skip(2).step_by(2) {
         match token.as_str() {
             "--failure-site" => return true,
@@ -38,7 +52,7 @@ fn read_receipt(path: &Path, max_bytes: usize) -> Result<Vec<u8>, u8> {
     Ok(bytes)
 }
 
-pub(super) fn run(args: &[String], path: &Path) -> Result<(), u8> {
+fn run(args: &[String], path: &Path) -> Result<(), u8> {
     let mut filtered = args[..2].to_vec();
     let mut flags = args[2..].iter();
     let mut selected = false;

@@ -390,3 +390,23 @@ successor selects `semaprax.project-checked-module-hir.v11`: it retains the
 Explicit/Traversal form of each scoped field read and independently replays it
 against canonical source. v10 payloads are not decoded under v11; frontend AST
 wire is unchanged. Actual owning cache qualification remains pending.
+
+`semaprax.project-checked-module-hir.v13` retains the `: Eq` opt-in of each
+record and variant, in the resolved type and in the declaration index
+([derived equality](RECORD-INVARIANTS-V1.md#derived-equality-on-copy-records-and-payload-variants)).
+Earlier payloads are not decoded under v13; their modules are checked from
+source again.
+
+`semaprax.project-checked-module-hir.v14` and
+`semaprax.project-frontend-canonical-ast.v4` require the source-authenticated
+[package export declaration](PACKAGE-EXPORTS-V1.md) and its effect ceiling.
+Earlier entries require fresh source checks. An unchanged consumer must
+still pass import validation against the current provider on a cache hit.
+The session protocol list now stores a fixed-length slice after parsing.
+This keeps the size of the program header unchanged when adding the
+optional export pointer. The export lists are charged separately.
+
+`semaprax.project-checked-module-hir.v15` preserves the task flag on each
+resolved let. `semaprax.project-frontend-canonical-ast.v5` retains the
+corresponding syntax tag. Recheck earlier entries from source before
+rendering [task dependencies](TASK-SCOPES-V1.md#inspection).

@@ -33,6 +33,33 @@ fn report_argv(tail: &[&str]) -> Vec<String> {
     argv(&tokens)
 }
 
+/// The host clock decides here, so the function needs far more than 1 ms.
+#[test]
+fn properties_fail_without_strict_when_a_function_exceeds_its_time() {
+    let path = std::env::temp_dir().join(format!(
+        "semaprax-properties-timeout-{}.spx",
+        std::process::id()
+    ));
+    let source = "module test.stall;\n\n@id(\"stall.spin\")\nfn spin(value: i64) -> i64\n    ensures result == 100000\n{\n    let mut index = 0;\n    while index < 100000 {\n        index = index + 1;\n        0\n    }\n    index\n}\n\n@id(\"app.main\")\nfn main() -> i64\n{\n    0\n}\n";
+    std::fs::write(&path, source).unwrap();
+    let file = path.to_str().unwrap();
+    let run = |tail: &[&str]| {
+        let mut tokens = vec!["properties", file];
+        tokens.extend_from_slice(tail);
+        run_properties(&argv(&tokens))
+    };
+    let results = [
+        run(&["--case-timeout-ms", "1"]),
+        run(&["--case-timeout-ms", "1", "--brief"]),
+        run(&["--guided", "stall.spin", "--case-timeout-ms", "1"]),
+        run(&["--case-timeout-ms", "0"]),
+        run(&["--case-timeout-ms"]),
+        run(&["--case-timeout-ms", "1", "--case-timeout-ms", "1"]),
+    ];
+    std::fs::remove_file(&path).unwrap();
+    assert_eq!(results, [Err(1), Err(1), Err(4), Err(2), Err(2), Err(2)]);
+}
+
 // --- workspace analysis target kind ------------------------------------
 
 #[test]

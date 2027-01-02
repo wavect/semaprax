@@ -1,0 +1,13 @@
+schema = "semaprax.manifest.v1"
+
+[package]
+name = "ordered-aggregation"
+version = "0.1.0"
+
+[modules]
+entry = "ordered.app"
+sources = ["src/aggregation.spx", "src/app.spx", "src/tests.spx"]
+tests = ["ordered.tests"]
+
+[exports]
+web = ["ordered.app.main"]

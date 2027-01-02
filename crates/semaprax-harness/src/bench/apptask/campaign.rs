@@ -4,13 +4,12 @@
 //! ledger as the authority over billed models.
 
 use super::arms::{self, Arm, ArmSet, ContextPack};
-use super::model::{Metered, ModelClient, SpendLedger};
+use super::model::{Metered, MeteredRun, ModelClient, SpendLedger};
+use super::resolve;
 use super::task::{TaskSet, Tools};
 use super::tokens::TokenCounter;
-use super::trial::{run_trial, ModelSpec, TrialEnv, TrialKey};
-use serde_json::Value;
+use super::trial::{run_trial, ModelSpec, TrialEnv, TrialKey, TRIAL_SCHEMA};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
-use std::io::Write;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
@@ -102,14 +101,10 @@ pub fn build_packs(
     out
 }
 
-pub fn done_ids(path: &Path) -> BTreeSet<String> {
-    std::fs::read_to_string(path)
-        .unwrap_or_default()
-        .lines()
-        .filter_map(|l| serde_json::from_str::<Value>(l).ok())
-        .filter(|v| matches!(v["status"].as_str(), Some("ok") | Some("untested")))
-        .filter_map(|v| v["trial"].as_str().map(String::from))
-        .collect()
+/// Trials a resumed campaign skips: every settled one. Provider failures and
+/// budget stops run again, and their earlier records stay in the file.
+pub fn done_ids(path: &Path) -> Result<BTreeSet<String>, String> {
+    resolve::load_for_resume(path, TRIAL_SCHEMA).map(|rows| resolve::settled_ids(&rows))
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -126,18 +121,18 @@ pub fn execute(
     keys: Vec<TrialKey>,
     out: &Path,
 ) -> Result<(usize, usize), String> {
-    let done = done_ids(out);
+    ledger.bind_log(out)?;
+    let done = done_ids(out)?;
     let todo: Vec<TrialKey> = keys
         .into_iter()
         .filter(|k| !done.contains(&k.id()))
         .collect();
     let total = todo.len();
-    let file = std::fs::OpenOptions::new()
+    std::fs::OpenOptions::new()
         .create(true)
         .append(true)
         .open(out)
         .map_err(|e| format!("open {}: {e}", out.display()))?;
-    let sink = Mutex::new(file);
     let halt = AtomicBool::new(false);
     let finished = AtomicUsize::new(0);
     let env = TrialEnv {
@@ -160,13 +155,9 @@ pub fn execute(
             let q = std::sync::Arc::new(q);
             for _ in 0..m.workers.max(1) {
                 let q = q.clone();
-                let (env, sink, halt, finished) = (&env, &sink, &halt, &finished);
+                let (env, halt, finished) = (&env, &halt, &finished);
                 s.spawn(move || {
-                    let metered = Metered {
-                        inner: &*m.client,
-                        ledger,
-                        billed: m.spec.billed,
-                    };
+                    let inner = &*m.client;
                     loop {
                         if halt.load(Ordering::SeqCst) {
                             break;
@@ -177,13 +168,27 @@ pub fn execute(
                         let Some(arm) = arm_set.arm(&key.arm) else {
                             continue;
                         };
-                        let rec = run_trial(env, &key, arm, &m.spec, &metered);
+                        let id = key.id();
+                        // Every error here is a ledger fault, reported after the join.
+                        if ledger.begin_run(&id).is_err() {
+                            halt.store(true, Ordering::SeqCst);
+                            break;
+                        }
+                        let client = MeteredRun {
+                            client: Metered {
+                                inner,
+                                ledger,
+                                billed: m.spec.billed,
+                            },
+                            trial: &id,
+                        };
+                        let rec = run_trial(env, &key, arm, &m.spec, &client);
                         if rec["status"] == "budget" {
                             halt.store(true, Ordering::SeqCst);
                         }
-                        if let Ok(mut f) = sink.lock() {
-                            let _ = writeln!(f, "{}", crate::json::canonical(&rec));
-                            let _ = f.flush();
+                        if ledger.record(out, &id, &rec).is_err() {
+                            halt.store(true, Ordering::SeqCst);
+                            break;
                         }
                         let n = finished.fetch_add(1, Ordering::SeqCst) + 1;
                         if n % 10 == 0 {
@@ -197,5 +202,10 @@ pub fn execute(
             }
         }
     });
+    if let Some(why) = ledger.fault() {
+        return Err(format!(
+            "campaign stopped, reconcile before resuming: {why}"
+        ));
+    }
     Ok((finished.load(Ordering::SeqCst), total))
 }

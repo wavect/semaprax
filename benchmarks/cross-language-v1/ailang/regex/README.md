@@ -114,3 +114,47 @@ through the [release runner](../integers/measure.py) and its
 restricts writes to the fixture and null device and limits reads under
 the user and volume roots. The [offline tests](test_measure.py) need only
 the checkout, Python environment and cached vocabularies.
+
+## Repeated matches in AILANG 1.10.0 and SEMAPRAX
+
+[Raw samples](repeated.json) compare [the earlier package](https://github.com/wavect/semaprax/blob/bb1d81392644db06cffc817c5d91a37f93d1bc6a/std/regex/src/regex.spx)
+and the revised package with the same compiler and generated web host.
+AILANG v1.10.0 (819838b, macOS arm64) and both packages agreed with
+independent record offsets on all 12 texts. For each copy of `a` expect one
+byte, for each `é7;` expect the first three of four bytes, and on repeated
+`é` expect empty spans at every scalar boundary including the end.
+The [driver](repeated.py) converts AILANG rune positions to UTF-8 bytes.
+
+| Copies of `a` for `a.*z\|a` | Earlier work | Revised work | Earlier four calls (ms) | Revised four calls (ms) |
+| ---: | ---: | ---: | ---: | ---: |
+| 16 | 2,295 | 448 | 2.41 | 1.20 |
+| 32 | 7,903 | 864 | 7.31 | 1.59 |
+| 64 | 29,103 | 1,696 | 26.89 | 3.12 |
+| 128 | 111,439 | 3,360 | 99.75 | 5.72 |
+
+The [Node driver](repeated.mjs) records instantiation, first call, one
+untimed warm-up, then three batches of four calls on the same instance.
+The table reports median batches. Each call compiles the pattern, searches
+and checks every span. The work counter covers search only. At 128 records,
+`é[0-9]` took 5,640 units in both versions (8.31 and 8.39 ms per batch).
+For `b*`, work fell from 2,193 to 1,816 but elapsed time rose from 4.24
+to 4.61 ms. The package requests three byte buffers per call. Payload sizes
+come from the pattern, engine and result allocation expressions. The engine
+costs 1,920 extra bytes even when pruning is skipped. Host bookkeeping,
+temporary copies and process memory are excluded.
+
+AILANG timings include the sandbox, process, module loading and checking.
+The startup entry returns zero. The other entries count one or four
+compile-and-search results. A separate call checks every span. At 128
+copies of `a`, median startup, one and four calls took 23.91, 24.20 and
+24.93 ms. Startup dominates and sometimes exceeds a measured batch. The CLI
+does not isolate matcher time, allocation or work. These measurements do
+not establish a speed ranking between languages.
+
+To reproduce from the repository root with a local compiler, Node and the
+pinned AILANG binary on macOS, provide a disposable scratch directory.
+
+```sh
+python3 benchmarks/cross-language-v1/ailang/regex/repeated.py \
+  --semaprax "$SPX" --ailang "$AILANG" --scratch "$SCRATCH"
+```

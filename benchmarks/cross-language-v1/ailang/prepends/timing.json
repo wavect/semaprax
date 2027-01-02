@@ -1,0 +1,832 @@
+{
+  "platform": "macOS-26.5.1-arm64-arm-64bit-Mach-O",
+  "semaprax_sha256": "0fd05e95c5781f76645785916a1b28427436114a5112d9f60d7eb3e650b8a017",
+  "clang": "Apple clang version 21.0.0 (clang-2100.1.1.101)",
+  "node": "v24.15.0",
+  "trials": 3,
+  "piece_bytes": 9,
+  "source_sha256": {
+    "ascii/append": "2972becab8ded3523e36e851b67f5af4a68802676518bb1742fd4b550864d0cc",
+    "ascii/prepend": "18900ee56519675b116231fac6c6cd6987ad7d1dc91faa043f3308d415f6fc06",
+    "non_ascii/append": "a1d157f13d25035f84b05e2cf888d184ad0cf61a261e5810a5638fd357ad5f54",
+    "non_ascii/prepend": "ad4e0e721829725d155a6ab9175803953e8e0647d34374ffaeb70c8bac195b74"
+  },
+  "cases": [
+    {
+      "text": "ascii",
+      "pieces": 0,
+      "output_bytes": 0,
+      "output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "logical_bytes": {
+        "append": {
+          "pieces": 0,
+          "old_text": 0,
+          "old_text_without_reuse": 0
+        },
+        "prepend": {
+          "pieces": 0,
+          "old_text": 0,
+          "old_text_without_reuse": 0
+        }
+      },
+      "engines": {
+        "interpreter": {
+          "append": {
+            "process_ms": {
+              "median": 21.613,
+              "samples": [
+                30.381,
+                21.606,
+                21.613
+              ]
+            }
+          },
+          "prepend": {
+            "process_ms": {
+              "median": 20.962,
+              "samples": [
+                21.306,
+                20.939,
+                20.962
+              ]
+            }
+          }
+        },
+        "native": {
+          "append": {
+            "process_ms": {
+              "median": 4.38,
+              "samples": [
+                394.451,
+                4.38,
+                2.593
+              ]
+            }
+          },
+          "prepend": {
+            "process_ms": {
+              "median": 5.308,
+              "samples": [
+                270.791,
+                5.308,
+                2.041
+              ]
+            }
+          }
+        },
+        "web": {
+          "append": {
+            "process_ms": {
+              "median": 65.111,
+              "samples": [
+                65.987,
+                63.706,
+                65.111
+              ]
+            },
+            "main_ms": {
+              "median": 0.674,
+              "samples": [
+                0.674,
+                0.668,
+                0.717
+              ]
+            }
+          },
+          "prepend": {
+            "process_ms": {
+              "median": 63.788,
+              "samples": [
+                63.788,
+                65.071,
+                63.256
+              ]
+            },
+            "main_ms": {
+              "median": 0.67,
+              "samples": [
+                0.67,
+                0.689,
+                0.66
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "text": "ascii",
+      "pieces": 1024,
+      "output_bytes": 9216,
+      "output_sha256": "53a9e748f5f1722753022d6af8a3e3f8650dddbf33089a38c3841f9dab62b078",
+      "logical_bytes": {
+        "append": {
+          "pieces": 9216,
+          "old_text": 0,
+          "old_text_without_reuse": 4713984
+        },
+        "prepend": {
+          "pieces": 9216,
+          "old_text": 4713984,
+          "old_text_without_reuse": 4713984
+        }
+      },
+      "engines": {
+        "interpreter": {
+          "append": {
+            "process_ms": {
+              "median": 24.744,
+              "samples": [
+                27.032,
+                24.744,
+                24.662
+              ]
+            }
+          },
+          "prepend": {
+            "process_ms": {
+              "median": 25.47,
+              "samples": [
+                25.493,
+                25.47,
+                24.948
+              ]
+            }
+          }
+        },
+        "native": {
+          "append": {
+            "process_ms": {
+              "median": 2.117,
+              "samples": [
+                2.51,
+                2.117,
+                2.017
+              ]
+            }
+          },
+          "prepend": {
+            "process_ms": {
+              "median": 2.32,
+              "samples": [
+                2.325,
+                2.32,
+                2.117
+              ]
+            }
+          }
+        },
+        "web": {
+          "append": {
+            "process_ms": {
+              "median": 64.585,
+              "samples": [
+                64.585,
+                64.634,
+                64.35
+              ]
+            },
+            "main_ms": {
+              "median": 0.797,
+              "samples": [
+                0.797,
+                0.789,
+                0.8
+              ]
+            }
+          },
+          "prepend": {
+            "process_ms": {
+              "median": 64.113,
+              "samples": [
+                64.657,
+                64.113,
+                63.807
+              ]
+            },
+            "main_ms": {
+              "median": 0.925,
+              "samples": [
+                1.014,
+                0.925,
+                0.908
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "text": "ascii",
+      "pieces": 4096,
+      "output_bytes": 36864,
+      "output_sha256": "0de435b656936197cd7b0858a9f704e1148b1e131f5664f7118efe60245370bf",
+      "logical_bytes": {
+        "append": {
+          "pieces": 36864,
+          "old_text": 0,
+          "old_text_without_reuse": 75479040
+        },
+        "prepend": {
+          "pieces": 36864,
+          "old_text": 75479040,
+          "old_text_without_reuse": 75479040
+        }
+      },
+      "engines": {
+        "interpreter": {
+          "append": {
+            "process_ms": {
+              "median": 33.031,
+              "samples": [
+                34.273,
+                32.737,
+                33.031
+              ]
+            }
+          },
+          "prepend": {
+            "process_ms": {
+              "median": 37.234,
+              "samples": [
+                37.234,
+                37.152,
+                37.284
+              ]
+            }
+          }
+        },
+        "native": {
+          "append": {
+            "process_ms": {
+              "median": 2.063,
+              "samples": [
+                2.559,
+                2.06,
+                2.063
+              ]
+            }
+          },
+          "prepend": {
+            "process_ms": {
+              "median": 3.413,
+              "samples": [
+                3.306,
+                3.434,
+                3.413
+              ]
+            }
+          }
+        },
+        "web": {
+          "append": {
+            "process_ms": {
+              "median": 63.88,
+              "samples": [
+                62.991,
+                64.415,
+                63.88
+              ]
+            },
+            "main_ms": {
+              "median": 0.957,
+              "samples": [
+                0.939,
+                0.96,
+                0.957
+              ]
+            }
+          },
+          "prepend": {
+            "process_ms": {
+              "median": 65.762,
+              "samples": [
+                65.762,
+                67.291,
+                64.544
+              ]
+            },
+            "main_ms": {
+              "median": 2.066,
+              "samples": [
+                2.064,
+                2.369,
+                2.066
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "text": "ascii",
+      "pieces": 16384,
+      "output_bytes": 147456,
+      "output_sha256": "b6740cf895164c90d9a6bdbc0e03e26d83f89cbc72771e006e9b671018f62b6c",
+      "logical_bytes": {
+        "append": {
+          "pieces": 147456,
+          "old_text": 0,
+          "old_text_without_reuse": 1207885824
+        },
+        "prepend": {
+          "pieces": 147456,
+          "old_text": 1207885824,
+          "old_text_without_reuse": 1207885824
+        }
+      },
+      "engines": {
+        "interpreter": {
+          "append": {
+            "process_ms": {
+              "median": 66.843,
+              "samples": [
+                67.068,
+                66.843,
+                66.187
+              ]
+            }
+          },
+          "prepend": {
+            "process_ms": {
+              "median": 103.652,
+              "samples": [
+                103.489,
+                103.652,
+                104.409
+              ]
+            }
+          }
+        },
+        "native": {
+          "append": {
+            "process_ms": {
+              "median": 5.588,
+              "samples": [
+                2.73,
+                5.588,
+                15.262
+              ]
+            }
+          },
+          "prepend": {
+            "process_ms": {
+              "median": 33.416,
+              "samples": [
+                30.478,
+                33.416,
+                39.899
+              ]
+            }
+          }
+        },
+        "web": {
+          "append": {
+            "process_ms": {
+              "median": 66.559,
+              "samples": [
+                68.649,
+                66.559,
+                64.721
+              ]
+            },
+            "main_ms": {
+              "median": 1.544,
+              "samples": [
+                1.538,
+                1.544,
+                1.547
+              ]
+            }
+          },
+          "prepend": {
+            "process_ms": {
+              "median": 93.956,
+              "samples": [
+                93.956,
+                92.613,
+                95.53
+              ]
+            },
+            "main_ms": {
+              "median": 29.879,
+              "samples": [
+                30.589,
+                29.168,
+                29.879
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "text": "non_ascii",
+      "pieces": 0,
+      "output_bytes": 0,
+      "output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "logical_bytes": {
+        "append": {
+          "pieces": 0,
+          "old_text": 0,
+          "old_text_without_reuse": 0
+        },
+        "prepend": {
+          "pieces": 0,
+          "old_text": 0,
+          "old_text_without_reuse": 0
+        }
+      },
+      "engines": {
+        "interpreter": {
+          "append": {
+            "process_ms": {
+              "median": 21.386,
+              "samples": [
+                21.848,
+                21.276,
+                21.386
+              ]
+            }
+          },
+          "prepend": {
+            "process_ms": {
+              "median": 20.848,
+              "samples": [
+                21.219,
+                20.848,
+                20.801
+              ]
+            }
+          }
+        },
+        "native": {
+          "append": {
+            "process_ms": {
+              "median": 4.34,
+              "samples": [
+                286.69,
+                4.34,
+                2.429
+              ]
+            }
+          },
+          "prepend": {
+            "process_ms": {
+              "median": 5.507,
+              "samples": [
+                306.075,
+                5.507,
+                2.121
+              ]
+            }
+          }
+        },
+        "web": {
+          "append": {
+            "process_ms": {
+              "median": 65.344,
+              "samples": [
+                63.616,
+                65.344,
+                65.397
+              ]
+            },
+            "main_ms": {
+              "median": 0.662,
+              "samples": [
+                0.657,
+                0.664,
+                0.662
+              ]
+            }
+          },
+          "prepend": {
+            "process_ms": {
+              "median": 64.918,
+              "samples": [
+                64.918,
+                64.254,
+                65.335
+              ]
+            },
+            "main_ms": {
+              "median": 0.665,
+              "samples": [
+                0.664,
+                0.665,
+                0.675
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "text": "non_ascii",
+      "pieces": 1024,
+      "output_bytes": 9216,
+      "output_sha256": "af1648848b970c1602364fb8db334f7231a49bcba48091bf09834b0c608f6c90",
+      "logical_bytes": {
+        "append": {
+          "pieces": 9216,
+          "old_text": 0,
+          "old_text_without_reuse": 4713984
+        },
+        "prepend": {
+          "pieces": 9216,
+          "old_text": 4713984,
+          "old_text_without_reuse": 4713984
+        }
+      },
+      "engines": {
+        "interpreter": {
+          "append": {
+            "process_ms": {
+              "median": 24.977,
+              "samples": [
+                25.609,
+                24.977,
+                24.427
+              ]
+            }
+          },
+          "prepend": {
+            "process_ms": {
+              "median": 24.934,
+              "samples": [
+                24.78,
+                24.934,
+                26.081
+              ]
+            }
+          }
+        },
+        "native": {
+          "append": {
+            "process_ms": {
+              "median": 2.254,
+              "samples": [
+                2.578,
+                2.213,
+                2.254
+              ]
+            }
+          },
+          "prepend": {
+            "process_ms": {
+              "median": 2.323,
+              "samples": [
+                2.323,
+                2.362,
+                2.266
+              ]
+            }
+          }
+        },
+        "web": {
+          "append": {
+            "process_ms": {
+              "median": 64.497,
+              "samples": [
+                66.152,
+                64.497,
+                64.451
+              ]
+            },
+            "main_ms": {
+              "median": 0.802,
+              "samples": [
+                0.802,
+                0.793,
+                0.811
+              ]
+            }
+          },
+          "prepend": {
+            "process_ms": {
+              "median": 63.526,
+              "samples": [
+                63.178,
+                65.565,
+                63.526
+              ]
+            },
+            "main_ms": {
+              "median": 0.918,
+              "samples": [
+                0.9,
+                0.918,
+                0.918
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "text": "non_ascii",
+      "pieces": 4096,
+      "output_bytes": 36864,
+      "output_sha256": "1b89cb21aea6a329b5ee295a05489de6e3c7740fd4849dac5afbacc5840bfd56",
+      "logical_bytes": {
+        "append": {
+          "pieces": 36864,
+          "old_text": 0,
+          "old_text_without_reuse": 75479040
+        },
+        "prepend": {
+          "pieces": 36864,
+          "old_text": 75479040,
+          "old_text_without_reuse": 75479040
+        }
+      },
+      "engines": {
+        "interpreter": {
+          "append": {
+            "process_ms": {
+              "median": 32.747,
+              "samples": [
+                33.981,
+                32.698,
+                32.747
+              ]
+            }
+          },
+          "prepend": {
+            "process_ms": {
+              "median": 37.188,
+              "samples": [
+                37.188,
+                37.27,
+                36.987
+              ]
+            }
+          }
+        },
+        "native": {
+          "append": {
+            "process_ms": {
+              "median": 2.233,
+              "samples": [
+                2.926,
+                2.233,
+                2.217
+              ]
+            }
+          },
+          "prepend": {
+            "process_ms": {
+              "median": 3.386,
+              "samples": [
+                3.468,
+                3.386,
+                3.376
+              ]
+            }
+          }
+        },
+        "web": {
+          "append": {
+            "process_ms": {
+              "median": 63.675,
+              "samples": [
+                63.643,
+                63.675,
+                65.612
+              ]
+            },
+            "main_ms": {
+              "median": 0.947,
+              "samples": [
+                0.947,
+                0.944,
+                0.971
+              ]
+            }
+          },
+          "prepend": {
+            "process_ms": {
+              "median": 65.552,
+              "samples": [
+                65.917,
+                65.552,
+                64.916
+              ]
+            },
+            "main_ms": {
+              "median": 2.063,
+              "samples": [
+                2.063,
+                2.075,
+                2.061
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "text": "non_ascii",
+      "pieces": 16384,
+      "output_bytes": 147456,
+      "output_sha256": "d0e5cb3dc009f308ced4f08fe29b031c52bc489eeb4315c2925403dc7e77b96c",
+      "logical_bytes": {
+        "append": {
+          "pieces": 147456,
+          "old_text": 0,
+          "old_text_without_reuse": 1207885824
+        },
+        "prepend": {
+          "pieces": 147456,
+          "old_text": 1207885824,
+          "old_text_without_reuse": 1207885824
+        }
+      },
+      "engines": {
+        "interpreter": {
+          "append": {
+            "process_ms": {
+              "median": 66.88,
+              "samples": [
+                67.104,
+                66.394,
+                66.88
+              ]
+            }
+          },
+          "prepend": {
+            "process_ms": {
+              "median": 103.361,
+              "samples": [
+                103.325,
+                103.361,
+                103.516
+              ]
+            }
+          }
+        },
+        "native": {
+          "append": {
+            "process_ms": {
+              "median": 2.86,
+              "samples": [
+                3.491,
+                2.86,
+                2.772
+              ]
+            }
+          },
+          "prepend": {
+            "process_ms": {
+              "median": 29.816,
+              "samples": [
+                29.816,
+                30.649,
+                29.263
+              ]
+            }
+          }
+        },
+        "web": {
+          "append": {
+            "process_ms": {
+              "median": 65.061,
+              "samples": [
+                64.761,
+                65.675,
+                65.061
+              ]
+            },
+            "main_ms": {
+              "median": 1.547,
+              "samples": [
+                1.561,
+                1.547,
+                1.538
+              ]
+            }
+          },
+          "prepend": {
+            "process_ms": {
+              "median": 93.492,
+              "samples": [
+                93.296,
+                93.492,
+                95.537
+              ]
+            },
+            "main_ms": {
+              "median": 29.892,
+              "samples": [
+                30.263,
+                29.883,
+                29.892
+              ]
+            }
+          }
+        }
+      }
+    }
+  ]
+}

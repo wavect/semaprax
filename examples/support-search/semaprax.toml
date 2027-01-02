@@ -1,0 +1,14 @@
+schema = "semaprax.manifest.v1"
+
+[package]
+name = "support-search"
+version = "0.1.0"
+profile = "useful-data.v1"
+
+[modules]
+entry = "support_search.app"
+sources = ["src/app.spx", "src/rank.spx", "src/tests.spx"]
+tests = ["support_search.tests"]
+
+[exports]
+web = ["support.rank", "support.score"]

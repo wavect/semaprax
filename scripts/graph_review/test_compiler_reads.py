@@ -1,9 +1,12 @@
 """Byte drift remains observable even when the file metadata agrees."""
 
 import hashlib
+import io
+import os
 from pathlib import Path
 import sys
 import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
@@ -13,6 +16,217 @@ import review
 
 
 class CompilerIdentity(unittest.TestCase):
+    def test_solver_snapshot_detects_same_size_drift_and_eof(self):
+        with tempfile.TemporaryDirectory() as work:
+            exe, lib = Path(work) / "compiler", Path(work) / "solver"
+            exe.write_bytes(b"compiler")
+            original = b"s" * compiler_reads.BLOCK + b"olver"
+            lib.write_bytes(original)
+            stat = lib.stat()
+            with compiler_reads.checking(exe, batch=True):
+                reads = review._tool_reads.get()
+                reads.select_library(lib)
+                self.assertEqual(review._file_digest(lib), review.digest(original))
+                for changed in (b"!" + original[1:], original[:-1] + b"!", original[:-1], original + b"!"):
+                    lib.write_bytes(changed)
+                    os.utime(lib, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+                    with self.assertRaisesRegex(ValueError, "solver library .* drift"):
+                        review._file_digest(lib)
+                lib.write_bytes(original)
+                self.assertEqual(review._file_digest(lib), review.digest(original))
+                with self.assertRaisesRegex(ValueError, "solver library path drift"):
+                    reads.select_library(exe)
+            with patch.object(compiler_reads, "LIBRARY_LIMIT", len(original) - 1):
+                with compiler_reads.checking(exe, batch=True):
+                    reads = review._tool_reads.get()
+                    reads.select_library(lib)
+                    self.assertEqual(review._file_digest(lib), review.digest(original))
+                    self.assertIsNone(reads.library_blocks)
+                    changed = original[:-1] + b"!"
+                    lib.write_bytes(changed)
+                    self.assertEqual(review._file_digest(lib), review.digest(changed))
+
+    def test_private_library_backing_detects_drift_and_closes(self):
+        with tempfile.TemporaryDirectory() as work:
+            scratch = Path(work) / "scratch"
+            scratch.mkdir()
+            exe, lib = Path(work) / "compiler", Path(work) / "solver"
+            exe.write_bytes(b"compiler")
+            # Cover a partial final block and an exact block boundary.
+            for original in (
+                b"s" * compiler_reads.BLOCK + b"olver",
+                b"s" * (2 * compiler_reads.BLOCK),
+            ):
+                lib.write_bytes(original)
+                stat = lib.stat()
+                with compiler_reads.checking(exe, scratch=scratch, batch=True):
+                    reads = review._tool_reads.get()
+                    reads.select_library(lib)
+                    self.assertEqual(review._file_digest(lib), review.digest(original))
+                    self.assertIsNone(reads.library_blocks)
+                    backing = reads.library_backing
+                    for changed in (
+                        b"!" + original[1:],
+                        original[:-1] + b"!",
+                        original[:-1],
+                        original[: compiler_reads.BLOCK],
+                        b"",
+                        original + b"!",
+                    ):
+                        lib.write_bytes(changed)
+                        os.utime(lib, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+                        with self.assertRaisesRegex(
+                            ValueError, "solver library (byte|length) drift"
+                        ):
+                            review._file_digest(lib)
+                    # A new inode with the same size and times is still read.
+                    replacement = Path(work) / "replacement"
+                    replacement.write_bytes(original[:-1] + b"!")
+                    os.utime(replacement, ns=(stat.st_atime_ns, stat.st_mtime_ns))
+                    replacement.replace(lib)
+                    with self.assertRaisesRegex(ValueError, "solver library byte drift"):
+                        review._file_digest(lib)
+                    lib.write_bytes(original)
+                    self.assertEqual(review._file_digest(lib), review.digest(original))
+                    self.assertIs(reads.library_backing, backing)
+                    if os.name == "posix":
+                        self.assertEqual(list(scratch.iterdir()), [])
+                self.assertTrue(backing.closed)
+                self.assertEqual(list(scratch.iterdir()), [])
+
+    def test_private_library_scope_and_limit(self):
+        with tempfile.TemporaryDirectory() as work:
+            exe, lib = Path(work) / "compiler", Path(work) / "solver"
+            exe.write_bytes(b"compiler")
+            lib.write_bytes(b"solver")
+            with patch.object(compiler_reads, "LIBRARY_LIMIT", 5):
+                with compiler_reads.checking(exe, scratch=Path(work), batch=True):
+                    reads = review._tool_reads.get()
+                    reads.select_library(lib)
+                    for data in (b"solver", b"solveR"):
+                        lib.write_bytes(data)
+                        self.assertEqual(review._file_digest(lib), review.digest(data))
+                    self.assertIsNone(reads.library_backing)
+            # Cancellation leaves through the same scope as any other failure.
+            with self.assertRaises(KeyboardInterrupt):
+                with compiler_reads.checking(exe, scratch=Path(work), batch=True):
+                    reads = review._tool_reads.get()
+                    reads.select_library(lib)
+                    review._file_digest(lib)
+                    raise KeyboardInterrupt
+            self.assertTrue(reads.library_backing.closed)
+            self.assertTrue(reads.backing.closed)
+            self.assertIsNone(review._tool_reads.get())
+            self.assertEqual(sorted(Path(work).iterdir()), [exe, lib])
+
+    def test_interrupted_library_snapshot_is_never_published(self):
+        class Backing(io.BytesIO):
+            def write(self, chunk):
+                if isinstance(self.failure, BaseException):
+                    raise self.failure
+                return super().write(chunk) - self.failure
+
+        original = b"s" * compiler_reads.BLOCK + b"olver"
+        with tempfile.TemporaryDirectory() as work:
+            exe, lib = Path(work) / "compiler", Path(work) / "solver"
+            exe.write_bytes(b"compiler")
+            lib.write_bytes(original)
+            with compiler_reads.checking(exe, scratch=Path(work), batch=True):
+                reads = review._tool_reads.get()
+                reads.join()
+                reads.select_library(lib)
+                for failure, error, message in (
+                    (OSError("disk full"), OSError, "disk full"),
+                    (KeyboardInterrupt("stop"), KeyboardInterrupt, "stop"),
+                    (1, ValueError, "short snapshot write"),
+                ):
+                    backing = Backing()
+                    backing.failure = failure
+                    with patch.object(
+                        compiler_reads.tempfile, "TemporaryFile", return_value=backing
+                    ):
+                        with self.assertRaisesRegex(error, message):
+                            review._file_digest(lib)
+                    self.assertTrue(backing.closed)
+                    self.assertIsNone(reads.library_backing)
+                # The library shrinks or grows after its size was observed.
+                for size, message in (
+                    (len(original) + 1, "short solver library read"),
+                    (len(original) - 1, "solver library length drift"),
+                ):
+                    with patch.object(
+                        compiler_reads.os,
+                        "fstat",
+                        return_value=SimpleNamespace(st_size=size),
+                    ):
+                        with lib.open("rb") as stream:
+                            # Create the handle outside the patched fstat.
+                            backing = io.BytesIO()
+                            with patch.object(
+                                compiler_reads.tempfile,
+                                "TemporaryFile",
+                                return_value=backing,
+                            ):
+                                with self.assertRaisesRegex(ValueError, message):
+                                    reads.digest(lib, stream)
+                    self.assertTrue(backing.closed)
+                    self.assertIsNone(reads.library_backing)
+                # Nothing partial survives. A later check reads from scratch.
+                self.assertEqual(review._file_digest(lib), review.digest(original))
+            self.assertEqual(sorted(Path(work).iterdir()), [exe, lib])
+
+    def test_comparison_rejects_short_reads_and_backing_drift(self):
+        class Short(io.BytesIO):
+            # Fill the whole buffer but report one byte fewer on a late read.
+            # Equal buffer contents must not hide the short count.
+            reads = 0
+
+            def readinto(self, buffer):
+                self.reads += 1
+                return super().readinto(buffer) - (self.reads == 2)
+
+        block = compiler_reads.BLOCK
+        original = b"s" * (2 * block)
+        size = len(original)
+        for name in ("compiler", "solver library"):
+            for live, saved, message in (
+                (Short(original), io.BytesIO(original), f"{name} byte drift"),
+                (io.BytesIO(original), Short(original), "short snapshot read"),
+                # Either file can end on a block boundary after a match.
+                (
+                    io.BytesIO(original[:block]),
+                    io.BytesIO(original),
+                    f"{name} byte drift",
+                ),
+                (
+                    io.BytesIO(original),
+                    io.BytesIO(original[:block]),
+                    "short snapshot read",
+                ),
+                (
+                    io.BytesIO(original),
+                    io.BytesIO(original + b"!"),
+                    "snapshot length drift",
+                ),
+                (
+                    io.BytesIO(original + b"!"),
+                    io.BytesIO(original),
+                    f"{name} length drift",
+                ),
+                (
+                    io.BytesIO(original),
+                    io.BytesIO(original[:-1] + b"!"),
+                    f"{name} byte drift",
+                ),
+            ):
+                with self.subTest(name=name, message=message):
+                    with self.assertRaisesRegex(ValueError, f"^{message}$"):
+                        compiler_reads.compare(live, saved, size, name)
+            # Start from byte zero wherever the previous check stopped.
+            saved = io.BytesIO(original)
+            saved.seek(7)
+            compiler_reads.compare(io.BytesIO(original), saved, size, name)
+
     def test_first_live_read_and_private_backing(self):
         with tempfile.TemporaryDirectory() as work:
             exe = Path(work) / "compiler"

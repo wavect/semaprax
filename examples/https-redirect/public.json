@@ -1,0 +1,10 @@
+{
+  "schema": "semaprax.network-fixture.v3",
+  "connections": [],
+  "https": [
+    {
+      "url": "https://8.8.8.8/data",
+      "response": "HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok"
+    }
+  ]
+}

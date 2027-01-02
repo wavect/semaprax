@@ -184,6 +184,7 @@ pub(crate) fn nested_record_copy_scalar_is_admitted(ty: &ResolvedType) -> bool {
     type_reachability::nested_record_copy_scalar_is_admitted(ty)
 }
 mod validation;
+pub(crate) use validation::record_update_holes;
 mod variant_equality;
 mod workspace_link;
 pub(crate) mod yield_aggregate;
@@ -194,6 +195,7 @@ pub use agent_nodes::{
     ResolvedAgentTypeRoleKind,
 };
 pub(crate) use agent_validation::embedded::replay_agent_source_associations;
+pub(crate) use variant_equality::{MAX_EQUALITY_DEPTH, MAX_EQUALITY_FIELDS};
 pub(crate) use workspace_link::compiler_prelude_declarations;
 pub(crate) use workspace_link::native_owner::admitted_helper as indexed_owner_helper_signature;
 pub(crate) use workspace_link::native_owner::{
@@ -226,6 +228,7 @@ fn validate_selected_with_static_text(
     let _scope = crate::program_scope::enter(program);
     crate::typed_holes::refuse_resolved(program)?;
     byte_partition::refuse_default(program)?;
+    variant_equality::validate_opt_ins(program)?;
     {
         #[cfg(test)]
         let _allocation_phase = crate::test_allocation_observer::function_phase_guard(
@@ -330,9 +333,10 @@ pub(crate) use inspection::validate_core_with_storage as validate_core;
 pub(crate) use type_reachability::owned_oracle::owned_reachable_types as owned_reachable_types_oracle;
 pub(crate) use type_reachability::{
     all_member_nominal_declarations, authored_nominal_declarations,
-    is_admitted_nested_owned_byte_record, is_flat_owned_byte_record, member_nominal_declarations,
-    nominal_declarations, reachable_authored_types, reachable_authored_types_with_roots,
-    reachable_scalar_authored_types, template_nominal_declarations, BorrowedTypeInventory,
+    is_admitted_nested_owned_byte_record, is_flat_owned_byte_record, is_repairable_byte_record,
+    is_repairable_update, member_nominal_declarations, nominal_declarations,
+    reachable_authored_types, reachable_authored_types_with_roots, reachable_scalar_authored_types,
+    template_nominal_declarations, BorrowedTypeInventory,
 };
 #[cfg(test)]
 use validation::HirValidator;
@@ -787,6 +791,9 @@ pub struct Analysis {
 
 /// Verify source once and resolve it when only warnings remain.
 pub fn analyze(program: &Program) -> Analysis {
+    if crate::inline_views::present(program) {
+        return crate::inline_views::analyze(program, None);
+    }
     let lowered = match crate::parser::protocol_bounds::lower(program) {
         Ok(lowered) => lowered,
         Err(error) => {
@@ -797,7 +804,7 @@ pub fn analyze(program: &Program) -> Analysis {
         }
     };
     let program = lowered.as_ref().unwrap_or(program);
-    let diagnostics = source_verify::verify(program);
+    let diagnostics = crate::verify::source_pass(program);
     if diagnostics
         .iter()
         .any(|diagnostic| diagnostic.severity.is_error())
@@ -807,7 +814,29 @@ pub fn analyze(program: &Program) -> Analysis {
             resolved: None,
         };
     }
+    analyze_verified(program, diagnostics)
+}
 
+/// [`resolve`] without a second source pass, where the handoff holds the very
+/// program that passed. Any other program takes the whole of [`resolve`].
+pub(crate) fn resolve_verified_source(
+    source: &crate::verify::VerifiedSource,
+) -> Result<ResolvedProgram, Vec<Diagnostic>> {
+    let Some(program) = source.directly_verified() else {
+        return resolve(source.program());
+    };
+    #[cfg(feature = "unstable-workflow-profiling")]
+    let _workflow_span = crate::workflow_profile::span(crate::workflow_profile::Stage::Resolve);
+    // `resolve` also drops the warnings of a program that resolves.
+    let Analysis {
+        diagnostics,
+        resolved,
+    } = analyze_verified(program, Vec::new());
+    resolved.ok_or(diagnostics)
+}
+
+/// Resolve the program that the source verifier accepted with `diagnostics`.
+fn analyze_verified(program: &Program, diagnostics: Vec<Diagnostic>) -> Analysis {
     // The ordinary caller captures only its existing invocation ledger. A
     // setup-short compatibility call retains the original owned diagnostic
     // route; initial report setup is not claimed funded by this activation.

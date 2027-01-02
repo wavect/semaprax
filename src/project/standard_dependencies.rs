@@ -42,15 +42,33 @@ const PACKAGES: &[BundledPackage] = &[
         dependencies: &[],
     },
     BundledPackage {
+        name: "std.array.view",
+        path: "dependencies/std.array.view/0.1.0/view.spx",
+        source: include_str!("../../std/array-view/src/view.spx"),
+        dependencies: &[],
+    },
+    BundledPackage {
         name: "std.async",
         path: "dependencies/std.async/0.1.0/async.spx",
         source: include_str!("../../std/async/src/async.spx"),
         dependencies: &[],
     },
     BundledPackage {
+        name: "std.audio",
+        path: "dependencies/std.audio/0.1.0/audio.spx",
+        source: include_str!("../../std/audio/src/audio.spx"),
+        dependencies: &[],
+    },
+    BundledPackage {
         name: "std.auth",
         path: "dependencies/std.auth/0.1.0/auth.spx",
         source: include_str!("../../std/auth/src/auth.spx"),
+        dependencies: &[],
+    },
+    BundledPackage {
+        name: "std.bigint",
+        path: "dependencies/std.bigint/0.1.0/bigint.spx",
+        source: include_str!("../../std/bigint/src/bigint.spx"),
         dependencies: &[],
     },
     BundledPackage {
@@ -157,6 +175,12 @@ const PACKAGES: &[BundledPackage] = &[
         name: "std.db",
         path: "dependencies/std.db/0.1.0/db.spx",
         source: include_str!("../../std/db/src/db.spx"),
+        dependencies: &[],
+    },
+    BundledPackage {
+        name: "std.decimal",
+        path: "dependencies/std.decimal/0.1.0/decimal.spx",
+        source: include_str!("../../std/decimal/src/decimal.spx"),
         dependencies: &[],
     },
     BundledPackage {
@@ -333,6 +357,25 @@ const PACKAGES: &[BundledPackage] = &[
         dependencies: &[],
     },
     BundledPackage {
+        name: "std.regex",
+        path: "dependencies/std.regex/0.1.0/regex.spx",
+        source: include_str!("../../std/regex/src/regex.spx"),
+        dependencies: &[],
+    },
+    BundledPackage {
+        name: "std.simhash",
+        path: "dependencies/std.simhash/0.1.0/simhash.spx",
+        source: include_str!("../../std/simhash/src/simhash.spx"),
+        dependencies: &[],
+    },
+    // The std.crypto row in its manifest serves only its examples.
+    BundledPackage {
+        name: "std.tar",
+        path: "dependencies/std.tar/0.1.0/tar.spx",
+        source: include_str!("../../std/tar/src/tar.spx"),
+        dependencies: &["std.zip"],
+    },
+    BundledPackage {
         name: "std.test",
         path: "dependencies/std.test/0.1.0/test.spx",
         source: include_str!("../../std/test/src/test.spx"),
@@ -380,6 +423,24 @@ const PACKAGES: &[BundledPackage] = &[
         source: include_str!("../../std/url/src/url.spx"),
         dependencies: &["std.encoding"],
     },
+    BundledPackage {
+        name: "std.xml",
+        path: "dependencies/std.xml/0.1.0/xml.spx",
+        source: include_str!("../../std/xml/src/xml.spx"),
+        dependencies: &[],
+    },
+    BundledPackage {
+        name: "std.yaml",
+        path: "dependencies/std.yaml/0.1.0/yaml.spx",
+        source: include_str!("../../std/yaml/src/yaml.spx"),
+        dependencies: &[],
+    },
+    BundledPackage {
+        name: "std.zip",
+        path: "dependencies/std.zip/0.1.0/zip.spx",
+        source: include_str!("../../std/zip/src/zip.spx"),
+        dependencies: &[],
+    },
 ];
 
 pub(super) fn extend_sources(
@@ -388,7 +449,11 @@ pub(super) fn extend_sources(
 ) -> Result<(), Vec<Diagnostic>> {
     let mut selected = BTreeSet::new();
     let mut pending = Vec::new();
-    for dependency in manifest.dependencies() {
+    for dependency in manifest
+        .dependencies()
+        .iter()
+        .chain(manifest.test_dependencies())
+    {
         let Some(package) = admit(manifest, dependency)? else {
             continue;
         };
@@ -443,6 +508,7 @@ fn admit(
         if manifest
             .dependency_sources()
             .iter()
+            .chain(manifest.test_dependency_sources())
             .any(|source| source.name() == name)
         {
             return Ok(None);

@@ -1,0 +1,38 @@
+module release_audit.tar;
+use type @id("std.tar.content") from std.tar as Content;
+use function @id("std.tar.decompress") from std.tar as decompress;
+use function @id("std.tar.entry-at") from std.tar as entry_at;
+use function @id("std.tar.entry-count") from std.tar as entry_count;
+use function @id("std.tar.inspect") from std.tar as inspect;
+
+// A ustar prefix, when present, begins the path and precedes a slash.
+@id("release_audit.tar.paths")
+fn paths_safe(archive: borrow Slice<u8>, count: usize) -> bool
+{
+    let mut index = 0usize;
+    let mut valid = true;
+    while index < count && valid {
+        let item = entry_at(archive, index);
+        let start = if item.prefix_length > 0usize { item.prefix_start } else { item.name_start };
+        let pair = match byte_read_le(archive, start, 2usize) { Option::Some { value } => value, Option::None {} => 0usize, };
+        let first = pair % 256usize;
+        let letter = first >= 65usize && first <= 90usize || first >= 97usize && first <= 122usize;
+        valid = item.fault == 0usize && !(letter && pair / 256usize == 58usize);
+        index = index + 1usize;
+        0
+    }
+    valid
+}
+
+@id("release_audit.tar.decoded")
+fn decoded_count(archive: borrow Slice<u8>) -> i64
+{
+    if byte_len(archive) > 65536usize { -9 } else { let fault = inspect(archive); if fault == 2usize { -9 } else { if fault != 0usize { -8 } else { let count = entry_count(archive); if count == 0usize || count > 16usize { -9 } else { if paths_safe(archive, count) { i64_from_usize(count) } else { -8 } } } } }
+}
+
+@id("release_audit.tar.count")
+fn checked_count(archive: borrow Slice<u8>) -> i64
+{
+    let content = decompress(archive);
+    match borrow content { Content { data, fault } => if fault == 0usize { decoded_count(bytes_as_slice(data)) } else { if fault == 2usize { -9 } else { -8 } }, }
+}

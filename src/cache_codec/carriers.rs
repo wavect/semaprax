@@ -63,7 +63,15 @@ mod ast {
         implementations,
         agents,
         functions,
-        session_protocols
+        session_protocols,
+        exports
+    });
+    codec_struct!(package_exports::PackageExports {
+        functions,
+        types,
+        protocols,
+        effects,
+        span
     });
     codec_struct!(SessionProtocolName { name, span });
     codec_enum!(SessionProtocolKind {
@@ -238,9 +246,11 @@ mod ast {
     });
     codec_struct!(TestInput { kind, values, span });
     codec_struct!(TestInputs { items });
+    codec_struct!(FieldRequirement { name, ty });
     codec_enum!(FunctionAnnex {
         0 => Follows(clause), 1 => TestInputs(inputs), 2 => Law,
-        3 => Refinement, 4 => Refined { inputs, result }, 5 => ProtocolBound(name)
+        3 => Refinement, 4 => Refined { inputs, result }, 5 => ProtocolBound(name),
+        6 => FieldBound(fields)
     });
     codec_struct!(Param {
         name,
@@ -309,7 +319,7 @@ mod ast {
     codec_enum!(LetSyntax {
         0 => Authored, 1 => StatementIf(syntax), 2 => BranchTail, 3 => ExpressionStatement,
         4 => RangeFor, 5 => Audited(audited), 6 => Decreases,
-        7 => InvariantEntry, 8 => InvariantPass, 9 => ScopedPair(pair)
+        7 => InvariantEntry, 8 => InvariantPass, 9 => ScopedPair(pair), 10 => Task
     });
     codec_struct!(ScopedPairSyntax { left, right });
     codec_struct!(AuditedCall { reason, discarded });
@@ -648,6 +658,7 @@ mod tests {
         roundtrip(&LetSyntax::Decreases);
         roundtrip(&LetSyntax::InvariantEntry);
         roundtrip(&LetSyntax::InvariantPass);
+        roundtrip(&LetSyntax::Task);
         roundtrip(&LetSyntax::Audited(Box::new(crate::ast::AuditedCall {
             reason: "shown on purpose".into(),
             discarded: true,

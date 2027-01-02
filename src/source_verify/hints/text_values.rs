@@ -108,7 +108,8 @@ pub(in crate::source_verify) fn format_value(
 ) -> Diagnostic {
     let help = copy_help(&Type::String, actual, value).unwrap_or_else(|| match actual {
         Type::F64 => "an `f64` is written where the source spells its type: \
-                      `let x: f64 = …;`, then pass `x`"
+                      `let x: f64 = …;`, then pass `x`; in a Project `semaprax fmt .` also reads \
+                      the records and results of other modules"
             .to_owned(),
         Type::Char => "write the character as text with `string_from_char(c)`".to_owned(),
         Type::I32 => "widen the number with `i64_from_i32(n)`".to_owned(),

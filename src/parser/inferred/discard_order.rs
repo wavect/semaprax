@@ -142,7 +142,10 @@ fn in_statement(statement: &mut Statement, see: See<'_>) {
     match statement {
         Statement::Let { name, syntax, .. } => {
             let left_out = match syntax {
-                LetSyntax::Authored | LetSyntax::Decreases | LetSyntax::ScopedPair(_) => false,
+                LetSyntax::Authored
+                | LetSyntax::Decreases
+                | LetSyntax::ScopedPair(_)
+                | LetSyntax::Task => false,
                 LetSyntax::Audited(call) => call.discarded,
                 LetSyntax::StatementIf(_)
                 | LetSyntax::BranchTail

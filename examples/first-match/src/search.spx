@@ -1,0 +1,20 @@
+module first.search;
+
+// The position of the first element that matches, or None. The vector is only
+// borrowed. No predicate call follows the first match.
+@id("first.search.find-index")
+fn find_index(values: borrow Vec<i64>, matches: fn(i64) -> bool) -> Option<usize>
+{
+    let length = vec_len<i64>(values);
+    let mut index = 0usize;
+    let mut found = false;
+    let mut at = 0usize;
+    while index < length && !found {
+        let hit = matches(vec_get<i64>(values, index));
+        at = if hit { index } else { at };
+        found = found || hit;
+        index = index + 1usize;
+        0
+    }
+    if found { Option<usize>::Some { value: at } } else { Option<usize>::None {} }
+}

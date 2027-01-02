@@ -1,0 +1,14 @@
+module redirect.session;
+
+// The host chooses the actual HTTPS origin and route table. The program sends
+// only route indices and receives status * 100 + followed redirect count.
+@id("redirect.session.workflow")
+fn workflow() -> i64 yields i64 -> i64 {
+    let login = yield 0;
+    let fetched = yield 1;
+    let closed = yield -1;
+    if login == 20000 && fetched == 20000 && closed == 0 { 0 } else { 1 }
+}
+
+@id("redirect.session.main")
+fn main() -> i64 { 0 }

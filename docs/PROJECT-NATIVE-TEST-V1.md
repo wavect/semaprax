@@ -174,3 +174,26 @@ and copying occur outside the deadline, so captured runs support no performance
 comparison or loader-cost conclusion. The helper runs each program once and
 leaves CLI scratch cleanup, the 100 ms control, and acceptance assertions intact.
 Without the variable, the original harness path is unchanged.
+
+## Opt-in private files for joined Project interpreter tests
+
+On Unix, `semaprax test PROJECT --private-files ABSOLUTE_PRIVATE_PARENT
+--private-access read-write --private-timeout-ms 10000 [--case ID] [--json]`
+selects a separate joined-Project interpreter route. The caller must supply an
+existing canonical parent outside the project, owned by the current user with
+no group or other permissions. Access is explicitly `read`, `write`, or
+`read-write`; the source must still declare its filesystem effects. Each case
+receives a newly created empty private child, never a sibling's files. Only
+single-component paths, reads and create-new writes are admitted; at most 32
+created files and 1 MiB of cumulative writes including partial attempts are allowed per case. Escapes
+and unsupported operations fail closed. Cleanup removes only tracked regular
+single-link files and refuses unexpected entries; it never recursively deletes
+the child. No declared-input fixtures or output expectations are mixed with
+physical files. Descriptors pin the parent directory, case directory and files. Only the creating process should manage this private parent. This route does not run native or Wasm tests and rejects other
+test effects and options.
+
+The 1–300000 ms deadline is cooperative. The interpreter polls at steps and
+before file operations. A blocking operating-system filesystem call cannot be
+interrupted by this deadline. The case is reported as `deadline` if the deadline
+has elapsed when interpretation returns, and cleanup precedes publication of
+the result. It is not a hard process or I/O timeout. Default tests are unchanged.

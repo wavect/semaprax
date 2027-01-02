@@ -30,6 +30,8 @@ pub(super) fn descriptor(name: &str, ty: &Ty, reference: Option<&str>) -> String
     let kind = match (reference, ty) {
         (Some(target), _) => format!("type: \"ref\", ref: {}", js_string(target)),
         (None, Ty::Enum(name)) => format!("type: \"enum\", enum: {}", js_string(name)),
+        // Stored schemas compare exact text, so keep the bound a string.
+        (None, Ty::Upload(max)) => format!("type: \"upload\", max: \"{max}\""),
         (None, ty) => format!("type: \"{}\"", ty.js_name()),
     };
     format!("{{ name: {}, {kind} }}", js_string(name))
@@ -39,6 +41,7 @@ pub(super) fn api_field(name: &str, ty: &Ty, reference: Option<&str>) -> String 
     match (reference, ty) {
         (Some(target), _) => format!("{name}->{target}"),
         (None, Ty::Enum(variant)) => format!("{name}:{variant}"),
+        (None, Ty::Upload(max)) => format!("{name}:upload<={max}"),
         (None, ty) => format!("{name}:{}", ty.js_name()),
     }
 }
@@ -75,8 +78,9 @@ pub(super) fn schema(model: &Model, module: &str, title: &str) -> (String, Count
         counts.keys += entity.keys.len();
         counts.workflows += entity.steps.len();
         counts.rollups += entity.rollups.len();
-        counts.permissions +=
-            usize::from(entity.can_read.is_some()) + usize::from(entity.can_write.is_some());
+        counts.permissions += usize::from(entity.can_read.is_some())
+            + usize::from(entity.can_write.is_some())
+            + usize::from(entity.can_delete.is_some());
         let label = entity
             .fields
             .iter()
@@ -86,6 +90,9 @@ pub(super) fn schema(model: &Model, module: &str, title: &str) -> (String, Count
         out.push_str(&js_string(&entity.name));
         out.push_str(", path: ");
         out.push_str(&js_string(&entity.path));
+        if entity.projected() {
+            out.push_str(", projected: true");
+        }
         out.push_str(", label: ");
         out.push_str(&js_string(label));
         let fields: Vec<String> = entity
@@ -118,6 +125,16 @@ pub(super) fn schema(model: &Model, module: &str, title: &str) -> (String, Count
         list(&mut out, "rollups", &rollups);
         optional(&mut out, "canRead", &entity.can_read);
         optional(&mut out, "canWrite", &entity.can_write);
+        if entity.can_delete.is_some() {
+            optional(&mut out, "canDelete", &entity.can_delete);
+        }
+        if !entity.routes.is_empty() {
+            let handlers: Vec<_> = super::api_contract::handlers(entity)
+                .into_iter()
+                .map(|handler| handler.to_string())
+                .collect();
+            list(&mut out, "routes", &handlers);
+        }
         if !entity.actions.is_empty() {
             list(&mut out, "actions", &entity.actions);
         }
@@ -145,9 +162,18 @@ pub(super) fn schema(model: &Model, module: &str, title: &str) -> (String, Count
         if entity.view.is_some() {
             optional(&mut out, "view", &entity.view);
         }
+        if let Some(events) = entity.live {
+            out.push_str(&format!(",\n    live: {events}"));
+        }
         out.push_str(",\n  },");
     }
     out.push_str("\n];\n");
+    if let Some(offline) = &model.offline {
+        out.push_str(offline);
+        out.push_str(include_str!("runtime/offline-network.js"));
+        out.push_str(include_str!("runtime/offline-view.js"));
+        out.push_str(include_str!("runtime/offline-queue.js"));
+    }
     (out, counts)
 }
 
@@ -166,8 +192,19 @@ pub(super) fn api(model: &Model) -> String {
     out.push_str(
         "window: append &labels=page for readable labels of displayed references on this page\n",
     );
-    if model.entities.iter().any(|e| !e.action_inputs.is_empty()) {
+    let mut declared = model.entities.iter().flat_map(|e| &e.routes);
+    if declared.any(|route| route.verified()) {
+        out.push_str("Paths listed with verified:<name> accept one Authorization: Bearer credential for the verifier the operator configures under that name. Send no cookie, session pin or CSRF token. The mapped account keeps its ordinary read and write policies. Other declared action paths require sign-in. Every declared action accepts X-Semaprax-If-Row.\n");
+    } else if model.entities.iter().any(|e| !e.routes.is_empty()) {
+        out.push_str("Declared action paths require sign-in and accept X-Semaprax-If-Row from the detail GET.\n");
+    } else if model.entities.iter().any(|e| !e.action_inputs.is_empty()) {
         out.push_str("actions: append /guarded to a listed POST path to require X-Semaprax-If-Row from the detail GET's X-Semaprax-Row\n");
+    }
+    if model.has_uploads() {
+        out.push_str("uploads (--allow-uploads): send multipart/form-data with one ~row JSON part and one file part per upload field. POST /api/<entity>/once needs X-Semaprax-Create-Ticket and PUT /api/<entity>/<id> needs X-Semaprax-If-Row; GET /api/<entity>/<id>/uploads/<field> returns the bytes\n");
+    }
+    if model.has_live() {
+        out.push_str("live (--live-updates): GET /api/~live streams text/event-stream changes to readable rows of live entities. Reads return X-Semaprax-Live; send it, or the last event id, as Last-Event-ID to continue. After a reset event, read again\n");
     }
     for entity in &model.entities {
         let fields: Vec<String> = entity
@@ -187,12 +224,17 @@ pub(super) fn api(model: &Model) -> String {
         if !entity.rules.is_empty() {
             out.push_str(&format!(" | {} rules", entity.rules.len()));
         }
-        if model.login.is_some() {
+        if entity.projected() {
+            out.push_str(" | signed-in projected reads only, writes by declared action only, no history or links");
+        } else if model.login.is_some() {
             out.push_str(&format!(
                 " | read {}, write {}",
                 policy(&entity.can_read),
                 policy(&entity.can_write)
             ));
+            if entity.can_delete.is_some() {
+                out.push_str(&format!(", delete {}", policy(&entity.can_delete)));
+            }
         }
         out.push('\n');
     }

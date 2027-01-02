@@ -280,20 +280,36 @@ in the same interactive session. It has the same
 2–16 ordered buffers, combined 256 KiB source limit, framing and exact
 request-digest binding as `modules`. Its receipt has exactly `schema`,
 `request`, `projection` and `diagnostics`. The schema is
-`semaprax.editor-module-review.v1`. A positive projection has five arrays,
+`semaprax.editor-module-review.v2`. It replaces v1, which had one `target` in
+each indirect row. A positive projection has five arrays,
 `functions`, `calls`, `imports`, `references` and `indirect`. The first three
-retain the shapes above. Each `references` or `indirect` row has `doc`,
+retain the shapes above. Each `references` row has `doc`,
 `caller`, `target`, `name`, `start` and `end`, with a half-open UTF-8 byte
 range. A reference names the local function or import alias. An indirect row
-names the local callable variable. Its `target` retains the provider identity.
-Each list is ordered by document and source position.
+names the local callable variable. It has `targets` and `resolution` in place
+of `target`. Each list is ordered by document and source position.
 
-This review admits an indirect invocation only when its target is established
-from an immutable local initialized directly by a checked function reference.
-For imported functions the supported binding is a let in the outer body
-block. The [workspace cross-check](WORKSPACE-SEMANTIC-GRAPH-V1.md#imported-function-values)
-tracks the initializer separately from direct calls and local invocations.
-Closures and unresolved or other indirect shapes are refused. Functions and
+`targets` holds the known provider identities in ascending order:
+
+| `resolution` | Meaning |
+| --- | --- |
+| `exact` | One target. Every path that supplies a value agrees on it. |
+| `possible` | Two or more targets. The list is complete. |
+| `dynamic` | The list, which can be empty, may be incomplete. |
+
+The compiler follows immutable locals through aliases, blocks, `if` and `match`
+by checked value identity, so a shadowed name does not affect the result. It
+does not evaluate conditions or correlate two branches on the same condition.
+Callback parameters, mutable locals, call results and values nested more than
+128 levels deep are `dynamic`. The target never comes from a matching signature.
+Every listed target has a reference in the same caller.
+
+An imported function must first be the whole initializer of an immutable let in
+the outer body block. Branches can then select between those locals. The
+[workspace cross-check](WORKSPACE-SEMANTIC-GRAPH-V1.md#imported-function-values)
+refuses an import named directly inside a branch. Functions of the same module
+have no such limit. A group with a closure is refused. The targets
+of all indirect rows together are capped at 32,768. Functions and
 imports remain capped at 4,096 each, and call and value-site inventory is
 bounded by the compiler's 32,768-site limit. Names and IDs retain the 128- and
 256-byte limits. The legacy `modules` request and compact context CLI above
@@ -317,11 +333,25 @@ items are bound to the current group snapshot. A peer change invalidates prior
 hierarchy items and prevents reuse of a token delta against an incompatible
 peer snapshot.
 
+At an indirect call, `textDocument/definition` returns one location for `exact`,
+a list for `possible` and `null` for `dynamic`. Hover lists up to 16 known
+targets of the last two and says when the target is dynamic. References,
+highlights and call hierarchy include each indirect call under all its known
+targets. A dynamic call can therefore reach functions they do not show.
+
+Status: implemented in the working tree. The
+[CLI regression](../tests/projections/diagnostic_pages/callback_targets.rs) and the
+opt-in [LSP regression](../scripts/editor_lsp/test_computed_targets_live.py) are
+the executable checks for this behavior.
+
 A group rename starts from the checked review inventory. Renaming a provider
 changes its declaration, local uses, and identically named imports and their
 uses. Custom aliases are preserved; selecting one instead renames that alias
 and its local direct calls and references. Indirect-call variables are not
-edited. The adapter refuses `main`, unchanged or invalid names, collisions,
+edited, and a rename requested on one is declined at every resolution. A rename
+of the function itself needs no call target, since each edit is a checked
+spelling of its identity. A new name that a local would capture changes the
+inventory and is refused. The adapter refuses `main`, unchanged or invalid names, collisions,
 stale groups and uncertain results. It constructs all affected buffers,
 rechecks them as one group, and compares the complete shifted inventory before
 returning a versioned LSP `documentChanges` edit for each touched buffer. The

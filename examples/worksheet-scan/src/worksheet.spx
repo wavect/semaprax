@@ -1,0 +1,115 @@
+module app.worksheet;
+use type @id("std.xml.scan-limits") from std.xml as ScanLimits;
+use type @id("std.xml.tree") from std.xml as Tree;
+use type @id("std.zip.stream") from std.zip as Stream;
+use function @id("std.xml.scan-attribute-is") from std.xml as scan_attribute_is;
+use function @id("std.xml.scan-fault") from std.xml as scan_fault;
+use function @id("std.xml.scan-finish") from std.xml as scan_finish;
+use function @id("std.xml.scan-matches") from std.xml as scan_matches;
+use function @id("std.xml.scan-next") from std.xml as scan_next;
+use function @id("std.xml.scan-open") from std.xml as scan_open;
+use function @id("std.xml.scan-status") from std.xml as scan_status;
+use function @id("std.xml.scan-stop") from std.xml as scan_stop;
+use function @id("std.zip.find") from std.zip as find;
+use function @id("std.zip.stream-consumed") from std.zip as stream_consumed;
+use function @id("std.zip.stream-decoded") from std.zip as stream_decoded;
+use function @id("std.zip.stream-end") from std.zip as stream_end;
+use function @id("std.zip.stream-fault") from std.zip as stream_fault;
+use function @id("std.zip.stream-next") from std.zip as stream_next;
+use function @id("std.zip.stream-open") from std.zip as stream_open;
+use function @id("std.zip.stream-start") from std.zip as stream_start;
+use function @id("std.zip.stream-status") from std.zip as stream_status;
+use function @id("std.zip.stream-stop") from std.zip as stream_stop;
+
+// The first two selected rows must be numbered 1 and 2. Later rows are not
+// compared, because a worksheet may omit empty ones.
+@id("app.worksheet.row-ordered")
+fn row_ordered(rows: borrow Tree, matches: i64) -> bool
+{
+    let none_text = str"";
+    let none = str_as_bytes(none_text);
+    let name_text = str"r";
+    let name = str_as_bytes(name_text);
+    let first_text = str"1";
+    let first = str_as_bytes(first_text);
+    let second_text = str"2";
+    let second = str_as_bytes(second_text);
+    if matches == 1 { scan_attribute_is(rows, none, name, first) } else { if matches == 2 { scan_attribute_is(rows, none, name, second) } else { true } }
+}
+
+// Scan the current chunk of the entry. Status 0 means it is used up; status 1
+// means the scan rests on the last wanted row or on one out of order.
+@id("app.worksheet.feed")
+fn feed(rows: own Tree, cursor: borrow Stream, take: i64) -> Tree
+{
+    let space_text = str"http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+    let space = str_as_bytes(space_text);
+    let local_text = str"row";
+    let local = str_as_bytes(local_text);
+    let start = usize_from_i64(stream_start(cursor));
+    let end = usize_from_i64(stream_end(cursor));
+    let mut next = rows;
+    let _ = match borrow cursor { Stream { data, position } => { let whole = bytes_as_slice(data); let view = byte_range(whole, start, end); let mut going = true; while going { next = scan_next(next, view, space, local); let matches = scan_matches(next); going = scan_status(next) == 1 && matches != take && row_ordered(next, matches); 0 } true }, };
+    next
+}
+
+// Only these two owned byte arrays are live throughout the scan.
+@id("app.worksheet.capacity")
+fn capacity(cursor: borrow Stream, rows: borrow Tree) -> usize
+{
+    let zip = match borrow cursor { Stream { data, position } => byte_len(bytes_as_slice(data)), };
+    let xml = match borrow rows { Tree { data, position } => byte_len(bytes_as_slice(data)), };
+    zip + xml
+}
+
+// Whether each count fits its decimal field in the result.
+@id("app.worksheet.packable")
+fn packable(cursor: borrow Stream, matches: i64) -> bool
+{
+    matches <= 99999 && stream_consumed(cursor) <= 999999 && stream_decoded(cursor) <= 999999
+}
+
+@id("app.worksheet.verdict")
+fn verdict(cursor: borrow Stream, rows: borrow Tree, ordered: bool) -> i64
+{
+    let status = stream_status(cursor);
+    let matches = scan_matches(rows);
+    if status == 4 { 0 - stream_fault(cursor) } else { if !ordered { -200 } else { if !packable(cursor, matches) { -2 } else { if scan_status(rows) == 4 { -100 - scan_fault(rows) } else { status * 100000000000000000 + matches * 1000000000000 + stream_consumed(cursor) * 1000000 + stream_decoded(cursor) } } } }
+}
+
+// Both cursors allocate here, before the loop.
+@id("app.worksheet.scan-entry")
+fn scan_entry(archive: borrow Slice<u8>, index: usize, take: i64, chunk: i64, limit: i64) -> i64
+{
+    let mut cursor = stream_open(archive, index, limit);
+    let mut rows = scan_open(ScanLimits { bytes: 999999, depth: 16, retained: 2048 });
+    let mut going = stream_status(cursor) == 0;
+    while going {
+        cursor = stream_next(cursor, archive, chunk);
+        let ready = stream_status(cursor) == 1;
+        if ready { rows = feed(rows, cursor, take); }
+        going = ready && scan_status(rows) == 0 && packable(cursor, scan_matches(rows));
+        0
+    }
+    let selected = scan_status(rows) == 1;
+    let ordered = !selected || row_ordered(rows, scan_matches(rows));
+    let last_cursor = if selected { stream_stop(cursor) } else { cursor };
+    let last_rows = if selected { scan_stop(rows) } else { scan_finish(rows) };
+    if capacity(last_cursor, last_rows) == 37375usize { verdict(last_cursor, last_rows, ordered) } else { -201 }
+}
+
+// Read the first `take` rows of xl/worksheets/sheet1.xml, or all of them when
+// `take` is zero. The result is status * 10^17 + rows * 10^12 + payload bytes
+// consumed * 10^6 + bytes decoded. Status 3 is a deliberate stop that says
+// nothing about the unseen bytes; status 2 means the document is complete and
+// its CRC matched. A refusal is a negated ZIP fault, -100 minus an XML fault,
+// or -200 for rows out of order. A negative `take` and a count too large for
+// its field are -2, the ZIP limit fault.
+@id("app.worksheet.read")
+fn worksheet(archive: borrow Slice<u8>, take: i64, chunk: i64, limit: i64) -> i64
+{
+    let name_text = str"xl/worksheets/sheet1.xml";
+    let name = str_as_bytes(name_text);
+    let found = if take < 0 { -2 } else { find(archive, name) };
+    if found < 0 { found } else { scan_entry(archive, usize_from_i64(found), take, chunk, limit) }
+}

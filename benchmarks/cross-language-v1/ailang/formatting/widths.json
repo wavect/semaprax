@@ -1,0 +1,83 @@
+{
+  "tiktoken": "0.12.0",
+  "cases": {
+    "examples/indexed-updates": {
+      "canonical": {
+        "max": 683,
+        "p95": 100,
+        "lines": 208,
+        "changed_lines": 2,
+        "changed_bytes": 826,
+        "source_bytes": 7775,
+        "tokens": {
+          "cl100k_base": 2406,
+          "o200k_base": 2439
+        }
+      },
+      "readable": {
+        "max": 100,
+        "p95": 73,
+        "lines": 306,
+        "changed_lines": 2,
+        "changed_bytes": 106,
+        "source_bytes": 8569,
+        "tokens": {
+          "cl100k_base": 2542,
+          "o200k_base": 2575
+        }
+      }
+    },
+    "std/list": {
+      "canonical": {
+        "max": 421,
+        "p95": 103,
+        "lines": 645,
+        "changed_lines": 2,
+        "changed_bytes": 714,
+        "source_bytes": 26192,
+        "tokens": {
+          "cl100k_base": 7850,
+          "o200k_base": 7859
+        }
+      },
+      "readable": {
+        "max": 100,
+        "p95": 77,
+        "lines": 840,
+        "changed_lines": 2,
+        "changed_bytes": 54,
+        "source_bytes": 27720,
+        "tokens": {
+          "cl100k_base": 8164,
+          "o200k_base": 8171
+        }
+      }
+    },
+    "examples/support-desk/support-desk.spx": {
+      "canonical": {
+        "max": 404,
+        "p95": 115,
+        "lines": 482,
+        "changed_lines": 2,
+        "changed_bytes": 680,
+        "source_bytes": 13159,
+        "tokens": {
+          "cl100k_base": 3564,
+          "o200k_base": 3562
+        }
+      },
+      "readable": {
+        "max": 114,
+        "p95": 66,
+        "lines": 686,
+        "changed_lines": 2,
+        "changed_bytes": 154,
+        "source_bytes": 14405,
+        "tokens": {
+          "cl100k_base": 3789,
+          "o200k_base": 3787
+        }
+      }
+    }
+  }
+}

@@ -470,7 +470,7 @@ impl<'a> Analyzer<'a> {
         let fuel = self.limit.saturating_sub(self.steps);
         let (steps, outcome) = cases.run(entry, &arguments, fuel);
         self.steps += steps.max(1);
-        if self.steps >= self.limit {
+        if self.spent() {
             return Case::Exhausted;
         }
         match outcome {

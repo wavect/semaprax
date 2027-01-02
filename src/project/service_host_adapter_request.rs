@@ -12,6 +12,7 @@ pub(crate) const MAX_SERVICE_HOST_ADAPTER_REQUEST_BYTES: usize = 16 * 1024;
 pub(crate) const SERVICE_HOST_ADAPTER_REQUEST_SCHEMA: &str =
     "semaprax.service-host-adapter-request.v1";
 
+const DATABASE_SQLITE: &str = "semaprax.service.database.sqlite.v1";
 const HTTP_SERVE_TLS: &str = "semaprax.service.http.serve-tls.v1";
 const SECRETS_RESOLVE: &str = "semaprax.service.secrets.resolve.v1";
 const TELEMETRY_EMIT: &str = "semaprax.service.telemetry.emit.v1";
@@ -19,6 +20,8 @@ const TELEMETRY_EMIT: &str = "semaprax.service.telemetry.emit.v1";
 /// One exact declaration the host must satisfy outside SEMAPRAX source.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ServiceHostAdapterCapability {
+    /// Declared only by the `sqlite` state profile.
+    DatabaseSqlite,
     HttpServeTls,
     SecretsResolve,
     TelemetryEmit,
@@ -27,6 +30,7 @@ pub enum ServiceHostAdapterCapability {
 impl ServiceHostAdapterCapability {
     pub const fn name(self) -> &'static str {
         match self {
+            Self::DatabaseSqlite => DATABASE_SQLITE,
             Self::HttpServeTls => HTTP_SERVE_TLS,
             Self::SecretsResolve => SECRETS_RESOLVE,
             Self::TelemetryEmit => TELEMETRY_EMIT,
@@ -34,7 +38,14 @@ impl ServiceHostAdapterCapability {
     }
 }
 
-const HOST_REQUIREMENTS: [ServiceHostAdapterCapability; 3] = [
+const HOST_REQUIREMENTS: &[ServiceHostAdapterCapability] = &[
+    ServiceHostAdapterCapability::HttpServeTls,
+    ServiceHostAdapterCapability::SecretsResolve,
+    ServiceHostAdapterCapability::TelemetryEmit,
+];
+
+const SQLITE_HOST_REQUIREMENTS: &[ServiceHostAdapterCapability] = &[
+    ServiceHostAdapterCapability::DatabaseSqlite,
     ServiceHostAdapterCapability::HttpServeTls,
     ServiceHostAdapterCapability::SecretsResolve,
     ServiceHostAdapterCapability::TelemetryEmit,
@@ -78,6 +89,8 @@ pub struct ServiceDatabaseRequirement {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ServiceDatabaseAdapter {
     Snapshot,
+    /// A local SQLite file. The request names no path; the operator does.
+    Sqlite,
 }
 
 impl ServiceDatabaseRequirement {
@@ -243,27 +256,22 @@ pub fn decode(bytes: &[u8]) -> Result<ServiceHostAdapterRequestV1, String> {
                     ],
                 )?;
                 let telemetry = closed_member(root, "telemetry", &["adapter", "endpoint_origin"])?;
-                match text(database, "adapter")? {
-                    "sqlite" => {
-                        return Err(
-                            "service database adapter sqlite is unsupported; service-config.v1 admits snapshot only"
-                                .into(),
-                        );
-                    }
+                let (database_adapter, host_requirements) = match text(database, "adapter")? {
+                    "snapshot" => (ServiceDatabaseAdapter::Snapshot, HOST_REQUIREMENTS),
+                    "sqlite" => (ServiceDatabaseAdapter::Sqlite, SQLITE_HOST_REQUIREMENTS),
                     "postgresql" => {
                         return Err(
-                            "service database adapter postgresql is unsupported; service-config.v1 admits snapshot only"
+                            "service database adapter postgresql is unsupported; service-config.v1 admits snapshot and sqlite only"
                                 .into(),
                         );
                     }
-                    _ => {}
-                }
-                if capabilities.len() != HOST_REQUIREMENTS.len()
+                    _ => return Err("service host adapter requirements are not exact".into()),
+                };
+                if capabilities.len() != host_requirements.len()
                     || capabilities
                         .iter()
-                        .zip(HOST_REQUIREMENTS)
+                        .zip(host_requirements)
                         .any(|(actual, expected)| *actual != expected.name())
-                    || text(database, "adapter")? != "snapshot"
                     || text(database, "migration_table")? != "semaprax_migrations"
                     || text(http, "adapter")? != "native"
                     || text(http, "tls_profile")? != "modern"
@@ -293,7 +301,7 @@ pub fn decode(bytes: &[u8]) -> Result<ServiceHostAdapterRequestV1, String> {
                         })?;
                 }
                 let database_requirement = ServiceDatabaseRequirement {
-                    adapter: ServiceDatabaseAdapter::Snapshot,
+                    adapter: database_adapter,
                     migration_table: text(database, "migration_table")?.to_owned(),
                 };
                 let http_requirement = ServiceHttpTlsRequirement {
@@ -316,7 +324,7 @@ pub fn decode(bytes: &[u8]) -> Result<ServiceHostAdapterRequestV1, String> {
                     endpoint_origin: text(telemetry, "endpoint_origin")?.to_owned(),
                 };
                 (
-                    HOST_REQUIREMENTS.to_vec(),
+                    host_requirements.to_vec(),
                     Some(database_requirement),
                     Some(http_requirement),
                     Some(secret_requirement),
@@ -582,15 +590,38 @@ mod tests {
             request.push(b'\n');
             assert!(decode(&request).is_err());
         }
+        // The SQLite profile must declare its own capability, and the
+        // snapshot profile must not.
+        for (adapter, capabilities, admitted) in [
+            ("sqlite", SQLITE_HOST_REQUIREMENTS, true),
+            ("sqlite", HOST_REQUIREMENTS, false),
+            ("snapshot", SQLITE_HOST_REQUIREMENTS, false),
+        ] {
+            let mut request = canonical.clone();
+            request["database"]["adapter"] = Value::String(adapter.into());
+            request["capabilities"] = capabilities
+                .iter()
+                .map(|capability| Value::String(capability.name().into()))
+                .collect();
+            request.sort_all_objects();
+            let mut request = serde_json::to_vec(&request).unwrap();
+            request.push(b'\n');
+            let decoded = decode(&request);
+            assert_eq!(decoded.is_ok(), admitted, "{adapter}");
+            if let Ok(decoded) = decoded {
+                assert_eq!(
+                    decoded.database().unwrap().adapter(),
+                    ServiceDatabaseAdapter::Sqlite
+                );
+                assert_eq!(decoded.requirements(), SQLITE_HOST_REQUIREMENTS);
+            }
+        }
         for (adapter, expected) in [
             (
-                "sqlite",
-                "service database adapter sqlite is unsupported; service-config.v1 admits snapshot only",
-            ),
-            (
                 "postgresql",
-                "service database adapter postgresql is unsupported; service-config.v1 admits snapshot only",
+                "service database adapter postgresql is unsupported; service-config.v1 admits snapshot and sqlite only",
             ),
+            ("mysql", "service host adapter requirements are not exact"),
         ] {
             let mut request = canonical.clone();
             request["database"]["adapter"] = Value::String(adapter.into());

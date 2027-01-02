@@ -1,11 +1,4 @@
 //! Iterative expression resolution without host recursion.
-
-use std::collections::BTreeMap;
-use std::rc::Rc;
-
-use crate::ast::{BinaryOp, Expr, ExprKind, MatchPattern, Statement, TypeDeclarationKind, UnaryOp};
-use crate::diagnostic::Diagnostic;
-
 use super::expr_nodes::{
     PatternValue, ResolvedExpr, ResolvedExprKind, ResolvedFieldInitializer, ResolvedMatchArm,
     ResolvedMatchPattern, ResolvedMatchPatternField, ResolvedStatement,
@@ -20,7 +13,11 @@ use super::nodes::{
 use super::resolve_expr_frame::{take_pair, take_results, take_triple, Frame};
 use super::type_reachability::record_args_ok;
 use super::{Binding, Place, PlaceProjection, Resolver, Scope};
+use crate::ast::{BinaryOp, Expr, ExprKind, MatchPattern, Statement, TypeDeclarationKind, UnaryOp};
+use crate::diagnostic::Diagnostic;
 use path_arena::{PathArena, PathId, Seg, Step};
+use std::collections::BTreeMap;
+use std::rc::Rc;
 
 pub(super) mod byte_ancestry;
 mod byte_view;
@@ -1559,6 +1556,7 @@ impl Resolver<'_, '_> {
                         mutable,
                         declared,
                         span: statement_span,
+                        syntax,
                         ..
                     } = &statements[index]
                     else {
@@ -1662,6 +1660,7 @@ impl Resolver<'_, '_> {
                         },
                     );
                     resolved.push(ResolvedStatement::Let {
+                        task: matches!(syntax, crate::ast::LetSyntax::Task),
                         binding,
                         mutable: *mutable,
                         value,

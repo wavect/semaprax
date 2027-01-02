@@ -114,6 +114,201 @@ fixture, profile, and host metadata. Product equality is a separate invariant
 from timing equality, and neither one upgrades local benchmark evidence into a
 semantic, hosted, or production claim.
 
+## Native edit-to-build measurement
+
+Status: the instrumentation and the command exist, and one repeated
+verification is removed (see [One source verification](#one-source-verification)).
+In a local two-sample edit run on Apple M3 Pro with Apple Clang 21.0.0,
+the instrumented development compiler took 121 ms for print and 126 ms for
+call. Compiling its emitted C alone took 120 and 126 ms, versus 59 and 52 ms
+for the matching hand-written C. Each arm ran independently. These medians
+do not establish a speedup from reusing verification.
+
+`scripts/measure_native_edit_build.py` times small single-file native builds
+beside matched C builds. It takes ordinary binaries, which give the latency a
+user sees, and profiled binaries, which give the phases. Keep the profiled
+builds in their own target directories:
+
+```sh
+cargo build --locked -p semaprax
+cargo build --locked -p semaprax --release
+CARGO_TARGET_DIR=target/profiled cargo build --locked -p semaprax --features unstable-workflow-profiling
+CARGO_TARGET_DIR=target/profiled cargo build --locked -p semaprax --release --features unstable-workflow-profiling
+python3 scripts/measure_native_edit_build.py --samples 5 --scratch /absolute/existing/scratch \
+  --compiler dev=target/debug/semaprax \
+  --compiler release=target/release/semaprax \
+  --profiled dev=target/profiled/debug/semaprax \
+  --profiled release=target/profiled/release/semaprax
+```
+
+It prints one `benchmark.native-edit-build.v1` document with every sample, the
+median, minimum and maximum. Each of two fixtures has three workloads: `first`
+(one sample), `edit` (a new one-line edit for each sample) and `unchanged` (the
+same file again, to a fresh output). Every artifact runs once and must print the
+text of its own edit, so a stale artifact ends the measurement. So do a compiler
+that changes, unequal C from the profiled compilers, a different selected C toolchain, source drift, and an incomplete report. Supply an existing absolute scratch directory on the intended filesystem.
+
+| Arm | Meaning |
+| --- | --- |
+| `semaprax:LABEL` | whole process of an ordinary binary |
+| `profiled:LABEL` | phases of a profiled binary; `outside_phases` is process start and exit |
+| `emitted_c`, `plain_c` | the recorded clang command on the emitted C and on hand-written C |
+| `emitted_c_split`, `plain_c_split` | the same flags as a separate compile and link |
+| `tool_startup` | `clang --version` |
+
+To measure [development builds](#development-builds) too, add
+`--dev-compiler LABEL=PATH` and `--dev-profiled LABEL=PATH`. They take the same
+binaries and build with `--dev`. Their arms are `semaprax-dev:LABEL`,
+`profiled-dev:LABEL`, `emitted_c_dev`, `plain_c_dev` and the two `_dev_split`
+arms; the C arms need `--dev-profiled`. `build_options` in the document gives
+the CLI options of each compiler arm. The measurement ends if the recorded clang
+level is not `-O2` for an ordinary build or `-O0` for a development build.
+
+`first_run` is the first execution of an artifact and is never part of a build.
+`costs` ranks the phases and the excess of `emitted_c` over `plain_c`. That
+excess, not the whole clang process, is what other C could avoid.
+
+A profiled binary observes a build only when `SEMAPRAX_NATIVE_BUILD_PROFILE`
+names an existing empty directory. A successful build then writes `emitted.c`
+and `phases.json` (`semaprax.native-build-phases.v1`) there as new files; a
+refused build writes nothing. An ordinary binary contains neither the variable
+nor the sites. The phases are `frontend`, `verification`, `reservation`,
+`c_emission`, `scratch`, `tool_process`, `publication`, `finish` and `observer`.
+They partition the observed time and are separate from the `Stage` inventory.
+
+Limits:
+
+- `first` is the first build of the campaign for that fixture. The command does
+  not clear the file cache, so it is not a cold-disk or cold-boot result. With
+  several compilers, only the first `--compiler` runs before the others.
+- Production runs clang once, so compile and link are known only from the split
+  arms, which start the driver twice. Do not add them up as a production time.
+- Plain C prints the same text but has no checked arithmetic or runtime.
+- Only single-file `build --target native` is observed, not Projects.
+
+Choose an optimization from the largest avoidable row in `edit`, in the release
+binary as well as the development one. The development run points first to emitted C. The other costs
+remain candidates for investigation.
+
+1. `emitted_c_over_plain_c`: omit runtime C that the program cannot reach. The
+   smallest printing programs do this now; see
+   [Small printing programs](#small-printing-programs).
+2. `within_c_emission.resolve`: emission still resolves names and validates the
+   HIR. For a simple program this no longer includes a second source pass.
+3. `scratch` and `publication`: the executable is linked in private scratch and
+   then copied. A change must keep the fresh reservation and identity checks.
+
+Artifact caching is not a candidate without a key that covers the source, the
+compiler, the C toolchain and its SDK.
+
+### One source verification
+
+`build --target native` of a single file verifies the source before it reserves
+the output. `verify::VerifiedSource` owns that program, can be made only by a
+successful verification, and lends the program only immutably. C emission takes
+it and resolves without a second source pass. It carries no HIR: resolution and
+HIR validation still run after the reservation, so refusals keep their order.
+
+The source is still verified again in these cases:
+
+- a generic, effect-row, closure or Option lowering rewrote the program before
+  verification;
+- an owning closure is replaced by a direct call before emission;
+- the build was refused and is tried again without what `main` does not reach;
+- the program needs `--allow-read`, `--allow-write` or `--allow-env`; or
+- another command is used: `run --native`, HTTPS, Web, callable or Project.
+
+`verify::handoff` tests count the source passes and compare the C with that of
+the ordinary emitters.
+
+### Small printing programs
+
+Status: implemented for single-file `build --target native`. A local five-sample run on an M3 Pro with macOS and Clang 21 produced mixed
+results. Both compiler binaries were development builds with profiling support,
+and both invoked the ordinary optimized native target. Times below are process
+medians in milliseconds with phase collection off. The baseline uses the
+compiler inputs from 016a750a8d. The revised build includes other compiler
+changes in this batch, so the comparison cannot isolate pruning alone.
+
+| Fixture | Edit before | Edit after | Unchanged before | Unchanged after |
+| --- | ---: | ---: | ---: | ---: |
+| Literal output | 129.1 | 120.7 | 123.4 | 125.0 |
+| Function call | 129.3 | 133.4 | 127.0 | 133.0 |
+
+The first baseline print took 2269.5 ms. First invocations are reported
+separately by the runner and excluded from edit and unchanged medians.
+These results do not demonstrate a consistent speedup.
+
+The ordinary emitter validates and lowers the program first.
+`codegen::native_small_command` then shortens that C for a program where:
+
+- the only permit is `process.stdout.write`, which `println` implies;
+- there are at most 16 functions and 256 expressions, with `i64` and `bool`
+  parameters and results, and no contracts, generics or declared types; and
+- bodies hold only literals, immutable `let`, binary operators, direct calls,
+  string formatting and prints.
+
+It makes two kinds of change:
+
+- static runtime functions that no remaining code names are left out;
+- the status recorder, the failure reporter and the text check are compiled
+  once (`noinline`) instead of into each caller.
+
+The C of the program's own functions is unchanged. Results, messages, exit
+statuses and the refusal of bad arguments stay the same. If the runtime lacks an
+expected statement, or the generated C contains preprocessing or assembler
+spellings that can hide references, the build uses the ordinary C. The process
+adapter retains its argument validation and current-directory handling.
+
+Limits: `if`, loops, `let mut`, `print` of a string variable and every other
+permit keep the full runtime. So do `run --native`, Projects, the public
+`emit_c*` functions, and the part of a refused program that is tried again.
+All ordinary system headers remain included.
+
+### Development builds
+
+[Five samples per repeated workload](../benchmarks/cross-language-v1/landscape/native-edit-dev-macos.json)
+on an M3 Pro with Apple Clang 21 used the same profiling-enabled development
+compiler for both options. Process wall times in milliseconds follow. Each
+first invocation is a single observation with OS caches available. Edit and
+unchanged times are medians, with collection of internal phases turned off.
+Every invocation used a fresh destination and executed the resulting binary.
+
+| Program | Option | First | Edit | Unchanged | Emitted C edit | Plain C edit |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| Print | default | 125.3 | 123.1 | 126.0 | 114.3 | 57.9 |
+| Print | `--dev` | 80.2 | 79.3 | 79.2 | 65.6 | 60.8 |
+| Call | default | 136.2 | 132.5 | 138.7 | 131.3 | 58.9 |
+| Call | `--dev` | 267.2 | 82.0 | 84.0 | 75.3 | 57.3 |
+
+Median edit time fell by 36% and 38%. The first call build took longer.
+Separate instrumented edits place the largest reduction in the tool process,
+from 101.1 to 59.3 ms for print and 108.9 to 59.0 ms for call. The JSON
+includes the frontend, verification, C emission, separate compile and link
+runs, scratch, reservation, publication and binary hashes.
+
+An [earlier two-sample control](../benchmarks/cross-language-v1/landscape/native-edit-baseline-macos.json)
+used an optimized compiler without the new option. Its default edit medians
+were 115.1 and 117.7 ms. The rows above compare the optimization levels of
+the **generated program** within one compiler. They do not measure a change
+to the execution speed of that program.
+
+`--dev` changes two things: clang gets `-O0` instead of `-O2`, and the C of a
+[small printing program](#small-printing-programs) is not shortened. Source
+verification, the other clang flags, the private scratch, the fresh output
+reservation and the identity checks before publication are the same. Nothing is
+cached. `--json` reports the product as `native development executable`.
+
+Limits:
+
+- It needs one source file and the `native` target. Projects, other targets,
+  `--profile`, `--managed-bytes`, `--function`, `--export` and `--certify` are
+  refused with status 2 before any output exists.
+- `run --native` and `test --target native` have no such option.
+- The program runs slower and uses more stack for each call, so deep recursion
+  can exhaust the stack earlier. Do not use it for run-time measurements.
+- It adds no debug information.
+
 ## PLAN comparison diagnostic census
 
 The same explicit feature also exposes `workflow_profile::plan_comparison`.

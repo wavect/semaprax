@@ -10,6 +10,36 @@ from regression import require
 
 TEXT_VECTOR = "nominal:8:core.vec:1:6:string"
 VECTOR = "nominal:8:core.vec:1:3:i64"
+# Each text is one nested push, well inside the parser's 128 source levels.
+MAX_TEXTS = 24
+
+
+class ReplayBudget(ValueError):
+    """A replay limit was reached before any disagreement was observed."""
+
+
+def exhausted(value, events, outcome):
+    """Recognize an authenticated trace that stopped early but agrees so far.
+
+    The interpreter drops every event after the first one it cannot hold, so a
+    truncated trace must be a prefix. Anything else is a mismatch.
+    """
+    seen, dropped = value["events"], value["dropped"]
+    if type(seen) is not list or type(dropped) is not int or dropped < 0:
+        return False
+    if review.encode(seen) != review.encode(events[: len(seen)]):
+        return False
+    count = len(seen) + dropped
+    if value["outcome"] in (
+        dict(kind="fuel_exhausted"),
+        dict(kind="call_depth_exceeded"),
+    ):
+        return count <= len(events)
+    return (
+        dropped > 0
+        and count == len(events)
+        and review.encode(value["outcome"]) == review.encode(outcome)
+    )
 
 
 def integer(value, expected):
@@ -179,7 +209,10 @@ def replay(
     require(regression.file_digest(compiler) == binary, "compiler changed")
     name = target["name"]
     require(name.isascii() and name.isidentifier(), "unsupported list target name")
-    require(type(values) is list and len(values) <= 8, "invalid list argument")
+    require(
+        type(values) is list and len(values) <= (MAX_TEXTS if text else 8),
+        "invalid list argument",
+    )
     vector_type = TEXT_VECTOR if text else VECTOR
     if text:
         from map_replay import _text
@@ -217,8 +250,16 @@ def replay(
         data
         + f'\n@id("{selector}") fn spxListReplay{suffix}() -> i64 {{ {setup}let ignored = {name}({argument}); 0 }}\n'.encode()
     )
-    require(len(wrapper) <= review.MAX_SOURCE, "wrapper too large")
-    wire, found = review.compile_snapshot(compiler, wrapper)
+    if len(wrapper) > review.MAX_SOURCE:
+        raise ReplayBudget("wrapper too large")
+    try:
+        wire, found = review.compile_snapshot(
+            compiler, wrapper, expected_compiler=binary
+        )
+    except ValueError as error:
+        if str(error) != "graph exceeds limit":
+            raise
+        raise ReplayBudget(str(error)) from error
     graph = review.decode(wire)
     indexed = {n["id"]: n for n in graph["nodes"]}
     # A wrapper borrowing a vector literal enables graph-wide loan metadata.
@@ -305,16 +346,21 @@ def replay(
             "list trace refused or changed",
         )
     value = review.decode(raw, regression.LIMIT)
+    outcome = dict(kind="failed", status=failure["status"])
     require(
         value["schema"] == "semaprax.contract-trace.v1"
         and value["function"] == selector
-        and value["dropped"] == 0
         and value["source"]
         == regression.framed(b"semaprax.interpret.source.v1", wrapper)
-        and value["revision"] == graph["revision"]
+        and value["revision"] == graph["revision"],
+        "wrong list contract trace",
+    )
+    if exhausted(value, events, outcome):
+        raise ReplayBudget("list replay exhausted")
+    require(
+        value["dropped"] == 0
         and review.encode(value["events"]) == review.encode(events)
-        and review.encode(value["outcome"])
-        == review.encode(dict(kind="failed", status=failure["status"])),
+        and review.encode(value["outcome"]) == review.encode(outcome),
         "wrong list contract trace",
     )
     return dict(

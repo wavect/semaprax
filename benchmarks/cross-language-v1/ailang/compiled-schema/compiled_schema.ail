@@ -1,0 +1,55 @@
+module compiled_schema
+
+import std/json (decode)
+import std/jsonschema (compile, Schema, validateCompiled)
+import std/result (Ok, Err)
+import std/string (join)
+
+-- One compiled schema and the documents of cases.json, in the same order.
+-- Prints 1 for valid and 0 for invalid, then whether a bad schema is refused.
+
+pure func check(s: Schema, raw: string) -> string =
+  match decode(raw) {
+    Err(_) => "parse",
+    Ok(value) => match validateCompiled(s, value) {
+      Ok(_) => "1",
+      Err(_) => "0"
+    }
+  }
+
+pure func refusal(raw: string) -> string =
+  match decode(raw) {
+    Err(_) => "parse",
+    Ok(value) => match compile(value) {
+      Ok(_) => "accepted",
+      Err(_) => "refused"
+    }
+  }
+
+export pure func main() -> string =
+  match decode("{\"type\":\"object\",\"properties\":{\"id\":{\"type\":\"integer\",\"minimum\":1,\"maximum\":100},\"name\":{\"type\":\"string\",\"minLength\":2,\"maxLength\":5},\"tags\":{\"type\":\"array\",\"items\":{\"enum\":[\"a\",\"b\"]},\"minItems\":1,\"maxItems\":2},\"mode\":{\"const\":\"on\"}},\"required\":[\"id\",\"name\"],\"additionalProperties\":false}") {
+    Err(_) => "parse",
+    Ok(root) => match compile(root) {
+      Err(_) => "compile",
+      Ok(s) => join("", [
+        check(s, "{\"id\":1,\"name\":\"ab\"}"),
+        check(s, "{\"id\":100,\"name\":\"héllo\",\"tags\":[\"a\",\"b\"],\"mode\":\"on\"}"),
+        check(s, "{\"id\":0,\"name\":\"ab\"}"),
+        check(s, "{\"id\":101,\"name\":\"ab\"}"),
+        check(s, "{\"id\":1.5,\"name\":\"ab\"}"),
+        check(s, "{\"id\":1,\"name\":\"é\"}"),
+        check(s, "{\"id\":1,\"name\":\"abcdef\"}"),
+        check(s, "{\"id\":1}"),
+        check(s, "{\"id\":1,\"name\":\"ab\",\"tags\":[]}"),
+        check(s, "{\"id\":1,\"name\":\"ab\",\"tags\":[\"a\",\"b\",\"a\"]}"),
+        check(s, "{\"id\":1,\"name\":\"ab\",\"tags\":[\"a\",\"c\"]}"),
+        check(s, "{\"id\":1,\"name\":\"ab\",\"mode\":\"off\"}"),
+        check(s, "{\"id\":1,\"name\":\"ab\",\"x/y~z\":0}"),
+        check(s, "[]"),
+        " ",
+        refusal("{\"type\":\"integr\"}"),
+        " ",
+        refusal("{\"unknownKeyword\":true}")
+      ])
+    }
+  }

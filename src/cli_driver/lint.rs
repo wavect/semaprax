@@ -1,6 +1,9 @@
 //! Optional advice on checked standalone source. Never part of admission or code generation.
 
-use super::{cli, graph, hir, load, report, report_all, terminal_field, Diagnostic};
+use super::{
+    cli, graph, hir, load, lost_report, publish_diagnostics, publish_line, report, terminal_field,
+    Diagnostic,
+};
 use semaprax::ast::{
     expression_statement, BinaryOp, Expr, ExprKind, LetSyntax, Program, Span, Statement,
 };
@@ -9,6 +12,8 @@ use semaprax::project::CheckedModule;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
+#[path = "lint/advice.rs"]
+mod advice;
 #[path = "lint/arguments.rs"]
 mod arguments;
 #[path = "lint/arms.rs"]
@@ -25,12 +30,22 @@ mod copies;
 mod effects;
 #[path = "lint/endless.rs"]
 mod endless;
+#[path = "lint/fallbacks.rs"]
+mod fallbacks;
 #[path = "lint/flow.rs"]
 mod flow;
+#[path = "lint/frames.rs"]
+mod frames;
 #[path = "lint/measure.rs"]
 mod measure;
 #[path = "lint/names.rs"]
 mod names;
+#[path = "lint/prepend_sites.rs"]
+mod prepend_sites;
+#[path = "lint/quality.rs"]
+pub(super) mod quality;
+#[path = "lint/prepends.rs"]
+mod prepends;
 #[path = "lint/project.rs"]
 mod project;
 #[path = "lint/repair.rs"]
@@ -86,9 +101,9 @@ pub(super) fn file(
 }
 
 pub(super) use project::{
-    dependencies, file_clauses, file_refutations, fixes as project_fixes, manifest_of, observing,
-    project_refutations, prove_laws, prove_project_laws, proved_clauses,
-    warnings as project_warnings, with_refutations, Chosen, Observed,
+    dependencies, file_clauses, file_refutations, fixes as project_fixes, joined_refutations,
+    joined_warnings, manifest_of, observing, project_refutations, prove_laws, prove_project_laws,
+    proved_clauses, warnings as project_warnings, with_refutations, Chosen, Observed,
 };
 pub(super) use repair::{file_fixes, Fix};
 
@@ -115,6 +130,8 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
         flags = &flags[..flags.len() - 1];
     }
     let fatal = match flags {
+        [flag] if flag == "--prepends" => return prepends::run(path, manifest, json),
+        [flag] if flag == "--frames" => return frames::run(path, manifest, json),
         [] if manifest => return project::run(path, None, json, false),
         [flag] if manifest && flag == "--fatal-warnings" => {
             return project::run(path, None, json, true)
@@ -155,7 +172,7 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
         }
     }
     let analysis = semaprax::verify::analyze(&program);
-    report_all(&analysis.diagnostics, json);
+    publish_diagnostics(&analysis.diagnostics, json).map_err(lost_report)?;
     let Some(resolved) = analysis.resolved else {
         return Err(1);
     };
@@ -165,8 +182,8 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
     let omitted = total - shown;
     let unfollowed = flow::alone((&resolved).into()).ends.len();
     let refuted = file_refutations(&program.path, &source, &resolved);
-    report_all(&refuted, json);
-    report_all(&warnings, json);
+    publish_diagnostics(&refuted, json).map_err(lost_report)?;
+    publish_diagnostics(&warnings, json).map_err(lost_report)?;
     let revision = graph::revision(&program);
     if json {
         let mut lint = serde_json::json!(
@@ -174,19 +191,21 @@ pub(super) fn run(args: &[String]) -> Result<(), u8> {
         if unfollowed != 0 {
             lint["unfollowed"] = unfollowed.into();
         }
-        println!(
+        publish_line(format_args!(
             "{}",
             serde_json::json!({
                 "status":"verified", "path":program.path, "revision":revision, "lint":lint
             })
-        );
+        ))
+        .map_err(lost_report)?;
     } else {
         let path = terminal_field(&program.path);
-        println!(
+        publish_line(format_args!(
             "verified {path} ({revision})\nlint warnings {total}, shown {shown}, omitted {omitted}"
-        );
+        ))
+        .map_err(lost_report)?;
         if unfollowed != 0 {
-            println!("{}", unfollowed_line(unfollowed));
+            publish_line(format_args!("{}", unfollowed_line(unfollowed))).map_err(lost_report)?;
         }
     }
     if fatal && (total != 0 || !analysis.diagnostics.is_empty() || !refuted.is_empty()) {
@@ -251,6 +270,7 @@ enum Rule {
     Repeat,
     Name,
     Kept,
+    Fallback,
 }
 
 impl Rule {
@@ -309,6 +329,9 @@ impl Rule {
                 "a text is copied where it is given away",
                 span,
             ),
+            Self::Fallback => {
+                Diagnostic::warning("SPX-LINT024", "missing data becomes an empty `Ok`", span)
+            }
             Self::Read => {
                 Diagnostic::warning("SPX-LINT002", "an underscore-prefixed local is read", span)
                     .with_help("if the value is intentional, rename the binding and its uses")
@@ -468,12 +491,14 @@ fn checked_functions<'a>(
         .collect()
 }
 
+/// `before` counts the lines in front of the source in a joined program.
 fn advise(
     program: &Program,
     checked: &CheckedModule<'_>,
     functions: &unread::Functions<'_>,
     source: &str,
     required: Option<&[String]>,
+    before: usize,
 ) -> Advices {
     let mut found = Vec::new();
     unread::collect(program, checked, functions, &mut found);
@@ -485,6 +510,7 @@ fn advise(
     arguments::collect(program, checked, functions, &mut found);
     repeats::collect(program, checked, functions, &mut found);
     names::collect(program, functions, &mut found);
+    fallbacks::collect(program, checked, before, &mut found);
     let keyed = found.into_iter();
     keyed
         .map(|advice| ((location(advice.span), advice.rule), advice))
@@ -499,7 +525,7 @@ fn advice_alone(program: &Program, resolved: &hir::ResolvedProgram, source: &str
     let alone = project::manifest_of(Path::new(&program.path)).is_none();
     let nothing: &[String] = &[];
     let required = alone.then_some(nothing);
-    advise(program, &modules[0], &functions, source, required)
+    advise(program, &modules[0], &functions, source, required, 0)
 }
 
 fn findings(

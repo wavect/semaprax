@@ -1,0 +1,68 @@
+module shared.counter;
+
+@id("shared.replace")
+record Replace {
+    @id("shared.replace.key")
+    key: Bytes,
+    @id("shared.replace.present")
+    present: bool,
+    @id("shared.replace.expected")
+    expected: Bytes,
+    @id("shared.replace.replacement")
+    replacement: Bytes,
+}
+
+@id("shared.publication")
+variant Publication {
+    @id("shared.applied")
+    Applied,
+    @id("shared.conflict")
+    Conflict,
+    @id("shared.not-published")
+    NotPublished,
+    @id("shared.uncertain")
+    Uncertain,
+}
+
+@id("counter.key")
+fn key() -> Bytes
+{
+    let name = str"counter";
+    bytes_copy(str_as_bytes(name))
+}
+
+@id("counter.expected")
+fn expected(present: bool, observed: i64) -> Bytes
+    requires observed >= 0 && observed <= 254
+    requires present || observed == 0
+{
+    if present { bytes_set(bytes_zeroed(1), 0, u8_from_i64(observed)) } else { bytes_zeroed(0) }
+}
+
+@id("counter.replacement")
+fn replacement(observed: i64) -> Bytes
+    requires observed >= 0 && observed <= 254
+{
+    bytes_set(bytes_zeroed(1), 0, u8_from_i64(observed + 1))
+}
+
+@id("counter.increment")
+fn increment(present: bool, observed: i64) -> i64
+    yields Replace -> Publication
+    requires observed >= 0 && observed <= 254
+    requires present || observed == 0
+{
+    let reply = yield Replace { key: key(), present: present, expected: expected(present, observed), replacement: replacement(observed) };
+    match reply {
+        Publication::Applied {} => 0,
+        Publication::Conflict {} => 1,
+        Publication::NotPublished {} => 2,
+        Publication::Uncertain {} => 3,
+    }
+}
+
+@id("counter.main")
+fn main() -> i64
+{
+    0
+}

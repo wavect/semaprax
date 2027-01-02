@@ -396,6 +396,7 @@ impl Parser {
         if !permits.iter().any(|name| output.contains(&name.as_str()))
             || !permits.iter().all(|name| {
                 crate::source_command::admits_single_file(name)
+                    || crate::source_verify::provider_mode::restricted(name).is_some()
                     || crate::source_grants::needs_flag(name)
             })
         {

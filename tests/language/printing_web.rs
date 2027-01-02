@@ -235,7 +235,7 @@ fn fails(source: &str, texts: [&str; 2], failure: &str) {
 }
 
 /// [`fails`] on the engines of [`default_prints`].
-fn default_fails(source: &str, texts: [&str; 2], failure: &str) {
+pub(super) fn default_fails(source: &str, texts: [&str; 2], failure: &str) {
     fails_in(source, texts, failure, false);
 }
 
@@ -302,7 +302,7 @@ fn lines(count: usize) -> String {
     ))
 }
 
-const ARITHMETIC: [&str; 2] = ["semaprax.arithmetic.v1", "checked arithmetic failure"];
+pub(super) const ARITHMETIC: [&str; 2] = ["semaprax.arithmetic.v1", "checked arithmetic failure"];
 const OVER_BUDGET: &str = "semaprax.command-output.v1";
 const OVER_BUDGET_STATUS: &str = "semaprax.command-output.v1 1";
 
@@ -1099,18 +1099,26 @@ mod angles;
 mod basics;
 #[path = "printing_web/byte_scan.rs"]
 mod byte_scan;
+#[path = "printing_web/byte_transforms.rs"]
+mod byte_transforms;
 #[path = "printing_web/clash.rs"]
 mod clash;
 #[path = "printing_web/class_members.rs"]
 mod class_members;
 #[path = "printing_web/classes.rs"]
 mod classes;
+#[path = "printing_web/collection.rs"]
+mod collection;
+#[path = "printing_web/compiled_schema.rs"]
+mod compiled_schema;
 #[path = "printing_web/everyday.rs"]
 mod everyday;
 #[path = "printing_web/everyday_classes.rs"]
 mod everyday_classes;
 #[path = "printing_web/exponential.rs"]
 mod exponential;
+#[path = "printing_web/field_bounds.rs"]
+mod field_bounds;
 #[path = "printing_web/field_changes.rs"]
 mod field_changes;
 #[path = "printing_web/field_vectors.rs"]
@@ -1125,8 +1133,14 @@ mod float_texts;
 mod given_back;
 #[path = "printing_web/growing_push.rs"]
 mod growing_push;
+#[path = "printing_web/http_tasks.rs"]
+mod http_tasks;
 #[path = "printing_web/implied_output.rs"]
 mod implied_output;
+#[path = "printing_web/inferred_place.rs"]
+mod inferred_place;
+#[path = "printing_web/inline_views.rs"]
+mod inline_views;
 #[path = "printing_web/joined.rs"]
 mod joined;
 #[path = "printing_web/json_values.rs"]
@@ -1143,6 +1157,10 @@ mod loop_invariants;
 mod loops;
 #[path = "printing_web/map_rows.rs"]
 mod map_rows;
+#[path = "printing_web/native_task_graph.rs"]
+mod native_task_graph;
+#[path = "printing_web/nested_maps.rs"]
+mod nested_maps;
 #[path = "printing_web/number.rs"]
 mod number;
 #[path = "printing_web/old_values.rs"]
@@ -1151,6 +1169,8 @@ mod old_values;
 mod open_lists;
 #[path = "printing_web/owning_outcomes.rs"]
 mod owning_outcomes;
+#[path = "printing_web/pipeline.rs"]
+mod pipeline;
 #[path = "printing_web/protocol_bounds.rs"]
 mod protocol_bounds;
 #[path = "printing_web/quantifier_bounds.rs"]
@@ -1167,12 +1187,34 @@ mod remainders;
 mod row_vectors;
 #[path = "printing_web/scoped_pair.rs"]
 mod scoped_pair;
+#[path = "printing_web/scoped_task_counts.rs"]
+mod scoped_task_counts;
+#[path = "printing_web/scoped_tasks.rs"]
+mod scoped_tasks;
+#[path = "printing_web/search.rs"]
+mod search;
 #[path = "printing_web/split.rs"]
 mod split;
 #[path = "printing_web/statistics.rs"]
 mod statistics;
 #[path = "printing_web/taken_values.rs"]
 mod taken_values;
+#[path = "printing_web/task_captures.rs"]
+mod task_captures;
+#[path = "printing_web/task_generic_captures.rs"]
+mod task_generic_captures;
+#[path = "printing_web/task_multi_owner_captures.rs"]
+mod task_multi_owner_captures;
+#[path = "printing_web/task_outer_loans.rs"]
+mod task_outer_loans;
+#[path = "printing_web/task_reader_cleanup.rs"]
+mod task_reader_cleanup;
+#[path = "printing_web/task_reader_parity.rs"]
+mod task_reader_parity;
+#[path = "printing_web/task_reader_workers.rs"]
+mod task_reader_workers;
+#[path = "printing_web/task_record_captures.rs"]
+mod task_record_captures;
 #[path = "printing_web/text_copies.rs"]
 mod text_copies;
 #[path = "printing_web/variant_lists.rs"]

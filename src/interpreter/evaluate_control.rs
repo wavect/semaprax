@@ -536,6 +536,9 @@ impl Evaluator<'_> {
                     if outcome.is_ok() {
                         fused_cleanup?;
                     }
+                    if environment.byte_cleanup_owner.is_some() && environment.len() > base {
+                        self.settle_byte_block(expression, environment, base, &outcome)?;
+                    }
                     environment.truncate(base);
                     lexical_temporary::truncate(environment, temporary_base);
                 }

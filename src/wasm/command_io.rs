@@ -26,6 +26,7 @@ pub(super) struct CommandPlan {
     pub(super) wasm_export: String,
     operation_profile: crate::command_io_ops::CommandOperationProfile,
     http_post: bool,
+    list_checked: bool,
     pub(super) clock: bool,
     pub(super) budget: Option<HostedCommandBudget>,
     pub(super) publication_policy: Option<HostedPublicationPolicy>,
@@ -100,6 +101,9 @@ pub(super) fn prepare(
         clock: line && crate::clock_ops::permitted(&program.permits),
         http_post: operation_profile == crate::command_io_ops::CommandOperationProfile::HttpV1
             && super::http_io::program_uses_https_post(program),
+        list_checked: operation_profile
+            == crate::command_io_ops::CommandOperationProfile::FilesystemV3
+            && crate::filesystem_ops::program_uses_list_checked(program),
     })
 }
 
@@ -137,6 +141,7 @@ pub(crate) fn emit_declared_test(
             wasm_export: super::declared_io::TEST_EXPORT.to_owned(),
             operation_profile: crate::command_io_ops::CommandOperationProfile::EnvironmentV1,
             http_post: false,
+            list_checked: false,
             // A test that reads the clock is refused before emission (SPX-P131).
             clock: false,
         },
@@ -196,6 +201,11 @@ impl CommandPlan {
         self.operation_profile == crate::command_io_ops::CommandOperationProfile::FilesystemV3
     }
 
+    /// Whether the module has the checked listing import after the v3 prefix.
+    pub(super) fn lists_checked(&self) -> bool {
+        self.is_filesystem_v3() && self.list_checked
+    }
+
     pub(super) fn is_environment_command(&self) -> bool {
         matches!(
             self.operation_profile,
@@ -225,7 +235,7 @@ impl CommandPlan {
                 + if self.is_filesystem_v2() {
                     super::filesystem_v2::IMPORT_COUNT
                         + if self.is_filesystem_v3() {
-                            super::filesystem_v3::IMPORT_COUNT
+                            super::filesystem_v3::IMPORT_COUNT + u32::from(self.lists_checked())
                         } else {
                             0
                         }

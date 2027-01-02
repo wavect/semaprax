@@ -5,19 +5,35 @@ macro_rules! modules {
     };
 }
 
-pub(super) const MODULES: &[(&str, &str)] = modules![
+/// Passed to Python directly. It checks the archive digest before any import.
+pub(super) const LOADER: &str = include_str!("../../../scripts/graph_review/bundle_loader.py");
+
+/// Encode each module as its name, byte length, LF and exact source bytes.
+pub(super) fn archive() -> Vec<u8> {
+    let size: usize = MODULES.iter().map(|(_, text)| text.len() + 80).sum();
+    let mut bytes = Vec::with_capacity(size);
+    for (name, text) in MODULES {
+        bytes.extend_from_slice(format!("{name} {}\n", text.len()).as_bytes());
+        bytes.extend_from_slice(text.as_bytes());
+    }
+    bytes
+}
+
+const MODULES: &[(&str, &str)] = modules![
     "action_records.py",
     "against.py",
     "api_diff.py",
     "body_proof.py",
     "body_replay.py",
     "body_terms.py",
+    "bundle_loader.py",
     "call_eval.py",
     "call_inventory.py",
     "call_proof.py",
     "call_replay.py",
     "call_terms.py",
     "clauses.py",
+    "compiler_batch.py",
     "compiler_reads.py",
     "compiler_session.py",
     "compiler_verify.py",
@@ -28,6 +44,7 @@ pub(super) const MODULES: &[(&str, &str)] = modules![
     "divisors.py",
     "exercise_induction.py",
     "exercise_inputs.py",
+    "exercise_record_result.py",
     "exercise_record_run.py",
     "exercise_record_scalar.py",
     "exercise_record_values.py",
@@ -71,6 +88,7 @@ pub(super) const MODULES: &[(&str, &str)] = modules![
     "record_contracts.py",
     "record_induction.py",
     "record_replay.py",
+    "record_results.py",
     "record_suffix.py",
     "record_utf8.py",
     "record_unique.py",
@@ -80,6 +98,8 @@ pub(super) const MODULES: &[(&str, &str)] = modules![
     "scalar_unique.py",
     "strength.py",
     "text_list_contracts.py",
+    "text_list_elements.py",
+    "tuple_float.py",
     "variant_calls.py",
     "variant_terms.py",
     "variant_unique.py",

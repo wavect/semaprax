@@ -207,6 +207,9 @@ impl DeclarationIndex {
                 },
             );
             let owner = index.inserted_identity(&declaration.stable_id);
+            index
+                .insert_derived_equality(declaration, &owner, payer)
+                .map_err(IdentityIndexError::Identity)?;
             let mut parameters = payer
                 .vec::<ResolvedTypeParameterDeclaration>(declaration.type_parameters.len())
                 .map_err(IdentityIndexError::Identity)?;
@@ -894,6 +897,9 @@ impl DeclarationIndex {
                 },
             );
             let owner = index.inserted_identity(&declaration.stable_id);
+            index
+                .insert_derived_equality(declaration, &owner, payer)
+                .map_err(IdentityIndexError::Identity)?;
             let mut parameters = payer
                 .vec::<ResolvedTypeParameterDeclaration>(declaration.type_parameters.len())
                 .map_err(IdentityIndexError::Identity)?;

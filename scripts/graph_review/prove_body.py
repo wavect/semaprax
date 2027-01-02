@@ -10,7 +10,8 @@ import subprocess
 import sys
 import tempfile
 
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+if "bundle_loader" not in sys.modules:
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
 import against
 import body_replay
 import impact
@@ -65,6 +66,9 @@ def tool_ids():
         library.is_absolute() and library.resolve().parent == location == root / "lib",
         "expected the bundled Z3 library",
     )
+    reads = review._tool_reads.get()
+    if getattr(reads, "batch", False):
+        reads.select_library(library)
     files = sorted(root.glob("*.py"))
     require(0 < len(files) <= 64, "unexpected solver package")
     return dict(

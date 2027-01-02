@@ -67,6 +67,32 @@ pub fn verify_envelope_against_source(
     Ok(())
 }
 
+/// Admit an internal String result when its sole argument is an already
+/// authenticated record carrier. The selected public source boundary remains
+/// unchanged; normal closure scanning still validates its body and contracts.
+pub(super) fn record_string_result_is_admitted(
+    function: &ResolvedFunction,
+    declarations: &hir::DeclarationIndex,
+) -> bool {
+    if !function.effects.is_empty() || function.return_type != ResolvedType::String {
+        return false;
+    }
+    let [parameter] = function.params.as_slice() else {
+        return false;
+    };
+    let ResolvedType::Nominal { declaration, .. } = &parameter.ty else {
+        return false;
+    };
+    declarations
+        .declaration(declaration)
+        .is_some_and(|item| item.kind == hir::DeclarationKind::Record)
+        && super::resolved_data_parameter_is_admitted(
+            &parameter.ty,
+            parameter.ownership,
+            declarations,
+        )
+}
+
 pub(super) fn signature_is_admitted(
     function: &ResolvedFunction,
     declarations: &hir::DeclarationIndex,

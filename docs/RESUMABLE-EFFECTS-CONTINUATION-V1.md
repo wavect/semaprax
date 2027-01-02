@@ -923,6 +923,12 @@ inner carrier and outer envelope each have a separate 64 KiB cap, sufficient
 for eight 1 KiB leaves rendered as decimal JSON bytes in that one request.
 HIR validation and workspace relinking independently recheck this one-site
 bound before execution or checkpoint recovery.
+The [shared counter](../examples/shared-counter/README.md) builds its
+expected and replacement bytes with checked integer conversions. The
+callee walk recognizes registered integer conversions by intrinsic ID
+and visits every operand. A conversion that fails in the request prefix
+returns its ordinary language failure before suspension. An operand
+calling another yielding function still fails lowering with `SPX-H006`.
 A declared `Bytes` response that reaches
 the current suffix lowering remains refused; it is not evidence of response
 side support. Borrowed views remain `SPX-T305`, named owned locals before the

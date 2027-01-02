@@ -1,0 +1,90 @@
+module matrix.app;
+use type @id("std.array.view.view") from std.array.view as View;
+use type @id("matrix.product.product") from matrix.product as Product;
+use function @id("std.array.view.dense") from std.array.view as dense;
+use function @id("std.array.view.transpose") from std.array.view as transpose;
+use function @id("std.array.view.position") from std.array.view as position;
+use function @id("matrix.product.matvec") from matrix.product as matvec;
+use function @id("matrix.product.refuse-input") from matrix.product as refuse_input;
+use function @id("matrix.product.refused") from matrix.product as refused;
+use function @id("matrix.product.finite") from matrix.product as finite;
+
+permit { process.args.read, process.stdout.write }
+
+@id("matrix.measure.flag")
+fn flag(index: usize) -> bool
+{
+    match arg_i64(index) { Some(n) => n == 1, None => false, }
+}
+
+// Scalar comparison retains validation and per-access position contracts.
+@id("matrix.measure.scalar")
+fn measure_scalar(a: borrow Vec<f64>, av: View, b: borrow Vec<f64>, bv: View) -> Product
+{
+    if bv.columns != 1usize { return refused(1); }
+    let status = refuse_input(a.len(), av, b.len(), bv);
+    if status != 0 { return refused(status); }
+    let mut values = vec_with_capacity<f64>(av.rows);
+    let mut valid = true;
+    let mut row = 0usize;
+    while valid && row < av.rows {
+        let mut column = 0usize;
+        let mut total = 0.0;
+        while column < av.columns {
+            let ai = position(a.len(), av, 0usize, row, column);
+            let bi = position(b.len(), bv, 0usize, column, 0usize);
+            let left = a[ai];
+            let right = b[bi];
+            let term = left * right;
+            let next = total + term;
+            total = next;
+            column += 1usize;
+        }
+        values = vec_push<f64>(values, total);
+        valid = finite(total);
+        row += 1usize;
+    }
+    let final_status = if valid { 0 } else { 3 };
+    let kept = if final_status == 0 { values } else { vec_clear<f64>(values) };
+    Product { status: final_status, values: kept }
+}
+
+@id("matrix.app.main")
+fn main() -> i64
+{
+    let baseline = flag(0);
+    let turned = flag(1);
+    let mut a = vec_with_capacity<f64>(102400);
+    let mut i = 0usize;
+    while i < 102400usize {
+        a = vec_push<f64>(a, f64_from_i64((i / 320usize + 1usize) as i64));
+        i += 1usize;
+    }
+    let mut b = vec_with_capacity<f64>(320usize);
+    let mut j = 0usize;
+    while j < 320usize {
+        b = vec_push<f64>(b, 1.0);
+        j += 1usize;
+    }
+    let layout = dense(102400usize, 1usize, 320usize, 320usize);
+    let av = if turned { transpose(layout) } else { layout };
+    let bv = dense(320usize, 1usize, 320usize, 1usize);
+    let mut ok = true;
+    let mut repetition = 0usize;
+    while ok && repetition < 8usize {
+        let outcome = if baseline { measure_scalar(a, av, b, bv) } else { matvec(a, av, b, bv) };
+        ok = outcome.status == 0 && vec_len<f64>(outcome.values) == 320usize;
+        let mut row = 0usize;
+        while ok && row < 320usize {
+            let expected = if turned {
+                51360.0
+            } else {
+                f64_from_i64((row + 1usize) as i64) * 320.0
+            };
+            ok = vec_get<f64>(outcome.values, row) == expected;
+            row += 1usize;
+        }
+        repetition += 1usize;
+    }
+    if ok { println("verified {baseline} {turned}"); 0 } else { 1 }
+}

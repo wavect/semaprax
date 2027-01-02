@@ -1,0 +1,32 @@
+module shop.core;
+
+@id("shop.shape")
+variant Shape {
+    @id("shop.shape.dot")
+    Dot,
+    @id("shop.shape.box")
+    Box {
+        @id("shop.shape.box.width")
+        width: i64,
+        @id("shop.shape.box.height")
+        height: i64,
+    },
+}
+
+@id("shop.scale")
+fn scale(n: i64) -> i64
+{
+    n * 10
+}
+
+@id("shop.area")
+fn area(shape: Shape) -> i64
+{
+    match shape { Shape::Dot {} => 0, Shape::Box { width: w, height: h } => w * h, }
+}
+
+@id("shop.price")
+fn price(shape: Shape) -> i64
+{
+    scale(area(shape))
+}

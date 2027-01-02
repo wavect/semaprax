@@ -30,6 +30,7 @@ rules). The suffix selects its meaning:
 | `<field>_step` | Workflow over the variant-typed `<field>` | exactly two values of that variant, bound positionally as current and proposed | `bool` |
 | `account` | This entity holds the accounts; the first parameter is the string sign-in field, and the result says whether that row may sign in | fields | `bool` |
 | `can_read`, `can_write` | Permission for the signed-in account | fields, `me: i64`, `my_<account field>` | `bool` |
+| `can_delete` | Optional extra condition for deleting a row | as `can_write`, or none | `bool` |
 | anything else | v1 computed field, which may also take rollups | fields, rollups | admitted scalar |
 
 Unprefixed `can_read` / `can_write`, and `can_read_<name>` /
@@ -39,6 +40,18 @@ default naming row fields applies to every entity that has all of them with
 the same types. Among applicable defaults, the one naming the most row fields
 wins, and declaration order breaks ties. A module may have at most one
 `_account` function. Permissions and the defaults require one.
+
+`<entity>_can_delete` exists only in the entity-specific form and also
+requires an account entity. An unprefixed or named `can_delete` is no
+default. The compiler rejects either form with `SPX-WA102`. The entity function may
+take no parameters and return `false`, which retains every row of that entity.
+
+For all three permissions, a parameter cannot refer to both an account
+input and a stored row field of the same name and type. For example, if
+the account has `active: bool`, a policy taking `my_active: bool` on a row
+with its own `my_active: bool` fails with `SPX-WA102`. Rename the stored
+field to distinguish the two. The rule covers `me: i64` as well. A default
+is checked on the entities where it actually supplies the policy.
 
 A rollup parameter of a computed field aggregates the rows of a child entity
 whose single reference field names this entity:
@@ -57,8 +70,9 @@ be unique. `id` and `password` are reserved stored and computed field names, and
 ## Runtime behavior
 
 `schema.js` gains `export const account` and, per entity, `keys`, `steps`,
-`rollups`, `canRead`, and `canWrite`. A v1 schema keeps its v1 behavior. The
-runtime files implement:
+`rollups`, `canRead`, and `canWrite`. An entity with a deletion policy also
+has `canDelete`, shaped like `canWrite` without the create preview. A v1
+schema keeps its v1 behavior. The runtime files implement:
 
 - **Keys:** a duplicate value is a 400 naming the key's fields. The
   account's sign-in field is always unique. Candidate or stored-row key
@@ -110,6 +124,16 @@ runtime files implement:
   a delete checks the old row. After reading a mutation body and again after
   any password derivation, the server resolves the current principal and row.
   Final validation and commit run without an intervening await.
+  Creates, updates and actions require read access to every referenced
+  target, including unchanged references. Missing and unreadable targets
+  receive the same response before uniqueness and cross-row checks.
+  A well-formed proposal denied by the write policy still receives 403.
+  A deletion blocked by a reference returns 409. It identifies the blocking
+  row only when the caller can read it. The conflict itself remains visible.
+  After a successful row action and refresh, the detail page shows a status
+  message naming the action and row. It takes keyboard focus if the previous
+  control was removed and focus returned to the document body. A stale
+  request, navigation or session change cancels pending feedback.
   The UI hides actions the account cannot take. Row-aware
   write policies gain a compiler-derived `create(u)` preview with `true`,
   `false`, or `null` for unknown prospective row values. Only definitely false
@@ -120,12 +144,37 @@ runtime files implement:
   write policy for each candidate next-state row, so approval states remain
   hidden from restricted accounts while their ordinary transitions remain
   available.
+- **Deletion policy:** `<entity>_can_delete` can only narrow deletion. A
+  `DELETE` of a row first passes CSRF, the read policy and the write policy
+  with their existing responses. The server then requires a signed-in
+  account and a true result for the stored row. A false result, a trap or
+  a missing account returns 403 `not allowed to delete this <Entity>`.
+  Setup and free mode therefore cannot delete rows of such an entity. This
+  check precedes the `x-semaprax-if-row` comparison, so plain and
+  conditional requests receive the same refusal and publish nothing.
+  - Write policy. Create, `PUT`, actions and session routes ignore the
+    deletion policy. An account can keep editing a row it may never delete.
+  - References. An allowed deletion still meets the 409 reference check.
+    A retained row keeps every row it refers to undeletable.
+  - History. A refused deletion writes no audit entry. The row and its
+    history page stay as they were.
+  - Files. A refused deletion removes no uploaded file. Retained uploads
+    keep counting toward the storage limits.
+  - Migrations. The policy is a function over existing fields and adds no
+    stored data. It governs the row `DELETE` route only. Backup, restore
+    and migration do not consult it.
+  - Contracts and UI. `api-contract.json` marks the entity with
+    `"delete_policy": true`. Entities without a policy gain no field and
+    delete as before. The browser omits Delete where the policy refuses
+    the account and leaves Edit in place. The server check is the authority.
 - **Audit:** every create, update, and delete is published with its required
   audit fact in the atomic `state.json` snapshot and mirrored to `audit.jsonl`
   with time, account, entity, id, and the changed fields with old and new
   values. Password changes are logged only as `changed`.
-  `GET /api/<entity>/<id>/history` returns one row's entries. `GET /api/audit`
-  returns all of them to accounts that may write the account entity.
+  `GET /api/<entity>/<id>/history` requires read access to the current
+  row. For a signed-in reader with a row-dependent read policy, the server
+  also checks [historical access](#history-after-a-change-of-reader).
+  `GET /api/audit` has separate operator permissions and projection rules.
 - **CSV:** `GET /api/<entity>?format=csv` honours `q`, enum, boolean and reference filters.
   It writes an `id` column, then the fields, then the computed fields, with
   RFC 4180 quoting. A leading `=`, `+`, `-`, `@`, tab, or carriage return
@@ -159,6 +208,33 @@ When a convention function's parameter does not bind, `SPX-WA102` lists
 every name and type that is valid in that position: the entity's fields,
 `me` and `my_<field>` in policies, and every rollup over the actual child
 entities.
+
+## History after a change of reader
+
+For a row-dependent read policy, the generated server replays the stored
+changes from creation and evaluates each version with today's policy and
+the current account. A hidden or missing current row gives the usual 404.
+A readable row gives a JSON array, possibly empty. It contains only the
+latest uninterrupted run of readable changes. Both sides of an edit must
+be visible. A transfer to a new requester hides the transfer itself and
+all earlier entries from that requester. Staff who can read every version
+can see the full history. A later transfer back does not revive an earlier
+period of access.
+
+The server checks field types, prior values, entry order and agreement
+with the current row. It compares integer values exactly. File history
+contains only a name, byte count and digest. A malformed record or a
+schema change that prevents replay gives an empty array, including for
+later edits. A gap in the application-wide sequence after creation also
+hides that history because the missing change could have transferred the
+row. Rows created after the gap can still have readable history.
+
+This check runs on reads and leaves storage unchanged. It assumes
+operator-controlled storage. It cannot detect a consistent rewrite of the
+database and log together. Setup access, policies independent of row
+values, the separate operator audit route and projected routes keep
+their existing rules. The [support desk checks](../examples/support-desk/README.md#run-the-check)
+exercise a handover, restart, migration and damaged history.
 
 ## Filter a collection or CSV
 
@@ -294,6 +370,13 @@ become unavailable. Leaving the view invalidates the timer. Requests
 already sent may still reach the server, but stale responses cannot
 replace a newer view. The delay applies only to the browser. Direct HTTP
 and Rust client requests are unchanged.
+
+If a list request loses its connection, **Retry** can repeat the read with
+the same search, filters, sort, page and view. The button holds only those
+controls and the route and session identifiers in memory. It discards the
+old rows and export link. In a signed-in app the browser checks the session
+again before requesting the list. A changed account or session pin starts
+a fresh list, as does leaving the failed route. Retry never replays a write.
 
 ## Authority
 

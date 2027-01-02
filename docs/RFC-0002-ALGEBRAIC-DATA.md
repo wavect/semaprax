@@ -35,7 +35,8 @@ direct monomorphic string payloads and canonical string lifecycle integration.
 
 [Record Invariants v1](RECORD-INVARIANTS-V1.md) adds `requires` clauses on
 records, checked at every literal, `with` update, and field assignment, plus
-`==`/`!=` on payload-free variants and or-patterns over payload-free cases.
+`==`/`!=` on payload-free variants, on `Option<i64>` and on Copy records and
+variants that derive `Eq`, and or-patterns over payload-free cases.
 
 ## Historical profile and evidence records
 
@@ -639,7 +640,8 @@ Shape edits later carry match obligations and typed repairs; they are not textua
 - `SPX-M104` duplicate or missing pattern field.
 - `SPX-O108` move from borrowed/shared aggregate.
 - `SPX-O109` use of partially moved place.
-- `SPX-O110` place conditionally moved by another arm.
+- `SPX-O110` place conditionally moved by another arm. Both name the transfer as
+  a [related location](MOVE-DIAGNOSTIC-LOCATIONS-V1.md).
 - `SPX-O111` non-copy match without an explicit ownership mode.
 - `SPX-O117` invalid explicit ownership match mode, scrutinee, or owned-field
   binding shape.

@@ -468,8 +468,8 @@ fn main() -> i64
 }
 ```
 
-- `==` and `!=` compare one non-generic variant whose cases all lack payloads:
-  `status == Status::Done {}`; otherwise `SPX-T207`, so `match`. In a body `a == b`
+- `==` and `!=` compare payload-free variants, `Option<i64>` and Copy types
+  declared `record P : Eq {` or `variant V : Eq {`; otherwise `SPX-T207`, so `match`. In a body `a == b`
   also compares two lists of scalars or `string`. Parenthesize a
   condition or contract ending in `Type::Case {}`.
 - `requires` after a record declares effect-free `bool` field invariants,
@@ -714,6 +714,8 @@ fn main() -> i64
   qualification pending).
 - Byte functions take `borrow Slice<u8>`. Get one from `str_as_bytes(view)`,
   `array_as_slice(array_binding)`, or `bytes_as_slice(bytes_binding)`.
+  A standalone [view helper](INLINE-BYTE-VIEWS-V1.md) can return a slice
+  into a named input. Bind the result with `let part = view_prefix(input);`.
 - `string_from_utf8(input: borrow Slice<u8>) -> string` (`core.string.from_utf8`)
   copies strict UTF-8 into a detached owner, keeping NUL/BOM/noncharacters.
   Malformed input: `semaprax.convert.v1` code 1.
@@ -932,6 +934,11 @@ A local variant with at most seven Copy scalar fields across all cases also work
 Write `let mut shapes: Map<string, Shape> = {};`, `shapes["a"] = Shape::Circle
 { r: 1.0 };` and `match shapes["a"] { … }`. The [map syntax](MAP-SYNTAX-V1.md)
 expands to a map of positions and two vectors. A variant cannot be a key.
+
+`Map<string, Map<string, i64>>` counts by two keys: `m[k] = {};` adds a group,
+then `m[k][w] = m[k].get_or(w, 0) + 1;`. Visit it with `for k in m.keys()` and
+`for (w, n) in m[k]`. A group is no value of its own
+([limits](MAP-SYNTAX-V1.md#nested-maps)).
 
 `Map<string, i64>` counts or sums by text key. Create it with `let mut counts
 = map_new<string, i64>(capacity);`. Then `counts[key] = value;` inserts or
@@ -1312,7 +1319,7 @@ edit is certain; `fix <file> --apply <source-sha256>` applies them.
 | fn first<T>(items: Vec<T>)|SPX-T224|Generic parameters are scalars by value: per type, items: borrow Vec<i64>|
 | Map<K, V> with V an Option, a variant with owned payloads or a record of another module|SPX-T274|For optional scalars use missing keys. For owned payloads store case numbers and keep the data separately.|
 | grid[r][c] on Vec<Vec<i64>>|SPX-T281|vec_cell<Vec<i64>>(grid, r, c); vec_row_len<Vec<i64>>(grid, r)|
-| payload/generic ==|SPX-T207|Match; == only payload-free/nongeneric variants|
+| payload/generic ==|SPX-T207|Match, or opt a non-generic Copy record or variant into `: Eq`; only `Option<i64>` is admitted among generic variants|
 | invalid/duplicate pattern binding|SPX-M104|Fresh unique local; result is reserved; record/variant payloads: field: fresh_alias; keep field names unchanged|
 | payload in or-pattern|SPX-M105|Payload-free only; split payload arms|
 | String/int/invalid Vec|`SPX-T001`/`SPX-T281`|String/scalars; explicit Copy Vec<T>; authenticated imports|
@@ -1534,6 +1541,10 @@ pins targets; --verify checks. Build links no dependencies.
 and `process.environment.read` for `N` only. Use `file_write_atomic` and
 `env_get_or("N", "none")`. `--allow-read d` covers `d/`. Missing grants exit 2.
 
+For a [host UUID](HOST-RANDOMNESS-V1.md), permit `random.read` and call
+`host_uuid_v4()`. The Unix CLI needs `run f.spx --allow-random 16` for one
+UUID. `host_random_bytes(n)` uses the same budget.
+
 ## JSON documents and cursors
 
 Strict JSON: `std.data.json.scan = "^0.1.0"`, profile `useful-data.v1`.
@@ -1697,8 +1708,8 @@ parameters and result; spell `vec_*<T>`; other generic calls are `SPX-T252`.
 
 - TCP: `net_connect`, `net_send`, `net_recv`, `net_stream_stdout`, `net_wait`,
   `net_close` need `permit`/`uses` of `network.connect`, `network.read`,
-  `network.write` and an injected provider. Owned `net_recv` is refused inside
-  `while` (`SPX-T270`). [Network I/O v1](BOUNDED-LANGUAGE-NETWORK-IO-V1.md).
+  `network.write` and an injected provider. A direct `net_recv` in `while` is
+  `SPX-T270`; call a helper that receives and returns Copy state. [Network I/O v1](BOUNDED-LANGUAGE-NETWORK-IO-V1.md).
 - `file_read` / `file_write_new` require explicit `fs.read` / `fs.write` and an
   injected [Filesystem I/O v1](FILESYSTEM-IO-V1.md) provider. Paths are bounded
   relative byte prefixes; writes create new files without overwriting.

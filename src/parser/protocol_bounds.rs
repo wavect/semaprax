@@ -11,7 +11,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// A direct argument supplies evidence for an omitted type argument.
 pub(super) fn receiver(function: &Function) -> Option<usize> {
-    function.protocol_bound()?;
+    if function.protocol_bound().is_none() && function.field_bound().is_none() {
+        return None;
+    }
     let parameter = &function.type_parameters.first()?.name;
     function.params.iter().position(|p| names(&p.ty, parameter))
 }
@@ -39,6 +41,9 @@ mod composed_closures;
 mod effect_rows;
 pub(super) use effect_rows::inferred_calls;
 
+#[path = "field_bounds.rs"]
+mod field_bounds;
+
 #[path = "option_callbacks.rs"]
 mod option_callbacks;
 pub(super) use option_callbacks::Hints as OptionHints;
@@ -60,7 +65,7 @@ fn lower_with_options(
     program: &Program,
     rows: &mut Vec<serde_json::Value>,
 ) -> Result<Option<Program>, Diagnostic> {
-    let protocols = lower_protocols(program)?;
+    let protocols = lower_bounds(program, &mut Vec::new())?;
     let effects = effect_rows::lower(protocols.as_ref().unwrap_or(program), &mut Vec::new())?;
     let composed =
         composed_closures::lower(effects.as_ref().or(protocols.as_ref()).unwrap_or(program))?;
@@ -72,7 +77,7 @@ fn lower_with_options(
 pub(crate) fn effect_instances(program: &Program) -> Vec<serde_json::Value> {
     let mut rows = Vec::new();
     if effect_rows::present(program) {
-        let Ok(protocols) = lower_protocols(program) else {
+        let Ok(protocols) = lower_bounds(program, &mut Vec::new()) else {
             return rows;
         };
         if effect_rows::lower(protocols.as_ref().unwrap_or(program), &mut rows).is_err() {
@@ -81,6 +86,27 @@ pub(crate) fn effect_instances(program: &Program) -> Vec<serde_json::Value> {
         rows.sort_by(|a, b| a["instance_id"].as_str().cmp(&b["instance_id"].as_str()));
     }
     rows
+}
+
+/// One row for each function with required fields, in source order.
+pub(crate) fn field_instances(program: &Program) -> Vec<serde_json::Value> {
+    let mut rows = Vec::new();
+    if program.functions.iter().any(|f| f.field_bound().is_some())
+        && lower_bounds(program, &mut rows).is_err()
+    {
+        rows.clear();
+    }
+    rows
+}
+
+/// Protocol bounds come first: their concrete bodies may read required fields.
+fn lower_bounds(
+    program: &Program,
+    rows: &mut Vec<serde_json::Value>,
+) -> Result<Option<Program>, Diagnostic> {
+    let protocols = lower_protocols(program)?;
+    let fields = field_bounds::lower(protocols.as_ref().unwrap_or(program), rows)?;
+    Ok(fields.or(protocols))
 }
 
 fn lower_protocols(program: &Program) -> Result<Option<Program>, Diagnostic> {

@@ -1,4 +1,4 @@
-//! Projections of flat Copy temporaries and freshly constructed text records.
+//! Projections of bounded Copy temporaries and freshly constructed text records.
 use super::*;
 use crate::hir::{OwnershipMode, ResolvedProgram};
 
@@ -17,7 +17,7 @@ pub(super) fn admitted(program: &ResolvedProgram, expression: &ResolvedExpr) -> 
     };
     (base.ownership == OwnershipMode::Value || fresh_text)
         && expression.ownership == result_mode
-        && flat_fields(index, &base.ty, fresh_text).is_some_and(|fields| {
+        && projection_fields(index, &base.ty, fresh_text).is_some_and(|fields| {
             fields
                 .iter()
                 .any(|item| item.id == *field && item.ty == expression.ty)
@@ -41,7 +41,7 @@ pub(super) fn upcast_admitted(program: &ResolvedProgram, expression: &ResolvedEx
 // Keep this admission local to a field read; the collection profile accepts
 // only identified records. Identities are internal to one evaluation, so a
 // record or class written without `@id` reads like any other (#2909).
-fn flat_fields<'a>(
+fn projection_fields<'a>(
     index: &'a hir::DeclarationIndex,
     ty: &ResolvedType,
     fresh_text: bool,
@@ -64,6 +64,22 @@ fn flat_fields<'a>(
         return None;
     }
     let fields = index.record_fields(declaration)?;
+    // A nested Copy record is already a bounded interpreter carrier.
+    // Keep classes, owned text temporaries and collection elements on their
+    // existing profiles. The caller still authenticates the selected field.
+    if !fresh_text
+        && owner.kind == hir::DeclarationKind::Record
+        && (1..=hir::copy_record_collection::MAX_FIELDS).contains(&fields.len())
+        && fields
+            .iter()
+            .any(|field| matches!(field.ty, ResolvedType::Nominal { .. }))
+        && index
+            .type_facts(ty)
+            .is_some_and(|facts| facts.copy && !facts.needs_drop)
+        && super::record_construction_is_admitted(index, ty)
+    {
+        return Some(fields);
+    }
     ((1..=hir::copy_record_collection::MAX_FIELDS).contains(&fields.len())
         && fields.iter().all(|item| {
             crate::vec_ops::resolved_element_is_admitted(&item.ty)

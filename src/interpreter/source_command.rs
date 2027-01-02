@@ -66,10 +66,13 @@ pub(super) fn steps_after_input(budget: usize, bytes: usize) -> usize {
 }
 
 /// What the flags of one run grant (`source_grants`): the text of each
-/// directory, whose files the provider of the run answers, and the variables.
-pub(crate) struct Granted {
+/// directory, whose files the provider of the run answers, the variables, and
+/// the host randomness.
+#[derive(Default)]
+pub(crate) struct Granted<'a> {
     pub(crate) directories: Vec<Vec<u8>>,
     pub(crate) environment: Option<crate::environment_snapshot::EnvironmentSnapshot>,
+    pub(crate) random: Option<&'a mut crate::random_ops::HostRandom>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -97,7 +100,7 @@ pub(crate) fn evaluate_granted_source_command(
     arguments: &[String],
     stdin: &[u8],
     files: Option<&mut dyn FileProvider>,
-    granted: Option<Granted>,
+    granted: Option<Granted<'_>>,
     clock_ms: Option<i64>,
     steps: CommandSteps,
     output: Option<ProgramSink<'_>>,
@@ -148,10 +151,13 @@ pub(crate) fn evaluate_granted_source_command(
         crate::source_command::validate_single_file_authority(program)
     };
     authority.map_err(|diagnostic| vec![diagnostic])?;
-    let (directories, environment) = match granted {
-        Some(granted) => (granted.directories, granted.environment),
-        None => (Vec::new(), None),
-    };
+    let Granted {
+        directories,
+        environment,
+        random,
+    } = granted.unwrap_or_default();
+    crate::random_ops::admit(&program.permits, random.is_some())
+        .map_err(|message| vec![option_error(message)])?;
     let granted_bytes = environment.as_ref().map_or(0, |entries| entries.byte_len());
     let environment = environment.map(|entries| environment::EnvironmentState::new(Some(entries)));
     let clock_ms = crate::clock_ops::admit(&program.permits, clock_ms)
@@ -175,6 +181,7 @@ pub(crate) fn evaluate_granted_source_command(
         steps == CommandSteps::ForInput,
         true,
         None,
+        random,
         output,
     )
 }
@@ -214,6 +221,7 @@ pub(crate) fn evaluate_declared_inputs(
         false,
         None,
         None,
+        None,
     )
 }
 
@@ -244,6 +252,7 @@ pub(crate) fn evaluate_https_get(
         false,
         true,
         Some(provider),
+        None,
         output,
     )
 }
@@ -264,8 +273,18 @@ fn evaluate_admitted<'a>(
     grows_steps: bool,
     single_file: bool,
     provider: Option<&mut dyn crate::network_provider::NetworkProvider>,
+    random: Option<&mut crate::random_ops::HostRandom>,
     output: Option<ProgramSink<'_>>,
 ) -> Result<SourceCommandEvaluation, Vec<Diagnostic>> {
+    // Provider-mode markers are answered before any provider hook runs. This
+    // route cannot attest where its time came from, so it has no pinned clock.
+    filesystem::provider_mode::admit(
+        &program.permits,
+        files.as_deref(),
+        provider.as_deref(),
+        clock_ms,
+    )
+    .map_err(|error| vec![error])?;
     let admitted = program
         .functions
         .iter()
@@ -306,7 +325,8 @@ fn evaluate_admitted<'a>(
     // Reborrow the trait object for the evaluator's shorter lifetime.
     let mut network = None;
     if let Some(provider) = provider {
-        network = Some(network::NetworkState::new(provider));
+        // This profile admits HTTPS requests only, each under its own limits.
+        network = Some(network::NetworkState::new(provider, None));
     }
     let command_input = CommandInputState {
         network,
@@ -324,6 +344,7 @@ fn evaluate_admitted<'a>(
         stdin: Arc::from(stdin),
         stdin_consumed: false,
         clock_ms,
+        random,
         hosted_budget: None,
         single_file,
         output,

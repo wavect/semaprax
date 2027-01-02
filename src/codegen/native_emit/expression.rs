@@ -37,6 +37,7 @@ mod scalar_match;
 pub(super) mod scoped_pair;
 mod stdin_stream;
 mod str_equality;
+pub(super) mod task_graph;
 mod unary;
 mod variant_equality;
 mod variant_if;
@@ -1676,6 +1677,10 @@ impl<'a, O: COutput> CEmitter<'a, O> {
                     }
                     if *mode == hir::ResolvedMatchMode::Own {
                         self.finish_record_match_phase(expr, &anchors, &mut value)?;
+                    } else if *mode == hir::ResolvedMatchMode::Borrow && aggregate_result {
+                        // Only the result can transfer. No borrowed binding is
+                        // an owner, including when a let or call takes it here.
+                        self.finish_record_match_phase(expr, &BTreeSet::new(), &mut value)?;
                     }
                     self.variables = saved;
                     return Ok(CValue {
@@ -2336,15 +2341,8 @@ impl<'a, O: COutput> CEmitter<'a, O> {
         }
         let reduction = super::narrow_remainder::bounded_sum(op, left, right);
         let left = self.emit_expr(left)?;
-        if matches!(op, BinaryOp::Eq | BinaryOp::Ne)
-            && self.program.is_payload_free_variant(&left.ty)
-        {
-            return self.emit_case_equality(op, left, right, result_type);
-        }
         if matches!(op, BinaryOp::Eq | BinaryOp::Ne) && is_aggregate_type(self.program, &left.ty)? {
-            return Err(backend_error(
-                "aggregate equality is outside executable copy variants v1",
-            ));
+            return self.emit_aggregate_equality(op, left, right, result_type);
         }
         // Owned strings compare by UTF-8 contents; their canonical plan
         // regions retain cleanup responsibility after the comparison.

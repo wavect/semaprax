@@ -1,0 +1,24 @@
+module intake.app;
+use function @id("intake.batch-limit") from intake.core as batch_limit;
+use function @id("intake.report") from intake.core as report;
+
+permit { clock.read, fs.read, process.stdin.read, process.stdout.write }
+
+// Exit 0: reconciled report. Exit 1: failed reconciliation. Exit 2: bad settings.
+@id("intake.main")
+fn main() -> i64
+    uses { clock.read, fs.read, process.stdin.read, process.stdout.write }
+{
+    let path = "intake.env";
+    let settings = file_read_text(string_as_str(path));
+    let assignment = string_trim(settings);
+    let limit = batch_limit(string_as_str(assignment));
+    let input = stdin_read();
+    let decoded = string_from_utf8(bytes_as_slice(input));
+    let orders = string_trim(decoded);
+    let now = clock_read();
+    let output = if limit == 0 { "invalid settings\n" } else { report(string_as_str(orders), limit, now) };
+    let view = string_as_str(output);
+    let written = stdout_write(str_as_bytes(view));
+    if limit == 0 { 2 } else { if written > 0usize && written == byte_len(str_as_bytes(view)) { 0 } else { 1 } }
+}

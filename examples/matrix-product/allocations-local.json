@@ -1,0 +1,25 @@
+{
+  "app_sha256": "a01bcd2388ef3f741e0103273bc82e11566726db66ac42f9b2f29fa007c2c0d6",
+  "compiler_sha256": "00e7fd1ab573cb0bcd06b72dc5359f524b61a3eb5684e4c80b6652ae63464696",
+  "header_sha256": "f3c7925fd658e376693f9229a6e4850b0da2d63e8e330c0b3c24a8204d44cd31",
+  "paths": {
+    "dense": {
+      "calls": 15,
+      "requested_bytes": 842329
+    },
+    "scalar_dense": {
+      "calls": 15,
+      "requested_bytes": 842327
+    },
+    "scalar_transposed": {
+      "calls": 15,
+      "requested_bytes": 842325
+    },
+    "transposed": {
+      "calls": 15,
+      "requested_bytes": 842327
+    }
+  },
+  "probe_sha256": "8c3303b1d4d3cf6ae4e3d58896b8ca48959a9799aa5a297dea9ca72d5116849e",
+  "product_sha256": "265ab28d35ad7e9d0a4dabdef6d3be183c16379987837cb28930dd284a606490"
+}

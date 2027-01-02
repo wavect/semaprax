@@ -1,0 +1,18 @@
+schema = "semaprax.manifest.v1"
+
+[package]
+name = "worksheet-scan"
+version = "0.1.0"
+profile = "owned-data-api.v1"
+
+[modules]
+entry = "app.main"
+sources = ["src/main.spx", "src/tests.spx", "src/worksheet.spx"]
+tests = ["app.tests"]
+
+[exports]
+web = []
+
+[dependencies]
+std.xml = "^0.1.0"
+std.zip = "^0.1.0"

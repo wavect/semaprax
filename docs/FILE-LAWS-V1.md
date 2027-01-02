@@ -64,12 +64,42 @@ law arithmetic.add.commutes held on 64 samples, not proved
 A seeded sample seldom lands in a short range such as `total >= 5000 && total <
 5010`. After the seeded samples a law is therefore evaluated at every integer
 literal that it, and each function that it calls directly or through others,
-compares a value with, and at both neighbours of that literal: each `i64` or
-`i32` input alone at each of these values, then all of them at one value, at
-most 256 inputs from at most 32 literals. The line counts those that held
-apart, `held on 64 samples and 12 inputs at its constants`, and every number of
-the 64 seeded samples is the one it was. A false one fails the law like a false
-sample. `properties` reports them in `boundary_cases` and `boundary_held`.
+compares a value with, and at both neighbours of that literal: each `i64`,
+`i32`, `u8` or by-value `usize` input alone at each of these values, then all of
+them at one value, at most 256 inputs from at most 32 literals. The line counts
+those that held apart, `held on 64 samples and 12 inputs at its constants`, and
+every number of the 64 seeded samples is the one it was. A false one fails the
+law like a false sample. `properties` reports them in `boundary_cases` and
+`boundary_held`.
+
+- The literals are those of the same four types, `5000`, `-3`, `200u8` and
+  `5000usize`. A value goes to every such input whose type holds it, whatever
+  the type of the literal. An input never takes a value outside its type: the
+  neighbour below `0usize` or `0u8` and the one above `255u8` or the largest
+  `usize` are left out, not wrapped.
+- A value that no input of the law can hold takes no room under the limit of
+  literals. Without a by-value `usize` input that is every value above the
+  largest `i64`, so the neighbour above `9223372036854775807` costs a law over
+  signed inputs none of its other inputs.
+- The inputs are in ascending order of the values, input by input in the order
+  of the parameters, and each value occurs once. The limit of 256 cuts the end
+  of that list. `u32`, `char`, `f32`, `f64`, `bool`, text, lists and records
+  get no such inputs, and neither does a literal that is not a direct operand
+  of `==`, `!=`, `<`, `<=`, `>` or `>=`.
+- An input that `requires` rejects is filtered and shows nothing.
+- An input that stops at run time is treated like a seeded sample that stops:
+  its reason is in `runtime_reasons`, the first measure that did not decrease
+  is in `measure_failure`, and `--strict` and the rules below judge it. It is
+  counted apart, in `boundary_runtime_failures` of `properties` and in
+  `runtime_failures_at_constants` of `test --json`, each present only when it
+  is not zero; `runtime_failures` stays the count of the seeded samples. The
+  line reads `; 1 input at its constants failed at run time (division_by_zero)`.
+
+These inputs are tests, not a proof. They show what the law does at the
+literals that the source compares with and beside them, and nothing for a
+value between two literals, for a constant that a computation produces, or
+for a stop that needs two inputs at different constants. Only the decision
+`proved` below covers every input.
 
 ## Decisions
 
@@ -100,12 +130,18 @@ It fails, with exit status 1, when
 - a sample is false; the line names the reduced arguments;
 - no sample decided it, because the guard filtered every one or each failed at
   run time;
-- a called function broke its own `ensures` in a sample that the reference
-  interpreter evaluated;
+- a called function broke its own `ensures` in a seeded sample or an input at
+  the constants that the reference interpreter evaluated. It evaluates a law
+  with, for example, a `usize`, text or a list. A law over `i64` alone stays in
+  the scalar evaluator, which
+  [evaluates no postcondition of a callee](PROPERTY-TESTS-V1.md), seeded or at
+  a constant: such a law can hold, or be `proved`, while a run of the callee
+  stops at its `ensures`;
 - it could not be evaluated. The line gives the reason that `properties` gives.
 
 A sample that fails at run time, for example by an overflow, is no
-counterexample. The line of the law counts these samples.
+counterexample. The line of the law counts these samples, and apart from them
+the inputs at its constants that failed so.
 
 | Command | Output for laws |
 | --- | --- |

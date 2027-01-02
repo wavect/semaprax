@@ -1,0 +1,9 @@
+module failure.tests;
+use function @id("failure.combine") from failure.app as combine;
+use function @id("failure.divide") from failure.app as divide;
+
+@id("failure.tests.main")
+fn main() -> i64
+{
+    if combine(divide(84, 2), divide(12, 3)) == 46 { 0 } else { 1 }
+}

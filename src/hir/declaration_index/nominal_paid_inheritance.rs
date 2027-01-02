@@ -12,7 +12,7 @@ impl DeclarationIndex {
     ) -> paid::Result<(), E> {
         paid::bytes(reserve, 0)?;
         for declaration in program.types() {
-            let Some(extends) = &declaration.extends else {
+            let Some(extends) = declaration.class_parent() else {
                 continue;
             };
             let child = self.inserted_identity(&declaration.stable_id);

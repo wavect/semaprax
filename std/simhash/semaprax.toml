@@ -1,0 +1,14 @@
+schema = "semaprax.manifest.v1"
+
+[package]
+name = "std-simhash"
+version = "0.1.0"
+profile = "owned-data-api.v1"
+
+[modules]
+entry = "std.simhash.examples"
+sources = ["src/examples.spx", "src/simhash.spx", "src/tests.spx"]
+tests = ["std.simhash.tests"]
+
+[exports]
+web = []

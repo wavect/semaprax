@@ -47,7 +47,7 @@ const CODE_MISSING: &str = "SPX-J124";
 /// Run the `lock` command and return the text to print on stdout.
 pub(crate) fn run(arguments: &[String]) -> Result<String, ProjectLockCliError> {
     let (manifest, mode) = parse(arguments)?;
-    let outcome = project::with_authenticated_project(&manifest, |snapshot| {
+    let scalar = |snapshot: &mut ProjectSnapshot| -> Result<Outcome, Vec<Diagnostic>> {
         snapshot.check()?;
         match &mode {
             Mode::Print => Ok(Outcome::Text(project::render_project_lock(snapshot)?)),
@@ -58,16 +58,12 @@ pub(crate) fn run(arguments: &[String]) -> Result<String, ProjectLockCliError> {
             Mode::CompareInterface(baseline) => compare_interface_mode(snapshot, baseline),
             Mode::Contracts(mode) => Ok(Outcome::Text(contracts_mode(snapshot, *mode)?)),
         }
-    })
-    .or_else(|errors| {
-        if !matches!(mode, Mode::Print | Mode::Write | Mode::Verify)
-            || !project::ProjectProgram::may_follow(&errors)
-        {
-            return Err(errors);
-        }
+    };
+    let outcome = if matches!(mode, Mode::Print | Mode::Write | Mode::Verify) {
         project::with_program_lock(
             &manifest,
             matches!(mode, Mode::Write),
+            scalar,
             |path, name, lock, digest| {
                 let verb = match mode {
                     Mode::Print => return Ok(Outcome::Text(lock.to_owned())),
@@ -89,8 +85,9 @@ pub(crate) fn run(arguments: &[String]) -> Result<String, ProjectLockCliError> {
                 )))
             },
         )
-        .map_err(|cause| if cause.is_empty() { errors } else { cause })
-    })
+    } else {
+        project::with_authenticated_project(&manifest, scalar)
+    }
     .map_err(|errors| {
         ProjectLockCliError::Domain(super::manifest_hint::hint_missing_manifest(
             errors, &manifest,

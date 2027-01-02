@@ -1,0 +1,117 @@
+module verified;
+
+@id("verified.member")
+record Member {
+    @id("verified.member.email") email: string,
+    @id("verified.member.active") active: bool,
+    @id("verified.member.viewer") viewer: bool,
+}
+
+@id("verified.article")
+record Article {
+    @id("verified.article.title") title: string,
+    @id("verified.article.visible") visible: bool,
+}
+
+@id("verified.article.view")
+record ArticleView {
+    @id("verified.article.view.title") title: string,
+}
+
+@id("verified.task")
+record Task {
+    @id("verified.task.title") title: string,
+    @id("verified.task.points") points: i64,
+}
+    requires points >= 0
+
+@id("verified.task.view")
+record TaskView {
+    @id("verified.task.view.title") title: string,
+}
+
+@id("verified.task.changes")
+record TaskChanges {
+    @id("verified.task.changes.points") points: i64,
+}
+
+@id("verified.webroute")
+record WebRoute {
+    @id("verified.webroute.handler") handler: string,
+    @id("verified.webroute.method") method: string,
+    @id("verified.webroute.path") path: string,
+    @id("verified.webroute.access") access: string,
+}
+
+@id("verified.member.account")
+fn member_account(email: string, active: bool) -> bool
+{
+    active
+}
+
+@id("verified.member.can_write")
+fn member_can_write(my_viewer: bool) -> bool
+{
+    !my_viewer
+}
+
+@id("verified.article.can_read")
+fn article_can_read(visible: bool) -> bool
+{
+    private_helper(visible)
+}
+
+@id("verified.article.view_fn")
+fn article_view(title: string) -> ArticleView
+{
+    ArticleView { title: title }
+}
+
+@id("verified.task.can_read")
+fn task_can_read(points: i64, my_viewer: bool) -> bool
+{
+    !my_viewer || points <= 8
+}
+
+@id("verified.task.can_write")
+fn task_can_write(my_viewer: bool) -> bool
+{
+    !my_viewer
+}
+
+@id("verified.task.view_fn")
+fn task_view(title: string) -> TaskView
+{
+    TaskView { title: title }
+}
+
+@id("verified.task.add")
+fn task_action_add(points: i64, input_amount: i64) -> TaskChanges
+    requires input_amount > 0
+{
+    TaskChanges { points: points + input_amount }
+}
+
+@id("verified.private_helper")
+fn private_helper(value: bool) -> bool
+{
+    value
+}
+
+@id("verified.route.article")
+fn route_article() -> WebRoute
+{
+    WebRoute { handler: "verified.article.view_fn", method: "GET", path: "/articles/{id}", access: "signed-in" }
+}
+
+@id("verified.route.task")
+fn route_task() -> WebRoute
+{
+    WebRoute { handler: "verified.task.view_fn", method: "GET", path: "/tasks/{id}", access: "verified:desk" }
+}
+
+@id("verified.route.add")
+fn route_add() -> WebRoute
+{
+    WebRoute { handler: "verified.task.add", method: "POST", path: "/tasks/{id}/add", access: "verified:desk" }
+}

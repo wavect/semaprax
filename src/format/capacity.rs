@@ -441,7 +441,13 @@ pub(super) fn legacy_expr_temporary_bytes(root: &Expr, root_precedence: u8) -> u
                         }
                     }
                 }
-                parts.push(cached_rendered(tail, 0));
+                // `tasks ` in front of the block and `join ` in front of its tail.
+                let words = if block_statement::tasks::is_scope(value) {
+                    11
+                } else {
+                    0
+                };
+                parts.push(cached_rendered(tail, 0).saturating_add(words));
                 let joined = joined_len(parts, statements.len() + 1, 1);
                 total = total.saturating_add(joined).saturating_add(rendered);
                 stack.push((tail, 0));

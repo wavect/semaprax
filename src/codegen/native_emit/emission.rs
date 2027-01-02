@@ -1,5 +1,5 @@
 //! Ordinary native emission, plus a sealed selected closure view.
-use super::expression::scoped_pair;
+use super::expression::{scoped_pair, task_graph};
 use super::*;
 /// Ordinary prelude only, for the private selected fused-row unit. Full HIR
 /// validation runs first; no function, entry wrapper or public carrier is emitted.
@@ -143,10 +143,33 @@ impl<'a> CandidateNative<'a> {
         &self.validated
     }
     pub(crate) fn emit(self) -> Result<String, Diagnostic> {
+        self.emit_with_labels(&HashMap::new())
+    }
+
+    /// The report already resolved this exact parsed subject. Preserve the
+    /// source emitter's import refusal, closure rewrite and contract text.
+    pub(crate) fn emit_package(
+        source: &crate::ast::Program,
+        resolved: &'a ResolvedProgram,
+    ) -> Result<String, Diagnostic> {
+        crate::build_refusal::refuse_parsed_rust_imports(source, "SPX-B103", "native")?;
+        if let Some(rewritten) = hir::closure::desugar_owning_closures(source) {
+            let lowered =
+                hir::resolve(&rewritten).map_err(super::super::first_backend_diagnostic)?;
+            return CandidateNative::prepare(&lowered)?
+                .emit_with_labels(&super::super::contract_labels(&rewritten, &lowered));
+        }
+        Self::prepare(resolved)?.emit_with_labels(&super::super::contract_labels(source, resolved))
+    }
+
+    fn emit_with_labels(
+        self,
+        labels: &HashMap<ExpressionId, String>,
+    ) -> Result<String, Diagnostic> {
         let validated = native_resource::OrdinaryValidatedProgram::from_validated(self.validated);
         let result = emit_hir_c_with_validated_kind(
             validated.program(),
-            &HashMap::new(),
+            labels,
             NativeOutputProfile::Legacy,
             None,
             None,
@@ -333,25 +356,28 @@ fn emit_hir_c_with_validated_kind(
         program
     };
     let _scope = crate::program_scope::enter(program);
-    if (output_profile.is_stdin_stream()
+    if output_profile.is_stdin_stream()
         || matches!(
             output_profile,
             NativeOutputProfile::OwnedDataProvider | NativeOutputProfile::OwnedUtf8Provider
-        ))
-        && program
+        )
+    {
+        let instances = program.function_instances.iter();
+        for function in program
             .functions
             .iter()
-            .chain(
-                program
-                    .function_instances
-                    .iter()
-                    .map(|instance| &instance.function),
-            )
-            .any(crate::finite_byte_scratch::function_requires)
-    {
-        return Err(backend_error(
-            "finite owned-iterator scratch requires a qualified native provider or stream profile",
-        ));
+            .chain(instances.map(|instance| &instance.function))
+            .filter(|function| crate::finite_byte_scratch::function_requires(function))
+        {
+            // Each function is refused on its own. While recording, the bodies
+            // below are still observed, and `settle` stops before any output.
+            crate::backend_blockers::observe::<()>(
+                function,
+                Err(backend_error(
+                    "finite owned-iterator scratch requires a qualified native provider or stream profile",
+                )),
+            )?;
+        }
     }
     if !output_profile.is_stdin_stream() && crate::stdin_stream_ops::resolved_program_uses(program)
     {
@@ -397,7 +423,20 @@ fn emit_hir_c_with_validated_kind(
             .types
             .iter()
             .any(|ty| ty.name == crate::ast::SCOPED_PAIR);
+    let tasks = program.functions.iter().any(|function| {
+        let mut pending = vec![&function.body];
+        while let Some(expr) = pending.pop() {
+            if matches!(&expr.kind, ResolvedExprKind::Block { statements, .. }
+                if matches!(statements.first(), Some(hir::ResolvedStatement::Let { task: true, .. }))) {
+                return true;
+            }
+            hir::push_resolved_expression_children_in_authored_order(expr, &mut pending);
+        }
+        false
+    });
+    // Do not retain an idle pair thread across a task scope.
     let reuse_pairs = pairs
+        && !tasks
         && output_profile == NativeOutputProfile::Legacy
         && semantic.is_none()
         && selected.is_none()
@@ -495,11 +534,32 @@ fn emit_hir_c_with_validated_kind(
     if let Some(metering) = semantic {
         semantic_work::emit_runtime(&mut output, metering);
     }
+    if (pairs || tasks && scoped_pair::available(output_profile)) && semantic.is_none() {
+        output.push_str("#define SPX_SCOPED_WORKER 1\n");
+    }
     if pairs {
-        if semantic.is_none() {
-            output.push_str("#define SPX_SCOPED_WORKER 1\n");
-        }
         scoped_pair::emit_runtime(&mut output, reuse_pairs);
+    }
+    if tasks {
+        output.push_str("#if defined(SPX_SCOPED_WORKER) && (defined(__unix__) || defined(__APPLE__)) && !defined(_WIN32)\n#define SPX_TASK_QUEUE 1\n");
+        output.push_str(include_str!("expression/task_queue.c"));
+        output.push_str("#endif\n");
+        output.push_str(include_str!("expression/task_dispatch.c"));
+        if program.functions.iter().any(|function| {
+            let mut pending = vec![&function.body];
+            while let Some(expr) = pending.pop() {
+                if matches!(&expr.kind, ResolvedExprKind::Block { statements, .. }
+                    if statements.len() == 3 && matches!(statements.first(), Some(hir::ResolvedStatement::Let { task: true, .. })))
+                    && scoped_pair::task_admission::split::admit(program, expr)
+                {
+                    return true;
+                }
+                hir::push_resolved_expression_children_in_authored_order(expr, &mut pending);
+            }
+            false
+        }) {
+            output.push_str(include_str!("expression/task_split.c"));
+        }
     }
     emit_fixed_byte_array_declarations(&mut output, program)?;
     emit_aggregate_declarations_for_profile(
@@ -553,37 +613,45 @@ fn emit_hir_c_with_validated_kind(
         if selected_root {
             output.push_str("#define spx_string_drop spx_final_utf8_owned_drop\n");
         }
-        emit_function_with_limits(
+        if tasks {
+            task_graph::emit_graphs(&mut output, function, &function_emission)?;
+        }
+        let emitted = emit_function_with_limits(
             &mut output,
             function,
             &FunctionExecutionId::Monomorphic(function.id.clone()),
             &function_emission,
             line_frames.and_then(|budget| budget.functions.get(function.id.as_str())),
-        )?;
+        );
+        crate::backend_blockers::observe(function, emitted)?;
         if selected_root {
             output.push_str("#undef spx_string_drop\n");
         }
     }
     for instance in &program.function_instances {
-        emit_function_with_limits(
+        let emitted = emit_function_with_limits(
             &mut output,
             &instance.function,
             &FunctionExecutionId::Generic(instance.id.clone()),
             &emission,
             line_frames.and_then(|budget| budget.functions.get(instance.id.as_str())),
-        )?;
+        );
+        crate::backend_blockers::observe(&instance.function, emitted)?;
     }
     if closure::enabled(program) {
         for function in closure::closure_functions(program)? {
-            emit_function(
+            let emitted = emit_function(
                 &mut output,
                 &function,
                 &FunctionExecutionId::Monomorphic(function.id.clone()),
                 &emission,
-            )?;
+            );
+            crate::backend_blockers::observe(&function, emitted)?;
         }
+        crate::backend_blockers::settle()?;
         closure::emit_thunks(&mut output, program, &emission)?;
     }
+    crate::backend_blockers::settle()?;
     if let Some(projection) = allocation {
         projection.emit_entry(&mut output, &functions, &resource_abi)?;
         return Ok(output.into_string());

@@ -46,6 +46,15 @@ pub(crate) fn capture_names_scoped(
     }
     let mut pending = vec![Item::Expr(body, names)];
     let mut captures = BTreeSet::new();
+    // A called outer binding of a scalar function type is a captured callable.
+    let callable = |name: &str| {
+        scope.is_none_or(|function| function.payload().type_parameters.is_empty())
+            && matches!(outer.get(name), Some(Type::Function { parameters, result })
+                if parameters.len() <= 8
+                    && parameters.iter().all(function_value_scalar_type)
+                    && function_value_scalar_type(result))
+    };
+    let mut captured_callable: Option<&str> = None;
     let mut nodes = 0usize;
     while let Some(item) = pending.pop() {
         nodes += 1;
@@ -139,7 +148,21 @@ pub(crate) fn capture_names_scoped(
                     type_arguments,
                     args,
                 } => {
-                    if locals.contains(name.as_str())
+                    if !locals.contains(name.as_str())
+                        && type_arguments.is_empty()
+                        && callable(name)
+                    {
+                        if captured_callable.is_some_and(|known| known != name) {
+                            return Err(reject("a closure captures at most one callable"));
+                        }
+                        captured_callable = Some(name);
+                        captures.insert(name.clone());
+                        if captures.len() > 8 {
+                            return Err(reject(
+                                "closure capture inventory exceeds eight environment cells",
+                            ));
+                        }
+                    } else if locals.contains(name.as_str())
                         || outer.contains_key(name.as_str())
                         || !type_arguments.is_empty()
                         || program

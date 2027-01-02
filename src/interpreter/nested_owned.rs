@@ -66,10 +66,8 @@ pub(super) fn record_update_is_admitted(
     // A bounded Copy tree can reuse every untouched field. Only a carrier
     // with an owned leaf needs the narrower transfer profile below. Its
     // nested child may itself be Copy when the parent owns a direct Bytes.
-    let generic_flat =
-        !arguments.is_empty() && hir::is_flat_owned_byte_record(declarations, result);
     if profile.has_bytes
-        && !generic_flat
+        && !hir::is_flat_owned_byte_record(declarations, result)
         && !hir::owned_text_record::admitted(result, declarations)
         && !profile.has_variant
         && !declared.iter().any(|field| {
@@ -98,7 +96,6 @@ pub(super) fn update_owned_record(
     record: Arc<OwnedRecordValue>,
     replacements: Vec<(hir::DeclarationId, Value)>,
 ) -> Result<Value, Flow> {
-    let has_bytes = validate_runtime_record(declarations, expected, &record, true)?;
     let ResolvedType::Nominal {
         declaration,
         arguments,
@@ -121,6 +118,7 @@ pub(super) fn update_owned_record(
             .ok_or(Flow::Guard("record update replaces an unknown field"))?;
         validate_runtime_value(declarations, &ty, value, true)?;
     }
+    let has_bytes = validate_runtime_record(declarations, expected, &record, true, Some(&seen))?;
     drop(seen);
     let mut record = if !has_bytes {
         OwnedRecordValue {
@@ -151,11 +149,13 @@ fn validate_runtime_record(
     expected: &ResolvedType,
     root: &Arc<OwnedRecordValue>,
     require_unique: bool,
+    replacements: Option<&BTreeSet<&hir::DeclarationId>>,
 ) -> Result<bool, Flow> {
-    let mut pending = vec![(expected.clone(), root, 1usize)];
+    let repairable = replacements.is_some() && hir::is_repairable_update(declarations, expected);
+    let mut pending = vec![(expected.clone(), root, 1usize, false)];
     let mut visited = 0usize;
     let mut root_owns = None;
-    while let Some((ty, record, depth)) = pending.pop() {
+    while let Some((ty, record, depth, covered)) = pending.pop() {
         let owns_bytes = classify_record(declarations, &ty)
             .ok_or(Flow::Guard(
                 "record update carrier is outside its bounded profile",
@@ -195,8 +195,20 @@ fn validate_runtime_record(
                 .fields
                 .get(&field.id)
                 .ok_or(Flow::Guard("record update carrier omits a field"))?;
+            // Coverage starts only at a direct replacement. Continue checking
+            // every live sibling, even inside a subtree about to be displaced.
+            let replaced = covered
+                || (depth == 1
+                    && repairable
+                    && replacements.is_some_and(|fields| fields.contains(&field.id)));
+            if matches!(value, Value::Moved)
+                && replaced
+                && hir::is_admitted_nested_owned_byte_record(declarations, &field_ty)
+            {
+                continue;
+            }
             if let (ResolvedType::Nominal { .. }, Value::Record(nested)) = (&field_ty, value) {
-                pending.push((field_ty, nested, depth + 1));
+                pending.push((field_ty, nested, depth + 1, replaced));
             } else {
                 validate_runtime_value(declarations, &field_ty, value, require_unique)?;
             }
@@ -288,7 +300,7 @@ fn validate_runtime_value(
             Ok(())
         }
         (ResolvedType::Nominal { .. }, Value::Record(record)) => {
-            validate_runtime_record(declarations, expected, record, require_unique).map(drop)
+            validate_runtime_record(declarations, expected, record, require_unique, None).map(drop)
         }
         _ => Err(Flow::Guard(
             "record update value has the wrong runtime type",

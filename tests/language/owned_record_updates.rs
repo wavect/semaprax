@@ -1,6 +1,9 @@
 //! `record with { field: owner }` for an owner that a place or a branch hands
 //! over: the field receives it once, and the replaced owner is released once.
-use super::owned_record_outcomes::{agrees, backends_agree};
+use super::owned_record_outcomes::agrees;
+use super::printing_web::{default_fails, ARITHMETIC};
+use semaprax::{parse, verify};
+use std::path::Path;
 
 const TEXT_VALUE: i64 = 4450;
 const TEXT: &str = r#"module test.owned_record_updates;
@@ -131,8 +134,28 @@ fn a_moved_owner_replaces_a_field_on_every_engine() {
     agrees(TEXT, "row", TEXT_VALUE);
 }
 
-/// The interpreter does not admit an update of a record of `Bytes` only.
 #[test]
-fn a_replaced_bytes_field_is_released_on_both_backends() {
-    backends_agree(FLAT, "pair", FLAT_VALUE);
+fn a_replaced_bytes_field_is_released_on_every_engine() {
+    agrees(FLAT, "pair", FLAT_VALUE);
+}
+
+#[test]
+fn a_late_scalar_failure_after_a_bytes_move_keeps_the_division_error() {
+    let (prefix, _) = FLAT.split_once("fn main()").unwrap();
+    let source = format!("{prefix}fn main() -> i64 {{ failure() }}\n");
+    default_fails(&source, ARITHMETIC, "semaprax.arithmetic.v1 4");
+}
+
+#[test]
+fn a_bytes_owner_cannot_replace_two_fields() {
+    let source = FLAT.replace(
+        "right: right, n: 1 / zero",
+        "left: right, right: right, n: 1 / zero",
+    );
+    let parsed = parse(&source, Path::new("flat-record-updates.spx")).unwrap();
+    let diagnostics = verify::verify(&parsed);
+    assert!(
+        diagnostics.iter().any(|d| d.code == "SPX-O101"),
+        "{diagnostics:?}"
+    );
 }

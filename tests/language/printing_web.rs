@@ -235,7 +235,7 @@ fn fails(source: &str, texts: [&str; 2], failure: &str) {
 }
 
 /// [`fails`] on the engines of [`default_prints`].
-fn default_fails(source: &str, texts: [&str; 2], failure: &str) {
+pub(super) fn default_fails(source: &str, texts: [&str; 2], failure: &str) {
     fails_in(source, texts, failure, false);
 }
 
@@ -302,7 +302,7 @@ fn lines(count: usize) -> String {
     ))
 }
 
-const ARITHMETIC: [&str; 2] = ["semaprax.arithmetic.v1", "checked arithmetic failure"];
+pub(super) const ARITHMETIC: [&str; 2] = ["semaprax.arithmetic.v1", "checked arithmetic failure"];
 const OVER_BUDGET: &str = "semaprax.command-output.v1";
 const OVER_BUDGET_STATUS: &str = "semaprax.command-output.v1 1";
 

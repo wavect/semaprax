@@ -401,6 +401,31 @@ fn main() -> i64 {
 }
 "#,
     );
+    for mode in [
+        vec!["run", path.to_str().unwrap()],
+        vec!["run", path.to_str().unwrap(), "--native"],
+    ] {
+        let (code, stdout, _) = cli(&mode);
+        assert_eq!((code, stdout.as_str()), (0, "1\n"));
+    }
+    // A fixed array in the updated record remains outside interpreter admission.
+    let path = write_temp(
+        r#"
+module calc.owned_update;
+@id("app.packet")
+record Packet {
+    @id("app.packet.payload") payload: [u8; 2],
+    @id("app.packet.marker") marker: i64,
+}
+@id("app.update")
+fn update(n: i64) -> i64 {
+    let moved = Packet { payload: [1u8, 2u8], marker: 0, } with { marker: n, };
+    moved.marker
+}
+@id("app.main")
+fn main() -> i64 { update(1) }
+"#,
+    );
     let (code, _, stderr) = cli(&["run", path.to_str().unwrap()]);
     assert_eq!(code, 1);
     assert!(stderr.contains("SPX-F102"), "{stderr}");

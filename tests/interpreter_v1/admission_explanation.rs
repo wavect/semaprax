@@ -8,7 +8,7 @@ use std::path::Path;
 const TYPES: &str = r#"
 @id("app.packet")
 record Packet {
-    @id("app.packet.payload") payload: Bytes,
+    @id("app.packet.payload") payload: [u8; 2],
     @id("app.packet.marker") marker: i64,
 }
 @id("app.point")
@@ -24,8 +24,7 @@ class Meter {
 const UPDATE: &str = r#"
 @id("app.update")
 fn update(n: i64) -> i64 {
-    let packet = Packet { payload: bytes_zeroed(2usize), marker: 0, };
-    let moved = packet with { marker: n, };
+    let moved = Packet { payload: [1u8, 2u8], marker: 0, } with { marker: n, };
     moved.marker
 }
 "#;
@@ -41,8 +40,7 @@ fn project(n: i64) -> i64 {
 const CALLS: &str = r#"
 @id("app.stray")
 fn stray(n: i64) -> i64 {
-    let packet = Packet { payload: bytes_zeroed(2usize), marker: 0, };
-    let moved = packet with { marker: n, };
+    let moved = Packet { payload: [1u8, 2u8], marker: 0, } with { marker: n, };
     moved.marker
 }
 @id("app.right")

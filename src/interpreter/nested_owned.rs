@@ -66,10 +66,8 @@ pub(super) fn record_update_is_admitted(
     // A bounded Copy tree can reuse every untouched field. Only a carrier
     // with an owned leaf needs the narrower transfer profile below. Its
     // nested child may itself be Copy when the parent owns a direct Bytes.
-    let generic_flat =
-        !arguments.is_empty() && hir::is_flat_owned_byte_record(declarations, result);
     if profile.has_bytes
-        && !generic_flat
+        && !hir::is_flat_owned_byte_record(declarations, result)
         && !hir::owned_text_record::admitted(result, declarations)
         && !profile.has_variant
         && !declared.iter().any(|field| {

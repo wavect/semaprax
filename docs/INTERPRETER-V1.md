@@ -547,9 +547,14 @@ cleanup are evaluated in their normal order. The focused record replay test
 passed locally for both Copy and owned inputs, a failed postcondition and
 an unsupported direct String parameter.
 
-Carriers with owned leaves keep their separate transfer restrictions. For
-example, updating a flat non-generic record with one `Bytes` field and one
-`i64` field still refuses with `SPX-F102` and reason `record_update`.
+A [flat byte record](OWNED-BYTE-RECORD-ALGEBRA-V1.md) uses the same
+ownership checks with or without type arguments. An update consumes the
+unique base, carries untouched buffers forward and releases displaced
+buffers once. Replacing just a scalar also consumes the base. The
+[update tests](../tests/language/owned_record_updates.rs) cover branch-selected
+buffers and a failing scalar initializer after transfer. A record update
+with a fixed byte array remains outside this profile (`SPX-F102`,
+`record_update`).
 The [Copy tests](../tests/interpreter_v1/copy_records.rs) compare field
 values and first failures with native C11 and Core-Wasm. The
 [invariant tests](../tests/language/record_invariants.rs) cover valid and

@@ -233,3 +233,104 @@ fn chain(pair: own Pair, pick: bool) -> i64 {
     destination.projections.clear();
     assert_eq!(hir::validate(&resolved).unwrap_err().code, "SPX-H006");
 }
+
+#[test]
+fn branch_local_repairs_transfer_only_the_live_leaf_and_replay_both_paths() {
+    let source = super::conditional_repair_fixture();
+    let parsed = parse(&source, "branch-repair.spx").unwrap();
+    let canonical = format::canonical(&parsed);
+    let program = parse(&canonical, "branch-repair.spx").unwrap();
+    assert_eq!(format::canonical(&program), canonical);
+    assert_eq!(graph::revision(&parsed), graph::revision(&program));
+    let diagnostics = verify::verify(&program);
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    let resolved = hir::resolve(&program).unwrap();
+    hir::validate(&resolved).unwrap();
+    let index = resolved
+        .functions
+        .iter()
+        .position(|f| f.id.as_str() == "pair.either")
+        .unwrap();
+    let function = &resolved.functions[index];
+    let ResolvedExprKind::Block { tail, .. } = &function.body.kind else {
+        panic!()
+    };
+    let ResolvedExprKind::If {
+        then_branch,
+        else_branch,
+        ..
+    } = &tail.kind
+    else {
+        panic!()
+    };
+    let bases: Vec<_> = [then_branch, else_branch]
+        .into_iter()
+        .map(|branch| {
+            let ResolvedExprKind::Block { statements, .. } = &branch.kind else {
+                panic!()
+            };
+            let ResolvedStatement::Let { value, .. } = &statements[1] else {
+                panic!()
+            };
+            let ResolvedExprKind::UpdateRecord { base, .. } = &value.kind else {
+                panic!()
+            };
+            base.id.clone()
+        })
+        .collect();
+    let graph: Value = serde_json::from_str(&graph::to_json(&program).unwrap()).unwrap();
+    let node = graph["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|node| node["id"] == "pair.either")
+        .unwrap();
+    let transfers: Vec<_> = node["cleanup"]["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|block| block["transitions"].as_array().unwrap())
+        .filter(|t| t["kind"] == "transfer")
+        .collect();
+    for (base, live, dead) in [
+        (&bases[0], "pair.right", "pair.left"),
+        (&bases[1], "pair.left", "pair.right"),
+    ] {
+        let staged: Vec<_> = transfers
+            .iter()
+            .filter(|t| t["at"] == base.as_str())
+            .collect();
+        assert_eq!(staged.len(), 1, "{base:?}");
+        assert_eq!(staged[0]["source"]["projections"], json!([live]));
+        assert_eq!(staged[0]["destination"]["projections"], json!([live]));
+        assert_eq!(
+            staged[0]["source"]["storage"]["value"],
+            function.params[0].id.as_str()
+        );
+        assert_eq!(
+            staged[0]["destination"]["storage"]["expression"],
+            base.as_str()
+        );
+
+        // The dead leaf has a valid identity but must not be staged on this edge.
+        let mut hostile = resolved.clone();
+        let transition = hostile.functions[index]
+            .cleanup_plan
+            .blocks
+            .iter_mut()
+            .flat_map(|block| &mut block.transitions)
+            .find(|t| matches!(t, CleanupTransition::Transfer { at, .. } if at == base))
+            .unwrap();
+        let CleanupTransition::Transfer {
+            source,
+            destination,
+            ..
+        } = transition
+        else {
+            unreachable!()
+        };
+        source.projections[0] = hir::DeclarationId::new(dead);
+        destination.projections[0] = hir::DeclarationId::new(dead);
+        assert_eq!(hir::validate(&hostile).unwrap_err().code, "SPX-H006");
+    }
+}

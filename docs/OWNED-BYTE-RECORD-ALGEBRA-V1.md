@@ -160,6 +160,38 @@ trial. Both must fail validation. The [execution
 tests](../tests/language/owned_record_updates.rs) cover retained and
 displaced siblings, swapping two moved buffers and late failure.
 
+### Repairing a conditional move
+
+A flat monomorphic record can also give up a different buffer on each
+branch and be repaired immediately. For example, take one side for
+inspection and replace both sides.
+
+```semaprax
+let old = if pick { pair.left } else { pair.right };
+let repaired = pair with { left: bytes_zeroed(4usize), right: bytes_zeroed(6usize) };
+score(repaired) + (byte_len(bytes_as_slice(old)) as i64)
+```
+
+The [source rule](../src/parser/inferred/conditional_repair.rs) puts the
+binding, update and result inside each arm of the same conditional.
+The formatter prints these two branches. The condition runs once. Only
+the selected arm executes, with its own transfer and cleanup plan. In the
+example, the first arm stages only `pair.right` and the second stages only
+`pair.left`. Either arm may instead allocate `bytes_zeroed(1usize)`
+with a literal size. That arm stages both live buffers. Every field that
+either arm might move needs exactly one replacement.
+
+This spelling applies once at the end of an ordinary, pure, nongeneric
+function returning a scalar without contracts. Use a whole owned parameter
+or a local made by a direct record constructor or a known nongeneric factory.
+Use immutable, unannotated bindings. The update can also be the only
+argument to the final call. The copied update and result are straight-line
+scalar, name, field, update and ordinary call expressions with at most
+128 expression nodes in total and depth 16. The rewrite never duplicates
+a loop, closure, declaration of a function or nested scope. Existing loan
+and move checks apply in each branch. Other uncertain moves, including
+those of nested or generic records, retain the ordinary refusal above.
+
 ## Executable backends
 
 The reference interpreter stores fields by persistent declaration identity,

@@ -37,6 +37,8 @@ mod callees;
 mod cases;
 #[path = "inferred/choices.rs"]
 mod choices;
+#[path = "inferred/conditional_repair.rs"]
+mod conditional_repair;
 #[path = "inferred/discard_order.rs"]
 mod discard_order;
 #[path = "inferred/ignored.rs"]
@@ -160,6 +162,7 @@ impl Parser {
                 .and_modify(|known| *known = None)
                 .or_insert(Some(signature));
         }
+        conditional_repair::expand(program, &functions);
         let mut pass = Pass {
             parser: self,
             functions,

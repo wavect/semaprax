@@ -223,11 +223,11 @@ fn covered_byte_moves_preserve_siblings_and_settle_each_owner_once() {
 fn only_definitely_moved_and_fully_replaced_byte_fields_can_be_repaired() {
     for (body, code) in [
         ("let old = pair.left; score(pair)", "SPX-O109"),
-        ("let old = if pick { pair.left } else { pair.right }; score(pair with { left: replacement, right: old })", "SPX-O109"),
         ("let old = pair.left; let view = bytes_as_slice(pair.right); let fixed = pair with { left: replacement }; score(fixed) + (byte_len(view) as i64)", "SPX-T265"),
         ("let old = pair.left; score(pair with { right: replacement })", "SPX-O109"),
-        ("let old = if pick { pair.left } else { bytes_zeroed(1usize) }; score(pair with { left: replacement })", "SPX-O110"),
         ("let old = pair.left; let fixed = pair with { left: replacement }; score(pair)", "SPX-O101"),
+        ("let old = if pick { pair.left } else { bytes_zeroed(1usize) }; let fixed = pair with { left: replacement }; score(pair)", "SPX-O101"),
+        ("let view = bytes_as_slice(pair.right); let old = if pick { pair.left } else { bytes_zeroed(1usize) }; let fixed = pair with { left: replacement }; score(fixed) + (byte_len(view) as i64)", "SPX-T265"),
         // An initializer reading its own base is staged before the update.
         // Moving right into left leaves right missing too.
         ("let old = pair.left; score(pair with { left: pair.right })", "SPX-O109"),
@@ -237,4 +237,112 @@ fn only_definitely_moved_and_fully_replaced_byte_fields_can_be_repaired() {
         let diagnostics = verify::verify(&parsed);
         assert!(diagnostics.iter().any(|d| d.code == code), "{body}: {diagnostics:?}");
     }
+}
+
+fn conditional_repair_fixture() -> String {
+    let (prefix, _) = FLAT.split_once("@id(\"pair.failure\")").unwrap();
+    format!(
+        "{prefix}{}",
+        r#"
+@id("pair.optional")
+fn optional(pair: own Pair, pick: bool) -> i64 {
+    let old = if pick { pair.left } else { bytes_zeroed(1usize) };
+    let repaired = pair with { left: bytes_zeroed(4usize) };
+    score(repaired) + (byte_len(bytes_as_slice(old)) as i64)
+}
+
+@id("pair.either")
+fn either(pair: own Pair, pick: bool, zero: i64) -> i64 {
+    let old = if pick { pair.left } else { pair.right };
+    let repaired = pair with { left: bytes_zeroed(4usize), right: bytes_zeroed(6usize), n: 1 / zero };
+    score(repaired) + (byte_len(bytes_as_slice(old)) as i64)
+}
+
+@id("pair.local")
+fn local(pick: bool) -> i64 {
+    let pair = make(1);
+    let old = if pick { bytes_zeroed(1usize) } else { pair.right };
+    let repaired = pair with { right: bytes_zeroed(7usize) };
+    score(repaired) + (byte_len(bytes_as_slice(old)) as i64)
+}
+
+@id("pair.promoted.optional")
+fn promoted_optional(pair: own Pair, replacement: own Bytes, pick: bool) -> i64 {
+    let old = if pick { pair.left } else { bytes_zeroed(1usize) };
+    score(pair with { left: replacement })
+}
+
+@id("pair.promoted.either")
+fn promoted_either(pair: own Pair, replacement: own Bytes, pick: bool) -> i64 {
+    let old = if pick { pair.left } else { pair.right };
+    score(pair with { left: replacement, right: old })
+}
+
+@id("pair.failure")
+fn failure() -> i64 { either(make(1), true, 0) }
+
+@id("pair.conditional.failure")
+fn conditional_failure(pick: bool) -> i64 { either(make(1), pick, 0) }
+
+@id("app.main")
+fn main() -> i64 {
+    optional(make(1), true) + optional(make(1), false) + local(true) + local(false)
+        + either(make(1), true, 1) + either(make(1), false, 1)
+}
+"#
+    )
+}
+
+#[test]
+fn conditional_byte_holes_are_repaired_on_both_branches() {
+    let source = conditional_repair_fixture();
+    let parsed = parse(&source, Path::new("conditional-repair.spx")).unwrap();
+    let canonical = semaprax::format::canonical(&parsed);
+    let round_trip = parse(&canonical, Path::new("conditional-repair.spx")).unwrap();
+    assert_eq!(semaprax::format::canonical(&round_trip), canonical);
+    assert_eq!(
+        semaprax::graph::revision(&parsed),
+        semaprax::graph::revision(&round_trip)
+    );
+    let graph = semaprax::graph::to_json(&round_trip).unwrap();
+    semaprax::graph::verify_json(&round_trip, &graph).unwrap();
+    agrees(&canonical, "pair", 136 + 135 + 166 + 167 + 173 + 175);
+
+    // Keep each entry below the 32-allocation path budget.
+    let (prefix, _) = source.split_once("fn main()").unwrap();
+    let direct = format!(
+        r#"{prefix}fn main() -> i64 {{
+    promoted_optional(make(1), bytes_zeroed(4usize), true)
+        + promoted_optional(make(1), bytes_zeroed(4usize), false)
+        + promoted_either(make(1), bytes_zeroed(4usize), true)
+        + promoted_either(make(1), bytes_zeroed(4usize), false)
+}}"#
+    );
+    agrees(&direct, "pair", 134 + 134 + 124 + 134);
+}
+
+#[test]
+fn conditional_repair_late_failure_preserves_the_selected_status() {
+    let source = conditional_repair_fixture();
+    let (prefix, _) = source.split_once("fn main()").unwrap();
+    for pick in ["true", "false"] {
+        let failure = format!("{prefix}fn main() -> i64 {{ conditional_failure({pick}) }}\n");
+        default_fails(&failure, ARITHMETIC, "semaprax.arithmetic.v1 4");
+    }
+}
+
+#[test]
+fn conditional_repair_must_cover_every_possible_hole() {
+    let source = conditional_repair_fixture().replace(
+        "left: bytes_zeroed(4usize), right: bytes_zeroed(6usize), n: 1 / zero",
+        "left: bytes_zeroed(4usize), n: 1 / zero",
+    );
+    let parsed = parse(&source, Path::new("conditional-uncovered.spx")).unwrap();
+    let diagnostics = verify::verify(&parsed);
+    assert!(
+        diagnostics
+            .iter()
+            .any(|d| d.code == "SPX-O109" || d.code == "SPX-O110"),
+        "{diagnostics:?}"
+    );
 }

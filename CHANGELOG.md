@@ -1,3 +1,9 @@
+## Conditional byte moves
+
+- [Repair a flat byte record](docs/OWNED-BYTE-RECORD-ALGEBRA-V1.md#repairing-a-conditional-move)
+  immediately after choosing which buffer to move. The formatter shows the
+  repair and its result on each branch (#4234).
+
 ## Borrowed packet windows
 
 - Forward [a borrowed slice and two named offsets](docs/INLINE-BYTE-VIEWS-V1.md#return-a-window-at-caller-provided-offsets)

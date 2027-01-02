@@ -454,22 +454,27 @@ fn standalone_scoped_help_is_exhaustive_exact_capability_aware_and_inert() {
                 .expect("catalog module has a stable identity")
         })
         .collect::<Vec<_>>();
-    let expected_header = format!("Standard library modules ({}):\n", expected_modules.len());
+    let expected_header = format!("{} modules:\n", expected_modules.len());
     assert!(library_index.starts_with(&expected_header));
-    assert!(library_index.contains("\n  std.int.decimal\n"));
-    assert!(library_index.contains("\n  std.data.json.scan\n"));
+    assert_eq!(
+        library_index.lines().nth(1),
+        Some("Prefix each name with std. (example: semaprax help library std.data.json.scan)")
+    );
+    assert!(library_index.contains("\n  int.decimal\n"));
+    assert!(library_index.contains("\n  data.json.scan\n"));
     assert!(library_index.contains("semaprax help library <module|name|stable-id>"));
     assert!(library_index.contains("semaprax help library all"));
     let indexed_modules = library_index
         .lines()
         .filter_map(|line| line.strip_prefix("  "))
+        .map(|suffix| format!("std.{suffix}"))
         .collect::<Vec<_>>();
     assert_eq!(indexed_modules, expected_modules);
     assert_eq!(
         library
             .stdout
             .split(|byte| *byte == b'\n')
-            .filter(|line| line.starts_with(b"  std."))
+            .filter(|line| line.starts_with(b"  "))
             .count(),
         expected_modules.len()
     );
@@ -831,7 +836,7 @@ fn library_find_compounds_ranking_and_exact_lookups() {
     }
     assert_eq!(
         library_find_page("find:get:0"),
-        "matches 3 start 0\nstd.collections.vec.get\nstd.mem.box.get\nstd.bytes.get_or\ncomplete\n"
+        "matches 5 start 0\nstd.collections.vec.get\nstd.mem.box.get\nstd.bytes.get_or\nstd.list.get_or\nstd.option.get_or_else\ncomplete\n"
     );
     assert_eq!(
         library_find_page("find:json+decoded_token_eq:0"),
@@ -960,7 +965,7 @@ fn library_find_rejects_malformed_and_out_of_range_selectors() {
         "find:get:00",
         "find:get:+1",
         "find:get:-1",
-        "find:get:3",
+        "find:get:5",
         "find:Map.has:1",
         "find:get:9999999999999999999999999",
         &format!("find:{}:0", "a".repeat(65)),

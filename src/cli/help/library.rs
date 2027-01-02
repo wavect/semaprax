@@ -48,13 +48,16 @@ pub(super) fn library_index() -> String {
         .as_array()
         .expect("generated standard-library JSON must contain modules");
     let mut output = String::new();
-    writeln!(output, "Standard library modules ({}):", modules.len())
-        .expect("writing to a string cannot fail");
+    writeln!(output, "{} modules:", modules.len()).expect("writing to a string cannot fail");
+    output.push_str(
+        "Prefix each name with std. (example: semaprax help library std.data.json.scan)\n",
+    );
     for module in modules {
         let id = module["module"]
             .as_str()
             .expect("generated standard-library module must have an identity");
-        writeln!(output, "  {id}").expect("writing to a string cannot fail");
+        let suffix = id.strip_prefix("std.").expect("bundled modules use std.");
+        writeln!(output, "  {suffix}").expect("writing to a string cannot fail");
     }
     writeln!(output, "\nsemaprax help library <module|name|stable-id>")
         .expect("writing to a string cannot fail");
@@ -367,28 +370,29 @@ mod tests {
         let index = library_help(None).unwrap();
         let catalog: serde_json::Value = serde_json::from_str(LIBRARY_INDEX).unwrap();
         let modules = catalog["modules"].as_array().unwrap();
-        assert!(index.starts_with(&format!("Standard library modules ({}):\n", modules.len())));
+        assert!(index.starts_with(&format!("{} modules:\n", modules.len())));
         let indexed: Vec<_> = index
             .lines()
             .filter_map(|line| line.strip_prefix("  "))
+            .map(|name| format!("std.{name}"))
             .collect();
         let expected: Vec<_> = modules
             .iter()
             .map(|module| module["module"].as_str().unwrap())
             .collect();
         assert_eq!(indexed, expected);
-        assert!(index.contains("\n  std.int.decimal\n"));
-        assert!(index.contains("\n  std.data.json.scan\n"));
-        assert!(index.contains("\n  std.pattern\n"));
+        assert!(index.contains(
+            "Prefix each name with std. (example: semaprax help library std.data.json.scan)"
+        ));
+        assert!(index.contains("\n  int.decimal\n"));
+        assert!(index.contains("\n  data.json.scan\n"));
+        assert!(index.contains("\n  pattern\n"));
         assert!(index.contains("semaprax help library <module|name|stable-id>"));
         assert!(index.contains("semaprax help library all"));
         assert!(index.len() <= 2_048);
         assert!(semaprax::agent_economics::lexical_tokens(&index) <= 256);
         assert_eq!(
-            index
-                .lines()
-                .filter(|line| line.starts_with("  std."))
-                .count(),
+            index.lines().filter(|line| line.starts_with("  ")).count(),
             modules.len()
         );
         assert_eq!(library_help(Some("all")).unwrap(), LIBRARY_CATALOG);

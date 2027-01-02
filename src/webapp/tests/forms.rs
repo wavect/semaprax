@@ -290,8 +290,13 @@ fn task_{name}() -> {record} {{ {record} {{ title: \"text\" }} }}"
         );
         if name == "controls" {
             check("bool", pair.replace("title", "done"), "SPX-WA102");
-            for mode in ["password", "number", "Text", " text "] {
-                check(mode, pair.replace("text", mode), "SPX-WA102");
+            for (case, mode) in [
+                ("password", "password"),
+                ("number", "number"),
+                ("uppercase", "Text"),
+                ("padded", " text "),
+            ] {
+                check(case, pair.replace("text", mode), "SPX-WA102");
             }
         } else {
             check("blank", pair.replace("text", "   "), "SPX-WA102");

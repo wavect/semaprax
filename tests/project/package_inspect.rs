@@ -371,8 +371,8 @@ fn update_locked_diamond_requires_review_and_refuses_conflicts() {
         &[("vendor.base", "^2.0.0")],
     );
     subject(&f, "base2.json", "vendor.base", "2.0.0", BASE, &[]);
-    let catalog: Value = serde_json::from_slice(
-        &f.ok(&[
+    let Some(catalog) = f.staged(
+        &[
             "package",
             "catalog",
             "--out",
@@ -387,10 +387,12 @@ fn update_locked_diamond_requires_review_and_refuses_conflicts() {
             "left11.json",
             "left12.json",
             "base2.json",
-        ])
-        .stdout,
-    )
-    .unwrap();
+        ],
+        "safe staging is unavailable",
+    ) else {
+        return;
+    };
+    let catalog: Value = serde_json::from_slice(&catalog.stdout).unwrap();
     let pin = catalog["pin"].as_str().unwrap();
     let args = [
         "package",
@@ -525,8 +527,8 @@ fn update_respects_publication_cooldown_and_writes_target_pins() {
         "vendor.right@1.0.0=2026-01-01",
     ]);
     fs::write(f.0.join("index.json"), index.stdout).unwrap();
-    let catalog: Value = serde_json::from_slice(
-        &f.ok(&[
+    let Some(catalog) = f.staged(
+        &[
             "package",
             "catalog",
             "--out",
@@ -536,10 +538,12 @@ fn update_respects_publication_cooldown_and_writes_target_pins() {
             "--expires",
             "1767916800",
             "vendor/vendor.right.json",
-        ])
-        .stdout,
-    )
-    .unwrap();
+        ],
+        "safe staging is unavailable",
+    ) else {
+        return;
+    };
+    let catalog: Value = serde_json::from_slice(&catalog.stdout).unwrap();
     let pin = catalog["pin"].as_str().unwrap();
     let project = f.0.join("policy-project");
     fs::create_dir(&project).unwrap();

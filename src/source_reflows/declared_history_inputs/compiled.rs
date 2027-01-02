@@ -1086,6 +1086,8 @@ pub(super) fn packet_slot(source: &str, expected: &str) -> Option<(usize, usize)
         ("src/cleanup_plan/replay/expression_facts/tests/arena.rs", "0a009738110c5b184a053c8e9b2c079407b83f3832994803defa196f3af3cc88") => Some((30, 217)),
         ("src/hir/inspection/paid_nul/type_scratch.rs", "43bebbb4746fbd9182793e37806790df77bf590983657b1653568aed31435e5e") => Some((30, 218)),
         ("src/workspace_graph/expected_projection/shared_local_callees/modular_session.rs", "e28f62c595d268429f53e3f9cfbc796c0a378c417abd0910a9899d1b635f8d14") => Some((30, 219)),
+        ("src/hir/validation.rs", "b234fa7e07cce083a1cfb19ba02b47295f28a33d8eb9cc7a870c6e92517ac4ad") => Some((30, 220)),
+        ("src/source_verify/iterative.rs", "b239cccdf699d245fd9f2b7ea2e92b7e7309ed44f2d273e11ff4498fec0b99e1") => Some((30, 221)),
         ("src/iterator_ops.rs", "dc67527ee0802e057d0e6469871b46bf721b639b0f083588ec53f0de5cd28fdf") => Some((30, 11)),
         ("src/stdin_stream_ops.rs", "5047ad6d240b80faa47d8bb4195f6fdf559ec694cf453a2f68a38c395d9bfcfb") => Some((30, 12)),
         ("tests/workspace/semantic_operations.rs", "6c35499d0856f02c0b581216cc56c36bfeb1fee5576e8b415d9c9b0de0c4e863") => Some((30, 2)),

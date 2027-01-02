@@ -69,6 +69,18 @@ pub(super) fn append(
                     }
                 }
                 output.write_char(']').unwrap();
+                // Checked multi-capture calls contain only shared whole views
+                // and scalars. Keep a separate entry for each argument even
+                // when several positions name the same binding.
+                let multiple = args
+                    .iter()
+                    .filter(|arg| arg.ty == hir::ResolvedType::SliceU8)
+                    .count()
+                    > 1;
+                if multiple {
+                    output.write_str(",\"captures\":[").unwrap();
+                }
+                let mut separator = "";
                 for (position, argument) in args.iter().enumerate() {
                     if let ResolvedExprKind::Place(place) = &argument.kind {
                         // An outer input with an i64 result is a capture. Stages
@@ -91,12 +103,21 @@ pub(super) fn append(
                             && value.ty == hir::ResolvedType::I64
                             && !earlier.contains(&place.root);
                         if outer && (owner || argument.ty == hir::ResolvedType::SliceU8) {
+                            if multiple {
+                                output.write_str(separator).unwrap();
+                                separator = ",";
+                            } else {
+                                output.write_str(",\"capture\":").unwrap();
+                            }
                             append_capture(output, value, callee, position, argument, place);
                         } else if argument.ty == hir::ResolvedType::Bytes {
                             write!(output, ",\"transfer\":{{\"mode\":\"own\",\"source\":{},\"commit\":\"call\",\"span\":[{},{}]}}",
                                 quote_json(place.root.as_str()),argument.span.start,argument.span.end).unwrap();
                         }
                     }
+                }
+                if multiple {
+                    output.write_char(']').unwrap();
                 }
                 output.write_char('}').unwrap();
                 earlier.insert(&binding.id);
@@ -109,7 +130,7 @@ pub(super) fn append(
     }
 }
 
-/// Describe the sole non-scalar outer argument of a task by naming checked records, never
+/// Describe one non-scalar outer argument of a task by naming checked records, never
 /// by copying or deriving an order. An owner commits at the `call_commit` of
 /// this call in the caller's cleanup plan, and the callee's own plan then
 /// orders its cleanup. A view is lent until the point after the call, in the
@@ -127,7 +148,7 @@ fn append_capture(
     let owned = argument.ownership == hir::OwnershipMode::Own;
     write!(
         output,
-        ",\"capture\":{{\"mode\":{},\"source\":{}",
+        "{{\"mode\":{},\"source\":{}",
         quote_json(if owned { "own" } else { "borrow" }),
         quote_json(place.root.as_str()),
     )

@@ -1,3 +1,9 @@
+## Read-only task arguments
+
+- [Compare multiple borrowed windows](docs/TASK-SCOPES-V1.md#reading-multiple-byte-windows)
+  in one task. The checker compares every view against moves in other rows
+  and reports the two conflicting arguments (#4236).
+
 ## Owned byte pipelines
 
 - Connect [2 to 32 tasks](docs/TASK-SCOPES-V1.md#owned-byte-pipelines)

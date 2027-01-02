@@ -1118,3 +1118,163 @@ fn seeded_reader_unchecked_shapes_remain_serial() {
         super::default_prints(&extra, 48, "");
     }
 }
+
+fn multiple_views() -> String {
+    r#"module multi_view;
+@id("multi.add") fn add(a: i64, b: i64) -> i64 { a + b }
+@id("multi.read") fn read(left: borrow Slice<u8>, bias: i64, right: borrow Slice<u8>) -> i64 {
+    i64_from_usize(byte_len(left)) + i64_from_usize(byte_len(right)) + bias
+}
+@id("multi.size") fn size(value: own Bytes) -> i64 { i64_from_usize(byte_len(bytes_as_slice(value))) }
+@id("multi.run") fn run(first: own Bytes, second: own Bytes, other: own Bytes) -> i64 {
+    let left = bytes_as_slice(second);
+    let whole = bytes_as_slice(first);
+    let right = byte_range(whole, 1usize, 4usize);
+    tasks { let seed = add(1, 2); let a = read(left, seed, right); let b = size(other); let result = add(a, b); join result }
+}
+@id("multi.main") fn main() -> i64 { run(bytes_zeroed(4usize), bytes_zeroed(2usize), bytes_zeroed(1usize)) }
+"#.to_owned()
+}
+
+#[test]
+fn multiple_task_views_round_trip_and_replay_all_captures() {
+    for (source, expected) in [
+        (multiple_views(), 9),
+        (
+            multiple_views().replace("read(left, seed, right)", "read(right, seed, right)"),
+            10,
+        ),
+        (
+            multiple_views().replace("read(left, seed, right)", "read(whole, seed, right)"),
+            11,
+        ),
+    ] {
+        let ast = parse(&source, "multi-view.spx").unwrap();
+        let canonical = format::canonical(&ast);
+        let ast = parse(&canonical, "multi-view.spx").unwrap();
+        assert_eq!(format::canonical(&ast), canonical);
+        hir::validate(&hir::resolve(&ast).unwrap()).unwrap();
+        let document = graph::to_json(&ast).unwrap();
+        graph::verify_json(&ast, &document).unwrap();
+        let g: Value = serde_json::from_str(&document).unwrap();
+        let node = g["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["id"] == "multi.run")
+            .unwrap();
+        let scope = &node["task_scopes"][0];
+        let tasks = scope["tasks"].as_array().unwrap();
+        let reader = &tasks[1];
+        assert!(reader.get("capture").is_none());
+        let captures = reader["captures"].as_array().unwrap();
+        assert_eq!(captures.len(), 2);
+        assert!(
+            captures[0]["span"][1].as_u64().unwrap() < captures[1]["span"][0].as_u64().unwrap()
+        );
+        assert_eq!(
+            captures[0]["source"] == captures[1]["source"],
+            expected == 10
+        );
+        for (capture, argument) in captures.iter().zip([0, 2]) {
+            assert_eq!(capture["mode"], "borrow");
+            assert_eq!(capture["argument"], argument);
+            assert!(capture["source"].is_string());
+            assert_eq!(capture["borrow_end"]["expression"], reader["call"]);
+            assert_eq!(capture["borrow_end"]["phase"], "after");
+        }
+        assert_eq!(reader["dependencies"][0]["task"], tasks[0]["id"]);
+        assert_eq!(reader["dependencies"][0]["argument"], 1);
+        let options = graph::AgentContextV2Options::new(
+            0,
+            65536,
+            1,
+            [graph::AgentContextFilter::Effects],
+            graph::AgentContextDirection::Forward,
+        )
+        .unwrap();
+        let context: Value = serde_json::from_str(
+            &graph::agent_context_v2_json(&ast, "multi.run", &options)
+                .unwrap()
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(context["facts"][0]["task_scopes"][0], *scope);
+        let small = graph::AgentContextV2Options::new(
+            0,
+            2048,
+            1,
+            [graph::AgentContextFilter::Effects],
+            graph::AgentContextDirection::Forward,
+        )
+        .unwrap();
+        let short: Value = serde_json::from_str(
+            &graph::agent_context_v2_json(&ast, "multi.run", &small)
+                .unwrap()
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(short["truncation"]["truncated"], true);
+        assert!(short["facts"].as_array().unwrap().is_empty());
+        super::default_prints(&canonical, expected, "");
+    }
+    let failure = multiple_views().replace("+ bias\n}", "/ (bias - 3)\n}");
+    super::default_fails(&failure, super::ARITHMETIC, "semaprax.arithmetic.v1 4");
+}
+
+#[test]
+fn second_task_view_conflicts_with_owner_in_either_order() {
+    for reader_first in [true, false] {
+        let source = multiple_views().replace("size(other)", "size(first)");
+        let source = if reader_first {
+            source
+        } else {
+            source.replace(
+                "let a = read(left, seed, right); let b = size(first);",
+                "let b = size(first); let a = read(left, seed, right);",
+            )
+        };
+        let errors = hir::resolve(&parse(&source, "multi-view-conflict.spx").unwrap()).unwrap_err();
+        let error = errors
+            .iter()
+            .find(|e| e.code == "SPX-T399")
+            .unwrap_or_else(|| panic!("{errors:?}"));
+        let reader = source.find("read(left, seed, right)").unwrap() + "read(left, seed, ".len();
+        let owner = source.find("size(first)").unwrap() + "size(".len();
+        let (first, second) = if reader_first {
+            (reader, owner)
+        } else {
+            (owner, reader)
+        };
+        assert_eq!(error.span.unwrap().start, second);
+        assert_eq!(error.shown_related().next().unwrap().span.start, first);
+    }
+}
+
+#[test]
+fn forged_second_task_view_root_is_rejected_by_hir() {
+    use hir::{ResolvedExprKind as E, ResolvedStatement as S};
+    let mut program = hir::resolve(&parse(&multiple_views(), "multi-view.spx").unwrap()).unwrap();
+    let f = program
+        .functions
+        .iter_mut()
+        .find(|f| f.id.as_str() == "multi.run")
+        .unwrap();
+    let E::Block { tail, .. } = &mut f.body.kind else {
+        panic!()
+    };
+    let E::Block { statements, .. } = &mut tail.kind else {
+        panic!()
+    };
+    let S::Let { value, .. } = &mut statements[1] else {
+        panic!()
+    };
+    let E::Call { args, .. } = &mut value.kind else {
+        panic!()
+    };
+    let E::Place(place) = &mut args[2].kind else {
+        panic!()
+    };
+    place.root = f.params[2].id.clone();
+    assert_eq!(hir::validate(&program).unwrap_err().code, "SPX-H006");
+}

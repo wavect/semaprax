@@ -117,7 +117,7 @@ fn check(
             }
             return Err(invalid());
         }
-        if let Some((capture_index, mode, parameter)) = captured(validator, target) {
+        if let Some(captures) = captured(validator, target) {
             let ResolvedStatement::Let { binding, value, .. } = statement else {
                 return Err(invalid());
             };
@@ -125,62 +125,66 @@ fn check(
                 return Err(invalid());
             }
             for (position, (arg, param)) in args.iter().zip(&target.params).enumerate() {
-                if position != capture_index
+                if !captures
+                    .iter()
+                    .any(|(capture_index, _, _)| *capture_index == position)
                     && (arg.ty != param.ty || !scalar_argument(arg, &results, index))
                 {
                     return Err(invalid());
                 }
             }
-            let argument = &args[capture_index];
-            let ResolvedExprKind::Place(place) = &argument.kind else {
-                return Err(invalid());
-            };
-            // Only a move may name a place below its root, and only through
-            // record fields. The path grants nothing: ordinary place
-            // validation still derives the place type from the root binding
-            // and applies every move and loan rule to the exact path.
-            let projected = match mode {
-                Capture::Shared => place.projections.is_empty(),
-                Capture::Moved | Capture::Record => place
-                    .projections
+            for (capture_index, mode, parameter) in captures {
+                let argument = &args[capture_index];
+                let ResolvedExprKind::Place(place) = &argument.kind else {
+                    return Err(invalid());
+                };
+                // Only a move may name a place below its root, and only through
+                // record fields. The path grants nothing: ordinary place
+                // validation still derives the place type from the root binding
+                // and applies every move and loan rule to the exact path.
+                let projected = match mode {
+                    Capture::Shared => place.projections.is_empty(),
+                    Capture::Moved | Capture::Record => place
+                        .projections
+                        .iter()
+                        .all(|step| matches!(step, PlaceProjection::Field(_))),
+                };
+                if !type_arguments.is_empty()
+                    || target.yields.is_some()
+                    || value.ty != ResolvedType::I64
+                    || value.ownership != OwnershipMode::Value
+                    || binding.ty != ResolvedType::I64
+                    || binding.ownership != OwnershipMode::Value
+                    || argument.ty != parameter.ty
+                    || argument.ownership != parameter.ownership
+                    || !projected
+                    || results.contains_key(&place.root)
+                    || (mode == Capture::Record
+                        && !(ordinary_caller
+                            && validator
+                                .program
+                                .declarations
+                                .type_parameters(&target.id)
+                                .is_none_or(|parameters| parameters.is_empty())
+                            && owned_record(validator, scope, place, parameter)))
+                {
+                    return Err(invalid());
+                }
+                if mode == Capture::Shared {
+                    viewed.insert(&place.root);
+                    continue;
+                }
+                // A record move takes every leaf below its path, so a parent and
+                // its child conflict in either order, as do two equal paths.
+                let path = place.projections.as_slice();
+                if moved
                     .iter()
-                    .all(|step| matches!(step, PlaceProjection::Field(_))),
-            };
-            if !type_arguments.is_empty()
-                || target.yields.is_some()
-                || value.ty != ResolvedType::I64
-                || value.ownership != OwnershipMode::Value
-                || binding.ty != ResolvedType::I64
-                || binding.ownership != OwnershipMode::Value
-                || argument.ty != parameter.ty
-                || argument.ownership != parameter.ownership
-                || !projected
-                || results.contains_key(&place.root)
-                || (mode == Capture::Record
-                    && !(ordinary_caller
-                        && validator
-                            .program
-                            .declarations
-                            .type_parameters(&target.id)
-                            .is_none_or(|parameters| parameters.is_empty())
-                        && owned_record(validator, scope, place, parameter)))
-            {
-                return Err(invalid());
+                    .any(|(root, other)| **root == place.root && overlaps(other, path))
+                {
+                    return Err(invalid());
+                }
+                moved.insert((&place.root, path));
             }
-            if mode == Capture::Shared {
-                viewed.insert(&place.root);
-                continue;
-            }
-            // A record move takes every leaf below its path, so a parent and
-            // its child conflict in either order, as do two equal paths.
-            let path = place.projections.as_slice();
-            if moved
-                .iter()
-                .any(|(root, other)| **root == place.root && overlaps(other, path))
-            {
-                return Err(invalid());
-            }
-            moved.insert((&place.root, path));
             continue;
         }
         if !type_arguments.is_empty()
@@ -323,12 +327,12 @@ enum Capture {
     Record,
 }
 
-/// A pure i64 task may take exactly one capture and up to seven value
-/// scalars. This admits a source-order call only, never worker dispatch.
+/// A pure i64 task may take one owner or one or more immutable views,
+/// alongside value scalars. This grants no worker dispatch.
 fn captured<'a>(
     validator: &HirValidator<'_>,
     target: &'a ResolvedFunction,
-) -> Option<(usize, Capture, &'a ResolvedParam)> {
+) -> Option<Vec<(usize, Capture, &'a ResolvedParam)>> {
     if !target.effects.is_empty()
         || target.return_type != ResolvedType::I64
         || target.params.is_empty()
@@ -336,7 +340,7 @@ fn captured<'a>(
     {
         return None;
     }
-    let mut capture = None;
+    let mut captures: Vec<(usize, Capture, &'a ResolvedParam)> = Vec::new();
     for (index, parameter) in target.params.iter().enumerate() {
         let mode = match (parameter.ownership, &parameter.ty) {
             (OwnershipMode::Borrow, ResolvedType::SliceU8) => Some(Capture::Shared),
@@ -350,12 +354,14 @@ fn captured<'a>(
             _ => return None,
         };
         if let Some(mode) = mode {
-            if capture.replace((index, mode, parameter)).is_some() {
+            if !captures.is_empty() && (mode != Capture::Shared || captures[0].1 != Capture::Shared)
+            {
                 return None;
             }
+            captures.push((index, mode, parameter));
         }
     }
-    capture
+    (!captures.is_empty()).then_some(captures)
 }
 
 /// The one effect row a task target may declare: `network.http`, alone or

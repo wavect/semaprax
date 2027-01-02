@@ -207,8 +207,9 @@ tasks {
 
 A scalar input can be a literal, a whole scalar binding or a previous
 result. A computed input needs a separate binding. The same rule applies
-when moving a [byte record](#moving-records-into-tasks). Passing two
-captures to one call is outside this profile. Ordinary call evaluation and
+when moving a [byte record](#moving-records-into-tasks). A read-only
+task can instead [compare several views](#reading-multiple-byte-windows).
+A call taking ownership still has exactly one capture. Ordinary call evaluation and
 ownership commit still run left to right. Only the [bounded native fold](#seed-a-native-byte-fold)
 can dispatch a parameterized reader. Ownership transfers stay on the caller.
 
@@ -322,6 +323,37 @@ has a failure exit with the same ordered finalizers. A missing exit,
 different order or lexical cleanup context keeps the scope serial.
 A worker never owns the allocation or changes a cleanup flag. The parent
 runs the existing cleanup after the last join.
+
+### Reading multiple byte windows
+
+A pure monomorphic reader returning ``i64`` can take two or more named
+``borrow Slice<u8>`` arguments. The eight-argument limit includes scalars.
+For example, one task can compare two windows of a packet while a second
+task checks the same reference against a different window.
+
+```spx
+tasks {
+    let n = add(base, 1);
+    let a = compare(first, n, reference);
+    let b = compare(second, n, reference);
+    let total = add(a, b);
+    join total
+}
+```
+
+Windows may overlap and the same view can occupy several positions.
+When another row transfers an owner, every view must have a proven
+disjoint origin at entry, even if its last use precedes the move.
+A violation identifies both arguments with ``SPX-T399``. The checker
+still refuses a transfer and a borrow in a single call. Multiple-view
+calls execute in source order on the interpreter, native and Web targets.
+They add no native worker eligibility or new nested-record graph profile.
+
+Graph and context use ``captures`` for a call with multiple views. The
+array has one object per view in argument order, with the same fields
+as the single ``capture`` object. Each ``argument`` counts all parameters,
+including scalars. Repeated aliases have distinct spans and positions.
+The result of an earlier task remains a separate dependency.
 
 ### Seed a native byte fold
 

@@ -1,7 +1,7 @@
-//! Task rows that read or move one value from outside their scope.
+//! Task rows that read views or move one value from outside their scope.
 //!
-//! Such a row is a direct, pure, monomorphic call with one capture and up
-//! to seven scalar arguments, including earlier scalar task results. For
+//! Such a row is a direct, pure, monomorphic call with one owner or one or
+//! more views, alongside scalar arguments including earlier task results. For
 //! example, `let r = f(x);` calls a
 //! `fn(borrow Slice<u8>) -> i64` or `fn(own Bytes) -> i64`, where `x` names a
 //! whole binding from outside the scope and never a sibling result. An owner
@@ -80,56 +80,65 @@ impl IterativeVerifier<'_, '_, '_> {
         scope: usize,
         parent_scope: usize,
     ) -> bool {
-        let Some(capture) = self.capture_row(statements, index, scope) else {
+        let Some(captures) = self.capture_row(statements, index, scope) else {
             return false;
         };
-        let conflict = (0..index)
-            .filter_map(|earlier| self.capture_row(statements, earlier, scope))
-            .find(|earlier| {
-                let (view, owner) = match (earlier.mode, capture.mode) {
-                    (Mode::Owner, Mode::Owner) => return earlier.overlaps(&capture),
-                    (Mode::View, Mode::View) => return false,
-                    (Mode::View, Mode::Owner) => (earlier, &capture),
-                    (Mode::Owner, Mode::View) => (&capture, earlier),
-                };
-                // The current scope may have released a reader at its last
-                // use. Always consult the bindings at scope entry, so the
-                // answer is independent of which task came first.
-                let outer = &self.scopes[parent_scope].bindings;
-                let origin = outer
-                    .get(&view.place.root)
-                    .and_then(|binding| binding.borrow_origin.as_ref());
-                !self.current.payload().type_parameters.is_empty()
-                    || !origin.is_some_and(|origin| {
-                        let fields = &origin.projections;
-                        if origin.root == owner.place.root
-                            && paths_overlap(fields, &owner.place.projections)
-                        {
-                            return false;
-                        }
-                        let Some(root) = outer.get(&origin.root) else {
-                            return false;
-                        };
-                        if root.mode != ParamMode::Own {
-                            return false;
-                        }
-                        if fields.is_empty() {
-                            return root.ty == Type::Bytes;
-                        }
-                        // Follow the stored loan to the original leaf, even
-                        // when the task itself sees only a range of an alias.
-                        self.types.is_nested_owned_byte_record(&root.ty)
-                            && fields.iter().try_fold(root.ty.clone(), |ty, field| {
-                                let declared = self
-                                    .types
-                                    .record_fields(&ty)?
-                                    .iter()
-                                    .find(|f| f.name == *field)?;
-                                self.types.record_field_type(&ty, declared)
-                            }) == Some(Type::Bytes)
-                    })
-            });
-        if let Some(first) = conflict {
+        // Resolve each earlier row once, then compare captures in authored
+        // argument order. One diagnostic names the first conflicting pair.
+        let earlier: Vec<_> = (0..index)
+            .filter_map(|row| self.capture_row(statements, row, scope))
+            .flatten()
+            .collect();
+        let conflict = captures.iter().find_map(|capture| {
+            earlier
+                .iter()
+                .find(|&earlier| {
+                    let (view, owner) = match (earlier.mode, capture.mode) {
+                        (Mode::Owner, Mode::Owner) => return earlier.overlaps(capture),
+                        (Mode::View, Mode::View) => return false,
+                        (Mode::View, Mode::Owner) => (earlier, capture),
+                        (Mode::Owner, Mode::View) => (capture, earlier),
+                    };
+                    // The current scope may have released a reader at its last
+                    // use. Always consult the bindings at scope entry, so the
+                    // answer is independent of which task came first.
+                    let outer = &self.scopes[parent_scope].bindings;
+                    let origin = outer
+                        .get(&view.place.root)
+                        .and_then(|binding| binding.borrow_origin.as_ref());
+                    !self.current.payload().type_parameters.is_empty()
+                        || !origin.is_some_and(|origin| {
+                            let fields = &origin.projections;
+                            if origin.root == owner.place.root
+                                && paths_overlap(fields, &owner.place.projections)
+                            {
+                                return false;
+                            }
+                            let Some(root) = outer.get(&origin.root) else {
+                                return false;
+                            };
+                            if root.mode != ParamMode::Own {
+                                return false;
+                            }
+                            if fields.is_empty() {
+                                return root.ty == Type::Bytes;
+                            }
+                            // Follow the stored loan to the original leaf, even
+                            // when the task itself sees only a range of an alias.
+                            self.types.is_nested_owned_byte_record(&root.ty)
+                                && fields.iter().try_fold(root.ty.clone(), |ty, field| {
+                                    let declared = self
+                                        .types
+                                        .record_fields(&ty)?
+                                        .iter()
+                                        .find(|f| f.name == *field)?;
+                                    self.types.record_field_type(&ty, declared)
+                                }) == Some(Type::Bytes)
+                        })
+                })
+                .map(|first| (first, capture))
+        });
+        if let Some((first, capture)) = conflict {
             let owner = capture.display();
             let (message, help) = if first.mode == capture.mode {
                 let same = first.place.projections == capture.place.projections;
@@ -180,7 +189,12 @@ impl IterativeVerifier<'_, '_, '_> {
 
     /// Only the type and mode of the place are read: an owner that an earlier
     /// row moved keeps both, and its availability belongs to the call check.
-    fn capture_row(&self, statements: &[Statement], index: usize, scope: usize) -> Option<Capture> {
+    fn capture_row(
+        &self,
+        statements: &[Statement],
+        index: usize,
+        scope: usize,
+    ) -> Option<Vec<Capture>> {
         let Statement::Let {
             syntax: LetSyntax::Task,
             mutable: false,
@@ -220,67 +234,80 @@ impl IterativeVerifier<'_, '_, '_> {
         if args.len() != f.params.len() {
             return None;
         }
-        let mut captured = None;
+        if !pure {
+            return None;
+        }
+        let mut captures = Vec::new();
         for (argument, parameter) in args.iter().zip(&f.params) {
             if parameter.mode == ParamMode::Value && is_scalar_source_type(&parameter.ty) {
                 // Scalar rows admit names and literals, but never field paths.
                 if matches!(argument.kind, ExprKind::Project { .. }) {
                     return None;
                 }
-            } else if captured.replace((argument, parameter)).is_some() {
+                continue;
+            }
+            let place = source_place(argument, bindings, self.types)?;
+            if is_task(&place.root) {
                 return None;
             }
+            let whole = place.projections.is_empty();
+            let binding = bindings.get(&place.root)?;
+            let mode = match (parameter.mode, &parameter.ty) {
+                (ParamMode::Borrow, Type::SliceU8) if whole && place.ty == Type::SliceU8 => {
+                    Mode::View
+                }
+                (ParamMode::Own, Type::Bytes)
+                    if place.ty == Type::Bytes
+                        && place.mode == ParamMode::Own
+                        && binding.mode == ParamMode::Own
+                        && (whole || self.types.is_nested_owned_byte_record(&binding.ty)) =>
+                {
+                    Mode::Owner
+                }
+                // An admitted root has an acyclic, bounded tree, so a monomorphic
+                // one holds only monomorphic records.
+                (ParamMode::Own, ty @ Type::Named { .. })
+                    if self.current.payload().type_parameters.is_empty()
+                        && place.ty == *ty
+                        && place.mode == ParamMode::Own
+                        && binding.mode == ParamMode::Own
+                        && self.types.is_nested_owned_byte_record(ty)
+                        && self.types.is_nested_owned_byte_record(&binding.ty)
+                        && records_are_monomorphic(self.types, &binding.ty) =>
+                {
+                    Mode::Owner
+                }
+                // A concrete generic instance moves only as a whole flat record.
+                // Equal types include equal arguments, and the flat check
+                // substitutes them and requires a direct `Bytes` field.
+                (ParamMode::Own, ty @ Type::Named { arguments, .. })
+                    if !arguments.is_empty()
+                        && whole
+                        && binding.mode == ParamMode::Own
+                        && self.caller_is_authored_without_type_parameters()
+                        && place.ty == *ty
+                        && place.mode == ParamMode::Own
+                        && self.types.is_flat_owned_byte_record(ty) =>
+                {
+                    Mode::Owner
+                }
+                _ => return None,
+            };
+            // An owning argument must be the sole capture of its call. Any
+            // number of immutable views may coexist, including repeated views.
+            if (mode == Mode::Owner && !captures.is_empty())
+                || captures
+                    .iter()
+                    .any(|capture: &Capture| capture.mode == Mode::Owner)
+            {
+                return None;
+            }
+            captures.push(Capture {
+                mode,
+                place,
+                span: argument.span,
+            });
         }
-        let (argument, parameter) = captured?;
-        let place = source_place(argument, bindings, self.types)?;
-        if is_task(&place.root) {
-            return None;
-        }
-        let whole = place.projections.is_empty();
-        let binding = bindings.get(&place.root)?;
-        let mode = match (parameter.mode, &parameter.ty) {
-            (ParamMode::Borrow, Type::SliceU8) if whole && place.ty == Type::SliceU8 => Mode::View,
-            (ParamMode::Own, Type::Bytes)
-                if place.ty == Type::Bytes
-                    && place.mode == ParamMode::Own
-                    && binding.mode == ParamMode::Own
-                    && (whole || self.types.is_nested_owned_byte_record(&binding.ty)) =>
-            {
-                Mode::Owner
-            }
-            // An admitted root has an acyclic, bounded tree, so a monomorphic
-            // one holds only monomorphic records.
-            (ParamMode::Own, ty @ Type::Named { .. })
-                if self.current.payload().type_parameters.is_empty()
-                    && place.ty == *ty
-                    && place.mode == ParamMode::Own
-                    && binding.mode == ParamMode::Own
-                    && self.types.is_nested_owned_byte_record(ty)
-                    && self.types.is_nested_owned_byte_record(&binding.ty)
-                    && records_are_monomorphic(self.types, &binding.ty) =>
-            {
-                Mode::Owner
-            }
-            // A concrete generic instance moves only as a whole flat record.
-            // Equal types include equal arguments, and the flat check
-            // substitutes them and requires a direct `Bytes` field.
-            (ParamMode::Own, ty @ Type::Named { arguments, .. })
-                if !arguments.is_empty()
-                    && whole
-                    && binding.mode == ParamMode::Own
-                    && self.caller_is_authored_without_type_parameters()
-                    && place.ty == *ty
-                    && place.mode == ParamMode::Own
-                    && self.types.is_flat_owned_byte_record(ty) =>
-            {
-                Mode::Owner
-            }
-            _ => return None,
-        };
-        pure.then_some(Capture {
-            mode,
-            place,
-            span: argument.span,
-        })
+        (!captures.is_empty()).then_some(captures)
     }
 }

@@ -26,7 +26,7 @@ could read the released ticket after reactivation.
 | Application logic, authorization, UI definitions, migration | [support-desk.spx](support-desk.spx) |
 | Smaller earlier schema, the starting point of the upgrade drill | [support-desk-v1.spx](support-desk-v1.spx) |
 | Generated | The `site/` directories: schema, browser application and server |
-| Test drivers, no desk rules | [check.mjs](check.mjs), [browser.mjs](browser.mjs), [client.mjs](client.mjs), [split-check.mjs](split-check.mjs) |
+| Test drivers, no desk rules | [check.mjs](check.mjs), [history-policy.mjs](history-policy.mjs), [browser.mjs](browser.mjs), [client.mjs](client.mjs), [split-check.mjs](split-check.mjs) |
 | Test infrastructure, no desk rules | [split.mjs](split.mjs), a loopback static host and reverse proxy |
 | Platform | Node.js 22 or later, a browser, a local filesystem |
 
@@ -49,9 +49,10 @@ For the compiler and server permission regressions, use the same private
 scratch directory and set `SPX` to the absolute path of the compiler.
 
 ```sh
-mkdir "$DESK/policy" "$DESK/actors"
+mkdir "$DESK/policy" "$DESK/actors" "$DESK/history"
 node examples/support-desk/delete-policy.mjs "$SPX" "$DESK/policy"
 node examples/support-desk/actor-inputs.mjs "$SPX" "$DESK/actors"
+node examples/support-desk/history-policy.mjs "$SPX" "$DESK/history"
 ```
 
 The [browser walkthrough](BROWSER-WALK.md) checks five pages of tickets,
@@ -179,7 +180,13 @@ schema change. Otherwise they run again and reset those fields.
   stay undeletable for as long as their tickets exist, which is now forever.
 - The retention rule covers the row `DELETE` route. Restoring an older
   backup or migrating into a fresh directory can still leave rows behind.
-- If staff readdress an open ticket or a reply, its new requester can read its history.
+- When readdressing a ticket or reply, replace any private text in the
+  same edit. The new requester sees the current row and later edits.
+  [History checks](../../docs/WEBAPP-PROJECTION-V2.md#history-after-a-change-of-reader)
+  hide the handover and older changes. Staff retain the entries they can
+  read throughout. On a migrated ticket whose original fields no longer
+  match the schema, the row history stays empty even after new edits.
+  The original audit events remain in the snapshot.
 - Missing and hidden reference targets give the same validation response.
   A blocked deletion still reveals that a dependency exists. Sign-in emails
   must be globally unique, so collisions can reveal a registered address.

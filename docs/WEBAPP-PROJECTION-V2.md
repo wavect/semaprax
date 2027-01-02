@@ -171,8 +171,10 @@ schema keeps its v1 behavior. The runtime files implement:
   audit fact in the atomic `state.json` snapshot and mirrored to `audit.jsonl`
   with time, account, entity, id, and the changed fields with old and new
   values. Password changes are logged only as `changed`.
-  `GET /api/<entity>/<id>/history` returns one row's entries. `GET /api/audit`
-  returns all of them to accounts that may write the account entity.
+  `GET /api/<entity>/<id>/history` requires read access to the current
+  row. For a signed-in reader with a row-dependent read policy, the server
+  also checks [historical access](#history-after-a-change-of-reader).
+  `GET /api/audit` has separate operator permissions and projection rules.
 - **CSV:** `GET /api/<entity>?format=csv` honours `q`, enum, boolean and reference filters.
   It writes an `id` column, then the fields, then the computed fields, with
   RFC 4180 quoting. A leading `=`, `+`, `-`, `@`, tab, or carriage return
@@ -206,6 +208,33 @@ When a convention function's parameter does not bind, `SPX-WA102` lists
 every name and type that is valid in that position: the entity's fields,
 `me` and `my_<field>` in policies, and every rollup over the actual child
 entities.
+
+## History after a change of reader
+
+For a row-dependent read policy, the generated server replays the stored
+changes from creation and evaluates each version with today's policy and
+the current account. A hidden or missing current row gives the usual 404.
+A readable row gives a JSON array, possibly empty. It contains only the
+latest uninterrupted run of readable changes. Both sides of an edit must
+be visible. A transfer to a new requester hides the transfer itself and
+all earlier entries from that requester. Staff who can read every version
+can see the full history. A later transfer back does not revive an earlier
+period of access.
+
+The server checks field types, prior values, entry order and agreement
+with the current row. It compares integer values exactly. File history
+contains only a name, byte count and digest. A malformed record or a
+schema change that prevents replay gives an empty array, including for
+later edits. A gap in the application-wide sequence after creation also
+hides that history because the missing change could have transferred the
+row. Rows created after the gap can still have readable history.
+
+This check runs on reads and leaves storage unchanged. It assumes
+operator-controlled storage. It cannot detect a consistent rewrite of the
+database and log together. Setup access, policies independent of row
+values, the separate operator audit route and projected routes keep
+their existing rules. The [support desk checks](../examples/support-desk/README.md#run-the-check)
+exercise a handover, restart, migration and damaged history.
 
 ## Filter a collection or CSV
 

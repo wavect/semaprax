@@ -821,8 +821,9 @@ function loadAudit(bytes) {
   for (const line of text.split("\n")) {
     let o; try { o = rt.parseJSON(line); } catch { continue; }
     const num = (v) => String(v && v.source !== undefined ? v.source : v);
-    log.push({ p: o.entity, id: BigInt(num(o.id)), line });
-    seq = Math.max(seq, Number(num(o.seq)) + 1);
+    const n = Number(num(o.seq));
+    log.push({ p: o.entity, id: BigInt(num(o.id)), seq: n, line });
+    seq = Math.max(seq, n + 1);
   }
 }
 // Capture an authoritative generation before authorization and after
@@ -1308,17 +1309,92 @@ function commit(res, undo, { old, ...entry }, ticketConflict) {
     return false;
   }
 }
+// History records what was stored, never the contents of an upload.
+const auditText = (f, v) => f.type === "upload" ? JSON.stringify(rt.uploadText(v)) : rt.encValue(f, v);
 function audit(c, t, id, action, old, now, pwSet) {
   const ch = [];
-  // History records what was stored, never the contents of an upload.
-  const enc = (f, v) => f.type === "upload" ? JSON.stringify(rt.uploadText(v)) : rt.encValue(f, v);
   for (const f of t.ent.fields) {
-    const a = old ? enc(f, old[f.name]) : "null", b = now ? enc(f, now[f.name]) : "null";
+    const a = old ? auditText(f, old[f.name]) : "null", b = now ? auditText(f, now[f.name]) : "null";
     if (a !== b) ch.push(`${JSON.stringify(f.name)}:[${a},${b}]`);
   }
   if (pwSet) ch.push('"password":[null,"changed"]');
   const line = `{"seq":${seq},"at":${JSON.stringify(new Date().toISOString())},"by":${c.u ? c.u.id : "null"},"entity":${JSON.stringify(t.ent.path)},"id":${id},"action":"${action}","changes":{${ch.join(",")}}}`;
-  return { p: t.ent.path, id, line, old };
+  return { p: t.ent.path, id, seq, line, old };
+}
+
+// ---- row history under a row policy ----
+// The inverse of auditText for the current schema, or undefined. Numbers
+// must be JSON numbers. An upload label yields a descriptor without bytes.
+function auditValue(f, v) {
+  if (f.type === "upload") {
+    const label = typeof v === "string" && /^(.*) \((0|[1-9]\d{0,6}) bytes, sha256 ([0-9a-f]{64})\)$/s.exec(v);
+    if (!label) return undefined;
+    v = { name: label[1], size: Number(label[2]), sha256: label[3] };
+  } else if (["int", "float", "ref"].includes(f.type) && !rt.isJSONNumber(v)) return undefined;
+  return rt.decodeValue(f, enums, v)[0];
+}
+// Apply one audit entry to the reconstructed row. False means the entry is
+// malformed, does not follow from that row, or has another schema's shape.
+function replayEntry(t, fields, state, entry, first) {
+  const event = rt.parseJSON(entry.line), { at, by, changes } = event;
+  const digits = (v) => rt.isJSONNumber(v) ? String(v.source ?? v) : "";
+  if (changes === null || typeof changes !== "object" || Array.isArray(changes) || rt.isJSONNumber(changes) ||
+      !["seq", "at", "by", "entity", "id", "action", "changes"].every((key) => Object.hasOwn(event, key)) ||
+      // Equal counts also rule out duplicate and unknown members.
+      jsonMemberCount(entry.line) !== 7 + Object.keys(changes).length ||
+      !Number.isSafeInteger(entry.seq) || entry.seq < 1 || digits(event.seq) !== String(entry.seq) ||
+      digits(event.id) !== String(entry.id) || event.entity !== entry.p ||
+      (by !== null && (!/^[1-9]\d{0,18}$/.test(digits(by)) || BigInt(digits(by)) > 9223372036854775807n)) ||
+      typeof at !== "string" || !Number.isFinite(Date.parse(at)) || new Date(at).toISOString() !== at ||
+      event.action !== (first ? "create" : "update")) return false;
+  for (const [name, pair] of Object.entries(changes)) {
+    if (!Array.isArray(pair) || pair.length !== 2) return false;
+    if (t === accT && name === "password") {
+      // The fixed marker for a password change. It is not row state.
+      if (pair[0] !== null || pair[1] !== "changed") return false;
+      continue;
+    }
+    const f = fields.get(name), after = f && auditValue(f, pair[1]);
+    if (after === undefined) return false;
+    if (first) {
+      if (pair[0] !== null) return false;
+    } else {
+      const before = auditValue(f, pair[0]);
+      if (before === undefined) return false;
+      const text = auditText(f, before);
+      if (text !== auditText(f, state[name]) || text === auditText(f, after)) return false;
+    }
+    state[name] = after;
+  }
+  return t.ent.fields.every((f) => Object.hasOwn(state, f.name));
+}
+// The entries after the last state this caller may not read, in one pass
+// over the log. Both sides of an edit must be readable, so a handover stays
+// hidden. Return nothing unless the entries rebuild exactly the current row.
+function readableHistory(c, t, cur) {
+  const fields = new Map(t.ent.fields.map((f) => [f.name, f]));
+  const state = Object.assign(Object.create(null), { id: cur.id });
+  let shown = [], previous = null, readable = true;
+  for (const entry of log) {
+    const own = entry.p === t.ent.path && entry.id === cur.id, first = previous === null;
+    if (first && !own) continue;
+    // Any sequence gap since creation could be a lost handover of this row.
+    if (!first && entry.seq !== previous + 1) return [];
+    previous = entry.seq;
+    if (!own) continue;
+    if (!replayEntry(t, fields, state, entry, first)) return [];
+    const now = canR(c, t, state);
+    if (readable && now) shown.push(entry.line);
+    else shown = [];
+    readable = now;
+  }
+  return previous !== null && t.ent.fields.every((f) => auditText(f, state[f.name]) === auditText(f, cur[f.name])) ? shown : [];
+}
+// Only a policy that reads the row can change its answer between entries.
+// Setup, role policies and entities without a policy keep the whole history.
+function rowHistory(c, t, cur) {
+  if (!c.free && t.ent.canRead && t.ent.canRead.row !== false) return readableHistory(c, t, cur);
+  return log.filter((e) => e.p === t.ent.path && e.id === cur.id).map((e) => e.line);
 }
 // A leading = + - @ tab or CR would run as a spreadsheet formula; prefix it.
 const csvCell = (s) => {
@@ -1736,7 +1812,7 @@ async function api(req, res, parts, c, routed = null) {
       return send(res, 200, bytes, "application/octet-stream", { "content-length": bytes.length,
         "content-security-policy": "sandbox; default-src 'none'", "content-disposition": `attachment; filename*=UTF-8''${encoded}` });
     }
-    if (hist) return send(res, 200, "[" + log.filter((e) => e.p === t.ent.path && e.id === id).map((e) => e.line).join(",") + "]");
+    if (hist) return send(res, 200, "[" + rowHistory(c, t, cur).join(",") + "]");
     if (m === "GET") return send(res, 200, out(t, cur), undefined, { "X-Semaprax-Row": rowTag(t, cur) });
     if (!(m === "DELETE" ? canD : canW)(c, t, cur)) return fail(res, 403, `not allowed to ${m === "DELETE" ? "delete" : "update"} this ${t.ent.name}`);
     // Decide only after read, write and deletion authority. A header cannot turn an

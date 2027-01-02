@@ -1363,6 +1363,8 @@ before displaying the result. It indicates when more matches exist.
 A 404 discards the staged row. Actor and outgoing labels load
 independently because those rows may have no link to the current
 parent. The row, links and history can reflect different moments in time.
+The [history read policy](WEBAPP-PROJECTION-V2.md#history-after-a-change-of-reader)
+checks earlier versions separately from the current row.
 
 Choose **View all** in a populated group to open the corresponding list
 with only that reference selected. For example, on milestone 7, the task

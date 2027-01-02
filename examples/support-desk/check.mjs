@@ -220,6 +220,9 @@ try {
   await expect(404, desk.get(rival, download));
   await expect(404, desk.get(peer, download));
 
+  const uploadLog = await expect(200, desk.get(user, attachment + "/history"));
+  assert.match(uploadLog.value[0].changes.file[1], /^client\.log \(6 bytes, sha256 [a-f0-9]{64}\)$/);
+  assert.ok(!uploadLog.text.includes(bytes.toString("base64")));
   // A dropped reader resumes from its position without missing a change.
   screen.close();
   await expect(400, desk.act(agent, id, "resolve", { input_resolution: "" }));
@@ -255,7 +258,19 @@ try {
     item.stale = await desk.tag(item.by(), item.at);
     const earlier = await actions(item.by(), item.at);
     await expect(200, desk.put(item.by(), item.at, { ...value, ...item.edit }, item.stale));
-    assert.deepEqual(await actions(item.by(), item.at), [...earlier, "update"]);
+    if (item.at === old) {
+      // The old schema cannot be replayed as a current ticket. The audit
+      // still records both events even though the row route withholds them.
+      assert.deepEqual(earlier, []);
+      for (const by of [user, lead]) assert.deepEqual(await actions(by, old), []);
+      const snapshot = JSON.parse(fs.readFileSync(path.join(at("live"), "state.json"), "utf8"));
+      const events = snapshot.audit.trimEnd().split("\n").map(line => JSON.parse(line))
+        .filter(event => event.entity === "ticket" && event.id === migrated);
+      assert.deepEqual(events.map(event => event.action), ["create", "update"]);
+      assert.deepEqual(events[1].changes.details, [value.details, item.edit.details]);
+    } else {
+      assert.deepEqual(await actions(item.by(), item.at), [...earlier, "update"]);
+    }
     item.record = await record(item);
     assert.notEqual(item.record.tag, item.stale);
   }
@@ -345,6 +360,50 @@ try {
   assert.equal((await window("page=1&sort=priority&dir=desc")).rows[0].id, id);
   await expect(400, desk.get(lead, "/api/ticket/window?page=0"));
 
+  // Readdressing (#4213). The new requester reads the current ticket and only
+  // the history after the handover. Staff keep every entry. The former
+  // requester and the other workspace get the answer for a missing row.
+  const PRIVATE = "badge 4471";
+  const handed = await created(user, "ticket", ticket(1, userId, `Door refuses ${PRIVATE}`, { details: `My door code is ${PRIVATE}.` }));
+  const handedRoute = `/api/ticket/${handed}`, handedViews = [handedRoute, handedRoute + "/history", handedRoute + "/links"];
+  const stored = async (by) => {
+    const value = (await expect(200, desk.get(by, handedRoute))).value;
+    return Object.fromEntries(Object.keys(row).map((name) => [name, value[name]]));
+  };
+  await expect(200, desk.put(user, handedRoute, { ...(await stored(user)), details: `Still locked out. The code is ${PRIVATE}.` }));
+  assert.deepEqual(await actions(user, handedRoute), ["create", "update"]);
+  // One edit replaces the requester's contact, the holder and the text.
+  await expect(200, desk.put(lead, handedRoute, { ...(await stored(lead)),
+    contact_id: contacts.get(peerId), member_id: peerId, subject: "Door refuses a badge", details: "The door refuses a badge." }));
+  const received = await expect(200, desk.get(peer, handedRoute));
+  assert.deepEqual([received.value.member_id, received.value.contact_id, received.value.subject],
+    [peerId, contacts.get(peerId), "Door refuses a badge"]);
+  assert.ok(!received.text.includes(PRIVATE));
+  // The handover entry names the former requester, so nothing is readable yet.
+  assert.deepEqual((await expect(200, desk.get(peer, handedRoute + "/history"))).value, []);
+  for (const outsider of [user, rival]) for (const hidden of handedViews) await expect(404, desk.get(outsider, hidden));
+  // Later changes are ordinary history for the new requester.
+  await expect(200, desk.put(peer, handedRoute, { ...(await stored(peer)), details: "The door refuses my new badge." }));
+  await expect(200, desk.act(agent, handed, "assign", { input_assignee: agentId }));
+  const handover = async ({ staffed, owner, outsiders }) => {
+    const texts = [];
+    let full;
+    for (const reader of staffed) {
+      full = await expect(200, desk.get(reader, handedRoute + "/history"));
+      assert.deepEqual(full.value.map((entry) => entry.action), ["create", "update", "update", "update", "update"]);
+      assert.ok(full.text.includes(PRIVATE), "staff lost the earlier values");
+      texts.push(full.text);
+    }
+    const shown = await expect(200, desk.get(owner, handedRoute));
+    const suffix = await expect(200, desk.get(owner, handedRoute + "/history"));
+    assert.deepEqual([shown.value.stage, shown.value.member_id, shown.value.requester], ["Assigned", agentId, peerId]);
+    assert.deepEqual(suffix.value, full.value.slice(-2));
+    assert.ok(!(shown.text + suffix.text).includes(PRIVATE), "the new requester received an earlier value");
+    for (const outsider of outsiders) for (const hidden of handedViews) await expect(404, desk.get(outsider, hidden));
+    return [...texts, shown.text, suffix.text];
+  };
+  const handedOver = await handover({ staffed: [lead, agent], owner: peer, outsiders: [user, rival] });
+
   // Disabling an account ends its open session at once.
   await expect(200, desk.put(lead, `/api/member/${secondId}`, member(SECOND, 1, "Agent", false)));
   await expect(401, desk.get(second, route));
@@ -359,6 +418,9 @@ try {
   agent = await desk.pin(agent);
   await permanent(at("live"));
   const before = (await expect(200, desk.get(user, route))).text;
+  // The readdressed ticket gives every reader the same bytes from stored data.
+  assert.deepEqual(await handover({ staffed: [await desk.pin(lead), agent], owner: await desk.pin(peer),
+    outsiders: [user, await desk.pin(rival)] }), handedOver);
   // A backup runs beside the serving writer.
   const saved = hex(succeed(app, ["--data", at("live"), "--backup-to", at("backup")]), "sha256");
   await close();

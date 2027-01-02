@@ -12,6 +12,8 @@ Use [portable suites](PORTABLE.md) to run named scalar tests across
 the interpreter, native executable and Core Wasm. For an attribution
 question, [suite coverage](SUITE.md) identifies which clean roots
 support each observed clause.
+Use [operating windows](OPERATIONAL-WINDOW.md) to check recorded operation and
+withdraw published claims when their evidence expires.
 
 This opt-in script combines three separate, source-bound observations: the
 compiler's `check --json` result and diagnostics, a checked-graph contract

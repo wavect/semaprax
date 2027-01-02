@@ -450,6 +450,8 @@ def check(args, now):
         "result": "criteria-met" if all(passed.values()) else "criteria-unmet",
         "environment": args.claim,
         "origin": evidence["origin"],
+        "owner": plan["owner"],
+        "source": evidence["source"],
         "scenario": plan["scenario"],
         "target": plan["target"],
         "bindings": plan["bindings"],

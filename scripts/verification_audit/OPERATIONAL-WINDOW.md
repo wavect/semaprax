@@ -28,8 +28,42 @@ check freshness now.
 | #3992 | [Field work](../../examples/field-work/README.md) passed a synthetic loopback sync. There is no installable client or device result | None |
 
 Every OS, architecture, runtime, browser, native ABI, mobile and tooling
-combination is therefore unqualified here. Publish a combination only with its
-checker result, owner and evidence URL. Remove it at `expires_at`.
+combination is therefore unqualified here. Publish combinations through the
+register below so that expired claims are withdrawn.
+
+## Publish and expire claims
+
+The claims checker reads a register of combinations and replays the window
+check for every `qualified` row. It does not trust a saved result:
+
+```sh
+python3 -IB scripts/verification_audit/operational_claims.py \
+  --register "$CLAIMS" --records "$RECORDS_DIR"
+```
+
+Publish the output, not the register. Run it again before every publication, on
+a schedule and by `recheck_by`, the earliest expiry among current claims.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | Every `qualified` row is still supported. This can include a register with no qualified rows |
+| 1 | At least one row is `withdrawn`. The output gives its reason and keeps the other rows |
+| 2 | The register is malformed or contradicts itself. There is no output to publish |
+
+The register uses schema `semaprax.operational-claims.v1` and a `claims` list.
+Every row names an `id`, `status`, `scenario`, `environment`, `owner`,
+`revision`, `target` and `evidence_url`.
+
+- `qualified` adds `records`: a `directory` under `--records` and the `release`,
+  `application` and `workload` file names inside it. The directory also holds
+  `plan.json`, `evidence.json`, `release-manifest.json` and `reports/`.
+  Published fields must match these records, and the results must be measured.
+- `experimental` and `unsupported` add a `reason`. They stay visible and never
+  become qualified through this check.
+
+A scenario, environment, revision and target can appear only once. No register
+is committed because no window has been recorded.
+[Focused tests](test_operational_claims.py) show a complete row.
 
 ## Proposed criteria
 
@@ -133,6 +167,10 @@ List unresolved problems in `blockers` with an ID, owner, mitigation and
   compare both with the intervals and drill results.
 - An interval carries its own p95. The checker uses the worst interval and
   cannot recompute percentiles without raw latency samples.
+- A withdrawn claim changes only the checker's output. Copies published earlier
+  stay wrong until someone replaces them, and nothing schedules the recheck.
+- It does not identify the bundle a rollback drill returned to. Name that
+  revision and digest in the drill report.
 - It does not verify release signatures. Follow the
   [release process](../../docs/RELEASE-PROCESS.md#release-provenance-and-keyless-signing).
 - It does not detect personal data or secrets. Redact before attaching files.

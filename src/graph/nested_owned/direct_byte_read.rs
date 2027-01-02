@@ -9,7 +9,8 @@
 //! Graph v89 combines direct readers with a projected slice passed to
 //! a mixed task scope. Graph v90 adds a second chain on a sibling field.
 //! Graph v91 permits a whole owned record or subtree beside the reader.
-//! Graph v92 permits scalar arguments alongside the projected captures.
+//! Graph v92 permits scalar arguments alongside the projected captures and
+//! several disjoint owners in one consuming call.
 //! The current HIR validator replays disjointness.
 //!
 //! Each profile is a closed whole-program allow-list. Selection replaces only

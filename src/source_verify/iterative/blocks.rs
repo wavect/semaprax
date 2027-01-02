@@ -226,7 +226,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         self.diagnostics.push(error(
                             self.program,
                             "SPX-T398",
-                            "a task requires a pure monomorphic scalar call, a pure i64 call with one or more outer byte views or one owned Bytes or admitted byte record capture and optional scalar arguments, a stage of a linear 2-to-32-call owned Bytes pipeline or a row of an all-HTTP scope of `fn() -> bool` calls",
+                            "a task requires a pure monomorphic scalar call, a pure i64 call with either outer byte views or owned Bytes and admitted byte record captures and optional scalar arguments, a stage of a linear 2-to-32-call owned Bytes pipeline or a row of an all-HTTP scope of `fn() -> bool` calls",
                             value.span,
                         ));
                     }

@@ -70,11 +70,15 @@ pub(super) fn append(
                 }
                 output.write_char(']').unwrap();
                 // Checked multi-capture calls contain only shared whole views
-                // and scalars. Keep a separate entry for each argument even
-                // when several positions name the same binding.
+                // or only disjoint owners, besides scalars. Keep a separate
+                // entry for each argument even when several positions name the
+                // same binding. A stage of the owned chain has one argument.
                 let multiple = args
                     .iter()
-                    .filter(|arg| arg.ty == hir::ResolvedType::SliceU8)
+                    .filter(|arg| {
+                        arg.ty == hir::ResolvedType::SliceU8
+                            || arg.ownership == hir::OwnershipMode::Own
+                    })
                     .count()
                     > 1;
                 if multiple {

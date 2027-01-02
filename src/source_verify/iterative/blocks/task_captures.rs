@@ -1,7 +1,8 @@
-//! Task rows that read views or move one value from outside their scope.
+//! Task rows that read views or move values from outside their scope.
 //!
-//! Such a row is a direct, pure, monomorphic call with one owner or one or
-//! more views, alongside scalar arguments including earlier task results. For
+//! Such a row is a direct, pure, monomorphic call with one or more owners or
+//! one or more views, alongside scalar arguments including earlier task
+//! results. One call never mixes owners and views. For
 //! example, `let r = f(x);` calls a
 //! `fn(borrow Slice<u8>) -> i64` or `fn(own Bytes) -> i64`, where `x` names a
 //! whole binding from outside the scope and never a sibling result. An owner
@@ -11,8 +12,9 @@
 //! without type parameters, `R` may also be a flat concrete instance such as
 //! `Pair<Bytes, bool>`, moved only as a whole binding. Ordinary scalar rows
 //! may surround it. A reader may accompany a move only when it borrows a
-//! disjoint byte owner. Views may repeat or overlap each other. Two moves may
-//! share a root binding only when neither field path is a prefix of the other.
+//! disjoint byte owner. Views may repeat or overlap each other. Two moves, in
+//! one call or in two, may share a root binding only when neither field path
+//! is a prefix of the other.
 //!
 //! This admits a shape and grants nothing. The ordinary call, move and loan
 //! checks still run on each row in source order.
@@ -89,10 +91,14 @@ impl IterativeVerifier<'_, '_, '_> {
             .filter_map(|row| self.capture_row(statements, row, scope))
             .flatten()
             .collect();
-        let conflict = captures.iter().find_map(|capture| {
+        let conflict = captures.iter().enumerate().find_map(|(position, capture)| {
+            // Arguments of one call stage together, so an owner also conflicts
+            // with the arguments before it in its own row.
             earlier
                 .iter()
-                .find(|&earlier| {
+                .map(|first| (first, false))
+                .chain(captures[..position].iter().map(|first| (first, true)))
+                .find(|&(earlier, _)| {
                     let (view, owner) = match (earlier.mode, capture.mode) {
                         (Mode::Owner, Mode::Owner) => return earlier.overlaps(capture),
                         (Mode::View, Mode::View) => return false,
@@ -136,11 +142,21 @@ impl IterativeVerifier<'_, '_, '_> {
                                 }) == Some(Type::Bytes)
                         })
                 })
-                .map(|first| (first, capture))
+                .map(|(first, same_call)| (first, capture, same_call))
         });
-        if let Some((first, capture)) = conflict {
+        if let Some((first, capture, same_call)) = conflict {
             let owner = capture.display();
-            let (message, help) = if first.mode == capture.mode {
+            let (message, help) = if same_call {
+                // Views never conflict with each other and a call cannot mix
+                // modes, so both arguments are moves.
+                (
+                    format!(
+                        "owner `{owner}` overlaps `{}`, which the same task call already moves",
+                        first.display()
+                    ),
+                    "give each parameter a separate buffer or a disjoint sibling field",
+                )
+            } else if first.mode == capture.mode {
                 let same = first.place.projections == capture.place.projections;
                 (
                     if same {
@@ -293,12 +309,11 @@ impl IterativeVerifier<'_, '_, '_> {
                 }
                 _ => return None,
             };
-            // An owning argument must be the sole capture of its call. Any
-            // number of immutable views may coexist, including repeated views.
-            if (mode == Mode::Owner && !captures.is_empty())
-                || captures
-                    .iter()
-                    .any(|capture: &Capture| capture.mode == Mode::Owner)
+            // A call takes owners or immutable views, never both. Views may
+            // repeat. The caller compares the paths of several owners.
+            if captures
+                .iter()
+                .any(|capture: &Capture| capture.mode != mode)
             {
                 return None;
             }

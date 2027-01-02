@@ -1203,6 +1203,8 @@ mod taken_values;
 mod task_captures;
 #[path = "printing_web/task_generic_captures.rs"]
 mod task_generic_captures;
+#[path = "printing_web/task_multi_owner_captures.rs"]
+mod task_multi_owner_captures;
 #[path = "printing_web/task_outer_loans.rs"]
 mod task_outer_loans;
 #[path = "printing_web/task_reader_cleanup.rs"]

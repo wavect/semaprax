@@ -176,6 +176,7 @@ fn check(
                 }
                 // A record move takes every leaf below its path, so a parent and
                 // its child conflict in either order, as do two equal paths.
+                // `moved` spans all rows and the earlier arguments of this one.
                 let path = place.projections.as_slice();
                 if moved
                     .iter()
@@ -310,12 +311,12 @@ fn owned_record(
             .is_ok_and(|(ty, ownership)| ty == parameter.ty && ownership == OwnershipMode::Own)
 }
 
-/// How a scalar-result task takes the one outer byte value it names.
+/// How a scalar-result task takes one outer byte value it names.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Capture {
     /// `borrow Slice<u8>`: an immutable view. Tasks may repeat or overlap it.
     Shared,
-    /// `own Bytes`: the ordinary call takes the owner, so one task names it.
+    /// `own Bytes`: the ordinary call takes the owner, so one argument names it.
     /// The owner is a whole binding or one leaf under a record-field path,
     /// and a scope names each exact `(root, path)` at most once.
     Moved,
@@ -327,8 +328,9 @@ enum Capture {
     Record,
 }
 
-/// A pure i64 task may take one owner or one or more immutable views,
-/// alongside value scalars. This grants no worker dispatch.
+/// A pure i64 task may take one or more owners or one or more immutable views,
+/// but never both, alongside value scalars. The caller checks that all owners
+/// are disjoint. This grants no worker dispatch.
 fn captured<'a>(
     validator: &HirValidator<'_>,
     target: &'a ResolvedFunction,
@@ -354,7 +356,9 @@ fn captured<'a>(
             _ => return None,
         };
         if let Some(mode) = mode {
-            if !captures.is_empty() && (mode != Capture::Shared || captures[0].1 != Capture::Shared)
+            if captures
+                .iter()
+                .any(|(_, other, _)| (*other == Capture::Shared) != (mode == Capture::Shared))
             {
                 return None;
             }

@@ -235,7 +235,8 @@ task that also takes scalar arguments selects `semaprax.graph.v92`.
 The reader's loan names the actual argument position of the borrowed
 slice. The consuming call records the parameter where ownership transfers.
 A preceding task can supply a scalar without changing either capture.
-The profile keeps the same origin, parent-chain and disjointness checks.
+A consuming task that [takes several owners](TASK-SCOPES-V1.md#moving-several-owners-into-one-task)
+also selects v92, with one commit parameter per owner. The profile keeps the same origin, parent-chain and disjointness checks.
 Legacy projections and frozen evidence routes refuse this composition.
 [The focused cases](../tests/language/printing_web/task_captures.rs) also
 check a forged schema and a transfer directed at the wrong argument.

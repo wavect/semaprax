@@ -217,8 +217,8 @@ A scalar input can be a literal, a whole scalar binding or a previous
 result. A computed input needs a separate binding. The same rule applies
 when moving a [byte record](#moving-records-into-tasks). A read-only
 task can instead [compare several views](#reading-multiple-byte-windows).
-A call taking ownership still has exactly one capture. Ordinary call evaluation and
-ownership commit still run left to right. Only the [bounded native fold](#seed-a-native-byte-fold)
+A consuming task can [take several separate owners](#moving-several-owners-into-one-task).
+Ordinary call evaluation and ownership commit still run left to right. Only the [bounded native fold](#seed-a-native-byte-fold)
 can dispatch a parameterized reader. Ownership transfers stay on the caller.
 
 The [task facts](#inspection) give the capture's zero-based argument
@@ -357,8 +357,8 @@ still refuses a transfer and a borrow in a single call. Multiple-view
 calls execute in source order on the interpreter, native and Web targets.
 They add no native worker eligibility or new nested-record graph profile.
 
-Graph and context use ``captures`` for a call with multiple views. The
-array has one object per view in argument order, with the same fields
+Graph and context use ``captures`` for a call with multiple views or
+owners. The array has one object per capture in argument order, with the same fields
 as the single ``capture`` object. Each ``argument`` counts all parameters,
 including scalars. Repeated aliases have distinct spans and positions.
 The result of an earlier task remains a separate dependency.
@@ -510,6 +510,35 @@ See the [concrete capture tests](../tests/language/printing_web/task_generic_cap
 For a record field, `capture.projections` stops at that field. A whole
 binding has no projections. See [Graph v91](NESTED-OWNED-BYTE-RECORDS-V1.md#graph-v91-and-task-record-transfers)
 for the combination with a projected loan and a direct byte reader.
+
+### Moving several owners into one task
+
+One consuming task can take two or more owners. Each is a buffer, a byte
+field or a record that could move into a task on its own. Scalars count
+toward the same limit of eight arguments.
+
+```spx
+tasks {
+    let a = join_parts(packet.left.payload, 1, packet.right);
+    let b = size(packet.trailing);
+    let c = add(a, b);
+    join c
+}
+```
+
+The owners of a call must be disjoint from each other and from every
+owner that another task moves. Passing `packet` with `packet.left`, or
+the same buffer twice, gives `SPX-T399` at the later argument and labels
+the earlier one. A view in another task must be separate from all of them.
+One call still cannot take both an owner and a view (`SPX-T398`).
+
+Arguments stage left to right and transfer together at the call commit.
+If an earlier task fails, the caller keeps every owner of the unstarted
+call. If the callee fails after the commit, its cleanup plan settles them
+all. The `captures` array lists each owner with its path, argument and
+commit parameter. These calls run on the caller in source order. A scope
+whose first transfer takes several owners does not use the native queue,
+even for readers declared before it. See the [cases](../tests/language/printing_web/task_multi_owner_captures.rs).
 
 ## Owned byte pipelines
 

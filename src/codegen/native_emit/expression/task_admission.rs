@@ -101,8 +101,9 @@ pub(in crate::codegen::native_emit) fn admit(
         let readers = prefix
             .iter()
             .filter(|row| {
-                matches!(&row.value().kind, ResolvedExprKind::Call { args, .. }
-                    if matches!(args.as_slice(), [view] if view.ty == ResolvedType::SliceU8))
+                matches!(&row.value().kind, ResolvedExprKind::Call { callee, args, .. }
+                    if functions.get(callee).and_then(|f| reader::positions(f))
+                        .is_some_and(|(view, _)| args.get(view).is_some_and(|arg| arg.ty == ResolvedType::SliceU8)))
             })
             .count();
         if readers < 2 || !takes_bytes(&functions, boundary.value()) {
@@ -122,19 +123,37 @@ pub(in crate::codegen::native_emit) fn admit(
             args,
         } = &value.kind
         {
-            if let [argument] = args.as_slice() {
-                if argument.ty == ResolvedType::SliceU8 {
+            if let Some(function) = functions.get(callee) {
+                if let Some((view_position, seed_position)) = reader::positions(function) {
+                    if args.len() != function.params.len() {
+                        return false;
+                    }
+                    let view = &args[view_position];
+                    let valid_seed = seed_position.is_none_or(|position| {
+                        let seed = &args[position];
+                        scalar_value(seed)
+                            && seed.ty == ResolvedType::I64
+                            && (literal(seed)
+                                || place_root(seed).is_some_and(|root| {
+                                    bindings
+                                        .iter()
+                                        .position(|binding| binding.id == *root)
+                                        .is_none_or(|source| {
+                                            source < index && bindings[source].ty == seed.ty
+                                        })
+                                }))
+                    });
                     return type_arguments.is_empty()
                         && value.ty == bindings[index].ty
                         && scalar_value(value)
                         && value.ty == ResolvedType::I64
-                        && argument.ownership == hir::OwnershipMode::Borrow
-                        && place_root(argument).is_some_and(|root| {
+                        && view.ty == ResolvedType::SliceU8
+                        && view.ownership == hir::OwnershipMode::Borrow
+                        && place_root(view).is_some_and(|root| {
                             !bindings.iter().any(|binding| binding.id == *root)
                         })
-                        && functions
-                            .get(callee)
-                            .is_some_and(|function| reader::admit(function, &mut nodes));
+                        && valid_seed
+                        && reader::admit(function, &mut nodes);
                 }
             }
         }

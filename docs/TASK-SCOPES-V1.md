@@ -209,9 +209,8 @@ A scalar input can be a literal, a whole scalar binding or a previous
 result. A computed input needs a separate binding. The same rule applies
 when moving a [byte record](#moving-records-into-tasks). Passing two
 captures to one call is outside this profile. Ordinary call evaluation and
-ownership commit still run left to right. A parameterized capture runs on
-the caller. An eligible prefix before an earlier transfer can still run on
-workers.
+ownership commit still run left to right. Only the [bounded native fold](#seed-a-native-byte-fold)
+can dispatch a parameterized reader. Ownership transfers stay on the caller.
 
 The [task facts](#inspection) give the capture's zero-based argument
 position. An owner's commit names this same parameter. Each dependency
@@ -324,11 +323,31 @@ different order or lexical cleanup context keeps the scope serial.
 A worker never owns the allocation or changes a cleanup flag. The parent
 runs the existing cleanup after the last join.
 
+### Seed a native byte fold
+
 The native worker accepts the exact indexed fold in `sum` above. The
 index starts at zero and advances by one while below `byte_len(view)`.
 Each iteration matches `byte_get` at that index, converts the byte to
-`i64` and updates a literal-initialized accumulator with one checked
-arithmetic operation. No other calls, effects or contracts are admitted
+`i64` and updates an accumulator with one checked arithmetic operation.
+The one-parameter fold starts with a literal. For a seeded fold, take one
+extra by-value `i64` in either position and initialize the accumulator
+directly from it, as in `let mut total = seed;`. The seed can come from an
+earlier scalar task. In this example both readers wait for `initial`.
+
+```spx
+tasks {
+    let initial = add(1, 2);
+    let a = sum(initial, left);
+    let b = sum(initial, right);
+    let result = add(a, b);
+    join result
+}
+```
+
+The example splits four bytes with values 10, 11, 10 and 11 into equal
+halves. Each reader adds 21 to its own seed of 3, giving a total of 48.
+An extra input, computed initializer or different stride keeps the fold
+on the caller. No other calls, effects or contracts are admitted
 in that reader. The compiler charges the maximum length plus one call
 against the task limit. If **any** input exceeds 65,536 bytes, the entire
 scope runs on the caller. Only the ordinary native profile can dispatch
@@ -387,7 +406,8 @@ covered both reader orders, the result 42 and division by zero.
 
 The existing loan and cleanup plans remain authoritative.
 Moving an owner twice or failing the mixed-scope check produces `SPX-T399` with
-the conflicting arguments. Ordinary move and loan diagnostics also apply.
+the conflicting arguments, including separate columns on a single line.
+Ordinary move and loan diagnostics also apply.
 An exclusive mutable view, local future, closure or host handle does not
 gain task admission through this rule.
 

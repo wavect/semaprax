@@ -391,3 +391,121 @@ fn keys_start_again_without_reaching_a_kept_list() {
     );
     assert_eq!(table.inspect(|kept| kept), 2);
 }
+
+/// The two conflicting sites must remain visible even when canonical source
+/// puts both on the same line. The closed `Diagnostic::json` form is separate
+/// from the additive CLI row and continues to omit related information.
+#[test]
+fn ownership_conflicts_keep_both_columns_in_human_and_json_reports() {
+    let prefix = r#"module conflict;
+@id("conflict.size") fn size(input: own Bytes) -> i64 {
+    i64_from_usize(byte_len(bytes_as_slice(input)))
+}
+@id("conflict.sum") fn sum(view: borrow Slice<u8>) -> i64 {
+    i64_from_usize(byte_len(view))
+}
+@id("conflict.add") fn add(a: i64, b: i64) -> i64 { a + b }
+@id("conflict.main") fn main() -> i64 {
+    let first = bytes_zeroed(3usize);
+    "#;
+    for (code, before, after, earlier, later) in [
+        (
+            "SPX-T399",
+            "tasks { let a = size(first);",
+            " let b = size(first); let c = add(a, b); join c }",
+            "size(first)",
+            "size(first)",
+        ),
+        (
+            "SPX-T265",
+            "let view = bytes_as_slice(first);",
+            " let count = tasks { let a = size(first); join a }; count + sum(view)",
+            "let view",
+            "size(first)",
+        ),
+    ] {
+        for split in [false, true] {
+            let separator = if split { "\n   " } else { "" };
+            let source = format!("{prefix}{before}{separator}{after}\n}}\n");
+            let position = |offset: usize| {
+                let head = &source[..offset];
+                (
+                    head.bytes().filter(|b| *b == b'\n').count() + 1,
+                    head.rsplit('\n').next().unwrap().len() + 1,
+                )
+            };
+            let earlier_offset = source.find(earlier).unwrap()
+                + if code == "SPX-T399" {
+                    "size(".len()
+                } else {
+                    "let ".len()
+                };
+            let later_offset = source.rfind(later).unwrap() + "size(".len();
+            let (related_line, related_column) = position(earlier_offset);
+            let (line, column) = position(later_offset);
+            assert_eq!(related_line == line, !split);
+            assert_ne!((related_line, related_column), (line, column));
+
+            let errors = semaprax::check(&source, "conflict.spx").unwrap_err();
+            let diagnostic = errors
+                .iter()
+                .find(|d| d.code == code)
+                .unwrap_or_else(|| panic!("{code}: {errors:?}\n{source}"));
+            let primary = diagnostic.span.unwrap();
+            assert_eq!(
+                (primary.line, primary.column, primary.start),
+                (line, column, later_offset)
+            );
+            let related = diagnostic
+                .shown_related()
+                .find(|r| r.span.start == earlier_offset)
+                .unwrap_or_else(|| panic!("missing earlier site: {diagnostic:?}\n{source}"));
+            assert_eq!(
+                (related.span.line, related.span.column),
+                (related_line, related_column)
+            );
+            let closed: Value = serde_json::from_str(&diagnostic.json()).unwrap();
+            assert!(closed.get("related").is_none());
+            assert_eq!(closed.as_object().unwrap().len(), 6);
+
+            let work = TempDir::new("related-ownership-columns");
+            std::fs::write(work.join("conflict.spx"), &source).unwrap();
+            let output = check(&work, &["conflict.spx", "--json"]);
+            assert_eq!(output.status.code(), Some(1));
+            let row = rows(&output)
+                .into_iter()
+                .find(|r| r["code"] == code)
+                .unwrap();
+            assert_eq!(
+                (
+                    row["location"]["line"].as_u64().unwrap() as usize,
+                    row["location"]["column"].as_u64().unwrap() as usize
+                ),
+                (line, column)
+            );
+            assert!(
+                row["related"].as_array().unwrap().iter().any(|r| {
+                    r["path"] == "conflict.spx"
+                        && r["line"] == related_line
+                        && r["column"] == related_column
+                        && r["label"] == related.label
+                }),
+                "{row}"
+            );
+            let output = check(&work, &["conflict.spx"]);
+            assert_eq!(output.status.code(), Some(1));
+            let human = String::from_utf8(output.stderr).unwrap();
+            assert!(
+                human.contains(&format!("at conflict.spx:{line}:{column}")),
+                "{human}"
+            );
+            assert!(
+                human.contains(&format!(
+                    "\n  related: {related_line}:{related_column} {}",
+                    related.label
+                )),
+                "{human}"
+            );
+        }
+    }
+}

@@ -4,7 +4,7 @@
 //!
 //! ```text
 //! let mut index = 0usize;
-//! let mut total = <i64 literal>;
+//! let mut total = <i64 literal or explicit i64 seed parameter>;
 //! while index < byte_len(view) {
 //!     let value = match byte_get(view, index) {
 //!         Option::Some { value: byte } => i64_from_u8(byte),
@@ -40,12 +40,27 @@ pub(super) fn admit(function: &ResolvedFunction, nodes: &mut usize) -> bool {
         && recognize(function).is_some()
 }
 
+/// Return the view and optional seed positions for the closed reader signature.
+pub(super) fn positions(function: &ResolvedFunction) -> Option<(usize, Option<usize>)> {
+    let view = |p: &hir::ResolvedParam| {
+        p.ty == ResolvedType::SliceU8 && p.ownership == OwnershipMode::Borrow
+    };
+    let seed =
+        |p: &hir::ResolvedParam| p.ty == ResolvedType::I64 && p.ownership == OwnershipMode::Value;
+    match function.params.as_slice() {
+        [v] if view(v) => Some((0, None)),
+        [v, s] if view(v) && seed(s) => Some((0, Some(1))),
+        [s, v] if seed(s) && view(v) => Some((1, Some(0))),
+        _ => None,
+    }
+}
+
 fn recognize(function: &ResolvedFunction) -> Option<()> {
     use ResolvedExprKind as E;
     use ResolvedStatement as S;
-    let [view] = function.params.as_slice() else {
-        return None;
-    };
+    let (view_position, seed_position) = positions(function)?;
+    let view = &function.params[view_position];
+    let seed = seed_position.map(|position| &function.params[position]);
     require(
         view.ty == ResolvedType::SliceU8
             && view.ownership == OwnershipMode::Borrow
@@ -83,7 +98,10 @@ fn recognize(function: &ResolvedFunction) -> Option<()> {
         scalar_binding(index, &ResolvedType::Usize)
             && usize_literal(start, 0)
             && scalar_binding(total, &ResolvedType::I64)
-            && initial_total(initial)
+            && seed.map_or_else(
+                || initial_total(initial),
+                |seed| reads(initial, &seed.id, &ResolvedType::I64),
+            )
             && reads(tail, &total.id, &ResolvedType::I64),
     )?;
 
@@ -159,7 +177,8 @@ fn recognize(function: &ResolvedFunction) -> Option<()> {
     require(
         ids.iter()
             .enumerate()
-            .all(|(position, id)| !ids[..position].contains(id)),
+            .all(|(position, id)| !ids[..position].contains(id))
+            && seed.is_none_or(|seed| !ids.contains(&&seed.id)),
     )
 }
 

@@ -36,6 +36,20 @@ fn scalar(ty: &ResolvedType) -> bool {
     hir::is_scalar_resolved_type(ty)
 }
 
+/// Only the bounded-fold checker can admit the actual reader body. This
+/// signature match also keeps stream views out of worker argument frames.
+fn reader_signature(target: &CFunction) -> bool {
+    use hir::OwnershipMode::{Borrow, Value};
+    use ResolvedType::{SliceU8, I64};
+    target.return_type == I64
+        && matches!(
+            (target.params.as_slice(), target.param_ownerships.as_slice()),
+            ([SliceU8], [Borrow])
+                | ([SliceU8, I64], [Borrow, Value])
+                | ([I64, SliceU8], [Value, Borrow])
+        )
+}
+
 /// Whether `value` calls a function that takes one owned `Bytes`.
 fn moves_bytes(functions: &HashMap<FunctionExecutionId, CFunction>, value: &ResolvedExpr) -> bool {
     let ResolvedExprKind::Call {
@@ -100,9 +114,7 @@ fn graph<'x>(
             return None;
         };
         let target = functions.get(&FunctionExecutionId::Monomorphic(callee.clone()))?;
-        let reader = target.params.as_slice() == [ResolvedType::SliceU8]
-            && target.param_ownerships.as_slice() == [hir::OwnershipMode::Borrow]
-            && target.return_type == ResolvedType::I64;
+        let reader = reader_signature(target);
         // A stream view can carry a pointer to a mutable host epoch.
         if (reader && profile != NativeOutputProfile::Legacy)
             || !type_arguments.is_empty()
@@ -187,9 +199,7 @@ fn shared_reader_cleanup(
             .slots
             .iter()
             .any(|slot| !retained_byte_owner(program, &slot.ty))
-        || !nodes
-            .iter()
-            .any(|node| node.target.params.as_slice() == [ResolvedType::SliceU8])
+        || !nodes.iter().any(|node| reader_signature(node.target))
     {
         return false;
     }

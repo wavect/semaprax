@@ -34,7 +34,7 @@ fn diagnostics(source: &str) -> Vec<semaprax::diagnostic::Diagnostic> {
 }
 
 fn conflict(body: &str, moved: &str, borrow_start: &str, borrow_end: &str) {
-    // The human diagnostic hides related locations on the primary line.
+    // Keep the earlier loan on a separate line for this multiline regression.
     let split = body.find(borrow_end).unwrap() + 1;
     let source = program(&format!("{}\n    {}", &body[..split], &body[split..]));
     let errors = diagnostics(&source);

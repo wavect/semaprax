@@ -1,3 +1,10 @@
+## Native readers and ownership diagnostics
+
+- Seed a [native byte fold](docs/TASK-SCOPES-V1.md#seed-a-native-byte-fold)
+  from a scalar argument or an earlier task result (#4231).
+- Show both conflicting columns for a repeated task capture or a transfer
+  during a live byte loan on one line (#4232).
+
 ## Task arguments
 
 - Pass scalar values and earlier results alongside [one task capture](docs/TASK-SCOPES-V1.md#whole-byte-owners-and-immutable-views).

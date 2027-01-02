@@ -160,6 +160,73 @@ fn ratio(a: i64, b: i64) -> i64
     source
 }
 
+/// Both argument orders use a parent seed and a preceding checked scalar task.
+/// The failing readers compete: division by zero precedes addition overflow.
+#[cfg(unix)]
+fn seeded_program(failing: bool, prefix: bool, first: bool) -> String {
+    let mut source = if prefix {
+        prefix_program(failing, 0, false)
+    } else {
+        program(failing)
+    };
+    let initial = if failing { "9223372036854775793" } else { "0" };
+    for name in if failing {
+        vec!["divide", "overflow", "sum"]
+    } else {
+        vec!["sum"]
+    } {
+        let signature = format!("fn {name}(view: borrow Slice<u8>)");
+        let changed = if first {
+            format!("fn {name}(seed: i64, view: borrow Slice<u8>)")
+        } else {
+            format!("fn {name}(view: borrow Slice<u8>, seed: i64)")
+        };
+        if source.contains(&signature) {
+            source = source.replace(&signature, &changed);
+        }
+    }
+    source = source
+        .replace("let mut total = 0;", "let mut total = seed;")
+        .replace(
+            "let mut total = 9223372036854775793;",
+            "let mut total = seed;",
+        );
+    let arg = |seed: &str| {
+        if first {
+            format!("{seed}, window")
+        } else {
+            format!("window, {seed}")
+        }
+    };
+    for (name, seed) in [
+        ("divide", "parent_seed"),
+        ("overflow", "prior"),
+        ("sum", "prior"),
+    ] {
+        source = source.replace(
+            &format!("{name}(window)"),
+            &format!("{name}({})", arg(seed)),
+        );
+    }
+    if !failing {
+        source = source.replace(
+            &format!("let a = sum({})", arg("prior")),
+            &format!("let a = sum({})", arg("parent_seed")),
+        );
+    }
+    // In the failing case the third reader must still succeed, while the two
+    // competing failures use equal large seeds and fail at the second/third load.
+    if failing && !prefix {
+        source = source.replace(
+            &format!("sum({})", arg("prior")),
+            &format!("sum({})", arg("0")),
+        );
+    }
+    source = source.replace("    tasks {", &format!("    let parent_seed = {initial};\n    tasks {{\n        let prior = seed(parent_seed);"));
+    source.push_str("\n@id(\"task_captures.seed\") fn seed(value: i64) -> i64 { value }\n");
+    source
+}
+
 #[test]
 fn shared_owner_results_and_first_failure_agree() {
     super::default_prints(&program(false), 45, "");
@@ -338,7 +405,10 @@ mod native {
 #include <string.h>
 #include <unistd.h>
 #define SPX_NO_ENTRY_WRAPPER 1
-#define SPX_TASK_WORKERS 4
+// The scalar seed can finish before another thread claims the first
+// reader. Keep the requested capacity equal to the reader count in that
+// case, so an extra speculative start cannot change the probe's accounting.
+#define SPX_TASK_WORKERS (OFFSET ? READERS : 4)
 static atomic_int attempts, started, joined, allocations, released, arrived, completed;
 static atomic_int first_failed, moves, later;
 // One executable serves both startup modes. The entry sets this before any
@@ -500,6 +570,7 @@ int main(int argc, char **argv) {
             return;
         }
         let late = moved.unwrap_or(0);
+        let offset = usize::from(source.contains("@id(\"task_captures.seed\")"));
         let (readers, result) = if moved.is_some() { (2, 35) } else { (3, 45) };
         // Rows behind the transfer that start: both additions, or only the
         // first when the last row divides by zero.
@@ -523,16 +594,19 @@ int main(int argc, char **argv) {
         let c = c.replace(
             call,
             &format!(
-                r#"node = index;
+                r#"node = index < OFFSET ? UINT32_MAX : index - OFFSET;
     {call}
-    if (index < READERS) {{
-        if (FAILING && index < 2) {{
+    if (index >= OFFSET && index < READERS + OFFSET) {{
+        unsigned slot = index - OFFSET;
+        if (FAILING && slot < 2) {{
             const struct spx_normalized_status *failure = spx_status_resolve(&child, status);
-            if (!failure || failure->code != (index ? SPX_STATUS_ARITHMETIC_ADD_OVERFLOW
+            if (!failure || failure->code != (slot ? SPX_STATUS_ARITHMETIC_ADD_OVERFLOW
                                                    : SPX_STATUS_ARITHMETIC_DIVISION_BY_ZERO)) abort();
-            if (!index) first_failed = 1;
+            if (!slot) first_failed = 1;
         }} else if (status != SPX_STATUS_SUCCESS) abort();
         ++completed;
+    }} else if (index < OFFSET) {{
+        if (status != SPX_STATUS_SUCCESS) abort();
     }} else if (FAILING || MOVED) abort();"#
             ),
         );
@@ -540,7 +614,7 @@ int main(int argc, char **argv) {
         let mut instrumented = format!(
             "#define FAILING {}\n#define OWNERS {owners}\n#define READERS {readers}\n\
              #define MOVED {}\n#define LATE {late}\n#define LATER {later}\n\
-             #define RESULT {result}\n{PROBE}",
+             #define RESULT {result}\n#define OFFSET {offset}\n{PROBE}",
             u8::from(failing),
             u8::from(moved.is_some())
         );
@@ -674,6 +748,40 @@ int main(int argc, char **argv) {
         fixture.cleanup();
         assert!(output.status.success(), "{output:?}");
         assert_eq!(output.stdout, b"0\n");
+    }
+
+    #[test]
+    fn seeded_readers_join_and_release_after_full_partial_or_denied_startup() {
+        for first in [false, true] {
+            // Three readers prove partial startup; two before a transfer also
+            // exercise denial of the sole helper and the caller-only fallback.
+            probe(
+                &super::seeded_program(false, false, first),
+                1,
+                false,
+                &[false, true],
+            );
+            probe(
+                &super::seeded_program(true, false, first),
+                1,
+                true,
+                &[false],
+            );
+            probe_scope(
+                &super::seeded_program(false, true, first),
+                2,
+                false,
+                Some(0),
+                &[false, true],
+            );
+            probe_scope(
+                &super::seeded_program(true, true, first),
+                2,
+                true,
+                Some(0),
+                &[false],
+            );
+        }
     }
 
     #[test]

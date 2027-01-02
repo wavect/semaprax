@@ -3,8 +3,9 @@
 //!
 //! They are additive. A diagnostic without one keeps its exact human, JSON and
 //! `Debug` bytes, and the closed six-field [`Diagnostic::json`] never shows
-//! them. A location on the reported line itself is dropped from every output,
-//! because it would repeat what the reader already sees.
+//! them. A location on the reported line is normally redundant. Ownership
+//! conflicts can name the same place twice on one compact line, so the
+//! earlier column matters even when both spans show identical text.
 
 use super::{terminal_field, writer::quoted, Diagnostic};
 use crate::ast::Span;
@@ -200,7 +201,11 @@ impl Diagnostic {
             .flat_map(RelatedLocations::to_vec)
             .filter(|location| {
                 location.path != self.path
-                    || self.span.map(|span| span.line) != Some(location.span.line)
+                    || self.span.is_none_or(|span| {
+                        span.line != location.span.line
+                            || (matches!(self.code, "SPX-T265" | "SPX-T399")
+                                && span.column != location.span.column)
+                    })
             })
             .take(MAX_RELATED)
     }

@@ -928,8 +928,7 @@ fn scalar_arguments_keep_projected_owner_paths_and_conflicts() {
             serde_json::json!(["audit.envelope.left", "audit.leaf.payload"])
         );
         super::default_prints(&canonical, 95, "");
-        // The renderer suppresses related locations on the same line.
-        // Task lists format compactly, so place the conflict on a new line.
+        // Exercise the multiline form as well as compact CLI and editor cases.
         let overlap = source.replace("; let ", ";\nlet ").replace(
             "consume(packet.right.payload)",
             "consume(packet.left.payload)",
@@ -1033,5 +1032,89 @@ fn run(first: own Pair<Bytes>, second: own Pair<Bytes>) -> i64 {
             args[slot] = args[1].clone();
         }
         assert_eq!(hir::validate(&hostile).unwrap_err().code, "SPX-H006");
+    }
+}
+
+/// The same checked fold with its initial accumulator in either position.
+fn seeded_reader(seed_first: bool, dependency: bool) -> String {
+    let (params, left, right) = if seed_first {
+        (
+            "seed: i64, view: borrow Slice<u8>",
+            "sum(seed, left)",
+            "sum(seed, right)",
+        )
+    } else {
+        (
+            "view: borrow Slice<u8>, seed: i64",
+            "sum(left, seed)",
+            "sum(right, seed)",
+        )
+    };
+    let seed = if dependency {
+        "let seed = add(1, 2); "
+    } else {
+        ""
+    };
+    let setup = if dependency {
+        ""
+    } else {
+        "let seed = 3;\n    "
+    };
+    SOURCE
+        .replace(
+            "view: borrow Slice<u8>) -> i64\n{\n    let mut index",
+            &format!("{params}) -> i64\n{{\n    let mut index"),
+        )
+        .replace("let mut total = 0;", "let mut total = seed;")
+        .replace(
+            "tasks { let a = sum(left); let b = sum(right);",
+            &format!("{setup}tasks {{ {seed}let a = {left}; let b = {right};"),
+        )
+        .replace("if total == 42 && count == 42 { 42 } else { 0 }", "total")
+}
+
+fn seeded_dispatches(source: &str) -> usize {
+    let program = parse(source, "seeded-reader.spx").unwrap();
+    semaprax::codegen::emit_c(&program)
+        .unwrap()
+        .matches("spx_status = spx_task_dispatch(")
+        .count()
+}
+
+#[test]
+fn seeded_byte_readers_match_across_backends_in_either_position() {
+    for seed_first in [false, true] {
+        for dependency in [false, true] {
+            let source = seeded_reader(seed_first, dependency);
+            assert!(source.contains("let mut total = seed;"));
+            assert_eq!(seeded_dispatches(&source), 1);
+            super::default_prints(&source, 48, "");
+        }
+    }
+}
+
+#[test]
+fn seeded_reader_unchecked_shapes_remain_serial() {
+    for seed_first in [false, true] {
+        let source = seeded_reader(seed_first, false);
+        let computed = source.replace("let mut total = seed;", "let mut total = seed + 0;");
+        assert_ne!(computed, source);
+        assert_eq!(seeded_dispatches(&computed), 0);
+        super::default_prints(&computed, 48, "");
+
+        let stride = source.replace("index = index + 1usize", "index = index + 2usize");
+        assert_ne!(stride, source);
+        assert_eq!(seeded_dispatches(&stride), 0);
+        super::default_prints(&stride, 26, "");
+
+        let extra = source
+            .replace("fn sum(", "fn sum(extra: i64, ")
+            .replace("sum(seed, left)", "sum(0, seed, left)")
+            .replace("sum(seed, right)", "sum(0, seed, right)")
+            .replace("sum(left, seed)", "sum(0, left, seed)")
+            .replace("sum(right, seed)", "sum(0, right, seed)");
+        assert_ne!(extra, source);
+        assert_eq!(seeded_dispatches(&extra), 0);
+        super::default_prints(&extra, 48, "");
     }
 }

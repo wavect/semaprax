@@ -208,7 +208,11 @@ named escapes, and `\u{10ffff}` for `char`; finite literals
 the analogous `f64` set; `true`, `false` for `bool`),
 and later cases draw full-range samples from independent splitmix64 streams
 seeded by mixing `(base seed, authored function index,
-parameter position)`. Sampled floats are constructed from exact 24-bit
+parameter position)`. A sampled `char` is the scalar at the drawn index of the
+1,112,064 Unicode scalars in ascending order, so every scalar from `\u{0}`
+through `\u{10ffff}` has one index and no surrogate has any. The index is a
+64-bit draw modulo that count, which is near uniform and not exactly uniform,
+and 53 drawn characters of a default run reach few of them. Sampled floats are constructed from exact 24-bit
 (`f32`) and 53-bit (`f64`) magnitudes scaled by a power of two, so every
 generated float is finite by construction.
 
@@ -384,7 +388,14 @@ for a loop. `--strict` fails such a report.
 
 A [`law`](FILE-LAWS-V1.md) states a fact over several calls, such as
 `add(a, b) == add(b, a)`. It is sampled like a function, and the text of its
-`ensures` clause is the proposition.
+`ensures` clause is the proposition. After the seeded cases a law also takes
+[inputs at its constants](FILE-LAWS-V1.md#sampling) for `i64`, `i32`, `u8` and
+`usize` parameters. Its entry then has `boundary_cases`, `boundary_held` and,
+when one of them stopped at run time, `boundary_runtime_failures`. Such a stop
+adds its reason to `runtime_reasons` and is judged by `--strict` like a seeded
+one, while `runtime_failures` and the summary count seeded cases only. An
+input there that `requires` rejects is not counted. These inputs test the law
+at the literals of the source and prove nothing about other values.
 
 ## Output
 
@@ -414,7 +425,8 @@ distinguishable without relying on any platform's decimal formatting.
 `stable_id` and `outcome`. Deferred entries include their reason. Analyzed
 entries include the integer `ensures` count, `cases_attempted`,
 `discharged_cases`, `filtered_cases`, `runtime_failures`, and
-`runtime_reasons`, plus `boundary_cases` and `boundary_held` when present.
+`runtime_reasons`, plus `boundary_cases`, `boundary_held` and
+`boundary_runtime_failures` when present.
 A counterexample, when present, is the exact full-report `counterexample`
 object. Names, signatures, requires, clause lists and measure detail are not
 included.

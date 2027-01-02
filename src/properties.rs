@@ -1113,7 +1113,7 @@ impl<'a> Analyzer<'a> {
 
         // A law is sampled at its constants too, after the seeded cases.
         let extra = boundaries::cases(self.program, function);
-        let mut boundary_held = 0usize;
+        let (mut boundary_held, mut boundary_stops) = (0usize, 0usize);
         for case_index in 0..options.max_cases + extra.len() {
             let fixed = case_index
                 .checked_sub(options.max_cases)
@@ -1137,7 +1137,7 @@ impl<'a> Analyzer<'a> {
 
             match self.classify(function, environment.clone()) {
                 Case::Passed if fixed.is_some() => boundary_held += 1,
-                Case::Filtered | Case::Runtime(_) if fixed.is_some() => self.measure_failure = None,
+                Case::Filtered if fixed.is_some() => self.measure_failure = None,
                 Case::Exhausted if fixed.is_some() => break,
                 Case::Filtered => filtered_cases += 1,
                 Case::Passed => discharged_cases += 1,
@@ -1155,7 +1155,8 @@ impl<'a> Analyzer<'a> {
                     break;
                 }
                 Case::Runtime(reason) => {
-                    runtime_failure_cases += 1;
+                    boundary_stops += usize::from(fixed.is_some());
+                    runtime_failure_cases += usize::from(fixed.is_none());
                     runtime_reasons.insert(reason.text().to_owned());
                     let failure = self.measure_failure.take();
                     if let (true, Some(failure)) = (measure_json.is_empty(), failure) {
@@ -1203,7 +1204,7 @@ impl<'a> Analyzer<'a> {
             discharged_cases,
             counterexample_json,
             measure_json,
-            boundaries::json(extra.len(), boundary_held),
+            boundaries::json(extra.len(), boundary_held, boundary_stops),
         );
         FunctionOutcome::Analyzed(AnalyzedEntry {
             json,
@@ -1362,15 +1363,8 @@ fn input_value(kind: InputKind, state: &mut u64, case_index: usize) -> Value {
         InputKind::Int => Value::Int(sample as i64),
         InputKind::Int32 => Value::Int32(sample as i32),
         InputKind::Uint8 => Value::Uint8((sample & 0xFF) as u8),
-        // Uniform over the 0x10F800 valid scalars; samples landing in the
-        // surrogate range skip past it.
-        InputKind::Char => {
-            let mut scalar = (sample % CHAR_SCALAR_SPACE) as u32;
-            if (0xD800..0xE000).contains(&scalar) {
-                scalar += 0x800;
-            }
-            Value::Char(scalar)
-        }
+        // One of the 0x10F800 scalars, counted in order past the surrogates.
+        InputKind::Char => Value::Char(sampler::scalar(sample % CHAR_SCALAR_SPACE)),
         // A 24-bit magnitude divided by 2^24 lands exactly in [-1, 1); every
         // sampled float stays finite by construction.
         InputKind::Float32 => {

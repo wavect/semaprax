@@ -44,6 +44,41 @@ items inside the function; a `while` or `unsafe` body inside a statement.
 5. A comment after the last item of a block that is not on the line directly
    after that item is printed before the block's closing brace. One after the
    last declaration of the file is printed at the end of the file.
+6. The branches of an `if` are blocks of items when the `if` is a statement, the
+   whole value of a `let` or assignment, or the tail of a block. Rules 2, 3 and 5
+   apply inside each branch. See [comments in branches](#comments-in-branches).
+
+### Comments in branches
+
+An `if` with a comment in a branch takes lines of its own, and the comment stays
+in that branch:
+
+```text
+let x = if ready {
+    1
+} else {
+    // fallback when offline
+    0
+};
+```
+
+Only such an `if` and the ones around it open. An `if` without a comment inside
+keeps its one-line canonical text, also when it stands in a branch that opened.
+
+- A comment between two branches, such as one between `}` and `else`, leads the
+  next branch.
+- A comment between the last `}` and the `;` follows the statement.
+- A comment in the condition, before the first `{`, is printed above the item
+  (rule 4).
+- A value `else if` is printed as `else { if … }`, as without comments. A
+  statement chain keeps `else if`.
+
+Rule 4 still applies to an `if` inside a larger expression, such as an operand or
+an argument, and to the arms of a `match`. It also applies when a branch is a
+`tasks` scope, when the parser expands a statement in the branch into several
+whose positions overlap, and to an `if` nested in 64 or more branches.
+`src/format/comments.rs` places these comments and
+`src/format/block_statement/branches.rs` prints the opened `if`.
 
 Because canonical formatting orders declarations by kind rather than by source
 position, a comment travels with the declaration it leads or trails, not with
@@ -95,7 +130,9 @@ commented file to the pinned bytes, `fmt --check` accepts the result, a second
 `fmt` changes nothing, `graph` of the commented and comment-free files is
 byte-identical, and `fmt <dir>` formats every manifest source in manifest
 order, names each drifting file under `--check`, and writes nothing when one
-file does not parse. `tests/semantic/patch.rs` pins that a rename patch keeps
+file does not parse. `tests/projections/fmt_branch_comments.rs` pins comments in
+both branches of bindings, assignments, tails, nested `if`s and statement chains,
+with the same graph and result before and after. `tests/semantic/patch.rs` pins that a rename patch keeps
 every comment of a commented file, keeps the renamed function's leading
 comment above it, returns the comment-free revision, and leaves a file `fmt
 --check` accepts. The examples and documentation gates keep the comment-free

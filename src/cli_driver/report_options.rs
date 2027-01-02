@@ -373,9 +373,18 @@ fn brief_properties(report: &str) -> Option<String> {
             *ensures = Value::from(ensures.as_array()?.len());
         }
         fields.retain(|key, value| match key.as_str() {
-            "stable_id" | "outcome" | "reason" | "ensures" | "cases_attempted"
-            | "discharged_cases" | "filtered_cases" | "runtime_failures" | "runtime_reasons"
-            | "boundary_cases" | "boundary_held" => true,
+            "stable_id"
+            | "outcome"
+            | "reason"
+            | "ensures"
+            | "cases_attempted"
+            | "discharged_cases"
+            | "filtered_cases"
+            | "runtime_failures"
+            | "runtime_reasons"
+            | "boundary_cases"
+            | "boundary_held"
+            | "boundary_runtime_failures" => true,
             "counterexample" => !value.is_null(),
             _ => false,
         });

@@ -23,6 +23,20 @@ pub(super) fn parameter_stream_seed(
     splitmix64(&mut state)
 }
 
+/// The Unicode scalar at `index` of the 0x10F800 scalars in ascending order
+/// (#4243). An index from 0xD800 on lies above the surrogates, which are not
+/// scalars, so every scalar through U+10FFFF has exactly one index. A draw
+/// reduces 64 bits modulo that count, which is close to uniform and not
+/// exactly so.
+pub(super) fn scalar(index: u64) -> u32 {
+    let index = index as u32;
+    if index < 0xD800 {
+        index
+    } else {
+        index + 0x800
+    }
+}
+
 /// Fixed cases consume no draws from the parameter's stream. Paths are
 /// opaque text and confer no access to the named locations.
 pub(super) const TEXT_LISTS: [&[&str]; 12] = [
@@ -121,6 +135,29 @@ mod tests {
             }
             assert_eq!(lengths.len(), 17);
         }
+    }
+
+    /// #4243: the indices reach every scalar once, in order, and no surrogate.
+    #[test]
+    fn scalar_indices_cover_every_scalar_once_in_order() {
+        const COUNT: u64 = 0x11_0000 - 0x800;
+        assert_eq!(scalar(0), 0);
+        assert_eq!(scalar(0xD7FF), 0xD7FF);
+        assert_eq!(scalar(0xD800), 0xE000);
+        assert_eq!(scalar(0xD801), 0xE001);
+        // The 2048 indices that used to repeat U+E000..U+E7FF.
+        assert_eq!(scalar(0xE000), 0xE800);
+        assert_eq!(scalar(COUNT - 0x800), 0x10_F800);
+        assert_eq!(scalar(COUNT - 1), 0x10_FFFF);
+        let mut before = None;
+        for index in 0..COUNT {
+            let found = scalar(index);
+            assert!(char::from_u32(found).is_some(), "{index:#x} -> {found:#x}");
+            assert!(before < Some(found), "{index:#x} -> {found:#x}");
+            before = Some(found);
+        }
+        let scalars = (0..=0x10_FFFFu32).filter(|code| char::from_u32(*code).is_some());
+        assert_eq!(scalars.count() as u64, COUNT);
     }
 
     /// The published first outputs for seed 1234567.

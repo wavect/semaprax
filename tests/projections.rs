@@ -33,6 +33,8 @@ mod doc_projection;
 mod editor_buffer;
 #[path = "projections/eval_session.rs"]
 mod eval_session;
+#[path = "projections/fmt_branch_comments.rs"]
+mod fmt_branch_comments;
 #[path = "projections/fmt_comments.rs"]
 mod fmt_comments;
 #[path = "projections/fmt_readable.rs"]

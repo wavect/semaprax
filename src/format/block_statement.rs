@@ -2,6 +2,8 @@
 
 use super::*;
 
+#[path = "block_statement/branches.rs"]
+pub(super) mod branches;
 #[path = "block_statement/pairs.rs"]
 pub(super) mod pairs;
 #[path = "block_statement/tasks.rs"]
@@ -18,7 +20,9 @@ fn write_block_statement(
 ) {
     if let Some((value, syntax)) = statement_if::prepare(statement) {
         write_indent(output, depth);
-        statement_if::write(output, value, syntax);
+        if !branches::write_statement(output, statement, depth, placement) {
+            statement_if::write(output, value, syntax);
+        }
         writeln!(output).unwrap();
         return;
     }
@@ -26,7 +30,9 @@ fn write_block_statement(
         Statement::Let { value, .. } => {
             write_indent(output, depth);
             expression_statement::write_let_prefix(output, statement);
-            write_expr(output, value, 0);
+            if !branches::write_statement(output, statement, depth, placement) {
+                write_expr(output, value, 0);
+            }
             writeln!(output, ";").unwrap();
         }
         Statement::Assign {
@@ -37,7 +43,9 @@ fn write_block_statement(
                 Some(field) => write!(output, "{name}.{} = ", field.name).unwrap(),
                 None => write!(output, "{name} = ").unwrap(),
             }
-            write_expr(output, value, 0);
+            if !branches::write_statement(output, statement, depth, placement) {
+                write_expr(output, value, 0);
+            }
             writeln!(output, ";").unwrap();
         }
         Statement::Unsafe { audit, body, .. } => {
@@ -132,6 +140,18 @@ pub(super) fn write_block_items(
     placement: &comments::Placement,
     compact: bool,
 ) {
+    write_statements(output, statements, depth, placement, compact);
+    write_tail(output, tail, depth, placement);
+}
+
+/// The statements of [`write_block_items`].
+fn write_statements(
+    output: &mut impl std::fmt::Write,
+    statements: &[Statement],
+    depth: usize,
+    placement: &comments::Placement,
+    compact: bool,
+) {
     let mut index = 0;
     while let Some(statement) = statements.get(index) {
         if loop_invariants::is_minted(statement) {
@@ -178,9 +198,20 @@ pub(super) fn write_block_items(
         }
         placement.trailing(output, start, depth);
     }
+}
+
+/// The tail of [`write_block_items`].
+fn write_tail(
+    output: &mut impl std::fmt::Write,
+    tail: &Expr,
+    depth: usize,
+    placement: &comments::Placement,
+) {
     placement.leading(output, tail.span.start, depth);
     write_indent(output, depth);
-    write_expr(output, tail, 0);
+    if !branches::write_value(output, tail, depth, placement) {
+        write_expr(output, tail, 0);
+    }
     writeln!(output).unwrap();
     placement.trailing(output, tail.span.start, depth);
 }

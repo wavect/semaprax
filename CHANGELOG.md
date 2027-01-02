@@ -1,3 +1,33 @@
+## Ownership, laws and comments
+
+- Move [several disjoint owners](docs/TASK-SCOPES-V1.md#moving-several-owners-into-one-task)
+  into one task. These calls run in source order on the caller (#4146).
+- Report runtime reasons for [law boundary cases](docs/FILE-LAWS-V1.md)
+  and sample unsigned inputs (#4241, #4242).
+- Sample [Unicode scalar values](docs/PROPERTY-TESTS-V1.md) for `char` inputs (#4243).
+- Keep [comments in their branch](docs/CANONICAL-COMMENTS-V1.md) when formatting
+  a whole `if` value or statement (#4245).
+
+## Packages, applications and local execution
+
+- [Grant a namespace or replace its credential](docs/PACKAGE-PUBLISH-V1.md#add-a-namespace-or-replace-a-credential)
+  under the store lock. Writes recheck the credential (#3825).
+- Export around [blocked releases](docs/PACKAGE-PUBLISH-V1.md#export-around-blocked-releases)
+  with `snapshot --exclude-blocked`. The receipt lists each omission (#4240).
+- Inspect a large archive [from its receipt](examples/release-inspector/README.md#inspect-a-large-archive-from-its-receipt).
+  Receipts are unsigned, so pipe them from a local verifier you trust (#3991).
+- Defer or reassign a [refused field reading](examples/field-work/README.md#recover-a-refused-reading)
+  through the module and driver. The generated screen does not offer this yet (#3992).
+- Return the support desk to its earlier behavior with a [recovery release](examples/support-desk/README.md#roll-back-without-losing-later-work)
+  that keeps later work and ticket priority (#3990).
+- [Quarantine local MCP execution](scripts/isolated_execution/MCP.md#quarantine-and-recovery)
+  when runner teardown is uncertain, until an operator recovers it (#3975).
+- Refresh the local [reference coverage](scripts/surface_audit/REFERENCE-COVERAGE.md) (#4244).
+- Match [consented packages](scripts/verification_audit/PACKAGE-INVENTORY.md) to
+  locked consumer workloads. The committed inventory is empty (#3985, #3993).
+- Withdraw [operating claims](scripts/verification_audit/OPERATIONAL-WINDOW.md#publish-and-expire-claims)
+  when evidence expires or no longer matches (#3998).
+
 ## Web integration listeners
 
 - [Serve verified routes and readiness alone](docs/WEBAPP-VERIFIED-ROUTES-V1.md#serve-only-verified-integrations)

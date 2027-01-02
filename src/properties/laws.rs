@@ -139,6 +139,23 @@ impl LawSample {
         self.count("boundary_held")
     }
 
+    /// The number of inputs at its constants that stopped at run time (#4241).
+    /// The seeded samples that did are counted apart, in `runtime_failures`.
+    pub fn stopped_at_constants(&self) -> u64 {
+        self.count("boundary_runtime_failures")
+    }
+
+    /// `3 samples and 1 input at its constants`: what stopped at run time.
+    fn stopped(&self) -> Option<String> {
+        let near = near(self.stopped_at_constants());
+        match (self.count("runtime_failures"), near) {
+            (0, None) => None,
+            (samples, None) => Some(format!("{samples} samples")),
+            (0, Some(near)) => Some(near),
+            (samples, Some(near)) => Some(format!("{samples} samples and {near}")),
+        }
+    }
+
     /// Record that the law is proved for every input that meets `requires`
     /// and for which it returns a value. `reasoning` names the proof.
     /// A law that its [`CaseBudget`] stopped or left out keeps that status.
@@ -265,8 +282,11 @@ impl LawSample {
         if self.held() + self.held_at_constants() > 0 {
             return None;
         }
+        let near = near(self.stopped_at_constants())
+            .map(|near| format!(" and {near}"))
+            .unwrap_or_default();
         Some(format!(
-            "no sample decided `{proposition}`: {} filtered by `requires`, {} failed at run time{}; state both ends of each input in `requires`",
+            "no sample decided `{proposition}`: {} filtered by `requires`, {}{near} failed at run time{}; state both ends of each input in `requires`",
             self.count("filtered_cases"),
             self.count("runtime_failures"),
             listed(&reasons),
@@ -275,7 +295,6 @@ impl LawSample {
 
     /// The line of a law that held.
     pub fn held_text(&self) -> String {
-        let failures = self.count("runtime_failures");
         let mut text = match self.proof {
             Some(reasoning) => format!(
                 "law {} proved ({reasoning}): it holds wherever it returns a value; held on {}",
@@ -288,18 +307,28 @@ impl LawSample {
                 self.tried()
             ),
         };
-        if failures != 0 {
+        if let Some(stopped) = self.stopped() {
             text.push_str(&format!(
-                "; {failures} samples failed at run time{}",
+                "; {stopped} failed at run time{}",
                 listed(&self.runtime_reasons())
             ));
         }
         text
     }
 
+    /// `runtime_failures_at_constants` is present only when it is not zero.
     pub fn json(&self) -> serde_json::Value {
         let failure = self.failure();
         let deferred = self.entry.as_ref().err();
+        let mut json = self.members(failure, deferred);
+        let near = self.stopped_at_constants();
+        if near != 0 {
+            json["runtime_failures_at_constants"] = near.into();
+        }
+        json
+    }
+
+    fn members(&self, failure: Option<String>, deferred: Option<&String>) -> serde_json::Value {
         serde_json::json!({
             "stable_id": self.stable_id,
             "text": self.proposition,
@@ -315,6 +344,16 @@ impl LawSample {
             "counterexample": self.entry.as_ref().ok().map(|entry| &entry["counterexample"]),
             "failure": failure,
         })
+    }
+}
+
+/// `1 input at its constants` or `2 inputs at its constants` that stopped at
+/// run time; nothing for none.
+fn near(stopped: u64) -> Option<String> {
+    match stopped {
+        0 => None,
+        1 => Some("1 input at its constants".to_owned()),
+        more => Some(format!("{more} inputs at its constants")),
     }
 }
 

@@ -19,6 +19,10 @@
 //!   belongs to and is printed on its own line right after that item.
 //! - A comment inside an item's signature, contracts, or a single-line
 //!   expression is printed above that item.
+//! - The branches of an `if` that is a statement, the value of a `let` or
+//!   assignment, or a block tail are blocks of items. A comment inside one
+//!   stays there, and the `if` is printed on lines of its own. A comment
+//!   between two branches leads the next one.
 //! - A comment after the last statement of a block is printed before the
 //!   closing brace; one after the last declaration is printed at the end of
 //!   the file.
@@ -30,8 +34,9 @@
 //! comments passes `fmt --check`. [Canonical comments
 //! v1](../../docs/CANONICAL-COMMENTS-V1.md) owns the contract.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
+use super::block_statement::branches::{self, Arm};
 use crate::ast::{Expr, ExprKind, Program, Span, Statement, TypeDeclarationKind};
 pub use crate::lexer::{Comment, Comments};
 #[path = "comments/compare.rs"]
@@ -39,6 +44,10 @@ mod compare;
 pub(crate) use compare::canonical_comparison;
 #[cfg(test)]
 pub(crate) use compare::with_materialized_control;
+
+/// An `if` nested deeper than this in branches keeps its one-line text, with
+/// the comments inside it above it. Bounds the recursion and the indentation.
+const MAX_BRANCH_DEPTH: usize = 64;
 
 /// Where every comment of one source file goes in its canonical rendering.
 #[derive(Debug, Default)]
@@ -48,14 +57,17 @@ pub struct Placement {
     trailing: BTreeMap<usize, Vec<String>>,
     closing: BTreeMap<usize, Vec<String>>,
     file_end: Vec<String>,
+    /// Every `if` with a comment in its branches, by the start of the first.
+    branches: BTreeSet<usize>,
 }
 
 /// One formatted item: its source span and, for blocks and type bodies, the
-/// sequence of items inside it.
+/// sequence of items inside it. `arms` are the branches of an `if`.
 struct Item {
     start: usize,
     end: usize,
     body: Option<Sequence>,
+    arms: Vec<Sequence>,
 }
 
 /// Sibling items in source order. `close` is the offset of the closing brace,
@@ -112,6 +124,14 @@ impl Placement {
                 return;
             }
             if comment.offset < item.end {
+                if item
+                    .arms
+                    .first()
+                    .is_some_and(|arm| comment.offset > arm.open)
+                {
+                    self.place_in_arms(item, comment);
+                    return;
+                }
                 if let Some(body) = &item.body {
                     let inside = comment.offset > body.open
                         && body.close.is_some_and(|close| comment.offset < close);
@@ -141,6 +161,43 @@ impl Placement {
                 .or_default()
                 .push(comment.text.clone()),
         }
+    }
+
+    /// Place a comment behind the first `{` of an `if`. Comments keep their
+    /// order: one between two branches leads the next, and one between the
+    /// last `}` and the `;` follows the whole item.
+    fn place_in_arms(&mut self, item: &Item, comment: &Comment) {
+        for arm in &item.arms {
+            let between = comment.offset < arm.open;
+            if !between && arm.close.is_some_and(|close| comment.offset >= close) {
+                continue;
+            }
+            self.branches.extend(item.arms.first().map(|arm| arm.open));
+            if !between {
+                self.place(arm, comment);
+                return;
+            }
+            let (place, key) = match (arm.items.first(), arm.close) {
+                (Some(first), _) => (&mut self.leading, first.start),
+                (None, close) => (&mut self.closing, close.unwrap_or(arm.open)),
+            };
+            place.entry(key).or_default().push(comment.text.clone());
+            return;
+        }
+        self.trailing
+            .entry(item.start)
+            .or_default()
+            .push(comment.text.clone());
+    }
+
+    /// Whether any `if` of the file is printed on lines of its own.
+    pub(super) fn has_branch_comments(&self) -> bool {
+        !self.branches.is_empty()
+    }
+
+    /// Whether the `if` whose first branch starts at `open` is one of them.
+    pub(super) fn opens_branches(&self, open: usize) -> bool {
+        self.branches.contains(&open)
     }
 
     /// The comments placed directly before the item that starts at `start`,
@@ -231,6 +288,7 @@ fn root_sequence(program: &Program) -> Sequence {
                     open: declaration.name_span.end,
                     close: Some(declaration.span.end.saturating_sub(1)),
                 }),
+                arms: Vec::new(),
             }),
     );
     items.extend(
@@ -286,6 +344,7 @@ fn type_members(kind: &TypeDeclarationKind) -> Vec<Item> {
                     open: case.name_span.end,
                     close: Some(case.span.end.saturating_sub(2)),
                 }),
+                arms: Vec::new(),
             })
             .collect(),
         TypeDeclarationKind::Class { fields, methods } => fields
@@ -306,16 +365,18 @@ fn function_item(span: Span, body: &Expr) -> Item {
     Item {
         start: span.start,
         end: span.end,
-        body: block_sequence(body),
+        body: block_sequence(body, 0),
+        arms: Vec::new(),
     }
 }
 
-fn block_sequence(body: &Expr) -> Option<Sequence> {
+/// `depth` counts the branches around the block.
+fn block_sequence(body: &Expr, depth: usize) -> Option<Sequence> {
     let ExprKind::Block { statements, tail } = &body.kind else {
         return None;
     };
-    let mut items = statement_items(statements);
-    items.push(leaf(tail.span));
+    let mut items = statement_items(statements, depth);
+    items.push(tail_item(tail, depth));
     Some(Sequence {
         items,
         open: body.span.start,
@@ -324,7 +385,7 @@ fn block_sequence(body: &Expr) -> Option<Sequence> {
 }
 
 /// One item per authored statement; a normalized range, text or vector `for` is one item.
-fn statement_items(statements: &[Statement]) -> Vec<Item> {
+fn statement_items(statements: &[Statement], depth: usize) -> Vec<Item> {
     // A measure stands before the body.
     let (_, statements) = crate::ast::measure::split(statements);
     let mut items = Vec::with_capacity(statements.len() + 1);
@@ -337,11 +398,11 @@ fn statement_items(statements: &[Statement]) -> Vec<Item> {
         }
         if super::block_statement::pairs::binding(&statements[index..]).is_some() {
             // The projections have spans inside the single authored statement.
-            items.push(statement_item(statement));
+            items.push(leaf(super::statement_span(statement)));
             index += 3;
         } else if let Some(range) = super::range_for::prepare(&statements[index..]) {
-            let mut inner = statement_items(range.statements);
-            inner.push(leaf(range.tail.span));
+            let mut inner = statement_items(range.statements, depth);
+            inner.push(tail_item(range.tail, depth));
             let span = super::statement_span(statement);
             items.push(Item {
                 start: span.start,
@@ -351,19 +412,23 @@ fn statement_items(statements: &[Statement]) -> Vec<Item> {
                     open: range.body.span.start,
                     close: Some(range.body.span.end.saturating_sub(1)),
                 }),
+                arms: Vec::new(),
             });
             index += range.width;
         } else {
-            items.push(statement_item(statement));
+            items.push(statement_item(statement, depth));
             index += 1;
         }
     }
     items
 }
 
-fn statement_item(statement: &Statement) -> Item {
+fn statement_item(statement: &Statement, depth: usize) -> Item {
     match statement {
-        Statement::Let { span, .. } | Statement::Assign { span, .. } => leaf(*span),
+        Statement::Let { value, span, .. } | Statement::Assign { value, span, .. } => Item {
+            arms: arm_sequences(value, || branches::of_statement(statement), depth),
+            ..leaf(*span)
+        },
         Statement::While { body, span, .. }
         | Statement::For { body, span, .. }
         | Statement::ForBorrow { body, span, .. }
@@ -371,9 +436,61 @@ fn statement_item(statement: &Statement) -> Item {
         | Statement::Unsafe { body, span, .. } => Item {
             start: span.start,
             end: span.end,
-            body: block_sequence(body),
+            body: block_sequence(body, depth),
+            arms: Vec::new(),
         },
     }
+}
+
+fn tail_item(tail: &Expr, depth: usize) -> Item {
+    Item {
+        arms: arm_sequences(tail, || branches::of_value(tail), depth),
+        ..leaf(tail.span)
+    }
+}
+
+/// The branches of the `if` at `value`, or nothing when it is no `if`, is too
+/// deep, or has a branch that the parser built: its items have no places of
+/// their own in the source, so a comment could be printed twice or not at all.
+fn arm_sequences<'a>(
+    value: &Expr,
+    arms: impl FnOnce() -> Option<Vec<Arm<'a>>>,
+    depth: usize,
+) -> Vec<Sequence> {
+    if depth >= MAX_BRANCH_DEPTH {
+        return Vec::new();
+    }
+    let mut previous = value.span.start + 1;
+    arms()
+        .and_then(|arms| {
+            arms.iter()
+                .map(|arm| {
+                    let span = arm.block.span;
+                    let fits = span.start >= previous && span.end <= value.span.end;
+                    previous = span.end;
+                    fits.then(|| arm_sequence(arm, depth + 1)).flatten()
+                })
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+fn arm_sequence(arm: &Arm<'_>, depth: usize) -> Option<Sequence> {
+    let open = arm.block.span.start;
+    let close = arm.block.span.end.checked_sub(1)?;
+    let mut items = statement_items(arm.statements, depth);
+    items.extend(arm.tail.map(|tail| tail_item(tail, depth)));
+    let mut previous = open + 1;
+    let authored = items.iter().all(|item| {
+        let follows = item.start >= previous && item.start < item.end && item.end <= close;
+        previous = item.end;
+        follows
+    });
+    (open < close && (authored || arm.is_else_if())).then_some(Sequence {
+        items,
+        open,
+        close: Some(close),
+    })
 }
 
 fn leaf(span: Span) -> Item {
@@ -381,6 +498,7 @@ fn leaf(span: Span) -> Item {
         start: span.start,
         end: span.end,
         body: None,
+        arms: Vec::new(),
     }
 }
 

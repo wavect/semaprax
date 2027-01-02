@@ -32,6 +32,28 @@ The payload carries:
   projection, `unavailable` requires positive proof from the closed source
   export inventory, and projection rejection/overflow is `unproven`.
 
+### Source-only byte views
+
+A checked [inline byte view](INLINE-BYTE-VIEWS-V1.md#import-a-helper)
+is projected at its call sites. Its row in `unproven_exports` describes
+the source relationship while excluding it from executable exports.
+
+```json
+{"stable_id":"acme.bytes.pick","name":"view_pick","reason":"inline_byte_view","arity":2,"input":1,"range":null}
+```
+
+All inputs are immutable borrowed byte slices. `input` is the zero-based
+position that supplies the result. `range` is `null` for the whole input
+or a pair of literal start and exclusive end offsets in bytes, relative
+to that input. Execution still checks the bounds.
+
+The report and the call projection use the same definition of the result
+origin. [Replay cases](../tests/project/view_report.rs) change the selected
+input in source, then separately edit the claimed input and range in a
+report. Recomputing a digest cannot make edited facts match the original
+source. A scalar package interface still refuses unproven exports.
+A joined Project checks the provider body together with each caller.
+
 ## Bounds and authority
 
 Source is capped at 1 MiB, functions at 1,024, contract depth at 48,

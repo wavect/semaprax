@@ -237,7 +237,7 @@ fn accepted(
             "remove the type arguments; a view helper is not generic",
         ));
     }
-    let expected = match template.arity {
+    let expected = match template.origin.arity {
         1 => "one",
         2 => "two",
         _ => {
@@ -248,7 +248,7 @@ fn accepted(
             ));
         }
     };
-    if args.len() != template.arity {
+    if args.len() != template.origin.arity {
         return Err(refuse(
             format!(
                 "call of view helper `{helper}` has {} arguments, not {expected}",
@@ -272,7 +272,7 @@ fn accepted(
             }
         }
     }
-    let Some(argument) = arguments.get(template.input).cloned() else {
+    let Some(argument) = arguments.get(template.origin.input).cloned() else {
         return Err(refuse(
             format!("result of view helper `{helper}` borrows no argument of this call"),
             value.span,
@@ -280,13 +280,13 @@ fn accepted(
         ));
     };
     Ok(Some((
-        template.range,
+        template.origin.range,
         Site {
             caller: caller.to_owned(),
             helper: template.id.clone(),
             argument,
             arguments,
-            input: template.input,
+            input: template.origin.input,
             aliases: Vec::new(),
             binding: binding.clone(),
             span: value.span,

@@ -1309,7 +1309,14 @@ fn spellings(
             let module = program.module.replace('.', "_");
             let base = match name.strip_prefix(TEST_CASE_PREFIX) {
                 Some(rest) => format!("{TEST_CASE_PREFIX}{module}_{rest}"),
-                None if ["test", "spx"].contains(&module.split('_').next().unwrap_or("")) => {
+                // Joined helpers are still source-level views. Neither a
+                // collision nor a module named view.* may change that fact.
+                None if name.starts_with("view_") && name != "view_" => {
+                    format!("view_{module}_{name}")
+                }
+                None if ["test", "spx", "view"]
+                    .contains(&module.split('_').next().unwrap_or("")) =>
+                {
                     format!("in_{module}_{name}")
                 }
                 None => format!("{module}_{name}"),

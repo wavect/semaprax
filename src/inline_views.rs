@@ -18,10 +18,16 @@ pub struct Expansion {
 }
 
 struct Template {
-    arity: usize,
-    input: usize,
     id: String,
-    range: Option<(u64, u64)>,
+    origin: ViewOrigin,
+}
+
+/// A source-only relationship shared by projection and verified package
+/// reporting. This does not establish an executable export.
+pub(crate) struct ViewOrigin {
+    pub(crate) arity: usize,
+    pub(crate) input: usize,
+    pub(crate) range: Option<(u64, u64)>,
 }
 
 struct Site {
@@ -40,8 +46,9 @@ fn refusal(span: Span, message: &str) -> Diagnostic {
         "use one explicitly identified view_ helper taking one or two borrowed byte slices and returning one input or its constant byte_range")
 }
 
-fn template(f: &Function) -> Option<Template> {
-    if !(1..=2).contains(&f.params.len())
+pub(crate) fn result_origin(f: &Function) -> Option<ViewOrigin> {
+    if f.return_type != Type::SliceU8
+        || !(1..=2).contains(&f.params.len())
         || !f.explicit_id
         || !f.name.starts_with("view_")
         || f.name == "view_"
@@ -86,10 +93,9 @@ fn template(f: &Function) -> Option<Template> {
         }
         _ => return None,
     };
-    Some(Template {
+    Some(ViewOrigin {
         arity: f.params.len(),
         input: f.params.iter().position(|p| &p.name == source)?,
-        id: f.stable_id.clone(),
         range,
     })
 }
@@ -177,13 +183,19 @@ fn extract(program: &Program) -> Result<BTreeMap<String, Template>, Diagnostic> 
                     "reserved compiler wrapper identity on a view helper",
                 ));
             }
-            let view = template(f).ok_or_else(|| {
+            let origin = result_origin(f).ok_or_else(|| {
                 refusal(
                     f.span,
                     "unsupported inline view declaration or result origin",
                 )
             })?;
-            templates.insert(f.name.clone(), view);
+            templates.insert(
+                f.name.clone(),
+                Template {
+                    id: f.stable_id.clone(),
+                    origin,
+                },
+            );
         }
     }
     if templates.is_empty() {
@@ -383,7 +395,7 @@ impl Projection {
 
     fn views(&self) -> Vec<serde_json::Value> {
         self.templates.iter()
-            .map(|(name, v)| json!({"id":v.id,"name":name,"arity":v.arity,"input":v.input,"range":v.range}))
+            .map(|(name, v)| json!({"id":v.id,"name":name,"arity":v.origin.arity,"input":v.origin.input,"range":v.origin.range}))
             .collect()
     }
 }

@@ -87,6 +87,12 @@ duplicates, reach the subsequent checks in their original order.
   which `std.fs.read` calls, is `SPX-T273`, and `process.execute` is refused at
   the `permit`. `file_read_text` works.
 
+[Returned byte views](INLINE-BYTE-VIEWS-V1.md#import-a-helper) can cross
+a source dependency through an imported `view_` helper. A local alias
+may have any ordinary allowed name. Collisions preserve the provider's
+helper status and the joined graph identifies it by persistent ID.
+The caller holds the actual storage for the lifetime of the result.
+
 ## Lock and inspect a joined program
 
 In the [bundled pipeline](../benchmarks/cross-language-v1/ailang/pipeline/bundled),

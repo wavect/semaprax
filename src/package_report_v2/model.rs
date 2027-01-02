@@ -187,6 +187,26 @@ pub(super) fn render_payload(
         }
     }
     for source in source_functions.into_values() {
+        // A projected helper has no callable result ABI. The consumer must
+        // replay the canonical source and its own loans before using it.
+        if let Some(origin) = crate::inline_views::result_origin(source) {
+            let range = match origin.range {
+                Some((lo, hi)) => bf!("[{lo},{hi}]"),
+                None => bounded_output::budgeted_clone("null"),
+            };
+            unproven.insert(
+                bounded_output::budgeted_clone(&source.stable_id),
+                bf!(
+                    "{{\"stable_id\":{},\"name\":{},\"reason\":\"inline_byte_view\",\"arity\":{},\"input\":{},\"range\":{}}}",
+                    quote_json(&source.stable_id),
+                    quote_json(&source.name),
+                    origin.arity,
+                    origin.input,
+                    range
+                ),
+            );
+            continue;
+        }
         let reason = if !source.explicit_id {
             "automatic_identity"
         } else {

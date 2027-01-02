@@ -277,6 +277,12 @@ mod scalar_payloads;
 mod scalar_web_records;
 #[path = "project/scalar_wit_interface.rs"]
 mod scalar_wit_interface;
+#[path = "project/returned_view_names.rs"]
+mod returned_view_names;
+#[path = "project/returned_views.rs"]
+mod returned_views;
+#[path = "project/view_report.rs"]
+mod view_report;
 #[path = "project/scoped_tasks.rs"]
 mod scoped_tasks;
 #[path = "project/semantic_cache.rs"]

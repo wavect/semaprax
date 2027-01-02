@@ -1,7 +1,7 @@
 # Inline byte views
 
-A standalone SEMAPRAX program can return a read-only byte view from a
-local `view_` helper. The compiler infers which input supplies the result. The view and its range descriptor stay in the caller.
+A standalone SEMAPRAX program or a [joined Project](#import-a-helper)
+can return a read-only byte view from a `view_` helper. The compiler infers which input supplies the result. The view and its range descriptor stay in the caller.
 This matters on WebAssembly, where the next call can reuse the previous
 callee's frame. Two live results of equal length must keep their own roots.
 
@@ -92,10 +92,51 @@ consumes the other buffer. The mixed scope executes serially. Moving
 the selected field before its last read is a
 [compile-time error](../tests/language/printing_web/inline_views/record_errors.rs).
 
+## Import a helper
+
+An ordinary Project without a `profile` can import a helper from a locked
+source dependency. Give the provider function an explicit identity. Its
+authored name must start with `view_` and have a nonempty suffix. For
+example, the provider can select the second of two inputs.
+
+```text
+@id("acme.bytes.pick")
+fn view_pick(a: borrow Slice<u8>, b: borrow Slice<u8>) -> Slice<u8>
+{
+    b
+}
+```
+
+The consumer can use an alias even when it defines its own `view_pick`.
+
+```text
+use function @id("acme.bytes.pick") from acme.bytes as select_remote;
+```
+
+With `let remote = select_remote(left, right);`, the result borrows
+`right`. Use `semaprax lock . --verify` to check the pinned inputs, then
+`semaprax graph --joined .` to inspect `graph.inline_views`. Follow the
+helper ID and input index to the caller's root. The linker resolves the
+import by ID before checking any call. It may rename colliding declarations
+internally. The provider's spelling determines helper eligibility.
+
+The [locked consumer](../tests/project/returned_views.rs) reads the local
+result, transfers its owner and then reads the imported result. Moving the
+second owner too soon points to the transfer and live view in the consumer.
+The [name collision test](../tests/project/returned_view_names.rs) also checks
+that a module named `view.payload` cannot turn an ordinary function into a
+view helper.
+
+The [package report](PACKAGE-REPORT-V2.md#source-only-byte-views) describes
+the provider relationship. The provider must itself pass standalone checking,
+including at least one application. The same core checks below apply after
+the [Project linker](PROJECT-PROGRAM-V1.md#dependencies) joins the sources.
+
 ## What the compiler checks
 
 - Use a self-contained module with at most 1 MiB of canonical source and
-  256 functions. The module must have no imports, exports, interfaces,
+  256 functions. The standalone or joined module must have no remaining
+  imports, exports, interfaces,
   protocols, agents or permits. Up to 256 plain local records may contain
   scalar, `Bytes` and other local record fields. Generics, invariants,
   extensions and other type declarations are outside this profile.
@@ -155,5 +196,6 @@ check the authored program directly.
 distinct owners, reborrowing, last use, diagnostics and the core graph.
 [Two-input cases](../tests/language/printing_web/inline_views/two_inputs.rs)
 check the inferred input across engines. [Refusals](../tests/language/printing_web/inline_views/two_input_errors.rs)
-cover conflicts on either input. There is no borrowed-result ABI, exported lifetime inference, exclusive
-borrow or cross-package transfer in this projection.
+cover conflicts on either input. This projection has no borrowed-result ABI,
+exclusive loan or independently compiled lifetime contract. The joined
+route requires the checked helper body and the consumer source.

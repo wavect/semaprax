@@ -1,3 +1,9 @@
+## Package checks
+
+- Use [`publish --require-properties`](docs/PACKAGE-PUBLISH-V1.md#require-generated-property-checks)
+  to require passing named tests and sampled postconditions in a local
+  single-file release. The receipt records separate counts and digests (#4224).
+
 ## Borrowed byte windows
 
 - Return a [window](docs/INLINE-BYTE-VIEWS-V1.md#return-a-window-at-caller-provided-offsets)

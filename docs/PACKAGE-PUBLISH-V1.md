@@ -111,6 +111,134 @@ Publishing the release record without replacement is the commit. An attempt
 that stops earlier can leave an unused object, which a retry reuses. Publication
 requires hard links within the store filesystem.
 
+### Require generated property checks
+
+A named test covers the inputs its author chose. Add `--require-properties`
+to also [sample every postcondition](PROPERTY-TESTS-V1.md) before publication.
+The option applies to `publish` with one source file and no dependencies.
+Save this module as `math.spx`.
+
+```semaprax
+module acme.math;
+
+@id("acme.math.magnitude")
+fn magnitude(x: i64) -> i64
+    requires -1000 <= x && x <= 1000
+    ensures result >= 0
+{
+    if x < 0 { 0 - x } else { x }
+}
+
+@id("acme.math.test_magnitude")
+fn test_magnitude() -> i64
+{
+    if magnitude(3) == 3 { 0 } else { 1 }
+}
+
+@id("acme.math.main")
+fn main() -> i64
+{
+    0
+}
+```
+
+```sh
+python3 -IB scripts/package-publish.py publish --store store \
+  --compiler "$SPX" --token-file acme.token \
+  --package acme.math --version 1.0.0 --source math.spx \
+  --require-properties
+```
+
+If the body of `magnitude` were just `x`, the named test would still pass.
+Any negative sample would violate `result >= 0`, so the publisher would
+refuse the release.
+
+The publisher runs these two commands on its private copy of the source.
+The seed and case limit are fixed and cannot be changed from the command line.
+
+```sh
+semaprax test package.spx --json
+semaprax properties package.spx --strict --brief --seed 7 --max-cases 64
+```
+
+All of the following must hold.
+
+- At least one named `test_` case ran and every reported test passed. A law
+  alone does not meet this requirement.
+- At least one function or law has an `ensures` clause. Each one that does
+  has at least one sample that met `requires` and satisfied its postconditions.
+- The property report has no counterexample, deferred function, runtime
+  failure or truncation.
+- The source copy and the compiler are unchanged after the checks.
+
+The policy is stricter than `--strict` about runtime failures. An integer
+overflow in any sample refuses the release. Give integer parameters literal
+bounds at both ends, as above, to keep [the sample domain](PROPERTY-TESTS-V1.md#sample-domain)
+inside the range the function supports. Choose bounds that describe the real
+contract. Narrowing them just to pass hides the failing inputs.
+A [deferred function](PROPERTY-TESTS-V1.md#admission-and-evaluation-model),
+such as a generic one or one with effects, also refuses the whole package.
+
+| Example | Result with `--require-properties` |
+| --- | --- |
+| The named test passes and a generated input violates `ensures` | Refused |
+| No function or law has an `ensures` clause | Refused, because no property was checked |
+| `requires` filters out every sample of a function with `ensures` | Refused |
+| The source copy or compiler changes during the checks | Refused |
+
+A refusal exits 1, prints no receipt and creates no release record.
+
+#### Read the evidence
+
+The release record and the receipt gain a `checks` member. The values below
+are illustrative.
+
+```json
+{
+  "schema": "semaprax.publish-checks.v1",
+  "tests": 1,
+  "properties": 64,
+  "test_report": "sha256:…",
+  "property_report": "sha256:…",
+  "seed": 7,
+  "max_cases": 64
+}
+```
+
+`tests` counts distinct passing named test IDs. `properties` counts samples that satisfied
+all postconditions, summed over the functions and laws that have any. It is
+not a number of distinct properties. Functions without `ensures` add nothing.
+
+The same record holds the SHA-256 digests of the source, subject and compiler.
+Together with the two report digests, they tie the evidence to one release.
+The store keeps only the digests. To inspect a report, save
+the released source as `package.spx` and repeat the commands in its directory
+with the recorded compiler.
+
+#### Retry or upgrade a release
+
+| Existing release with the same source | Request | Result |
+| --- | --- | --- |
+| Has `checks` | With `--require-properties` | The same compiler returns `already-published` with the original record. A different compiler is refused. |
+| Has no `checks` | With `--require-properties` | Refused. Publish a new version with the option. |
+| Has `checks` | Without the option | `already-published` with the original record, including `checks`. |
+| Has no `checks` | Without the option | `already-published`, as before. |
+
+A release is immutable, so evidence cannot be added to it later. Changed
+source and revoked versions are refused with or without the option.
+
+#### What the evidence does not show
+
+- Sampling is not proof. An input outside the samples can still violate a
+  postcondition, and a weak postcondition can pass while the code is wrong.
+- The checks run in the compiler's reference evaluation. They do not test
+  native or Wasm output.
+- `checks` is an unsigned statement in the local store. Anyone who can write
+  the store can forge it. The catalog does not carry it, so a consumer who
+  installs from a catalog does not see which policy was used.
+- Locked multi-package inputs, required proofs and hosted signing remain open
+  in [#3825](https://github.com/wavect/semaprax/issues/3825).
+
 ## Publish a locked library
 
 Use `publish-project` for a pure scalar library that imports functions from
@@ -403,7 +531,8 @@ Existing installations keep working and receive no notice.
   prove who published them. [Registry v3](PACKAGE-REGISTRY-HOST-V2.md) is a
   separate signed route that this script does not use.
 - Tests show only the cases they run. Publication does not prove contracts or
-  measure coverage.
+  measure coverage. [Required property checks](#require-generated-property-checks)
+  add a fixed set of samples.
 - Single-file `publish` includes the source tests and has no dependencies.
   For `publish-project`, the combined sources and input objects and the final
   encoded subject must each fit 4 MiB. Replay limits may reduce this further.

@@ -24,6 +24,7 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parent / "package_proposals"))
 from asset_source import render_assets  # noqa: E402
 from assets import read_assets  # noqa: E402
+from publication_checks import run_checks, validate_checks  # noqa: E402
 from snapshot import snapshot as snapshot_tree  # noqa: E402
 
 AUTHORITY = "semaprax.package-authority.v1"
@@ -211,8 +212,11 @@ class Store:
         if not os.path.lexists(path):
             return None
         value = self.record(path, RELEASE)
-        if set(value) != {"schema", "package", "version", "namespace", "source", "subject", "compiler"}:
+        # Only a release published under --require-properties has `checks`.
+        if set(value) - {"checks"} != {"schema", "package", "version", "namespace", "source", "subject", "compiler"}:
             raise Refused("invalid release record")
+        if "checks" in value:
+            validate_checks(value["checks"], Refused)
         package = check_name(value["package"])
         version = check_version(value["version"])
         if f"{package}@{version}.json" != name or value["namespace"] not in self.authority["namespaces"] or not within(package, value["namespace"]):
@@ -327,14 +331,22 @@ def initialize(args):
     return {"schema": AUTHORITY, "namespaces": sorted(namespaces)}
 
 
-def checked_subject(compiler, source, package, version):
-    """Run the package's tests, then build a subject from the same held bytes."""
+def checked_subject(compiler, source, package, version, require_properties=False):
+    """Run the package's checks, then build a subject from the same held bytes.
+
+    Returns the subject and, if properties are required, the `checks` record.
+    """
+    checks = None
     with tempfile.TemporaryDirectory(prefix="semaprax-publish-") as temporary:
         work = Path(temporary).resolve(strict=True)
         # A fixed relative name keeps the subject independent of author paths.
         (work / "package.spx").write_bytes(source)
-        # A file without a test or law fails here too.
-        run_compiler(compiler, work, "test", "package.spx")
+        if require_properties:
+            # This runs the named tests and the generated postcondition checks.
+            checks = run_checks(compiler, work, run_compiler, Refused, source)
+        else:
+            # A file without a test or law fails here too.
+            run_compiler(compiler, work, "test", "package.spx")
         subject = run_compiler(
             compiler, work, "package", "subject", "package.spx", "--version", version
         )
@@ -355,7 +367,21 @@ def checked_subject(compiler, source, package, version):
         )
     if entry["digest"] != digest(subject):
         raise Refused("compiler catalog holds different package bytes")
-    return subject
+    return subject, checks
+
+
+def settled_checks(existing, compiler_digest):
+    """Accept a published release only as evidence of the same required run."""
+    coordinate = f"{existing['package']}@{existing['version']}"
+    if "checks" not in existing:
+        raise Refused(
+            f"{coordinate} was published without required properties. Publish a new version"
+        )
+    if existing["compiler"] != compiler_digest:
+        raise Refused(
+            f"{coordinate} was checked by another compiler. "
+            "Retry with that compiler or publish a new version"
+        )
 
 
 def compiler_hash(path):
@@ -462,11 +488,15 @@ def publish(args):
     with store.locked():
         existing = store.settled(name, digest(source))
     if existing:
+        if args.require_properties:
+            settled_checks(existing, compiler_hash(args.compiler))
         return {**existing, "status": "already-published"}
     compiler_digest = compiler_hash(args.compiler)
     if inspected_by is not None and compiler_digest != inspected_by:
         raise Refused("compiler changed after package quality inspection")
-    subject = checked_subject(args.compiler, source, package, version)
+    subject, checks = checked_subject(
+        args.compiler, source, package, version, args.require_properties
+    )
     if assets is not None:
         report = json.loads(subject)["payload"]["report"]["payload"]
         targets = {row["target"]: row["status"] for row in report["targets"]}
@@ -479,7 +509,7 @@ def publish(args):
                 raise Refused("compiler did not retain the asset inventory")
         if read_assets(Path(args.project)) != assets:
             raise Refused("asset inputs changed during verification")
-    if compiler_hash(args.compiler) != compiler_digest:
+    if not args.require_properties and compiler_hash(args.compiler) != compiler_digest:
         raise Refused("compiler changed during verification")
     release = {
         "schema": RELEASE,
@@ -490,9 +520,19 @@ def publish(args):
         "subject": digest(subject),
         "compiler": compiler_digest,
     }
+    if checks is not None:
+        release["checks"] = checks
     with store.locked():
         # Another publisher can have finished while the compiler ran.
         existing = store.settled(name, digest(source))
+        if args.require_properties:
+            # Waiting for the lock can take long, so look at both inputs again.
+            if read_regular(args.source, MAX_SOURCE) != source:
+                raise Refused("source changed during verification")
+            if compiler_hash(args.compiler) != compiler_digest:
+                raise Refused("compiler changed during verification")
+            if existing:
+                settled_checks(existing, compiler_digest)
         if existing:
             return {**existing, "status": "already-published"}
         write_once(store.objects / (digest(subject)[7:] + ".json"), subject)
@@ -699,16 +739,22 @@ def main():
     command("init", initialize).add_argument(
         "--grant", required=True, action="append", metavar="NAMESPACE=sha256:DIGEST"
     )
-    command(
+    publication = command(
         "publish", publish, "compiler", "token-file", "package", "version", "source"
-    ).add_argument(
+    )
+    publication.add_argument(
         "--quality-target",
         choices=QUALITY_TARGETS,
         help="refuse unless static package quality passes for this target",
     )
+    publication.add_argument(
+        "--require-properties",
+        action="store_true",
+        help="refuse unless named tests and sampled postconditions pass",
+    )
     command(
         "publish-assets", publish, "compiler", "token-file", "package", "version", "project"
-    ).set_defaults(quality_target=None)
+    ).set_defaults(quality_target=None, require_properties=False)
     command(
         "publish-project", publish_project,
         "compiler", "token-file", "package", "version", "project",

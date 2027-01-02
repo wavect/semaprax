@@ -27,6 +27,43 @@ python3 -IB scripts/package-publish.py init --store store --grant "acme=sha256:$
 A grant for `acme` covers `acme` and every name below `acme.`. It does not
 cover `acmetools`. Grants cannot overlap, and `std` is reserved.
 
+### Add a namespace or replace a credential
+
+The operator can add a namespace to an existing store. `TOKEN` holds the
+digest of the new author's credential file, computed as above.
+
+```sh
+python3 -IB scripts/package-publish.py grant --store store \
+  --namespace beta --digest "sha256:$TOKEN"
+```
+
+If a credential is lost or exposed, replace it. Name the digest the namespace
+holds now, which `authority.json` in the store lists.
+
+```sh
+python3 -IB scripts/package-publish.py grant --store store \
+  --namespace acme --digest "sha256:$NEW" --replaces "sha256:$OLD"
+```
+
+| Request | Result |
+| --- | --- |
+| New namespace | `granted`. Refused if it overlaps another grant. |
+| Granted namespace with its current digest | `already-granted`. Safe to retry after a lost reply. |
+| Granted namespace without `--replaces` | Refused |
+| `--replaces` differs from the current digest | Refused, so a delayed request cannot undo a later replacement |
+
+The old credential stops working once the command succeeds. Publication and
+revocation check the credential again under the store lock before they write
+a record, so a publication whose checks are still running is refused too.
+
+Existing releases keep their records and bytes, and the new credential can
+retry or revoke them. **Replacement does not withdraw anything published with
+the exposed credential.** Review the namespace's releases and
+[revoke](#revoke) any you do not recognize. The store keeps no history of
+grants and does not record which credential published a release. Grants
+cannot be removed. To stop publication in a namespace, replace its digest
+with one for a credential that only the operator holds.
+
 ## Inspect a package before publication
 
 For one self-contained source package, run either command from the repository
@@ -828,7 +865,7 @@ Existing installations keep working and receive no notice.
   scratch must be trusted against concurrent modification for the entire
   operation; link and ownership checks do not isolate a same-user writer.
   The store and its three subdirectories must be owned and not group- or
-  world-writable. To change a grant, create a new store.
+  world-writable. `grant` and `init` need that write access and no credential.
 - Records are unsigned. The pin authenticates a catalog's bytes. It does not
   prove who published them. [Registry v3](PACKAGE-REGISTRY-HOST-V2.md) is a
   separate signed route that this script does not use.
@@ -846,6 +883,15 @@ Existing installations keep working and receive no notice.
 - The compiler you select is trusted. Its digest is recorded as information.
 
 ## Focused check
+
+The grant checks need neither a compiler nor the variables below. They use a
+stub compiler, so they cover store authority and not package validity.
+
+```sh
+python3 -IB scripts/test-package-authority.py -v
+```
+
+The remaining checks run the real compiler.
 
 ```sh
 SPX=/absolute/path/to/semaprax TMPDIR=/absolute/scratch python3 -IB scripts/test-package-publish.py -v

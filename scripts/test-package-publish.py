@@ -175,6 +175,40 @@ class PackagePublish(unittest.TestCase):
         )  # fmt: skip
         self.assertEqual((self.consumer / out).exists(), success)
 
+    def test_replaced_credential_and_added_namespace(self):
+        first = self.publish(self.good)
+        fresh, third = self.credential("fresh.token"), self.credential("third.token")
+        replaced = self.tool(
+            "grant", "--namespace", "vendor", "--digest", self.fingerprint(fresh),
+            "--replaces", self.fingerprint(self.token),
+        )  # fmt: skip
+        self.assertEqual(replaced["status"], "replaced")
+        added = self.tool("grant", "--namespace", "third", "--digest", self.fingerprint(third))
+        self.assertEqual(added["status"], "granted")
+        held = inventory(self.store)
+        self.publish(self.good, version="1.1.0", refuse="does not authorize")
+        self.revoke("1.0.0", refuse="does not authorize")
+        self.assertEqual(
+            self.publish(self.good, token=fresh), {**first, "status": "already-published"}
+        )
+        self.assertEqual(inventory(self.store), held)
+        self.publish(self.good, version="1.1.0", token=fresh)
+        extra = self.source("extra.spx", PROVIDER.replace("vendor.math", "third.math"))
+        self.publish(extra, package="third.math", token=third)
+        receipt = self.snapshot("catalog")
+        self.assertEqual((receipt["count"], receipt["revoked"]), (3, 0))
+
+        # The consumer gets one catalog and its pin. All producer state is gone.
+        shutil.copytree(self.producer / "catalog", self.consumer / "catalog")
+        shutil.rmtree(self.producer)
+        self.project(APP)
+        for version in ("1.0.0", "1.1.0"):
+            self.install(version, version, "catalog", receipt["pin"])
+        shutil.rmtree(self.consumer / "catalog")
+        for version in ("1.0.0", "1.1.0"):
+            self.spx("lock", version, "--verify")
+            self.assertEqual(self.spx("run", version).stdout, b"42\n")
+
     def test_locked_assets(self):
         # The older coordinate is a zero-byte table and startup control.
         tables = {"1.0.0": b"", "1.1.0": b"\x00" * 7 + b"\x80" + bytes(range(256)) + b"\xff"}

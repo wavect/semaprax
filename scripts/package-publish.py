@@ -30,6 +30,7 @@ from publication_proof import proof_receipt, validate_proof  # noqa: E402
 from snapshot import snapshot as snapshot_tree  # noqa: E402
 
 AUTHORITY = "semaprax.package-authority.v1"
+GRANT = "semaprax.package-grant.v1"
 RELEASE = "semaprax.package-release.v1"
 REVOCATION = "semaprax.package-revocation.v1"
 PROJECT_REVIEW = "semaprax.package-project-review.v1"
@@ -126,6 +127,30 @@ def write_once(path, data):
         os.unlink(temporary)
 
 
+def replace_record(path, data):
+    """Replace one mutable record. Readers see the old or the new bytes."""
+    descriptor, temporary = tempfile.mkstemp(prefix=".semaprax-stage-", dir=path.parent)
+    try:
+        with os.fdopen(descriptor, "wb") as stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(temporary, path)
+    except BaseException:
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(temporary)
+        raise
+    sync_directory(path.parent)
+
+
+def authority_bytes(namespaces):
+    """Encode grants, refusing a record that the store could not read back."""
+    data = encoded({"schema": AUTHORITY, "namespaces": namespaces})
+    if len(data) > MAX_RECORD:
+        raise Refused("too many namespace grants for one store")
+    return data
+
+
 def run_compiler(compiler, work, *args):
     environment = {"PATH": os.environ.get("PATH", ""), "TMPDIR": str(work)}
     result = subprocess.run(
@@ -166,9 +191,13 @@ class Store:
             info = os.lstat(directory)
             if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o022:
                 raise Refused("store subdirectories must be owned and not writable by others")
-        self.authority = self.record(self.root / "authority.json", AUTHORITY)
-        namespaces = self.authority.get("namespaces")
-        if set(self.authority) != {"schema", "namespaces"} or not isinstance(namespaces, dict) or not namespaces:
+        self.presented = None
+        self.authority = self.load_authority()
+
+    def load_authority(self):
+        authority = self.record(self.root / "authority.json", AUTHORITY)
+        namespaces = authority.get("namespaces")
+        if set(authority) != {"schema", "namespaces"} or not isinstance(namespaces, dict) or not namespaces:
             raise Refused("invalid namespace authority")
         for namespace, granted in namespaces.items():
             check_name(namespace)
@@ -177,6 +206,7 @@ class Store:
         names = list(namespaces)
         if any(within(a, b) or within(b, a) for i, a in enumerate(names) for b in names[:i]):
             raise Refused("namespace grants overlap")
+        return authority
 
     @staticmethod
     def record(path, schema):
@@ -195,6 +225,8 @@ class Store:
             if not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077 or info.st_nlink != 1:
                 raise Refused("store lock must be a private regular file")
             fcntl.flock(descriptor, fcntl.LOCK_EX)
+            # An operator can have changed a grant since this store was opened.
+            self.authority = self.load_authority()
             yield
         finally:
             os.close(descriptor)
@@ -206,8 +238,15 @@ class Store:
         presented = digest(token)
         for namespace, granted in self.authority["namespaces"].items():
             if within(package, namespace) and hmac.compare_digest(granted, presented):
+                self.presented = presented
                 return namespace
         raise Refused(f"credential does not authorize package {package}")
+
+    def confirm(self, namespace):
+        """Check the presented credential again. Call this with the store locked."""
+        granted = self.authority["namespaces"].get(namespace)
+        if granted is None or self.presented is None or not hmac.compare_digest(granted, self.presented):
+            raise Refused(f"credential for namespace {namespace} was replaced")
 
     def release(self, name):
         path = self.releases / name
@@ -331,14 +370,43 @@ def initialize(args):
         if any(within(namespace, n) or within(n, namespace) for n in namespaces):
             raise Refused("namespace grants overlap")
         namespaces[namespace] = granted
+    data = authority_bytes(namespaces)
     root = Path(args.store)
     root.mkdir(mode=0o700)
     for name in ("objects", "releases", "revocations"):
         (root / name).mkdir(mode=0o700)
-    write_once(
-        root / "authority.json", encoded({"schema": AUTHORITY, "namespaces": namespaces})
-    )
+    write_once(root / "authority.json", data)
     return {"schema": AUTHORITY, "namespaces": sorted(namespaces)}
+
+
+def grant(args):
+    """Add a namespace, or replace the exact credential digest it holds now.
+
+    Like init, this relies on write access to the store, not on a credential.
+    """
+    namespace = check_name(args.namespace)
+    for value in (args.digest, args.replaces):
+        if value is not None and not DIGEST.fullmatch(value):
+            raise Refused("expected sha256:DIGEST")
+    store = Store(args.store)
+    with store.locked():
+        namespaces = dict(store.authority["namespaces"])
+        current = namespaces.get(namespace)
+        receipt = {"schema": GRANT, "namespace": namespace, "digest": args.digest}
+        if current == args.digest:
+            return {**receipt, "status": "already-granted"}
+        if current is None:
+            if args.replaces is not None:
+                raise Refused(f"namespace {namespace} has no grant to replace")
+            if any(within(namespace, n) or within(n, namespace) for n in namespaces):
+                raise Refused("namespace grants overlap")
+        elif args.replaces is None:
+            raise Refused(f"namespace {namespace} is already granted. Name its digest with --replaces")
+        elif current != args.replaces:
+            raise Refused(f"namespace {namespace} holds another digest than --replaces")
+        namespaces[namespace] = args.digest
+        replace_record(store.root / "authority.json", authority_bytes(namespaces))
+    return {**receipt, "status": "granted" if current is None else "replaced"}
 
 
 def checked_subject(compiler, source, package, version, require_properties, solver, compiler_digest):
@@ -557,6 +625,7 @@ def publish(args):
     if proof is not None:
         release["proof"] = proof
     with store.locked():
+        store.confirm(namespace)
         # Another publisher can have finished while the compiler ran.
         existing = store.settled(name, digest(source))
         if required:
@@ -699,6 +768,7 @@ def publish_project(args):
         release["entry_proof"] = proof
     receipt = project_receipt(release, "published", args.approve)
     with store.locked():
+        store.confirm(namespace)
         # The project, its inputs or the coordinate can have changed meanwhile.
         existing = store.settled(name, source)
         if snapshot_tree(project) != source:
@@ -732,10 +802,11 @@ def revoke(args):
     store = Store(args.store)
     package, version = check_name(args.package), check_version(args.version)
     name = f"{package}@{version}.json"
-    store.authorize(package, args.token_file)
+    namespace = store.authorize(package, args.token_file)
     if not 1 <= len(args.reason) <= 512 or not args.reason.isprintable():
         raise Refused("reason must be 1 to 512 printable characters")
     with store.locked():
+        store.confirm(namespace)
         previous = store.revoked(name)
         if previous:
             return {**previous, "status": "already-revoked"}
@@ -803,6 +874,11 @@ def main():
 
     command("init", initialize).add_argument(
         "--grant", required=True, action="append", metavar="NAMESPACE=sha256:DIGEST"
+    )
+    command("grant", grant, "namespace", "digest").add_argument(
+        "--replaces",
+        metavar="sha256:DIGEST",
+        help="replace this exact current digest instead of adding a namespace",
     )
     publication = command(
         "publish", publish, "compiler", "token-file", "package", "version", "source"

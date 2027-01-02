@@ -132,11 +132,20 @@ fn graph<'x>(
     }
 }
 
+/// A caller slot whose only droppable leaves are `Bytes`: one buffer, or a
+/// flat or nested record that the declaration index certifies as a byte owner.
+fn retained_byte_owner(program: &ResolvedProgram, ty: &ResolvedType) -> bool {
+    *ty == ResolvedType::Bytes
+        || hir::is_flat_owned_byte_record(&program.declarations, ty)
+        || hir::is_admitted_nested_owned_byte_record(&program.declarations, ty)
+}
+
 /// Reader arguments only snapshot descriptors. No task owns a buffer or
 /// changes its cleanup flags. In a caller retaining byte owners, require
 /// every possible failing call to select the same ordered finalizers. The
 /// parent can then use its existing shared epilogue after the queue drains.
 fn shared_reader_cleanup(
+    program: &ResolvedProgram,
     function: &ResolvedFunction,
     statements: &[ResolvedStatement],
     nodes: &[Node<'_>],
@@ -147,7 +156,7 @@ fn shared_reader_cleanup(
             .cleanup
             .slots
             .iter()
-            .any(|slot| slot.ty != ResolvedType::Bytes)
+            .any(|slot| !retained_byte_owner(program, &slot.ty))
         || !nodes
             .iter()
             .any(|node| node.target.params.as_slice() == [ResolvedType::SliceU8])
@@ -305,7 +314,7 @@ impl<O: COutput> CEmitter<'_, O> {
             return Ok(false);
         };
         if self.bytes_plan.is_some()
-            && (split || !shared_reader_cleanup(self.function, statements, &nodes))
+            && (split || !shared_reader_cleanup(self.program, self.function, statements, &nodes))
         {
             return Ok(false);
         }

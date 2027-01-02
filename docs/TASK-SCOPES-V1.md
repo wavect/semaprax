@@ -284,8 +284,13 @@ tasks {
 ```
 
 With a native byte cleanup plan, the queued scope must have at least one
-eligible reader. The caller's owned slots must all be `Bytes`. The compiler
-requires the ordinary shared epilogue and checks that every task call has
+eligible reader. The caller can retain `Bytes` and flat or nested records
+that pass the HIR byte-record checks. For example, the caller can bind
+`let view = bytes_as_slice(owner.left.payload);` before the range above.
+The frame holds the slice descriptor. The caller keeps the whole record,
+including its unread siblings, and its original cleanup flags.
+
+The compiler requires the shared epilogue and checks that every task call has
 a failure exit with the same ordered finalizers. A missing exit, different
 order, lexical cleanup context or transfer in the scope keeps it serial.
 A worker never owns the allocation or changes a cleanup flag. The parent
@@ -311,7 +316,9 @@ cover results, failure, a different stride and native oversized fallback.
 The [owned-buffer probe](../tests/language/printing_web/task_reader_cleanup.rs)
 uses three readers of one range. Test-only wrappers compare each byte load
 with its original allocation address, hold the readers between loads and
-require a single release after all started threads join. The cases include
+require one release per allocation after all started threads join. For
+a nested record built in declaration order, this includes the trailing
+buffer, the right payload and the left payload in that order. The cases include
 a denied second thread start and a division by zero while other readers
 are active. A later addition overflow cannot replace the earlier failure.
 Only the instrumented native run observes physical reads, joins and frees.

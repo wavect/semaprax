@@ -73,14 +73,45 @@ fn recomputed_digest_cannot_authorize_an_edited_view_origin() {
     let fixture = ProjectFixture::new("view-report-tamper");
     fixture.write_source("views.spx", SOURCE);
     let envelope = report(fixture.path().join("views.spx"));
+    assert_origin_forgery_rejected(&envelope, "[0,1]", "[0,2]");
+}
+
+#[test]
+fn forwarded_view_report_authenticates_the_composed_input_and_range() {
+    let fixture = ProjectFixture::new("view-report-forwarding");
+    fixture.write_source("views.spx", crate::returned_views::FORWARDING_PROVIDER);
+    let envelope = report(fixture.path().join("views.spx"));
+    verify_envelope(&envelope).unwrap();
+    let parsed: Value = serde_json::from_str(&envelope).unwrap();
+    let payload = &parsed["payload"];
+    assert_eq!(payload["exports"].as_array().unwrap().len(), 1);
+    assert_eq!(payload["exports"][0]["stable_id"], "acme.bytes.main");
+    assert_eq!(
+        payload["unproven_exports"],
+        json!([
+            {"stable_id":"acme.bytes.pick","name":"view_pick","reason":"inline_byte_view",
+             "arity":2,"input":1,"range":[1,2]},
+            {"stable_id":"acme.bytes.swap","name":"view_swap","reason":"inline_byte_view",
+             "arity":2,"input":0,"range":[1,2]},
+            {"stable_id":"acme.bytes.tail","name":"view_tail","reason":"inline_byte_view",
+             "arity":1,"input":0,"range":[1,2]}
+        ])
+    );
+    // The outer declaration sorts first. Leave both callees unchanged.
+    assert_origin_forgery_rejected(&envelope, "[1,2]", "[0,2]");
+}
+
+fn assert_origin_forgery_rejected(envelope: &str, range: &str, forged_range: &str) {
     let (header, body) = envelope.split_once("\"payload\":").unwrap();
     let payload = body.strip_suffix('}').unwrap();
     let digest =
         |text: &str| domain_digest(b"semaprax.package-report-v2.payload.v1\0", text.as_bytes());
     assert!(header.contains(&digest(payload)));
+    let actual = format!("\"range\":{range}");
+    let forged = format!("\"range\":{forged_range}");
     for (before, after) in [
         ("\"input\":1", "\"input\":0"),
-        ("\"range\":[0,1]", "\"range\":[0,2]"),
+        (actual.as_str(), forged.as_str()),
     ] {
         let edited = payload.replacen(before, after, 1);
         assert_ne!(edited, payload);

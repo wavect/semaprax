@@ -219,6 +219,7 @@ fn covered_byte_moves_preserve_siblings_and_settle_each_owner_once() {
 fn only_definitely_moved_and_fully_replaced_byte_fields_can_be_repaired() {
     for (body, code) in [
         ("let old = pair.left; score(pair)", "SPX-O109"),
+        ("let old = if pick { pair.left } else { pair.right }; score(pair with { left: replacement, right: old })", "SPX-O109"),
         ("let old = pair.left; let view = bytes_as_slice(pair.right); let fixed = pair with { left: replacement }; score(fixed) + (byte_len(view) as i64)", "SPX-T265"),
         ("let old = pair.left; score(pair with { right: replacement })", "SPX-O109"),
         ("let old = if pick { pair.left } else { bytes_zeroed(1usize) }; score(pair with { left: replacement })", "SPX-O110"),

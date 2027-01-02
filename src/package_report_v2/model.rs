@@ -186,10 +186,11 @@ pub(super) fn render_payload(
             admitted.push((function, requires, ensures));
         }
     }
+    let view_origins = crate::inline_views::result_origins(program)?;
     for source in source_functions.into_values() {
         // A projected helper has no callable result ABI. The consumer must
         // replay the canonical source and its own loans before using it.
-        if let Some(origin) = crate::inline_views::result_origin(source) {
+        if let Some(origin) = view_origins.get(&source.stable_id) {
             let range = match origin.range {
                 Some((lo, hi)) => bf!("[{lo},{hi}]"),
                 None => bounded_output::budgeted_clone("null"),

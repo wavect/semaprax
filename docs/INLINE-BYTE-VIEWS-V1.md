@@ -64,6 +64,47 @@ a one-argument helper. An owner passed in place of a slice is a type
 error. Other signatures still follow the
 [returned-view diagnostics](RETURNED-VIEW-DIAGNOSTICS-V1.md).
 
+## Forward another helper's result
+
+A helper can delegate to another checked helper. For example, a packet
+library can expose a two-input function while keeping its bounds in a
+single-input helper declared later.
+
+```text
+@id("acme.bytes.pick")
+fn view_pick(a: borrow Slice<u8>, b: borrow Slice<u8>) -> Slice<u8> {
+    view_swap(b, a)
+}
+
+@id("acme.bytes.swap")
+fn view_swap(x: borrow Slice<u8>, y: borrow Slice<u8>) -> Slice<u8> {
+    view_tail(x)
+}
+
+@id("acme.bytes.tail")
+fn view_tail(bytes: borrow Slice<u8>) -> Slice<u8> {
+    byte_range(bytes, 1usize, 2usize)
+}
+```
+
+With `let part = view_pick(header, payload);`, the result borrows byte
+index 1 of `payload`. The caller must supply two live slices. After the call,
+only the selected input needs to stay live for `part`. A wrapper may
+reorder or repeat its parameters. Each argument must be a named slice
+parameter of that wrapper, including arguments the callee discards.
+
+The compiler follows each helper's single outgoing call to its terminal
+parameter or range. It resolves every declaration once and maps the
+selected input back through each call. There is one runtime bounds check
+for the terminal range. The graph and [package
+report](../tests/project/view_report.rs) show the resulting input and
+range on each helper. The [locked import](../tests/project/returned_views.rs)
+uses the same rules. Helpers remain source-only.
+
+Cycles, missing helpers, shadowed names, wrong arity, computed arguments
+and generic forwarding fail with `SPX-Y107` even in unused helpers. See
+the [standalone examples](../tests/language/printing_web/inline_views/forwarding.rs).
+
 ## Select a field of an owned record
 
 Two views can refer to different buffers in one record. Bind each field as
@@ -147,12 +188,14 @@ the [Project linker](PROJECT-PROGRAM-V1.md#dependencies) joins the sources.
   contracts may contain up to 64 expression levels including their root.
 - A template has an explicit `@id`, a name beginning with `view_` and a
   nonempty suffix, one or two distinctly named borrowed byte slices and
-  a byte slice result. The expression is exactly one parameter or its range
-  with two literal `usize` bounds. The ordinary range operation checks bounds at execution.
+  a byte slice result. The expression is a parameter, its range with two
+  literal `usize` bounds or a forwarding call as described above. The
+  ordinary range operation checks bounds at execution.
   Contracts, effects, generics, local owners and computed bounds on a
   template are outside this profile. Invalid declarations use `SPX-Y107`.
 - Supply 1 to 256 applications. Each initializes one immutable `let` in
-  the outer function body. Nested uses, shadowing a helper, mutable bindings
+  the outer function body. Outside helper declarations, nested uses,
+  shadowing a helper, mutable bindings
   and inline argument expressions get `SPX-Y108`. Ordinary diagnostics
   apply to the lowered code. In particular moving the owner before the last
   read of its view is `SPX-T265`. For a live result on an earlier line,

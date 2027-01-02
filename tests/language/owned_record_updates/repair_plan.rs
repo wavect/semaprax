@@ -131,3 +131,105 @@ fn repair(pair: own Pair, replacement: own Bytes) -> i64 {
     });
     assert_eq!(hir::validate(&hostile).unwrap_err().code, "SPX-H006");
 }
+
+#[test]
+fn replay_distinguishes_each_repaired_base_and_the_intact_base_in_one_body() {
+    let source = super::FLAT.replace(
+        r#"@id("app.main")"#,
+        r#"@id("pair.chain")
+fn chain(pair: own Pair, pick: bool) -> i64 {
+    let left = if pick { pair.left } else { pair.left };
+    let first = pair with { left: left };
+    let intact = first with { n: 2 };
+    let right = intact.right;
+    let second = intact with { right: right };
+    let a = second.left;
+    let b = second.right;
+    let reversed = second with { right: a, left: b };
+    score(reversed)
+}
+
+@id("app.main")"#,
+    );
+    let parsed = parse(&source, "chain.spx").unwrap();
+    let canonical = format::canonical(&parsed);
+    let program = parse(&canonical, "chain.spx").unwrap();
+    assert_eq!(format::canonical(&program), canonical);
+    assert_eq!(graph::revision(&parsed), graph::revision(&program));
+    let diagnostics = verify::verify(&program);
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+
+    let mut resolved = hir::resolve(&program).unwrap();
+    hir::validate(&resolved).unwrap();
+    let chain = resolved
+        .functions
+        .iter_mut()
+        .find(|f| f.id.as_str() == "pair.chain")
+        .unwrap();
+    let ResolvedExprKind::Block { statements, .. } = &chain.body.kind else {
+        panic!()
+    };
+    let bases: Vec<_> = statements
+        .iter()
+        .filter_map(|statement| {
+            let ResolvedStatement::Let { value, .. } = statement else {
+                return None;
+            };
+            match &value.kind {
+                ResolvedExprKind::UpdateRecord { base, .. } => Some(&base.id),
+                _ => None,
+            }
+        })
+        .collect();
+    let graph: Value = serde_json::from_str(&graph::to_json(&program).unwrap()).unwrap();
+    let node = graph["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|node| node["id"] == "pair.chain")
+        .unwrap();
+    let transfers: Vec<_> = node["cleanup"]["blocks"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .flat_map(|block| block["transitions"].as_array().unwrap())
+        .filter(|t| t["kind"] == "transfer")
+        .collect();
+    let expected = [
+        json!([["pair.right"]]),
+        json!([[]]),
+        json!([["pair.left"]]),
+        json!([]),
+    ];
+    assert_eq!(bases.len(), expected.len());
+    for (base, projections) in bases.iter().zip(expected) {
+        for end in ["source", "destination"] {
+            let actual: Vec<_> = transfers
+                .iter()
+                .filter(|t| t["at"] == base.as_str())
+                .map(|t| &t[end]["projections"])
+                .collect();
+            assert_eq!(json!(actual), projections, "{end} at {}", base.as_str());
+        }
+    }
+
+    // Make the second partial transfer look like the intervening intact one.
+    let transition = chain
+        .cleanup_plan
+        .blocks
+        .iter_mut()
+        .flat_map(|b| &mut b.transitions)
+        .find(|t| matches!(t, CleanupTransition::Transfer { at, .. } if at == bases[2]))
+        .unwrap();
+    let CleanupTransition::Transfer {
+        source,
+        destination,
+        ..
+    } = transition
+    else {
+        unreachable!()
+    };
+    source.projections.clear();
+    destination.projections.clear();
+    assert_eq!(hir::validate(&resolved).unwrap_err().code, "SPX-H006");
+}

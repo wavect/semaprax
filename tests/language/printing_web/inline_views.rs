@@ -1,4 +1,6 @@
 //! Returned-view helpers projected to checked core source (#3987).
+#[path = "inline_views/forwarding.rs"]
+mod forwarding;
 #[path = "inline_views/ordinary.rs"]
 mod ordinary;
 #[path = "inline_views/ordinary_errors.rs"]

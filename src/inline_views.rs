@@ -24,6 +24,7 @@ struct Template {
 
 /// A source-only relationship shared by projection and verified package
 /// reporting. This does not establish an executable export.
+#[derive(Clone, Copy)]
 pub(crate) struct ViewOrigin {
     pub(crate) arity: usize,
     pub(crate) input: usize,
@@ -43,10 +44,21 @@ struct Site {
 
 fn refusal(span: Span, message: &str) -> Diagnostic {
     Diagnostic::error("SPX-Y107",message,span).with_help(
-        "use one explicitly identified view_ helper taking one or two borrowed byte slices and returning one input or its constant byte_range")
+        "use one explicitly identified view_ helper taking one or two borrowed byte slices and returning one input, its constant byte_range or a checked view_ call on named inputs")
 }
 
-pub(crate) fn result_origin(f: &Function) -> Option<ViewOrigin> {
+enum ResultBody<'a> {
+    Terminal(ViewOrigin),
+    Forward {
+        callee: &'a Function,
+        inputs: [usize; 2],
+    },
+}
+
+fn result_body<'a>(
+    f: &'a Function,
+    helpers: &BTreeMap<&str, &'a Function>,
+) -> Option<ResultBody<'a>> {
     if f.return_type != Type::SliceU8
         || !(1..=2).contains(&f.params.len())
         || !f.explicit_id
@@ -63,6 +75,7 @@ pub(crate) fn result_origin(f: &Function) -> Option<ViewOrigin> {
                 || p.mode != ParamMode::Borrow
                 || !crate::source_verify::valid_local_name(&p.name)
                 || p.name == "byte_range"
+                || helpers.contains_key(p.name.as_str())
         })
         || f.params.windows(2).any(|pair| pair[0].name == pair[1].name)
     {
@@ -91,13 +104,90 @@ pub(crate) fn result_origin(f: &Function) -> Option<ViewOrigin> {
             };
             (v, Some((*lo, *hi)))
         }
+        ExprKind::Call {
+            name,
+            type_arguments,
+            args,
+        } if type_arguments.is_empty() => {
+            let callee = *helpers.get(name.as_str())?;
+            if args.len() != callee.params.len() || !(1..=2).contains(&args.len()) {
+                return None;
+            }
+            // Validate even an input that the callee ultimately discards.
+            let mut inputs = [0; 2];
+            for (slot, arg) in inputs.iter_mut().zip(args) {
+                let ExprKind::Var(v) = &arg.kind else {
+                    return None;
+                };
+                *slot = f.params.iter().position(|p| &p.name == v)?;
+            }
+            return Some(ResultBody::Forward { callee, inputs });
+        }
         _ => return None,
     };
-    Some(ViewOrigin {
+    Some(ResultBody::Terminal(ViewOrigin {
         arity: f.params.len(),
         input: f.params.iter().position(|p| &p.name == source)?,
         range,
-    })
+    }))
+}
+
+// Each helper has at most one outgoing edge. Removing it from pending
+// before following that edge makes an unfinished revisit a cycle. Each
+// declaration is inspected once, even for many callers of a shared tail.
+fn resolve_templates(
+    helpers: BTreeMap<&str, &Function>,
+) -> Result<BTreeMap<String, Template>, Diagnostic> {
+    let mut pending = helpers.clone();
+    let mut resolved = BTreeMap::<String, Template>::new();
+    while let Some(&start) = pending.values().next() {
+        let mut current = start;
+        let mut path = Vec::new();
+        let mut origin = loop {
+            if let Some(template) = resolved.get(&current.name) {
+                break template.origin;
+            }
+            if pending.remove(current.name.as_str()).is_none() {
+                return Err(refusal(current.span, "cyclic inline view forwarding"));
+            }
+            match result_body(current, &helpers).ok_or_else(|| {
+                refusal(
+                    current.span,
+                    "unsupported inline view declaration or result origin",
+                )
+            })? {
+                ResultBody::Terminal(origin) => {
+                    resolved.insert(
+                        current.name.clone(),
+                        Template {
+                            id: current.stable_id.clone(),
+                            origin,
+                        },
+                    );
+                    break origin;
+                }
+                ResultBody::Forward { callee, inputs } => {
+                    path.push((current, inputs));
+                    current = callee;
+                }
+            }
+        };
+        for (wrapper, inputs) in path.into_iter().rev() {
+            origin = ViewOrigin {
+                arity: wrapper.params.len(),
+                input: inputs[origin.input],
+                range: origin.range,
+            };
+            resolved.insert(
+                wrapper.name.clone(),
+                Template {
+                    id: wrapper.stable_id.clone(),
+                    origin,
+                },
+            );
+        }
+    }
+    Ok(resolved)
 }
 
 fn extract(program: &Program) -> Result<BTreeMap<String, Template>, Diagnostic> {
@@ -157,7 +247,7 @@ fn extract(program: &Program) -> Result<BTreeMap<String, Template>, Diagnostic> 
             }
         }
     }
-    let mut templates = BTreeMap::new();
+    let mut helpers = BTreeMap::new();
     for f in &program.functions {
         if !names.insert(&f.name)
             || !ids.insert(&f.stable_id)
@@ -183,28 +273,29 @@ fn extract(program: &Program) -> Result<BTreeMap<String, Template>, Diagnostic> 
                     "reserved compiler wrapper identity on a view helper",
                 ));
             }
-            let origin = result_origin(f).ok_or_else(|| {
-                refusal(
-                    f.span,
-                    "unsupported inline view declaration or result origin",
-                )
-            })?;
-            templates.insert(
-                f.name.clone(),
-                Template {
-                    id: f.stable_id.clone(),
-                    origin,
-                },
-            );
+            helpers.insert(f.name.as_str(), f);
         }
     }
-    if templates.is_empty() {
+    if helpers.is_empty() {
         return Err(Diagnostic::io(
             "SPX-Y107",
             "module has no inline byte view helpers",
         ));
     }
-    Ok(templates)
+    resolve_templates(helpers)
+}
+
+/// Recompute the checked source relationships once for the package report.
+pub(crate) fn result_origins(
+    program: &Program,
+) -> Result<BTreeMap<String, ViewOrigin>, Diagnostic> {
+    if !present(program) {
+        return Ok(BTreeMap::new());
+    }
+    Ok(extract(program)?
+        .into_values()
+        .map(|template| (template.id, template.origin))
+        .collect())
 }
 
 /// A local helper is a source-level operation. Keep the authored AST for

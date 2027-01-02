@@ -17,6 +17,26 @@ const PROVIDER: &str = r#"module acme.bytes;
 }
 "#;
 
+pub(super) const FORWARDING_PROVIDER: &str = r#"module acme.bytes;
+@id("acme.bytes.pick") fn view_pick(a: borrow Slice<u8>, b: borrow Slice<u8>) -> Slice<u8> {
+    view_swap(b, a)
+}
+@id("acme.bytes.swap") fn view_swap(x: borrow Slice<u8>, y: borrow Slice<u8>) -> Slice<u8> {
+    view_tail(x)
+}
+@id("acme.bytes.tail") fn view_tail(bytes: borrow Slice<u8>) -> Slice<u8> {
+    byte_range(bytes, 1usize, 2usize)
+}
+@id("acme.bytes.main") fn main() -> i64 {
+    let first = bytes_zeroed(1usize);
+    let second = bytes_zeroed(2usize);
+    let left = bytes_as_slice(first);
+    let right = bytes_as_slice(second);
+    let chosen = view_pick(left, right);
+    i64_from_usize(byte_len(chosen))
+}
+"#;
+
 const API: &str = r#"module consumer.api;
 use function @id("acme.bytes.pick") from acme.bytes as select_remote;
 @id("consumer.pick") fn view_pick(a: borrow Slice<u8>, b: borrow Slice<u8>) -> Slice<u8> { a }
@@ -72,16 +92,20 @@ acme.bytes = "vendor/bytes.json"
 "#;
 
 fn project(label: &str, api: &str) -> ProjectFixture {
+    with_provider(label, api, PROVIDER, TESTS)
+}
+
+fn with_provider(label: &str, api: &str, provider: &str, tests: &str) -> ProjectFixture {
     crate::dependency_fixture::project(
         label,
         "acme.bytes",
         "vendor/bytes.json",
-        PROVIDER,
+        provider,
         MANIFEST,
         &[
             ("src/api.spx", api),
             ("src/app.spx", APP),
-            ("src/tests.spx", TESTS),
+            ("src/tests.spx", tests),
         ],
     )
 }
@@ -198,4 +222,29 @@ fn taking_the_selected_owner_before_last_read_locates_both_consumer_sites() {
         start..start + "remote".len()
     );
     assert!(locations.next().is_none());
+}
+
+#[test]
+fn locked_forwarding_helper_keeps_the_outer_origin_and_terminal_range() {
+    let tests = TESTS.replace("== 37", "== 38");
+    let fixture = with_provider("locked-forwarded-views", API, FORWARDING_PROVIDER, &tests);
+    let success = |args: &[&str]| {
+        let output = cli(fixture.path(), args);
+        assert!(output.status.success(), "{args:?}: {}", stderr(&output));
+        output.stdout
+    };
+    success(&["lock", ".", "--write"]);
+    success(&["lock", ".", "--verify"]);
+    let joined: Value = serde_json::from_slice(&success(&["graph", "--joined", "."])).unwrap();
+    let graph = &joined["graph"];
+    assert_origins(graph);
+    let remote = graph["inline_views"]["calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["caller"] == "consumer.total" && c["helper"] == "acme.bytes.pick")
+        .unwrap();
+    assert_eq!(remote["range_steps"], 1);
+    // The local view reads 3. After moving first, the imported range reads 8.
+    assert_eq!(success(&["run", "."]), b"38\n");
 }

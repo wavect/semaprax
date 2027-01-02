@@ -3440,6 +3440,7 @@ fn expression_skeleton_run<'hir>(
     }
 
     push_frame!(frames, Frame::Eval(expression));
+    let mut repairs = record_repair::History::default();
     let mut produced: Option<Vec<ExprSkeletonPath>> = None;
     /// Lexical loops whose body is being evaluated, innermost last. A `continue`
     /// reads its loop's generated advancement from here.
@@ -3569,6 +3570,7 @@ fn expression_skeleton_run<'hir>(
                             && expression.ownership == OwnershipMode::Own
                             && type_needs_drop(program, function, &expression.ty)?
                         {
+                            repairs.observe(expression, place);
                             Some(cleanup_place_from_hir(function, place, work)?)
                         } else {
                             None
@@ -4800,15 +4802,7 @@ fn expression_skeleton_run<'hir>(
                             )
                         })?;
                         if source != staged_base {
-                            record_repair::stage(
-                                program,
-                                function,
-                                base,
-                                source,
-                                &staged_base,
-                                path,
-                                work,
-                            )?;
+                            repairs.stage(program, base, source, &staged_base, path, work)?;
                         }
                         path.owned_source =
                             Some(work.clone_owned(&staged_base, "update base source clone")?);

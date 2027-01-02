@@ -43,11 +43,11 @@ const { entities, enums } = M, ACCOUNT = M.account ?? null;
 const PUBLIC = new Map(S.entities.map((ent) => [ent.path, ent]));
 const opt = { port: "8080", host: "127.0.0.1", data: "./data" };
 const tlsFlags = ["https-origin", "tls-key", "tls-cert"];
-const flags = new Set(["shared-sqlite", "init-shared", "self-test", "self-test-offline", "setup", "migrate", "render-dashboard", "revalidate-assets", "pin-assets", "cache-pinned-assets", "init-account", "check-https", "self-service-password", "require-row-guards", "require-create-ticket", "require-session-pin", "clear-on-hide", "require-projection", "for-migration", "allow-uploads", "live-updates"]);
+const flags = new Set(["shared-sqlite", "init-shared", "self-test", "self-test-offline", "setup", "migrate", "render-dashboard", "revalidate-assets", "pin-assets", "offline-shell", "cache-pinned-assets", "init-account", "check-https", "self-service-password", "require-row-guards", "require-create-ticket", "require-session-pin", "clear-on-hide", "require-projection", "for-migration", "allow-uploads", "live-updates"]);
 const migrationOptions = ["plan-migration", "migrate-from", "expect-migration-sha256", "expect-plan"];
 const optionsSeen = new Set();
 function usage() {
-  console.error("usage: node server.mjs [--host H] [--data DIR] [--shared-sqlite] [--migrate] [--render-dashboard] [--pin-assets] [--revalidate-assets | --cache-pinned-assets] [--self-service-password] [--require-row-guards] [--require-create-ticket] [--require-session-pin] [--clear-on-hide] [--require-projection] [--allow-uploads] [--live-updates] [--port N [--setup] | --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE] | --check-https --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE | --data DIR --backup-to NEW_DIR [--for-migration] | --plan-migration BACKUP_DIR --expect-migration-sha256 HEX | --migrate-from BACKUP_DIR --expect-migration-sha256 HEX --expect-plan HEX --data NEW_DIR | --restore-from BACKUP_DIR --expect-sha256 HEX --data NEW_DIR | --init-account [--shared-sqlite] --data EMPTY_DIR | --init-shared --shared-sqlite --data EMPTY_DIR | --self-test [--data DIR] | --self-test-offline");
+  console.error("usage: node server.mjs [--host H] [--data DIR] [--shared-sqlite] [--migrate] [--render-dashboard] [--pin-assets] [--offline-shell] [--revalidate-assets | --cache-pinned-assets] [--self-service-password] [--require-row-guards] [--require-create-ticket] [--require-session-pin] [--clear-on-hide] [--require-projection] [--allow-uploads] [--live-updates] [--port N [--setup] | --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE] | --check-https --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE | --data DIR --backup-to NEW_DIR [--for-migration] | --plan-migration BACKUP_DIR --expect-migration-sha256 HEX | --migrate-from BACKUP_DIR --expect-migration-sha256 HEX --expect-plan HEX --data NEW_DIR | --restore-from BACKUP_DIR --expect-sha256 HEX --data NEW_DIR | --init-account [--shared-sqlite] --data EMPTY_DIR | --init-shared --shared-sqlite --data EMPTY_DIR | --self-test [--data DIR] | --self-test-offline");
   process.exit(2);
 }
 for (let i = 2; i < process.argv.length; i++) {
@@ -63,6 +63,11 @@ for (let i = 2; i < process.argv.length; i++) {
 const SELF = optionsSeen.has("self-test"), SELF_OFFLINE = optionsSeen.has("self-test-offline");
 const SETUP = optionsSeen.has("setup"), MIGRATE = optionsSeen.has("migrate");
 const RENDER_DASHBOARD = optionsSeen.has("render-dashboard");
+const OFFLINE_SHELL = optionsSeen.has("offline-shell");
+if (OFFLINE_SHELL && (!optionsSeen.has("pin-assets") ||
+    ["setup", "init-account", "render-dashboard", "migrate", "self-test", "self-test-offline",
+      "init-shared", "check-https", "backup-to", "restore-from", "for-migration", "expect-sha256",
+      ...migrationOptions].some(name => optionsSeen.has(name)))) usage();
 const REVALIDATE_ASSETS = optionsSeen.has("revalidate-assets");
 const CACHE_PINNED_ASSETS = optionsSeen.has("cache-pinned-assets");
 if (CACHE_PINNED_ASSETS && (!optionsSeen.has("pin-assets") || REVALIDATE_ASSETS)) usage();
@@ -230,11 +235,12 @@ if (SELF_OFFLINE && optionsSeen.size !== 1) usage();
 if (SELF && [...optionsSeen].some((name) => !["self-test", "data"].includes(name))) usage();
 const secure = tlsFlags.some((name) => optionsSeen.has(name));
 if (secure && (SETUP || optionsSeen.has("port") || !tlsFlags.every((name) => optionsSeen.has(name)))) usage();
-if (SETUP || ((SHARED || VERIFIERS.size) && !INIT && !secure)) {
+if (SETUP || ((SHARED || VERIFIERS.size || OFFLINE_SHELL) && !INIT && !secure)) {
   // Never resolve a name for the unrestricted listener.
   if (opt.host === "localhost") opt.host = "127.0.0.1";
   if (opt.host !== "127.0.0.1" && opt.host !== "::1") {
     console.error(SETUP ? "--setup requires a loopback host (127.0.0.1, ::1 or localhost)" :
+      OFFLINE_SHELL ? "--offline-shell over HTTP requires a loopback host" :
       SHARED ? "shared HTTP requires a loopback host" : "verified routes over HTTP require a loopback host");
     usage();
   }
@@ -306,6 +312,98 @@ if (optionsSeen.has("pin-assets") || SHARED || VERIFIERS.size) {
   }
   catch { projectionMismatch(); }
 }
+// The generated worker contains only this closed function and a digest
+// inventory. In particular it never imports the server or copies its model.
+function offlineWorker(version, inventory) {
+  const name = "semaprax-offline-v1-" + version;
+  const home = "/offline/";
+  const origin = self.location.origin;
+  const allowed = new Map(inventory.map(item => [origin + item.path, item]));
+  const asset = async (item, response) => {
+    if (!response || response.status !== 200 || response.redirected ||
+        response.headers.get("content-type") !== item.type || !response.body) {
+      throw new Error("offline asset unavailable");
+    }
+    const reader = response.body.getReader(), data = new Uint8Array(item.size);
+    let at = 0;
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (value.length > data.length - at) {
+        await reader.cancel();
+        throw new Error("oversized offline asset");
+      }
+      data.set(value, at);
+      at += value.length;
+    }
+    const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", data));
+    const hex = Array.from(digest, b => b.toString(16).padStart(2, "0")).join("");
+    if (at !== data.length || hex !== item.sha) throw new Error("offline deployment changed");
+    // Discard transport metadata and any cookies or proxy-specific headers.
+    // Reconstruct the same locked-down response even on cache reads.
+    return new Response(data, { headers: {
+      "content-type": item.type, "cache-control": "no-store", "x-content-type-options": "nosniff",
+      "content-security-policy": "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'",
+      "x-frame-options": "DENY", "referrer-policy": "no-referrer",
+    } });
+  };
+  self.addEventListener("install", event => event.waitUntil((async () => {
+    // No installation writes until all five public files agree. Another
+    // generation has a different name and survives any failed installation.
+    const files = [];
+    for (const [url, item] of allowed) {
+      const reply = await fetch(url, { credentials: "omit", redirect: "error", cache: "no-store",
+        mode: "same-origin", signal: AbortSignal.timeout(15000) });
+      files.push([url, await asset(item, reply)]);
+    }
+    const existed = await caches.has(name);
+    try {
+      const cache = await caches.open(name);
+      for (const [url, reply] of files) await cache.put(url, reply);
+    } catch (error) {
+      if (!existed) await caches.delete(name);
+      throw error;
+    }
+  })()));
+  // Use the ordinary waiting phase. Existing pages retain their worker
+  // until they close, so removal of the prior generation is safe here.
+  self.addEventListener("activate", event => event.waitUntil((async () => {
+    for (const key of await caches.keys()) {
+      if (key !== name && /^semaprax-offline-v1-[0-9a-f]{64}$/.test(key)) await caches.delete(key);
+    }
+  })()));
+  self.addEventListener("fetch", event => {
+    const req = event.request, item = allowed.get(req.url);
+    if (!item || req.method !== "GET" || (item.path === home) !== (req.mode === "navigate") ||
+        [...req.headers.keys()].some(k => k === "range" || k === "authorization" || k.startsWith("if-"))) return;
+    event.respondWith((async () => {
+      if (item.path === home) {
+        // HTTP errors, including 403, 404 and 5xx, are authoritative.
+        try { return await fetch(req); } catch { /* disconnected */ }
+      }
+      const saved = await caches.match(req.url, { cacheName: name });
+      if (!saved) return item.path === home ? Response.error() : fetch(req);
+      return asset(item, saved);
+    })());
+  });
+}
+
+function offlineSnapshot({ hex, files }) {
+  const index = files.get("index.html").toString("utf8");
+  if (!index.includes("</body>")) projectionMismatch();
+  const html = Buffer.from(index.replace("</body>", '<aside id="spx-offline"></aside></body>'));
+  const entry = (path, type, bytes) => ({ path, type, size: bytes.length, sha: sha(bytes) });
+  const inventory = [entry("/offline/", "text/html; charset=utf-8", html)];
+  for (const name of ["app.js", "runtime.js", "schema.js", "style.css"]) {
+    const type = name.endsWith(".css") ? "text/css" : "text/javascript";
+    inventory.push(entry("/assets/" + hex + "/" + name, type + "; charset=utf-8", files.get(name)));
+  }
+  const manifest = JSON.stringify(inventory);
+  const worker = Buffer.from("(" + offlineWorker.toString() + ")(" + JSON.stringify(sha(manifest)) + "," + manifest + ");\n");
+  return { html, worker };
+}
+const offline = OFFLINE_SHELL ? offlineSnapshot(pinned) : null;
+
 // The operator's trusted module installs its verifier before this file
 // loads. Read it once, before any listener or data directory is opened.
 // Its projection must name the deployment whose files were just checked.
@@ -2155,6 +2253,13 @@ async function dispatch(req, res) {
   const declared = declaredRoutes(req.url);
   if (declared) return declaredRoute(req, res, declared);
   if (strayToken(req)) return unverified(res);
+  if (offline && (req.method === "GET" || req.method === "HEAD") &&
+      (req.url === "/offline/" || req.url === "/offline/worker.js")) {
+    const page = req.url === "/offline/";
+    const data = page ? offline.html : offline.worker;
+    return send(res, 200, req.method === "HEAD" ? "" : data,
+      TYPES[page ? ".html" : ".js"], { "content-length": data.length });
+  }
   let parts;
   try { parts = new URL(req.url, "http://x").pathname.split("/").filter(Boolean).map(decodeURIComponent); } catch { return fail(res, 404, "not found"); }
   if (parts[0] === "api") return route(req, res, parts.slice(1));
@@ -2208,7 +2313,7 @@ async function dispatch(req, res) {
 server.on("request", async (req, res) => {
   responses++;
   res.once("close", () => { responses--; checkDrain(); });
-  if ((secure || SETUP || SHARED) && (!origin || !acceptOrigin(req, res, origin))) return fail(res, 403, "invalid request origin");
+  if ((secure || SETUP || SHARED || OFFLINE_SHELL) && (!origin || !acceptOrigin(req, res, origin))) return fail(res, 403, "invalid request origin");
   // An existing connection can pipeline another request after server.close().
   if (drainTimer) {
     res.setHeader("Connection", "close");
@@ -2237,7 +2342,7 @@ server.once("error", listenError);
 server.listen(Number(opt.port), opt.host, () => {
   server.off("error", listenError);
   if (drainTimer) return closeListener();
-  if (SETUP || (SHARED && !secure)) {
+  if (SETUP || ((SHARED || OFFLINE_SHELL) && !secure)) {
     const { address, port } = server.address();
     const host = address === "::1" ? "[::1]" : address;
     origin = new URL(`http://${host}:${port}`);

@@ -6366,6 +6366,13 @@ and `state.mjs` stages migration and pairwise candidate constraints before
 publication. These generated host modules use the existing operator-selected
 server/data authority; they grant no compiler authority. Verification pending.
 
+For the opt-in [offline shell](WEBAPP-PROJECTION-V3.md#keep-an-offline-copy-of-the-application-shell),
+`server.mjs` binds a worker to the five public files from one pinned
+deployment. Only a user action in `app.js` registers it under `/offline/`.
+The worker verifies the bytes before saving or reusing them. It has no
+offline handler for identity, records, uploads or writes. Origin storage
+is shared by everyone using the browser profile.
+
 For account apps, `app.js` treats a [same-origin session notice](WEBAPP-PROJECTION-V3.md#clear-private-views-across-tabs)
 as untrusted input. It can discard the current view and invalidate pending
 callbacks. It cannot change credentials, trigger a request or supply a

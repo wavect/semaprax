@@ -471,6 +471,7 @@ ownership qualification remains open. [Fused source profile v1](FUSED-SOURCE-PRO
 | Requirement | Status | Evidence owner | Complete when |
 | --- | --- | --- | --- |
 | [External identities on declared routes](WEBAPP-VERIFIED-ROUTES-V1.md) (#4142) | Partial | LOCAL `scripts/web_identity/test.mjs`, `platform-tests/webapp-browser-v1/{routes.py,verified.mjs}` check admission and Node loopback dispatch with local storage. Hosted operations remain unverified. |
+| [Offline application shell](WEBAPP-PROJECTION-V3.md#keep-an-offline-copy-of-the-application-shell) (#4206) | Partial | LOCAL `examples/field-work/{shell-guards,offline-shell}.mjs` exercise consent, installation, restart, refusal, replacement and removal on loopback in Chromium. | Public pinned files only. Private offline capture and recovery remain in #4198. |
 | First-class application/state/UI dialect | Partial | [UI Schema](UI-SCHEMA-V1.md), [Web Application Projection](WEBAPP-PROJECTION-V1.md), [v2](WEBAPP-PROJECTION-V2.md), [v3](WEBAPP-PROJECTION-V3.md) (authored, verification pending) | Typed state/update/view, semantic controls, accessibility, navigation, assets and platform escape hatches execute. |
 | Web | Partial | [Wasm Scalar Exports](WASM-SCALAR-EXPORTS-V1.md) | Accessible DOM/CSS, SSR/hydration, packaging, multi-engine execution and a deployable sample are verified. |
 | iOS | Partial | [Swift Ownership](APPLE-SWIFT-OWNERSHIP-V1.md) | Public framework/app generation, lifecycle, accessibility, signing metadata and device/simulator samples are verified. |

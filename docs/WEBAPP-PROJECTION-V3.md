@@ -151,6 +151,90 @@ change URLs. Use `--require-projection` independently to reject stale
 API clients. [Chromium checks](../platform-tests/webapp-browser-v1/README.md#repeat-visits-with-pinned-assets)
 cover a second visit after a write and a same-origin rollout.
 
+### Keep an offline copy of the application shell
+
+Add `--offline-shell` to let people save the public application files and
+open them without a connection. The saved copy contains no records and
+cannot sign in, read data or queue changes. It is off by default. The field work
+example exercises this on loopback in headless Chromium.
+
+```sh
+node server.mjs --host 127.0.0.1 --port 8080 --data DIR --pin-assets --offline-shell
+```
+
+The option requires `--pin-assets` and either a loopback `--host`
+(`127.0.0.1`, `::1` or `localhost`) or [direct HTTPS](#direct-https).
+`--setup`, `--render-dashboard` and commands that do not serve the app
+refuse it. An invalid combination stops startup before a listener opens
+or application data changes. Use a dedicated origin and a fixed port.
+Browsers treat each scheme, host and port as a separate origin with its
+own saved copy.
+
+1. Open `/offline/` while online. It serves the same pinned page as `/`
+   with an added control. The page at `/` is unchanged and never offers
+   or registers a worker.
+2. Choose **Save offline copy**. The page registers no worker before this choice.
+   Wait for **Offline copy ready**. If **Could not save offline copy**
+   appears, check the connection and try again.
+3. Open the same `/offline/` address when disconnected. Requests for
+   account or application data fail until the server is reachable.
+
+#### What is saved
+
+The [service worker](https://developer.mozilla.org/en-US/docs/Web/API/Service_Worker_API)
+at `/offline/worker.js` has the scope `/offline/`. It stores five public
+files, namely the page and the pinned `app.js`, `style.css`, `runtime.js`
+and `schema.js`. It checks the size and SHA-256 digest of each file at
+installation and before serving its cached bytes. The cache name is `semaprax-offline-v1-`
+followed by 64 hexadecimal digits derived from those files.
+
+The worker answers only exact GET requests for `/offline/` and those four
+asset URLs. Requests with a query string, `Range` or conditional headers
+go to the network. API responses, sessions, uploads, changes and rendered
+dashboards are never stored. The digests detect mixed or damaged files.
+They cannot authenticate the server that supplied the worker.
+
+Opening `/offline/` tries the network first. The saved page appears only
+when that request fails to reach a server. An HTTP refusal such as 404 or
+503, including one from a proxy, is shown as received.
+
+#### Deploy a replacement
+
+A new deployment installs as a separate complete copy. If any file is
+missing or does not match, the installation fails and the earlier copy
+stays usable. A complete replacement waits until every open `/offline/`
+page is closed. Until then, an offline visit opens the earlier copy.
+**Offline copy ready** therefore does not mean the copy is the latest
+deployment. The [projection check](#application-source-changes) still
+applies when an older page reaches the server again.
+
+#### Remove the copy
+
+Choose **Remove offline copy** on `/offline/` and wait for **Offline copy
+removed**. This works offline too. It removes only the registration for
+`/offline/` and the matching `semaprax-offline-v1-` caches in this browser
+profile. It does not sign out, end a session or delete server data.
+
+Ask people to remove their copies before withdrawing the option. Saved
+copies persist after a restart without `--offline-shell`. The server
+cannot delete them, and an online visit to `/offline/` then shows the
+server's refusal instead of the removal control. At that point, clear the
+site's data in the browser settings. This can also sign the person out
+and delete other local data for the origin.
+
+#### Persistence and shared profiles
+
+- The browser can evict the copy at any time, and private windows usually
+  discard it on closing. Reconnect and save it again.
+- Anyone using the same browser profile can open the copy. It identifies
+  no account, but `schema.js` exposes the same application structure and
+  rules that the server already publishes. Use separate profiles and
+  remove the copy from shared devices.
+- Other code on the same origin can read or change these caches.
+
+The [field work example](../examples/field-work/README.md#check-the-offline-shell)
+describes the browser check.
+
 ## Initialize the first account offline
 
 On a fresh deployment with accounts, provision the first user before

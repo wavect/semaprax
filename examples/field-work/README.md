@@ -142,6 +142,50 @@ generated WebAssembly output. The driver checks the dashboard source digest
 and shared source rules but does not independently authenticate the Wasm
 package against its source.
 
+## Check the offline shell
+
+The dashboard server can offer an [offline copy of its public application
+files](../../docs/WEBAPP-PROJECTION-V3.md#keep-an-offline-copy-of-the-application-shell).
+It opens the application page after a browser restart without a connection.
+It contains no assignments, readings or account, and it cannot capture
+readings.
+
+To try it, initialize the first account as described under
+[Operate and recover](#operate-and-recover). Set `DATA` to that directory,
+then start the site and open `http://127.0.0.1:8080/offline/`.
+
+```sh
+node "$WORK/site/server.mjs" --host 127.0.0.1 --port 8080 --data "$DATA" \
+  --pin-assets --offline-shell
+```
+
+Choose **Save offline copy** and wait for **Offline copy ready**. Use
+**Remove offline copy** on the same page to delete it from this browser.
+
+The browser check needs two sites that differ in title, so that it can
+replace one deployment with another. Set `WORK` as in
+[Run the regression](#run-the-regression), on the external SSD. The
+scratch directory must exist and be empty. It holds the temporary browser
+profile. All four paths are absolute, in the order shown.
+
+```sh
+"$SPX" webapp examples/field-work/dashboard.spx --title 'Field work' -o "$WORK/shell-site"
+"$SPX" webapp examples/field-work/dashboard.spx --title 'Field work next' -o "$WORK/shell-next"
+mkdir -m 700 "$WORK/shell-scratch" "$WORK/shell-guards"
+node examples/field-work/shell-guards.mjs "$WORK/shell-site" "$WORK/shell-guards"
+node examples/field-work/offline-shell.mjs "$WORK/shell-site" \
+  /absolute/path/to/node_modules/playwright "$WORK/shell-scratch" "$WORK/shell-next"
+```
+
+The [server check](shell-guards.mjs) passed on loopback. The
+[browser check](offline-shell.mjs) passed in headless Chromium 151.0.7922.34.
+It saved a copy while signed in, restarted the browser with the server
+stopped and compared all five files against anonymous responses. It
+also checked damaged bytes, online 404 and 503 responses, interrupted
+installation and replacement, successful activation, offline removal and
+a server without the option. A loopback proxy interrupted transfers
+without changing the generated files.
+
 ## Review conflicting readings
 
 A supervisor needs no row number or typed address.
@@ -354,8 +398,11 @@ supervisors and workers. Supervisors create assignments and devices.
   show row numbers, because an observation has no stored text to use as a label.
 - Detail pages use stored field names and every table row link is called
   **view**. General navigation has no focus announcement.
-- The browser regression uses headless desktop Chromium. It does not cover
+- The assignment regression uses headless desktop Chromium. It does not cover
   Firefox, WebKit, mobile browsers, assistive technology, HTTPS or a browser
-  restart. Nothing caches the page, so it cannot be loaded while offline.
+  restart. By default nothing caches the page, so it cannot be loaded while
+  offline. The opt-in [offline shell](#check-the-offline-shell) saves only the
+  public application files. Opening private field data after an offline
+  restart remains open in #4198.
 - Battery, memory, mobile latency and physical Android and iOS hardware are
   unmeasured. The consented pilot in the issue remains open.

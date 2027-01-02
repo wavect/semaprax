@@ -1967,5 +1967,166 @@ if (ACC) {
     else void route();
   });
 }
+// ---- offline copy ----
+// Only /offline/ on an opted-in server has this element. The worker saves
+// public application files. Nothing here reads a session, row or draft.
+function offlineCopy() {
+  if (globalThis.location?.pathname !== "/offline/") return;
+  const root = document.getElementById("spx-offline");
+  if (!root) return;
+  const READY = "Offline copy ready";
+  const status = h("p", { role: "status" }), note = h("p", { class: "mut" }), actions = h("div", { class: "bar" });
+  root.replaceChildren(h("div", { class: "card" }, h("h2", {}, "Offline copy"),
+    h("p", {}, "Saves only this app's public files in this browser profile. Account data and records are not saved. Anyone using this profile can open the copy until it is removed."),
+    status, note, actions));
+  const workers = globalThis.navigator?.serviceWorker, store = globalThis.caches;
+  if (!workers || !store || !globalThis.isSecureContext) {
+    status.textContent = "Offline copies are not supported in this browser";
+    return;
+  }
+  const scope = new URL("/offline/", location.origin).href, script = new URL("/offline/worker.js", location.origin).href;
+  const watched = new WeakSet();
+  let busy = false, checks = 0, updateFailed = false, message = "";
+  const button = (text, cls, run) => h("button", { type: "button", class: cls, onclick: run }, text);
+  const saveButton = button("Save offline copy", "pri", () => void perform(save, "Saving offline copy…", "Could not save offline copy"));
+  const updateButton = button("Retry update", "", () => void perform(save, "Updating offline copy…", "Could not save offline copy"));
+  const removeButton = button("Remove offline copy", "del", () => void perform(remove, "Removing offline copy…", "Could not remove offline copy"));
+
+  // Another worker at this scope is not ours to replace or remove.
+  async function find() {
+    const registration = await workers.getRegistration(scope);
+    if (!registration || registration.scope !== scope) return null;
+    const found = [registration.installing, registration.waiting, registration.active].filter(Boolean);
+    if (found.some((worker) => worker.scriptURL !== script)) throw new Error("unexpected service worker");
+    return found.length ? registration : null;
+  }
+  const copyNames = async () => (await store.keys()).filter((name) => /^semaprax-offline-v1-[0-9a-f]{64}$/.test(name));
+  // Storage can be cleared separately from the worker. Report a copy as
+  // ready only if one deployment still has all five of its files.
+  async function hasCompleteCopy(names) {
+    for (const name of names) {
+      const urls = new Set((await (await store.open(name)).keys()).map((request) => request.url));
+      if (!urls.has(scope)) continue;
+      for (const url of urls) {
+        const prefix = url.startsWith(location.origin + "/assets/") && /^(.*\/assets\/[0-9a-f]{64}\/)app\.js$/.exec(url)?.[1];
+        if (prefix && ["style.css", "runtime.js", "schema.js"].every((file) => urls.has(prefix + file))) return true;
+      }
+    }
+    return false;
+  }
+  function track(worker) {
+    if (!worker || watched.has(worker)) return;
+    watched.add(worker);
+    let installed = worker.state !== "installing";
+    worker.addEventListener("statechange", () => {
+      if (worker.state === "installed") { installed = true; updateFailed = false; }
+      // A replaced worker also becomes redundant, but it had installed.
+      if (worker.state === "redundant" && !installed) updateFailed = true;
+      void refresh();
+    });
+  }
+  function watch(registration) {
+    for (const worker of [registration.installing, registration.waiting, registration.active]) track(worker);
+    if (watched.has(registration)) return;
+    watched.add(registration);
+    registration.addEventListener("updatefound", () => { track(registration.installing); void refresh(); });
+  }
+  function show(buttons) {
+    for (const control of [saveButton, updateButton, removeButton]) control.setAttribute("aria-disabled", String(busy));
+    if (status.textContent !== message) status.textContent = message;
+    if (!buttons || (buttons.length === actions.childNodes.length && buttons.every((control, i) => control === actions.childNodes[i]))) return;
+    const focused = actions.contains(document.activeElement);
+    actions.replaceChildren(...buttons);
+    if (focused) buttons[0].focus();
+  }
+  // Without a new message, keep the last result unless the state disproves it.
+  async function refresh(next) {
+    if (busy) return false;
+    const mine = ++checks;
+    try {
+      const registration = await find();
+      if (registration) watch(registration);
+      const names = await copyNames(), complete = await hasCompleteCopy(names);
+      if (mine !== checks) return false;
+      const ready = complete && registration?.active?.state === "activated";
+      if (next) message = next;
+      else if (ready) message = READY;
+      else if (message === READY) message = "Offline copy is no longer available";
+      note.textContent = !ready ? ""
+        : registration.waiting ? "An update is saved. Close every tab showing this page to use it offline."
+        : updateFailed ? "The latest update could not be saved. The earlier copy is still available." : "";
+      show(ready ? [...(updateFailed && !registration.waiting ? [updateButton] : []), removeButton]
+        : [saveButton, ...(registration || names.length ? [removeButton] : [])]);
+      return ready;
+    } catch {
+      if (mine !== checks) return false;
+      message = next || "Could not check offline copy";
+      note.textContent = "";
+      // Keep removal available because the saved state is unknown.
+      show([saveButton, removeButton]);
+      return false;
+    }
+  }
+  // An update may wait for open tabs. A first copy must become active.
+  const settled = (registration, worker) => new Promise((resolve, reject) => {
+    const check = () => {
+      const waiting = worker.state === "installed" && registration.active && registration.active !== worker;
+      if (worker.state === "redundant") reject(new Error("offline installation failed"));
+      else if (worker.state !== "activated" && !waiting) return;
+      else resolve();
+      worker.removeEventListener("statechange", check);
+    };
+    worker.addEventListener("statechange", check);
+    check();
+  });
+  async function save() {
+    updateFailed = false;
+    let registration = await find();
+    // Registering the same script again would not restore missing files.
+    if (registration?.active && !await hasCompleteCopy(await copyNames())) {
+      if (!await registration.unregister()) throw new Error("cannot replace incomplete offline copy");
+      registration = null;
+    }
+    if (registration?.active) {
+      watch(registration);
+      await registration.update();
+    } else {
+      registration = await workers.register("/offline/worker.js", { scope: "/offline/", updateViaCache: "none" });
+      watch(registration);
+    }
+    const worker = registration.installing ?? registration.waiting ?? registration.active;
+    if (!worker) throw new Error("offline installation failed");
+    await settled(registration, worker);
+  }
+  async function remove() {
+    const registration = await find();
+    if (registration && !await registration.unregister()) throw new Error("cannot remove offline worker");
+    for (const name of await copyNames()) await store.delete(name);
+    if ((await copyNames()).length) throw new Error("cannot remove offline files");
+  }
+  async function perform(action, progress, failure) {
+    if (busy) return;
+    busy = true;
+    ++checks; // an older check must not replace this operation's result
+    message = progress;
+    show();
+    let failed = false;
+    try { await action(); } catch { failed = true; }
+    busy = false;
+    // Record the result first, in case a worker event starts a newer check.
+    // That check replaces it if a usable copy remains.
+    message = action === remove && !failed ? "Offline copy removed" : failure;
+    if (action === remove) {
+      if (!failed) updateFailed = false;
+      await refresh(message);
+    } else {
+      if (failed) updateFailed = true;
+      await refresh();
+    }
+  }
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) void refresh(); });
+  void refresh();
+}
+offlineCopy();
 window.addEventListener("hashchange", () => void route());
 route();

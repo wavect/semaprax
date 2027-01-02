@@ -45,7 +45,10 @@ the source relationship while excluding it from executable exports.
 All inputs are immutable borrowed byte slices. `input` is the zero-based
 position that supplies the result. `range` is `null` for the whole input
 or a pair of literal start and exclusive end offsets in bytes, relative
-to that input. Execution still checks the bounds.
+to that input. For a [suffix](INLINE-BYTE-VIEWS-V1.md#strip-a-fixed-header)
+the end is the string `"byte_len"`, as in `"range":[2,"byte_len"]`.
+It denotes the length of the selected input view, which may itself
+be a window. Execution still checks the bounds.
 
 A helper that takes a [range of a forwarded
 result](INLINE-BYTE-VIEWS-V1.md#take-a-range-of-a-forwarded-result) can

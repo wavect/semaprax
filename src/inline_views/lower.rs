@@ -3,7 +3,8 @@
 //! The one accepted shape is the whole initializer of an authored immutable
 //! `let` directly in the function body: `let part = view_prefix(input);`.
 //! Each such initializer is rewritten in the parsed tree to the alias `input`
-//! or to `byte_range(input, <start>usize, <end>usize)`. A helper with several
+//! or to `byte_range(input, <start>usize, <end>)`, where the end is a `usize`
+//! literal or `byte_len` of the view that the same step reads. A helper with several
 //! range steps gets one fresh immutable alias for each step before the last,
 //! and each step ranges over the preceding alias. Every other mention of
 //! a helper's name in the body or the contracts is refused, and so is every
@@ -18,12 +19,12 @@
 
 use std::collections::BTreeMap;
 
-use super::{Site, Template};
+use super::{RangeEnd, Site, Template};
 use crate::ast::{
     Expr, ExprKind, Function, LetSyntax, MatchPattern, RecordMatchFieldPattern,
     RecordMatchPatternField, Span, Statement, Type,
 };
-use crate::byte_ops::RANGE_NAME;
+use crate::byte_ops::{LEN_NAME, RANGE_NAME};
 use crate::diagnostic::Diagnostic;
 
 const CODE: &str = "SPX-Y108";
@@ -38,7 +39,7 @@ const SHADOW_HELP: &str = "rename the local; inside a function that is projected
 struct Planned {
     statement: usize,
     /// The range steps in evaluation order, empty for a plain alias.
-    ranges: Vec<(u64, u64)>,
+    ranges: Vec<(u64, RangeEnd)>,
     site: Site,
 }
 
@@ -115,11 +116,18 @@ impl Planned {
     }
 }
 
-fn push_bounds(args: &mut Vec<Expr>, (start, end): (u64, u64), span: Span) {
-    args.extend([start, end].map(|bound| Expr {
-        kind: ExprKind::Usize(bound),
-        span,
-    }));
+/// `args` holds only the view that this step reads. A symbolic end measures
+/// that same view, so an outer step never sees the length of an earlier one.
+fn push_bounds(args: &mut Vec<Expr>, (start, end): (u64, RangeEnd), span: Span) {
+    let end = match end {
+        RangeEnd::Literal(end) => ExprKind::Usize(end),
+        RangeEnd::ByteLen => ExprKind::Call {
+            name: LEN_NAME.to_owned(),
+            type_arguments: Vec::new(),
+            args: args.clone(),
+        },
+    };
+    args.extend([ExprKind::Usize(start), end].map(|kind| Expr { kind, span }));
 }
 
 /// `fresh_prefix` is a valid start of a local name that occurs nowhere in the
@@ -138,6 +146,7 @@ pub(super) fn lower(
         templates,
         pending: Vec::new(),
         range_binder: None,
+        len_binder: None,
     };
     for param in &function.params {
         scan.binder(&param.name, param.span)?;
@@ -190,6 +199,23 @@ pub(super) fn lower(
             ));
         }
     }
+    // The same holds for `byte_len`, which only a symbolic end names.
+    if let Some(span) = scan.len_binder {
+        if planned.iter().any(|plan| {
+            plan.ranges
+                .iter()
+                .any(|(_, end)| matches!(end, RangeEnd::ByteLen))
+        }) {
+            return Err(refuse(
+                format!(
+                    "local `{LEN_NAME}` hides the operation that a suffix view helper lowers to"
+                ),
+                span,
+                "rename the local; a function that calls a suffix view helper cannot bind \
+                 `byte_len`",
+            ));
+        }
+    }
 
     let ExprKind::Block { statements, .. } = &mut function.body.kind else {
         return Ok(());
@@ -219,7 +245,7 @@ fn accepted(
     statement: &Statement,
     caller: &str,
     templates: &BTreeMap<String, Template>,
-) -> Result<Option<(Vec<(u64, u64)>, Site)>, Diagnostic> {
+) -> Result<Option<(Vec<(u64, RangeEnd)>, Site)>, Diagnostic> {
     let Statement::Let {
         syntax,
         name: binding,
@@ -335,6 +361,8 @@ struct Scan<'a> {
     pending: Vec<&'a Expr>,
     /// The first local named `byte_range`, refused only beside a ranged call.
     range_binder: Option<Span>,
+    /// The first local named `byte_len`, refused only beside a symbolic end.
+    len_binder: Option<Span>,
 }
 
 impl<'a> Scan<'a> {
@@ -348,6 +376,9 @@ impl<'a> Scan<'a> {
         }
         if name == RANGE_NAME && self.range_binder.is_none() {
             self.range_binder = Some(span);
+        }
+        if name == LEN_NAME && self.len_binder.is_none() {
+            self.len_binder = Some(span);
         }
         Ok(())
     }

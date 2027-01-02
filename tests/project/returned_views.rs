@@ -248,3 +248,36 @@ fn locked_forwarding_helper_keeps_the_outer_origin_and_terminal_range() {
     // The local view reads 3. After moving first, the imported range reads 8.
     assert_eq!(success(&["run", "."]), b"38\n");
 }
+
+#[test]
+fn locked_symbolic_end_preserves_origin_and_last_use() {
+    let provider = FORWARDING_PROVIDER.replace(
+        "byte_range(bytes, 1usize, 2usize)",
+        "byte_range(bytes, 1usize, byte_len(bytes))",
+    );
+    let tests = TESTS.replace("== 37", "== 38");
+    let fixture = with_provider("locked-symbolic-view", API, &provider, &tests);
+    for args in [
+        &["lock", ".", "--write"][..],
+        &["lock", ".", "--verify"][..],
+    ] {
+        let output = cli(fixture.path(), args);
+        assert!(output.status.success(), "{}", stderr(&output));
+    }
+    let output = cli(fixture.path(), &["graph", "--joined", "."]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    let joined: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_origins(&joined["graph"]);
+    let output = cli(fixture.path(), &["run", "."]);
+    assert!(output.status.success(), "{}", stderr(&output));
+    assert_eq!(output.stdout, b"38\n");
+
+    let conflict =
+        API.replace("take(second)", "take(first)")
+            .replacen("take(first)", "take(second)", 1);
+    fixture.write_source("src/api.spx", &conflict);
+    let errors = ProjectProgram::load(&fixture.manifest())
+        .err()
+        .expect("early transfer accepted");
+    assert!(errors.iter().any(|e| e.code == "SPX-T265"), "{errors:?}");
+}

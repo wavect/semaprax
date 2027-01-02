@@ -22,13 +22,40 @@ struct Template {
     origin: ViewOrigin,
 }
 
+/// The end of one range step. `ByteLen` is the length of the view that the
+/// step reads, never of another input or of the ultimate owner.
+#[derive(Clone, Copy)]
+pub(crate) enum RangeEnd {
+    Literal(u64),
+    ByteLen,
+}
+
+/// The JSON spelling: a bare integer or the quoted symbolic end.
+impl std::fmt::Display for RangeEnd {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Literal(end) => write!(f, "{end}"),
+            Self::ByteLen => write!(f, "\"{}\"", crate::byte_ops::LEN_NAME),
+        }
+    }
+}
+
+impl serde::Serialize for RangeEnd {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        match self {
+            Self::Literal(end) => serializer.serialize_u64(*end),
+            Self::ByteLen => serializer.serialize_str(crate::byte_ops::LEN_NAME),
+        }
+    }
+}
+
 /// A source-only relationship shared by projection and verified package
 /// reporting. This does not establish an executable export.
 #[derive(Clone)]
 pub(crate) struct ViewOrigin {
     pub(crate) arity: usize,
     pub(crate) input: usize,
-    pub(crate) ranges: Vec<(u64, u64)>,
+    pub(crate) ranges: Vec<(u64, RangeEnd)>,
 }
 
 struct Site {
@@ -45,7 +72,7 @@ struct Site {
 
 fn refusal(span: Span, message: &str) -> Diagnostic {
     Diagnostic::error("SPX-Y107",message,span).with_help(
-        "use one explicitly identified view_ helper taking one or two borrowed byte slices and returning one input, its constant byte_range or a checked view_ call on named inputs")
+        "use one explicitly identified view_ helper taking one or two borrowed byte slices and returning one input, its constant byte_range, its suffix byte_range(input, 1usize, byte_len(input)) or a checked view_ call on named inputs")
 }
 
 const MAX_TEMPLATE_RANGES: usize = 16;
@@ -55,8 +82,30 @@ enum ResultBody<'a> {
     Forward {
         callee: &'a Function,
         inputs: [usize; 2],
-        range: Option<(u64, u64)>,
+        range: Option<(u64, RangeEnd)>,
     },
+}
+
+/// Accepts a literal end, or exactly `byte_len(p)` where `p` is the parameter
+/// that the same range reads. A parameter named `byte_len` would receive the
+/// call instead, so it cannot appear beside the symbolic form.
+fn range_end(f: &Function, source: &ExprKind, end: &ExprKind) -> Option<RangeEnd> {
+    match end {
+        ExprKind::Usize(end) => Some(RangeEnd::Literal(*end)),
+        ExprKind::Call {
+            name,
+            type_arguments,
+            args,
+        } if name == crate::byte_ops::LEN_NAME && type_arguments.is_empty() => {
+            let ([measured], ExprKind::Var(read)) = (args.as_slice(), source) else {
+                return None;
+            };
+            (matches!(&measured.kind, ExprKind::Var(name) if name == read)
+                && f.params.iter().all(|p| p.name != crate::byte_ops::LEN_NAME))
+            .then_some(RangeEnd::ByteLen)
+        }
+        _ => None,
+    }
 }
 
 fn result_body<'a>(
@@ -102,10 +151,11 @@ fn result_body<'a>(
             let [source, start, end] = args.as_slice() else {
                 return None;
             };
-            let (ExprKind::Usize(lo), ExprKind::Usize(hi)) = (&start.kind, &end.kind) else {
+            let ExprKind::Usize(lo) = &start.kind else {
                 return None;
             };
-            (&source.kind, Some((*lo, *hi)))
+            let hi = range_end(f, &source.kind, &end.kind)?;
+            (&source.kind, Some((*lo, hi)))
         }
         kind => (kind, None),
     };
@@ -486,15 +536,38 @@ impl Projection {
                     return Err(invalid());
                 };
                 // Overlapping ranges can have identical roots. Authenticate
-                // the immediate source and each literal as well as that root.
+                // the immediate source and each bound as well as that root. A
+                // symbolic end must measure that same immediate source.
                 let Some((step, prefix)) = derived.ranges.split_last() else {
                     return Err(invalid());
+                };
+                let end_matches = match (hi, &end.kind) {
+                    (RangeEnd::Literal(hi), ResolvedExprKind::Usize(n)) => *n == hi,
+                    (
+                        RangeEnd::ByteLen,
+                        ResolvedExprKind::Call {
+                            callee,
+                            type_arguments,
+                            instance: None,
+                            args,
+                        },
+                    ) => {
+                        callee.as_str() == crate::byte_ops::LEN_ID
+                            && type_arguments.is_empty()
+                            && end.ty == ResolvedType::Usize
+                            && matches!(args.as_slice(), [measured]
+                                if measured.ty == ResolvedType::SliceU8
+                                    && measured.ownership == hir::OwnershipMode::Borrow
+                                    && matches!(&measured.kind, ResolvedExprKind::Place(p)
+                                    if &p.root == previous && p.projections.is_empty()))
+                    }
+                    _ => false,
                 };
                 if operation.as_str() != crate::byte_ops::RANGE_ID
                     || !matches!(&source.kind, ResolvedExprKind::Place(p)
                         if &p.root == previous && p.projections.is_empty())
                     || !matches!(start.kind, ResolvedExprKind::Usize(n) if n == lo)
-                    || !matches!(end.kind, ResolvedExprKind::Usize(n) if n == hi)
+                    || !end_matches
                     || &step.source != previous
                     || step.producer != expr.id
                     || step.start != start.id

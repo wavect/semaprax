@@ -149,3 +149,51 @@ fn assert_payload_forgery_rejected(envelope: &str, before: &str, after: &str) {
         "{error:?}"
     );
 }
+
+#[test]
+fn symbolic_end_report_replays_direct_and_nested_ranges() {
+    let fixture = ProjectFixture::new("view-report-symbolic-end");
+    let source = crate::returned_views::FORWARDING_PROVIDER
+        .replace(
+            "byte_range(bytes, 1usize, 2usize)",
+            "byte_range(bytes, 1usize, byte_len(bytes))",
+        )
+        .replace(
+            "view_swap(b, a)",
+            "byte_range(view_swap(b, a), 0usize, 2usize)",
+        );
+    fixture.write_source("views.spx", &source);
+    let path = fixture.path().join("views.spx");
+    let checked = semaprax::check(&source, &path).unwrap();
+    let canonical = semaprax::format::canonical(&checked);
+    let round_trip = semaprax::check(&canonical, &path).unwrap();
+    assert_eq!(semaprax::format::canonical(&round_trip), canonical);
+    let graph: Value = serde_json::from_str(&semaprax::graph::to_json(&checked).unwrap()).unwrap();
+    let views = graph["inline_views"]["views"].as_array().unwrap();
+    let pick = views.iter().find(|v| v["id"] == "acme.bytes.pick").unwrap();
+    let tail = views.iter().find(|v| v["id"] == "acme.bytes.tail").unwrap();
+    assert_eq!(pick["ranges"], json!([[1, "byte_len"], [0, 2]]));
+    assert_eq!(tail["range"], json!([1, "byte_len"]));
+    let zero = source.replace(
+        "byte_range(bytes, 1usize, byte_len(bytes))",
+        "byte_range(bytes, 0usize, byte_len(bytes))",
+    );
+    semaprax::check(&zero, &path).unwrap();
+    let envelope = report(&path);
+    verify_envelope(&envelope).unwrap();
+    let parsed: Value = serde_json::from_str(&envelope).unwrap();
+    let exports = parsed["payload"]["unproven_exports"].as_array().unwrap();
+    assert_eq!(exports[0]["ranges"], json!([[1, "byte_len"], [0, 2]]));
+    assert_eq!(exports[2]["range"], json!([1, "byte_len"]));
+    assert_payload_forgery_rejected(&envelope, "\"byte_len\"", "\"byte_end\"");
+    assert_payload_forgery_rejected(
+        &envelope,
+        "[[1,\"byte_len\"],[0,2]]",
+        "[[0,\"byte_len\"],[0,2]]",
+    );
+    assert_payload_forgery_rejected(
+        &envelope,
+        "[[1,\"byte_len\"],[0,2]]",
+        "[[1,\"byte_len\"],[0,1]]",
+    );
+}

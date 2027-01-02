@@ -11,6 +11,8 @@ mod ranges;
 mod record_errors;
 #[path = "inline_views/records.rs"]
 mod records;
+#[path = "inline_views/suffix.rs"]
+mod suffix;
 #[path = "inline_views/two_input_errors.rs"]
 mod two_input_errors;
 #[path = "inline_views/two_inputs.rs"]
@@ -155,7 +157,7 @@ fn helpers_outside_the_exact_shape_are_refused() {
         ),
         (
             "byte_range(view, 0usize, 2usize)",
-            "byte_range(view, 0usize, byte_len(view))",
+            "byte_range(view, 0usize, byte_len(view) - 1usize)",
         ),
         (
             "-> Slice<u8> { view }",
@@ -182,6 +184,13 @@ fn helpers_outside_the_exact_shape_are_refused() {
     ] {
         refused(&edited(&source, from, to));
     }
+    // The length of the ranged parameter itself is a checked end (#4212).
+    let suffix = edited(
+        &source,
+        "byte_range(view, 0usize, 2usize)",
+        "byte_range(view, 0usize, byte_len(view))",
+    );
+    expand(&suffix, Path::new("inline-views.spx")).unwrap();
 
     assert_eq!(
         refused(&edited(&source, "inline.identity", "inline.prefix")),

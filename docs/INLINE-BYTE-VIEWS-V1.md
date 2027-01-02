@@ -35,6 +35,27 @@ copy before execution. Both operations reuse the caller's storage.
 `fmt` retains helper declarations, calls and comments. Keep editing the
 authored source.
 
+## Strip a fixed header
+
+Use the length of the same parameter to return the rest of a packet.
+
+```text
+@id("headers.view_body")
+fn view_body(packet: borrow Slice<u8>) -> Slice<u8>
+{
+    byte_range(packet, 2usize, byte_len(packet))
+}
+```
+
+With `let body = view_body(frame);`, a two-byte frame yields an empty
+view. A shorter frame fails the ordinary bounds check. If `frame` is a
+window into a larger buffer, the end is the end of that window. The
+result keeps the original buffer borrowed through the last read.
+
+The start must be a literal. The argument of `byte_len` must be the same
+parameter as the source of `byte_range`. A wrapper can forward this
+suffix and take a literal range of it. Each step checks its own bounds.
+
 ## Select one of two inputs
 
 ```text
@@ -139,7 +160,7 @@ helpers it forwards to. The first declaration that exceeds this total
 gets `SPX-Y107`, even when it is unused. The forwarding rules above
 apply unchanged, including named arguments, expired inputs and cycles.
 Writing `byte_range(byte_range(...), ...)` directly in a helper,
-computed bounds and a range expression in a helper argument remain
+arithmetic on bounds and a range expression in a helper argument remain
 outside this profile.
 
 Across successive calls the ordinary limit of 64 range steps from a
@@ -251,11 +272,11 @@ the [Project linker](PROJECT-PROGRAM-V1.md#dependencies) joins the sources.
 - A template has an explicit `@id`, a name beginning with `view_` and a
   nonempty suffix, one or two distinctly named borrowed byte slices and
   a byte slice result. The expression is a parameter, its range with two
-  literal `usize` bounds, a forwarding call or one such range of a
-  forwarding call as described above. A declaration resolves to at most
+  literal `usize` bounds, a [suffix](#strip-a-fixed-header), a forwarding
+  call or a literal range of a forwarding call. A declaration resolves to at most
   16 range steps. The ordinary range operation checks each step's bounds
   at execution.
-  Contracts, effects, generics, local owners and computed bounds on a
+  Contracts, effects, generics, local owners and other computed bounds on a
   template are outside this profile. Invalid declarations use `SPX-Y107`.
 - Supply 1 to 256 applications. Each initializes one immutable `let` in
   the outer function body. Outside helper declarations, nested uses,
@@ -278,7 +299,9 @@ Its `views` array identifies the authored declarations. A view with no
 range step has `"range":null` and a view with one step has
 `"range":[lo,hi]`. A view with several steps replaces that property with
 `"ranges":[[lo,hi],[lo,hi]]`, listing each step in evaluation order
-relative to the preceding view. Its `calls` array
+relative to the preceding view. A suffix records the symbolic end as
+`"byte_len"`. For example, `"ranges":[[2,"byte_len"],[0,1]]` first
+skips two bytes and then selects the next byte. The `calls` array
 links each helper to the checked caller, result and owner. For a field,
 `projections` lists the stable field IDs from that owner to its borrowed
 leaf, in order. A whole buffer omits this key. The explicit report below

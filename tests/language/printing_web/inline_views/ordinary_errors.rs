@@ -176,7 +176,7 @@ fn malformed_view_declarations_are_refused() {
         ),
         (
             "-> Slice<u8> { view }",
-            "-> Slice<u8> { byte_range(view, 0usize, byte_len(view)) }",
+            "-> Slice<u8> { byte_range(view, 0usize, byte_len(view) + 1usize) }",
         ),
         (
             "-> Slice<u8> { view }",
@@ -199,6 +199,12 @@ fn malformed_view_declarations_are_refused() {
     ] {
         rejected(&edited(&source, from, to));
     }
+    // The length of the ranged parameter itself is a checked end (#4212).
+    admitted(&edited(
+        &source,
+        "-> Slice<u8> { view }",
+        "-> Slice<u8> { byte_range(view, 0usize, byte_len(view)) }",
+    ));
 
     for id in ["core.bytes.range", "core.list.len"] {
         for (entry, errors) in rejected(&edited(&source, "inline.identity", id)) {

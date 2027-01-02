@@ -132,6 +132,19 @@ pub(crate) fn revision_from_canonical_source(source: &str) -> String {
 /// Resolve source and serialize its selected canonical semantic graph.
 pub fn to_json(program: &Program) -> Result<String, Vec<Diagnostic>> {
     let revision = revision(program);
+    if crate::inline_views::present(program) {
+        let mut views = serde_json::Value::Null;
+        let analysis = crate::inline_views::analyze(program, Some(&mut views));
+        let resolved = analysis.resolved.ok_or(analysis.diagnostics)?;
+        let mut graph = attach_source(program, &resolved, to_hir_json(&resolved, &revision))?;
+        if graph.pop() != Some('}') {
+            return Err(vec![Diagnostic::io("SPX-G004", "invalid inline view graph")]);
+        }
+        graph.push_str(",\"inline_views\":");
+        graph.push_str(&views.to_string());
+        graph.push('}');
+        return Ok(graph);
+    }
     let resolved = hir::resolve(program)?;
     attach_source(program, &resolved, to_hir_json(&resolved, &revision))
 }

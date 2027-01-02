@@ -1,7 +1,7 @@
 # Inline byte views
 
-A checked source projection for #3987 lets a helper select a read-only view
-of its caller's bytes. The view and its range descriptor stay in the caller.
+A standalone SEMAPRAX program can return a read-only byte view from a
+local `view_` helper. The compiler infers which input supplies the result. The view and its range descriptor stay in the caller.
 This matters on WebAssembly, where the next call can reuse the previous
 callee's frame. Two live results of equal length must keep their own roots.
 
@@ -18,19 +18,22 @@ fn view_prefix(input: borrow Slice<u8>) -> Slice<u8>
 In the caller, write `let first_prefix = view_prefix(first_bytes);`.
 Pass the helper a named slice such as `let first_bytes = array_as_slice(first);`.
 A later helper can take the previous result. To use the
-[complete example](../tests/fixtures/inline-views/headers.spx), choose a fresh
-output path and keep the original file.
+[complete example](../tests/fixtures/inline-views/headers.spx), pass the
+authored file directly to the compiler.
 
 ```sh
 file=tests/fixtures/inline-views/headers.spx
-semaprax hygienic-gen "$file" --inline-views --json
-semaprax hygienic-gen "$file" --inline-views > headers-core.spx
-semaprax run headers-core.spx
+semaprax check "$file"
+semaprax run "$file"
+semaprax run "$file" --native
+semaprax graph "$file"
 ```
 
-The example reads two prefixes and returns 42. The compiler replaces the
-initializer with a local alias or `byte_range` and removes the templates.
-Neither operation copies the payload.
+The example reads two prefixes and returns 42. The compiler replaces each
+initializer with an alias or `byte_range` in a private copy and checks that
+copy before execution. Both operations reuse the caller's storage.
+`fmt` retains helper declarations, calls and comments. Keep editing the
+authored source.
 
 ## Select one of two inputs
 
@@ -56,15 +59,19 @@ selected alias. An unknown or expired argument is an error even if the
 helper returns the other one. No runtime selector or conditional lifetime
 is inferred.
 
-Ordinary `check`, `run` and `build`
-still [refuse borrowed results](RETURNED-VIEW-DIAGNOSTICS-V1.md) on the input
-file. Use the generated core for execution, formatting and semantic edits.
+Every argument receives a fresh, typed alias, including the sole input of
+a one-argument helper. An owner passed in place of a slice is a type
+error. Other signatures still follow the
+[returned-view diagnostics](RETURNED-VIEW-DIAGNOSTICS-V1.md).
 
 ## What the compiler checks
 
-- Use a self-contained module of at most 1 MiB and 256 functions with no
+- Use a self-contained module with at most 1 MiB of canonical source and
+  256 functions. The module must have no
   imports, exports, type declarations, protocols, agents or permits.
-  Give each function a distinct name and identity.
+  Give each function a distinct name and identity. The compiler reserves
+  the `core.` prefix for its own operations on this helper path. Bodies and
+  contracts may contain up to 64 expression levels including their root.
 - A template has an explicit `@id`, a name beginning with `view_` and a
   nonempty suffix, one or two distinctly named borrowed byte slices and
   a byte slice result. The expression is exactly one parameter or its range
@@ -78,14 +85,27 @@ file. Use the generated core for execution, formatting and semantic edits.
   read of its view is `SPX-T265`. For a live result on an earlier line,
   the related location points into the original input. The diagnostic
   omits generated alias names.
-- The compiler resolves and checks the transformed tree, obtains the root
-  of every result from checked slice provenance, prints the canonical core,
-  then parses and checks that core to produce its graph. It accepts no
-  graph, proof or source mapping as an input to expansion.
+- The compiler resolves and checks the transformed tree. It verifies
+  the selected argument and the ultimate root using checked slice
+  provenance. A second argument may describe a different range of the
+  same owner, so root equality alone cannot identify the selected range.
+  No caller supplies a graph, proof or source mapping.
 
 ## Inspect the result
 
-`--json` emits `semaprax.inline-views.v1`. The two SHA-256 digests identify
+For a module using these helpers, `graph` adds an `inline_views` object.
+Its `views` array identifies the authored declarations. Its `calls` array
+links each helper to the checked caller, result and owner. The graph
+revision covers the authored program. The executable nodes represent
+the lowered core. Generated names use the canonical source, so changing
+whitespace or comments preserves these links.
+
+For a separate copy of the executable core, use
+`semaprax hygienic-gen "$file" --inline-views`. This inspection command
+also caps input bytes at 1 MiB. It prints and checks the canonical core
+again. Adding `--json` emits `semaprax.inline-views.v1`, including the
+original byte spans that the ordinary graph omits.
+The two SHA-256 digests identify
 the exact input and output bytes. `views` lists the helper identities and
 their arity and zero-based result input, with a null range for an alias. In source order,
 `calls` records each caller, helper, argument list in source order, selected
@@ -93,7 +113,10 @@ input index and argument name, binding, original call byte
 span, result ID, root ID and number of range steps. `graph` describes the
 canonical core. Regenerate after edits. The report grants no authority.
 
-[Focused checks](../tests/language/printing_web/inline_views.rs) cover
+[Ordinary execution](../tests/language/printing_web/inline_views/ordinary.rs)
+and [refusal cases](../tests/language/printing_web/inline_views/ordinary_errors.rs)
+check the authored program directly.
+[Projection checks](../tests/language/printing_web/inline_views.rs) cover
 distinct owners, reborrowing, last use, diagnostics and the core graph.
 [Two-input cases](../tests/language/printing_web/inline_views/two_inputs.rs)
 check the inferred input across engines. [Refusals](../tests/language/printing_web/inline_views/two_input_errors.rs)

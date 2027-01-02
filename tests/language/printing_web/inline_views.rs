@@ -1,4 +1,8 @@
 //! Returned-view helpers projected to checked core source (#3987).
+#[path = "inline_views/ordinary.rs"]
+mod ordinary;
+#[path = "inline_views/ordinary_errors.rs"]
+mod ordinary_errors;
 #[path = "inline_views/two_input_errors.rs"]
 mod two_input_errors;
 #[path = "inline_views/two_inputs.rs"]

@@ -1,16 +1,16 @@
 # Returned View Diagnostics v1
 
-Status: local focused tests. Returning a view remains unsupported.
+Local focused tests cover unsupported borrowed-result signatures.
 
 Audience: language users, tool authors and compiler contributors.
 
 Six focused [source tests](../tests/cleanup_backends/shared_loan_source.rs)
 passed on macOS, including ambiguous shadowing and returning an owned copy.
-For a byte slice that comes from one of up to two named inputs, the opt-in
-[inline projection](INLINE-BYTE-VIEWS-V1.md) can generate the view in the
-caller before checking the executable source (#3987).
+For a local `view_` helper that selects one of up to two named byte slices,
+the [inline projection](INLINE-BYTE-VIEWS-V1.md) forms the result in the
+caller automatically (#3987, #4177).
 
-A function cannot return a view: `-> str` is `SPX-O116` and `-> Slice<u8>` is
+Outside that subset, a function cannot return a view. `-> str` is `SPX-O116` and `-> Slice<u8>` is
 `SPX-T264`. Both stand on the signature. They now also show where the view comes
 from, as related locations:
 
@@ -56,8 +56,8 @@ recursion.
 - A view from a call to another function, a host operation, a `match` binding, a
   loop item, a mutable name, a `shared` parameter or a literal adds no location.
   Nor does an owner that an `if`, a `match` or a block selects.
-- There is no syntax for an input-to-result relationship, no lifetime inference
-  across functions or packages, no exclusive loan, and no change to HIR, the
+- There is no syntax for an input-to-result relationship, no general lifetime
+  inference across functions or packages, no exclusive loan, and no change to HIR, the
   graph, exported interfaces, host adapters or a backend.
 - The [Shared Loan Plan](SHARED-LOAN-PLAN-V1.md) owns loans inside one function
   and its `SPX-T265` refusals, which this does not change.

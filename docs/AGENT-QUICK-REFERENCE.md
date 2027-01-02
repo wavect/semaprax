@@ -714,6 +714,8 @@ fn main() -> i64
   qualification pending).
 - Byte functions take `borrow Slice<u8>`. Get one from `str_as_bytes(view)`,
   `array_as_slice(array_binding)`, or `bytes_as_slice(bytes_binding)`.
+  A standalone [view helper](INLINE-BYTE-VIEWS-V1.md) can return a slice
+  into a named input. Bind the result with `let part = view_prefix(input);`.
 - `string_from_utf8(input: borrow Slice<u8>) -> string` (`core.string.from_utf8`)
   copies strict UTF-8 into a detached owner, keeping NUL/BOM/noncharacters.
   Malformed input: `semaprax.convert.v1` code 1.

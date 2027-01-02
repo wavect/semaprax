@@ -8,7 +8,7 @@
 //! local that takes a helper's name. Nothing is rewritten and no site is
 //! recorded unless the whole function is accepted.
 //!
-//! A helper of two views gets one fresh immutable alias per argument, in
+//! Each helper gets one fresh immutable alias per argument, in
 //! source order, directly before the `let`. The initializer then reads only
 //! the alias of the input that the result borrows. The other alias keeps its
 //! argument in the checked tree, and its borrow ends before the next use.
@@ -49,28 +49,28 @@ impl Planned {
         let ExprKind::Call { name, args, .. } = &mut value.kind else {
             return site;
         };
-        if args.len() > 1 {
-            for (input, argument) in args.iter_mut().enumerate() {
-                let alias = format!("{alias_prefix}_{input}");
-                let place = argument.span;
-                let read = Expr {
-                    kind: ExprKind::Var(alias.clone()),
-                    span: place,
-                };
-                lowered.push(Statement::Let {
-                    syntax: LetSyntax::Authored,
-                    name: alias.clone(),
-                    name_span: place,
-                    mutable: false,
-                    declared: None,
-                    value: std::mem::replace(argument, read),
-                    span: place,
-                });
-                site.aliases.push(alias);
-            }
-            args.swap(0, site.input);
-            args.truncate(1);
+        // Each actual has to meet the declared type, even if the body
+        // selects a different argument or the caller ignores the result.
+        for (input, argument) in args.iter_mut().enumerate() {
+            let alias = format!("{alias_prefix}_{input}");
+            let place = argument.span;
+            let read = Expr {
+                kind: ExprKind::Var(alias.clone()),
+                span: place,
+            };
+            lowered.push(Statement::Let {
+                syntax: LetSyntax::Authored,
+                name: alias.clone(),
+                name_span: place,
+                mutable: false,
+                declared: Some(Type::SliceU8),
+                value: std::mem::replace(argument, read),
+                span: place,
+            });
+            site.aliases.push(alias);
         }
+        args.swap(0, site.input);
+        args.truncate(1);
         match range {
             None => {
                 let selected = site.aliases.get(site.input).unwrap_or(&site.argument);
@@ -118,6 +118,13 @@ pub(super) fn lower(
         for (index, statement) in statements.iter().enumerate() {
             scan.statement_binders(statement)?;
             if let Some((range, site)) = accepted(statement, &function.stable_id, templates)? {
+                if sites.len() + planned.len() >= 256 {
+                    return Err(refuse(
+                        "too many inline view calls".to_owned(),
+                        site.span,
+                        "use at most 256 inline view calls in one module",
+                    ));
+                }
                 planned.push(Planned {
                     statement: index,
                     range,

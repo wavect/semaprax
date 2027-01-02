@@ -26,6 +26,11 @@ pub(crate) fn source_pass(program: &Program) -> Vec<Diagnostic> {
 /// The diagnostics of [`verify`], and whether they describe a lowered copy of
 /// `program` instead of `program` itself.
 fn inspect(program: &Program) -> (Vec<Diagnostic>, bool) {
+    if crate::inline_views::present(program) {
+        // The handoff retains the authored program. Never give it the
+        // directly-verified status of the private executable projection.
+        return (analyze(program).diagnostics, true);
+    }
     match crate::parser::protocol_bounds::lower(program) {
         Ok(Some(lowered)) => (verify_lowered(&lowered), true),
         Ok(None) => (verify_lowered(program), false),

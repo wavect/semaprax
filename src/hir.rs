@@ -789,6 +789,9 @@ pub struct Analysis {
 
 /// Verify source once and resolve it when only warnings remain.
 pub fn analyze(program: &Program) -> Analysis {
+    if crate::inline_views::present(program) {
+        return crate::inline_views::analyze(program, None);
+    }
     let lowered = match crate::parser::protocol_bounds::lower(program) {
         Ok(lowered) => lowered,
         Err(error) => {

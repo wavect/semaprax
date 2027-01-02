@@ -1,3 +1,9 @@
+## Borrowed byte results
+
+- Use local [byte view helpers](docs/INLINE-BYTE-VIEWS-V1.md) directly in
+  standalone programs. The graph identifies the input behind each result
+  and formatting preserves the authored calls (#4177).
+
 ## Byte loans and tasks
 
 - Read a view while transferring a separate buffer in the same

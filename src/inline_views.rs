@@ -94,7 +94,7 @@ fn template(f: &Function) -> Option<Template> {
     })
 }
 
-fn extract(program: &mut Program) -> Result<BTreeMap<String, Template>, Diagnostic> {
+fn extract(program: &Program) -> Result<BTreeMap<String, Template>, Diagnostic> {
     if !program.module_uses.is_empty()
         || !program.types.is_empty()
         || !program.interfaces.is_empty()
@@ -125,6 +125,17 @@ fn extract(program: &mut Program) -> Result<BTreeMap<String, Template>, Diagnost
         }
         if f.return_type == Type::SliceU8 {
             crate::source_verify::check_bound_name(program, f)?;
+            // The declaration disappears before ordinary HIR resolution.
+            // Keep its reported identity distinct from compiler operations.
+            if f.stable_id.starts_with("core.")
+                || crate::vec_ops::wrapper_by_id(&f.stable_id).is_some()
+                || crate::box_ops::wrapper_by_id(&f.stable_id).is_some()
+            {
+                return Err(refusal(
+                    f.span,
+                    "reserved compiler wrapper identity on a view helper",
+                ));
+            }
             let view = template(f).ok_or_else(|| {
                 refusal(
                     f.span,
@@ -140,10 +151,214 @@ fn extract(program: &mut Program) -> Result<BTreeMap<String, Template>, Diagnost
             "module has no inline byte view helpers",
         ));
     }
+    Ok(templates)
+}
+
+/// A local helper is a source-level operation. Keep the authored AST for
+/// formatting, diagnostics and revision identity. Only its checked core may
+/// reach an executor. Ordinary programs never allocate a projection.
+pub(crate) fn present(program: &Program) -> bool {
+    let mut found = false;
+    for f in &program.functions {
+        if f.return_type == Type::SliceU8 {
+            if !f.name.starts_with("view_") {
+                return false;
+            }
+            found = true;
+        }
+    }
+    found
+}
+
+struct Projection {
+    core: Program,
+    templates: BTreeMap<String, Template>,
+    sites: Vec<Site>,
+}
+
+fn project(authored: &Program) -> Result<Projection, Vec<Diagnostic>> {
+    let templates = extract(authored).map_err(|d| vec![d])?;
+    // Program::clone descends recursively. Check the caller and contracts
+    // iteratively before cloning, including ASTs supplied through the API.
+    for f in &authored.functions {
+        for root in std::iter::once(&f.body)
+            .chain(&f.requires)
+            .chain(&f.ensures)
+        {
+            let mut pending = vec![(root, 1)];
+            while let Some((expr, depth)) = pending.pop() {
+                if depth > 64 {
+                    return Err(vec![refusal(
+                        expr.span,
+                        "inline view module exceeds 64 expression levels",
+                    )]);
+                }
+                let children = crate::ast::vec_constructor::NodeCursor::new(expr);
+                pending.extend(children.map(|child| (child, depth + 1)));
+            }
+        }
+    }
+    // Use the canonical spelling so comments and spacing cannot rename
+    // generated bindings. Also exclude unresolved references from the
+    // namespace. A truncated rendering cannot establish freshness.
+    let canonical = crate::format::canonical(authored);
+    if canonical.len() > 1_048_576 || crate::bounded_output::active_refused() {
+        return Err(vec![Diagnostic::io(
+            "SPX-Y107",
+            "inline view canonical source exceeds its budget",
+        )]);
+    }
+    let prefix = format!("spx_view_{}_", &sha256_hex(canonical.as_bytes())[..16]);
+    if canonical.contains(&prefix) {
+        return Err(vec![Diagnostic::io(
+            "SPX-Y108",
+            "inline view binding name collision",
+        )]);
+    }
+    let mut program = authored.clone();
     program
         .functions
         .retain(|f| !templates.contains_key(&f.name));
-    Ok(templates)
+    let mut sites = Vec::new();
+    for function in &mut program.functions {
+        lower::lower(function, &templates, &mut sites, &prefix).map_err(|d| vec![d])?;
+    }
+    if sites.is_empty() || sites.len() > 256 {
+        return Err(vec![Diagnostic::io(
+            "SPX-Y108",
+            "inline views require one to 256 named applications",
+        )]);
+    }
+    Ok(Projection {
+        core: program,
+        templates,
+        sites,
+    })
+}
+
+impl Projection {
+    /// Check each actual, the immediate supplying alias and the ultimate
+    /// root even on non-reporting routes. Reports never authorize a call.
+    fn authenticate(
+        &self,
+        checked: &hir::ResolvedProgram,
+        report: bool,
+        spans: bool,
+    ) -> Result<Vec<serde_json::Value>, Vec<Diagnostic>> {
+        let sites = &self.sites;
+        let mut calls = Vec::new();
+        for site in sites {
+            let function = checked
+                .functions
+                .iter()
+                .find(|f| f.id.as_str() == site.caller);
+            let slice = |name: &str| {
+                let ResolvedExprKind::Block { statements, .. } = &function?.body.kind else {
+                    return None;
+                };
+                let mut matching = statements.iter().filter_map(|s| match s {
+                    ResolvedStatement::Let {
+                        binding,
+                        value,
+                        mutable: false,
+                        ..
+                    } if binding.name == name && binding.ty == ResolvedType::SliceU8 => {
+                        Some((binding, value))
+                    }
+                    _ => None,
+                });
+                let (binding, value) = matching.next()?;
+                if matching.next().is_some() {
+                    return None;
+                }
+                let origin = checked.declarations.byte_slice_provenance(&binding.id)?;
+                Some((binding, value, origin))
+            };
+            let invalid = || {
+                vec![refusal(
+                    site.span,
+                    "inline view requires live byte slice inputs and a result with known provenance",
+                )]
+            };
+            if site.aliases.len() != site.arguments.len() || site.input >= site.aliases.len() {
+                return Err(invalid());
+            }
+            let (binding, value, origin) = slice(&site.binding).ok_or_else(invalid)?;
+            // Both actuals must be valid at the call. Only one supplies the
+            // result, so the other root may be released immediately afterwards.
+            for (index, alias) in site.aliases.iter().enumerate() {
+                let (argument, _, actual) = slice(alias).ok_or_else(invalid)?;
+                if index != site.input {
+                    continue;
+                }
+                // Two different ranges may share a root. Check the immediate
+                // source as well, so switching between those aliases is visible.
+                let supplied = match &value.kind {
+                    ResolvedExprKind::Place(place) => {
+                        place.root == argument.id && place.projections.is_empty()
+                    }
+                    ResolvedExprKind::ByteRange { operation, .. }
+                        if operation.as_str() == crate::byte_ops::RANGE_ID =>
+                    {
+                        origin
+                            .ranges
+                            .last()
+                            .is_some_and(|step| step.source == argument.id)
+                    }
+                    _ => false,
+                };
+                if !supplied || actual.root != origin.root {
+                    return Err(invalid());
+                }
+            }
+            if report {
+                let mut row = json!({"caller":site.caller,"helper":site.helper,"argument":site.argument,"arguments":site.arguments,"input":site.input,
+                "binding":site.binding,"result":binding.id.as_str(),
+                "root":origin.root.as_str(),"range_steps":origin.ranges.len()});
+                if spans {
+                    row["span"] = json!([site.span.start, site.span.end]);
+                }
+                calls.push(row);
+            }
+        }
+        Ok(calls)
+    }
+
+    fn views(&self) -> Vec<serde_json::Value> {
+        self.templates.iter()
+            .map(|(name, v)| json!({"id":v.id,"name":name,"arity":v.arity,"input":v.input,"range":v.range}))
+            .collect()
+    }
+}
+
+/// Entry point shared by verification, resolution and the whole-module
+/// graph. The private core has no slice-returning functions, so the usual
+/// HIR pass below cannot select this lowering again.
+pub(crate) fn analyze(program: &Program, graph: Option<&mut serde_json::Value>) -> hir::Analysis {
+    let checked = || -> Result<hir::Analysis, Vec<Diagnostic>> {
+        let projection = project(program)?;
+        let analysis = hir::analyze(&projection.core);
+        if let Some(resolved) = &analysis.resolved {
+            let calls = projection.authenticate(resolved, graph.is_some(), false)?;
+            if let Some(out) = graph {
+                *out = json!({"views":projection.views(), "calls":calls});
+            }
+        }
+        Ok(analysis)
+    };
+    checked().unwrap_or_else(|diagnostics| hir::Analysis {
+        diagnostics: diagnostics
+            .into_iter()
+            .map(|d| {
+                if d.path.is_some() {
+                    d
+                } else {
+                    d.at_path(program.path.clone())
+                }
+            })
+            .collect(),
+        resolved: None,
+    })
 }
 
 /// Expand only immutable, named local bindings. First check the actual
@@ -156,101 +371,14 @@ pub fn expand(source: &str, path: &Path) -> Result<Expansion, Vec<Diagnostic>> {
             "inline view source exceeds 1 MiB",
         )]);
     }
-    let mut program = crate::parse(source, path).map_err(|d| vec![d])?;
-    let templates = extract(&mut program).map_err(|d| vec![d])?;
-    // Select a deterministic namespace absent even from unresolved
-    // references. An injected binding must never make a typo resolve.
-    let prefix = format!("spx_view_{}_", &sha256_hex(source.as_bytes())[..16]);
-    if source.contains(&prefix) {
-        return Err(vec![Diagnostic::io(
-            "SPX-Y108",
-            "inline view binding name collision",
-        )]);
-    }
-    let mut sites = Vec::new();
-    for function in &mut program.functions {
-        lower::lower(function, &templates, &mut sites, &prefix).map_err(|d| vec![d])?;
-    }
-    if sites.is_empty() || sites.len() > 256 {
-        return Err(vec![Diagnostic::io(
-            "SPX-Y108",
-            "inline views require one to 256 named applications",
-        )]);
-    }
-    let checked = hir::resolve(&program)?;
-    let mut calls = Vec::with_capacity(sites.len());
-    for site in &sites {
-        let function = checked
-            .functions
-            .iter()
-            .find(|f| f.id.as_str() == site.caller);
-        let slice = |name: &str| {
-            let ResolvedExprKind::Block { statements, .. } = &function?.body.kind else {
-                return None;
-            };
-            let mut matching = statements.iter().filter_map(|s| match s {
-                ResolvedStatement::Let {
-                    binding,
-                    value,
-                    mutable: false,
-                    ..
-                } if binding.name == name && binding.ty == ResolvedType::SliceU8 => {
-                    Some((binding, value))
-                }
-                _ => None,
-            });
-            let (binding, value) = matching.next()?;
-            if matching.next().is_some() {
-                return None;
-            }
-            let origin = checked.declarations.byte_slice_provenance(&binding.id)?;
-            Some((binding, value, origin))
-        };
-        let invalid = || {
-            vec![refusal(
-                site.span,
-                "inline view requires live byte slice inputs and a result with known provenance",
-            )]
-        };
-        let (binding, value, origin) = slice(&site.binding).ok_or_else(invalid)?;
-        // Both actuals must be valid at the call. Only one supplies the
-        // result, so the other root may be released immediately afterwards.
-        for (index, alias) in site.aliases.iter().enumerate() {
-            let (argument, _, actual) = slice(alias).ok_or_else(invalid)?;
-            if index != site.input {
-                continue;
-            }
-            // Two different ranges may share a root. Check the immediate
-            // source as well, so switching between those aliases is visible.
-            let supplied = match &value.kind {
-                ResolvedExprKind::Place(place) => {
-                    place.root == argument.id && place.projections.is_empty()
-                }
-                ResolvedExprKind::ByteRange { operation, .. }
-                    if operation.as_str() == crate::byte_ops::RANGE_ID =>
-                {
-                    origin
-                        .ranges
-                        .last()
-                        .is_some_and(|step| step.source == argument.id)
-                }
-                _ => false,
-            };
-            if !supplied || actual.root != origin.root {
-                return Err(invalid());
-            }
-        }
-        calls.push(json!({"caller":site.caller,"helper":site.helper,"argument":site.argument,"arguments":site.arguments,"input":site.input,
-            "binding":site.binding,"span":[site.span.start,site.span.end],"result":binding.id.as_str(),
-            "root":origin.root.as_str(),"range_steps":origin.ranges.len()}));
-    }
-    let executable = crate::format::canonical(&program);
+    let program = crate::parse(source, path).map_err(|d| vec![d])?;
+    let projection = project(&program)?;
+    let checked = hir::resolve(&projection.core)?;
+    let calls = projection.authenticate(&checked, true, true)?;
+    let views = projection.views();
+    let executable = crate::format::canonical(&projection.core);
     let parsed = crate::parse(&executable, path).map_err(|d| vec![d])?;
     let graph = crate::graph::to_json(&parsed)?;
-    let views: Vec<_> = templates
-        .into_iter()
-        .map(|(name, v)| json!({"id":v.id,"name":name,"arity":v.arity,"input":v.input,"range":v.range}))
-        .collect();
     let mut report = json!({"schema":"semaprax.inline-views.v1","views":views,"calls":calls,
         "source_sha256":sha256_hex(source.as_bytes()),
         "core_sha256":sha256_hex(executable.as_bytes())})

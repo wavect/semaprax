@@ -2336,8 +2336,12 @@ identifier-only owned successor, unsupported general nested/Unicode shapes and
 remaining executable/application acceptance gates distinct.
 
 [`src/inline_views.rs`](INLINE-BYTE-VIEWS-V1.md) expands named byte-view
-helpers in the caller's parsed tree before resolution. Its report records the
-original sites and the rechecked core graph. No borrowed result crosses an ABI.
+helpers in a private caller tree before standalone resolution. The verifier
+retains the authored program and marks the handoff as lowered. Every
+consumer must resolve the projection before execution. Checked aliases
+bind both arguments and the selected root. The source graph includes
+the authored identities alongside the core operations. No borrowed
+result crosses an ABI.
 
 `src/verify.rs`, `src/source_verify.rs`, and `src/hir.rs` own checked meaning.
 The `src/hir/` modules own validation, inspection indexes, declaration lookup,

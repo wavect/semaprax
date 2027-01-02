@@ -4327,13 +4327,12 @@ impl<'a> PlanBuilder<'a> {
                             plan_error("owned record update base has no cleanup source")
                         })?;
                         if base_source != staged_base {
-                            self.transfer(
-                                evaluated.block,
-                                base.id.clone(),
+                            self.stage_update_base(
+                                base,
+                                fields,
                                 base_source,
                                 staged_base.clone(),
-                                &mut evaluated.state,
-                                true,
+                                &mut evaluated,
                             )?;
                         }
                         Some(staged_base)
@@ -6264,13 +6263,12 @@ impl<'a> PlanBuilder<'a> {
             .clone()
             .ok_or_else(|| plan_error("owned record update base has no cleanup source"))?;
         if base_source != staged_base {
-            self.transfer(
-                evaluated.block,
-                base.id.clone(),
+            self.stage_update_base(
+                base,
+                fields,
                 base_source,
                 staged_base.clone(),
-                &mut evaluated.state,
-                true,
+                &mut evaluated,
             )?;
         }
 

@@ -184,6 +184,7 @@ pub(crate) fn nested_record_copy_scalar_is_admitted(ty: &ResolvedType) -> bool {
     type_reachability::nested_record_copy_scalar_is_admitted(ty)
 }
 mod validation;
+pub(crate) use validation::record_update_holes;
 mod variant_equality;
 mod workspace_link;
 pub(crate) mod yield_aggregate;

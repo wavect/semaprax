@@ -3073,6 +3073,7 @@
         "src/cleanup_plan/replay/path_summary.rs",
         "src/cleanup_plan/replay/plan_prefix.rs",
         "src/cleanup_plan/replay/projection_backing.rs",
+        "src/cleanup_plan/replay/record_repair.rs",
         "src/cleanup_plan/replay/renewal.rs",
         "src/cleanup_plan/replay/renewal_value.rs",
         "src/cleanup_plan/replay/resolved_call.rs",
@@ -3280,9 +3281,9 @@
         "src/workspace_report.rs",
         "src/workspace_report/site.rs"
       ],
-      "full_manifest_sha256": "852570888828419361d479305c82e8ec47b80e787681009d37fe6d158a2cd12f",
-      "full_raw_sha256": "1adce14be3898035bfdb9783e174da3dd886991122f336b10126ac70f8511bae",
-      "full_authenticated_production_sha256": "ab696bb75803d8a13c4437dd3d0b117b5b1fb1435b3800edd747a4863b09c08e"
+      "full_manifest_sha256": "f4ef0f49437079908d00a9494139c5d05b30ddb876e06971d04337daa5ee04f3",
+      "full_raw_sha256": "62e9e08614232360efb4307821f8ddc87b2ee4558b99940d1f396d27fb1fa46e",
+      "full_authenticated_production_sha256": "05eace89fe4949e2b5c0de494a82daf9e9ade345cdd1df052384ef708ea8c719"
     },
     "projection": {
       "baseline": "a82e00cc83f99b16249181c45710d962598577db",
@@ -4114,6 +4115,7 @@
         "src/cleanup_plan/replay/record_destructure.rs",
         "src/cleanup_plan/replay/record_destructure/update.rs",
         "src/cleanup_plan/replay/record_destructure/update/paid.rs",
+        "src/cleanup_plan/replay/record_repair.rs",
         "src/cleanup_plan/replay/renewal.rs",
         "src/cleanup_plan/replay/renewal_value.rs",
         "src/cleanup_plan/replay/resolved_call.rs",
@@ -4640,9 +4642,9 @@
         "src/workspace_report.rs",
         "src/workspace_report/site.rs"
       ],
-      "full_manifest_sha256": "118f2e92e67f138bf993eb851fda4b6c3b538b8e24e62509fa7d00e1187a9bd0",
-      "full_raw_sha256": "a579a4425f7d75594fbe0edd95f911b0f34baebc8c8d8aa04c4c92cb07c0c961",
-      "full_authenticated_production_sha256": "0f2449fc5fc3bfff8fb7758bc434e228f46548981069a9dc47c9b1651ede9977"
+      "full_manifest_sha256": "11989a51d476a0ba36b5be0e551f42a8b49f9349160caaf76cd880ff8216a767",
+      "full_raw_sha256": "ccfd2d5a0ed023e2b55cecb1ade294917f919bfe9eaeae12f904ceda938b59a6",
+      "full_authenticated_production_sha256": "769907cf08640fa54d175108359bd949103717bebea96dc653997ccf50449a11"
     }
   }
 }

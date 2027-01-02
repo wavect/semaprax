@@ -86,6 +86,52 @@ schema substitution, forged modes or bindings, wildcard-owned fields,
 projection drift, moved storage, missing transitions, and missing finalizers.
 Legacy programs retain their prior CleanupPlan schemas and exact output.
 
+## Replacing a moved buffer
+
+This extension has focused local evidence only. The v0.4.0 baseline
+above covers the original profile.
+
+A flat record can be rebuilt after a field move. For a record with two
+`Bytes` fields and a scalar tag, both of these updates preserve the tag.
+
+```semaprax
+let old = pair.left;
+let repaired = pair with { left: replacement };
+let a = repaired.left;
+let b = repaired.right;
+let reversed = repaired with { right: a, left: b };
+```
+
+The base must be an unprojected owned binding of a monomorphic record in
+the flat profile above. Every missing field must be a direct `Bytes` field
+moved on every incoming path and named exactly once in the update. A read
+of the incomplete record or an uncovered move gives `SPX-O109`. An
+uncertain move gives `SPX-O110`. A live loan of even a retained sibling
+blocks the update (`SPX-T265`). The rule does not extend to an owner
+moved as a whole, a nested place or an application-defined resource.
+
+When an initializer reads the base, the existing
+[parser rule](../src/parser/inferred/updates.rs) stages the reads first.
+For example, `pair with { right: pair.left, left: pair.right }` moves both
+fields to temporaries and fills both holes. Moving just `pair.right` into
+`left` leaves `right` uncovered and fails the check.
+
+The lowered update consumes the remaining base before evaluating its
+initializers. The plan stages live buffers in declaration order, including live
+buffers about to be displaced. An empty set still opens an update region.
+Each successful replacement becomes owned by the result in source order.
+If a later expression fails, cleanup settles completed replacements and
+the staged owners. The original moved buffers remain the responsibility
+of their new owners. A missing buffer contributes no transfer or drop.
+
+[Replay](../src/cleanup_plan/replay/record_repair.rs) derives missing
+fields from the function's checked ownership flow. The [graph
+test](../tests/language/owned_record_updates/repair_plan.rs) substitutes
+a moved field for a live transfer and adds an extra finalizer in a second
+trial. Both must fail validation. The [execution
+tests](../tests/language/owned_record_updates.rs) cover retained and
+displaced siblings, swapping two moved buffers and late failure.
+
 ## Executable backends
 
 The reference interpreter stores fields by persistent declaration identity,

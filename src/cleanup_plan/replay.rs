@@ -35,6 +35,7 @@ mod physical_clone;
 mod physical_storage;
 mod plan_prefix;
 mod projection_backing;
+mod record_repair;
 mod scalar_match;
 mod scalar_replay;
 #[cfg(test)]
@@ -4799,17 +4800,14 @@ fn expression_skeleton_run<'hir>(
                             )
                         })?;
                         if source != staged_base {
-                            let at = work.clone_owned(&base.id, "update base expression clone")?;
-                            let staged =
-                                work.clone_owned(&staged_base, "update base destination clone")?;
-                            work.push_observation(
+                            record_repair::stage(
+                                program,
+                                function,
+                                base,
+                                source,
+                                &staged_base,
                                 path,
-                                SkeletonObservation::Transfer {
-                                    at,
-                                    source,
-                                    destination: staged,
-                                },
-                                "update base transfer",
+                                work,
                             )?;
                         }
                         path.owned_source =

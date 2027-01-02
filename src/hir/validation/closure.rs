@@ -83,6 +83,7 @@ impl HirValidator<'_> {
                 self.executable_profiles.clone(),
             )?
         };
+        checked.update_holes = self.update_holes;
         checked.validate_function(&body, &execution)?;
         // Preserve expression-before-value merge order and each full prefix
         // on duplicate/refusal; each actual new node has its own constructor payer.

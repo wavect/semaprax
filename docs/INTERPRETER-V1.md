@@ -550,7 +550,9 @@ an unsupported direct String parameter.
 A [flat byte record](OWNED-BYTE-RECORD-ALGEBRA-V1.md) uses the same
 ownership checks with or without type arguments. An update consumes the
 unique base, carries untouched buffers forward and releases displaced
-buffers once. Replacing just a scalar also consumes the base. The
+buffers once. Replacing just a scalar also consumes the base. A
+[covered field move](OWNED-BYTE-RECORD-ALGEBRA-V1.md#replacing-a-moved-buffer)
+leaves an empty slot in the unique carrier until the update fills it. The
 [update tests](../tests/language/owned_record_updates.rs) cover branch-selected
 buffers and a failing scalar initializer after transfer. A record update
 with a fixed byte array remains outside this profile (`SPX-F102`,

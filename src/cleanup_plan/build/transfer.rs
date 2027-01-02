@@ -180,3 +180,53 @@ impl PlanBuilder<'_> {
         Ok(())
     }
 }
+
+impl PlanBuilder<'_> {
+    /// A repair starts a fresh update epoch, with no owner in a moved field.
+    /// Only the destination of a replacement may acquire that field again.
+    pub(super) fn stage_update_base(
+        &mut self,
+        base: &ResolvedExpr,
+        fields: &[crate::hir::ResolvedFieldInitializer],
+        source: CleanupPlace,
+        destination: CleanupPlace,
+        evaluated: &mut EvalResult,
+    ) -> Result<(), Diagnostic> {
+        if matches!(&base.kind, ResolvedExprKind::Place(place) if place.projections.is_empty())
+            && matches!(&base.ty, ResolvedType::Nominal { arguments, .. } if arguments.is_empty())
+            && crate::hir::is_flat_owned_byte_record(&self.program.declarations, &base.ty)
+        {
+            let flags = self.flags_under(&source);
+            if flags.iter().any(|flag| !evaluated.state.is_live(*flag)) {
+                for flag in flags {
+                    let [field] = self.leaves[&flag].place.projections.as_slice() else {
+                        return Err(plan_error("record repair requires direct owned leaves"));
+                    };
+                    if !evaluated.state.is_live(flag) {
+                        if fields.iter().filter(|init| init.field == *field).count() != 1 {
+                            return Err(plan_error("record repair requires each moved field once"));
+                        }
+                        continue;
+                    }
+                    self.transfer(
+                        evaluated.block,
+                        base.id.clone(),
+                        source.projected(field.clone()),
+                        destination.projected(field.clone()),
+                        &mut evaluated.state,
+                        true,
+                    )?;
+                }
+                return Ok(());
+            }
+        }
+        self.transfer(
+            evaluated.block,
+            base.id.clone(),
+            source,
+            destination,
+            &mut evaluated.state,
+            true,
+        )
+    }
+}

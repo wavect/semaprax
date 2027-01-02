@@ -11,9 +11,7 @@ use crate::source_verify::declared_type::{
 };
 use crate::source_verify::diagnostics::{error, source_identifier};
 use crate::source_verify::hints;
-use crate::source_verify::place::{
-    check_source_place_availability, overlapping_place_state, source_place,
-};
+use crate::source_verify::place::{check_source_place_availability, source_place};
 use crate::source_verify::scope::{
     VerifierCallTarget, VerifierFrame, VerifierFunctionSignature, VerifierScope,
 };
@@ -201,7 +199,9 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                                 name,
                             )),
                         ),
-                        Availability::Available => match overlapping_place_state(binding, &[]) {
+                        Availability::Available => match super::records::read_state(
+                            self.frames.last(), expression, binding, self.types, self.allow_moves,
+                        ) {
                             Availability::Moved => self.diagnostics.push(
                                 error(self.program, "SPX-O109", format!("use of partially moved place `{name}`"), expression.span)
                                     .with_help("use an available sibling field or avoid moving this place earlier"),

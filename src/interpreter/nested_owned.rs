@@ -96,7 +96,6 @@ pub(super) fn update_owned_record(
     record: Arc<OwnedRecordValue>,
     replacements: Vec<(hir::DeclarationId, Value)>,
 ) -> Result<Value, Flow> {
-    let has_bytes = validate_runtime_record(declarations, expected, &record, true)?;
     let ResolvedType::Nominal {
         declaration,
         arguments,
@@ -119,6 +118,7 @@ pub(super) fn update_owned_record(
             .ok_or(Flow::Guard("record update replaces an unknown field"))?;
         validate_runtime_value(declarations, &ty, value, true)?;
     }
+    let has_bytes = validate_runtime_record(declarations, expected, &record, true, Some(&seen))?;
     drop(seen);
     let mut record = if !has_bytes {
         OwnedRecordValue {
@@ -149,6 +149,7 @@ fn validate_runtime_record(
     expected: &ResolvedType,
     root: &Arc<OwnedRecordValue>,
     require_unique: bool,
+    replacements: Option<&BTreeSet<&hir::DeclarationId>>,
 ) -> Result<bool, Flow> {
     let mut pending = vec![(expected.clone(), root, 1usize)];
     let mut visited = 0usize;
@@ -193,6 +194,17 @@ fn validate_runtime_record(
                 .fields
                 .get(&field.id)
                 .ok_or(Flow::Guard("record update carrier omits a field"))?;
+            // A moved field carries no owner. Only a checked replacement at
+            // this root may fill it. Nested and incoming values must be whole.
+            if matches!(value, Value::Moved)
+                && depth == 1
+                && arguments.is_empty()
+                && field_ty == ResolvedType::Bytes
+                && replacements.is_some_and(|fields| fields.contains(&field.id))
+                && hir::is_flat_owned_byte_record(declarations, expected)
+            {
+                continue;
+            }
             if let (ResolvedType::Nominal { .. }, Value::Record(nested)) = (&field_ty, value) {
                 pending.push((field_ty, nested, depth + 1));
             } else {
@@ -286,7 +298,7 @@ fn validate_runtime_value(
             Ok(())
         }
         (ResolvedType::Nominal { .. }, Value::Record(record)) => {
-            validate_runtime_record(declarations, expected, record, require_unique).map(drop)
+            validate_runtime_record(declarations, expected, record, require_unique, None).map(drop)
         }
         _ => Err(Flow::Guard(
             "record update value has the wrong runtime type",

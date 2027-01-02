@@ -159,3 +159,77 @@ fn a_bytes_owner_cannot_replace_two_fields() {
         "{diagnostics:?}"
     );
 }
+
+#[path = "owned_record_updates/repair_plan.rs"]
+mod repair_plan;
+
+fn repair_fixture() -> String {
+    let (prefix, _) = FLAT.split_once("@id(\"pair.failure\")").unwrap();
+    format!(
+        "{prefix}{}",
+        r#"
+@id("pair.replace")
+fn replace(pair: own Pair, replacement: own Bytes) -> i64 {
+    let old = pair.left;
+    let repaired = pair with { left: replacement };
+    score(repaired) + (byte_len(bytes_as_slice(old)) as i64)
+}
+
+@id("pair.reverse")
+fn reverse(pair: own Pair) -> i64 {
+    let a = pair.left;
+    let b = pair.right;
+    let reversed = pair with { right: a, left: b };
+    score(reversed)
+}
+
+@id("pair.swap")
+fn swap(pair: own Pair) -> i64 {
+    score(pair with { right: pair.left, left: pair.right })
+}
+
+@id("pair.both")
+fn both(pair: own Pair, zero: i64) -> i64 {
+    let old = pair.left;
+    let repaired = pair with { left: bytes_zeroed(4usize), right: bytes_zeroed(6usize), n: 1 / zero };
+    score(repaired) + (byte_len(bytes_as_slice(old)) as i64)
+}
+
+@id("pair.failure")
+fn failure() -> i64 { both(make(1), 0) }
+
+@id("app.main")
+fn main() -> i64 {
+    replace(make(1), bytes_zeroed(4usize)) + reverse(make(1)) + both(make(1), 1) + swap(make(1))
+}
+"#
+    )
+}
+
+#[test]
+fn covered_byte_moves_preserve_siblings_and_settle_each_owner_once() {
+    let source = repair_fixture();
+    agrees(&source, "pair", 136 + 123 + 166 + 123);
+    let (prefix, _) = source.split_once("fn main()").unwrap();
+    let failure = format!("{prefix}fn main() -> i64 {{ failure() }}\n");
+    default_fails(&failure, ARITHMETIC, "semaprax.arithmetic.v1 4");
+}
+
+#[test]
+fn only_definitely_moved_and_fully_replaced_byte_fields_can_be_repaired() {
+    for (body, code) in [
+        ("let old = pair.left; score(pair)", "SPX-O109"),
+        ("let old = pair.left; let view = bytes_as_slice(pair.right); let fixed = pair with { left: replacement }; score(fixed) + (byte_len(view) as i64)", "SPX-T265"),
+        ("let old = pair.left; score(pair with { right: replacement })", "SPX-O109"),
+        ("let old = if pick { pair.left } else { bytes_zeroed(1usize) }; score(pair with { left: replacement })", "SPX-O110"),
+        ("let old = pair.left; let fixed = pair with { left: replacement }; score(pair)", "SPX-O101"),
+        // An initializer reading its own base is staged before the update.
+        // Moving right into left leaves right missing too.
+        ("let old = pair.left; score(pair with { left: pair.right })", "SPX-O109"),
+    ] {
+        let source = format!("{FLAT}\n@id(\"pair.bad\") fn bad(pair: own Pair, replacement: own Bytes, pick: bool) -> i64 {{ {body} }}\n");
+        let parsed = parse(&source, Path::new("repair.spx")).unwrap();
+        let diagnostics = verify::verify(&parsed);
+        assert!(diagnostics.iter().any(|d| d.code == code), "{body}: {diagnostics:?}");
+    }
+}

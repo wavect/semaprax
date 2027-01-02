@@ -5,11 +5,11 @@ use crate::ast::{
     Expr, FieldDeclaration, ParamMode, Type, TypeDeclaration, VariantCaseDeclaration,
 };
 use crate::diagnostic::Diagnostic;
-use crate::source_verify::binding::CheckedValue;
+use crate::source_verify::binding::{Availability, Binding, CheckedValue};
 use crate::source_verify::diagnostics::{error, reject_native_unit_value};
 use crate::source_verify::hints;
 use crate::source_verify::loans::mark_value_sources_moved;
-use crate::source_verify::place::source_place;
+use crate::source_verify::place::{overlapping_place_state, source_place};
 use crate::source_verify::scope::VerifierFrame;
 use crate::source_verify::type_table::{effective_record_fields, TypeTable};
 use crate::source_verify::IterativeVerifier;
@@ -17,6 +17,62 @@ use std::collections::HashSet;
 
 #[cfg(test)]
 mod records_before_extended;
+
+/// Only the immediate update operand may omit a whole-place read. The
+/// resume frame still checks loans and consumes the root before field zero.
+pub(super) fn read_state(
+    frame: Option<&VerifierFrame<'_>>,
+    expression: &Expr,
+    binding: &Binding,
+    types: &TypeTable<'_>,
+    allow_moves: bool,
+) -> Availability {
+    let state = overlapping_place_state(binding, &[]);
+    if state == Availability::Moved
+        && allow_moves
+        && repairs_base(frame, expression, binding, types)
+    {
+        Availability::Available
+    } else {
+        state
+    }
+}
+
+fn repairs_base(
+    frame: Option<&VerifierFrame<'_>>,
+    expression: &Expr,
+    binding: &Binding,
+    types: &TypeTable<'_>,
+) -> bool {
+    let Some(VerifierFrame::ResumeUpdateBase { base, fields, .. }) = frame else {
+        return false;
+    };
+    if !std::ptr::eq(*base, expression)
+        || binding.mode != ParamMode::Own
+        || binding.moved_places.is_empty()
+        || !matches!(&binding.ty, Type::Named { arguments, .. } if arguments.is_empty())
+        || !types.is_flat_owned_byte_record(&binding.ty)
+    {
+        return false;
+    }
+    let Some(declared) = effective_record_fields(types, &binding.ty) else {
+        return false;
+    };
+    let mut supplied = HashSet::new();
+    fields
+        .iter()
+        .all(|field| supplied.insert(field.name.as_str()))
+        && binding.moved_places.iter().all(|(path, state)| {
+            let [name] = path.as_slice() else {
+                return false;
+            };
+            *state == Availability::Moved
+                && supplied.contains(name.as_str())
+                && declared
+                    .iter()
+                    .any(|field| field.name == *name && field.ty == Type::Bytes)
+        })
+}
 
 impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
     #[allow(clippy::too_many_arguments)]

@@ -79,6 +79,7 @@ use unsafe_scan::contains_unsafe_boundary;
 pub(super) struct HirValidator<'a> {
     program: &'a ResolvedProgram,
     static_text: std::cell::Cell<(bool, usize)>,
+    update_holes: Option<&'a std::cell::RefCell<UpdateHoles>>,
     row_loan_observer: Option<&'a std::cell::Cell<bool>>,
     byte_traversal_observer: Option<&'a std::cell::Cell<bool>>,
     byte_helpers: Option<&'a crate::loop_calls::byte_writer::ModuleIndex<'a>>,
@@ -187,6 +188,7 @@ impl<'a> HirValidator<'a> {
         Ok(Self {
             program: seed.program,
             static_text: std::cell::Cell::new((false, 0)),
+            update_holes: None,
             row_loan_observer: None,
             byte_traversal_observer: None,
             byte_helpers: None,
@@ -2747,6 +2749,8 @@ impl<'a> HirValidator<'a> {
                     record,
                     fields,
                 } => {
+                    let mut scope = scope;
+                    validator.prepare_update_base(base, record, fields, &mut scope)?;
                     frames.push(Frame::UpdateBase {
                         expression,
                         record,
@@ -8083,6 +8087,7 @@ impl<'a> HirValidator<'a> {
                 record,
                 fields,
             } => {
+                self.prepare_update_base(base, record, fields, scope)?;
                 self.validate_expr_recursive_reference(
                     function,
                     base,
@@ -8625,3 +8630,108 @@ mod place_resolution;
 mod string_replacement;
 mod variant_guard_state;
 mod variant_or;
+
+impl HirValidator<'_> {
+    /// Only the immediate, projection-free Place child can use this transition.
+    /// Forget the covered holes for that leaf so the ordinary base validation
+    /// and move walker check its identity, type and loans and consume the root
+    /// before entering any initializer. No replacement is evaluated here.
+    fn prepare_update_base(
+        &self,
+        base: &ResolvedExpr,
+        record: &DeclarationId,
+        fields: &[ResolvedFieldInitializer],
+        scope: &mut dyn ScopeWrite,
+    ) -> Result<(), Diagnostic> {
+        let ResolvedExprKind::Place(place) = &base.kind else {
+            return Ok(());
+        };
+        let Some(binding) = scope.get(&place.root) else {
+            return Ok(());
+        };
+        if !place.projections.is_empty()
+            || binding.availability != Availability::Available
+            || binding.moved_places.is_empty()
+            || binding.ownership != OwnershipMode::Own
+            || base.ownership != OwnershipMode::Own
+            || !matches!(&binding.ty, ResolvedType::Nominal { declaration, arguments }
+                if declaration == record && arguments.is_empty())
+            || !super::type_reachability::is_flat_owned_byte_record(
+                &self.program.declarations,
+                &binding.ty,
+            )
+        {
+            return Ok(());
+        }
+        let Some(declared) = self.program.declarations.record_fields(record) else {
+            return Ok(());
+        };
+        // A definitely partial root can still have different holes on
+        // different branches. Require exact agreement for every projection.
+        for (path, state) in &binding.moved_places {
+            let [PlaceProjection::Field(id)] = path.as_slice() else {
+                return Ok(());
+            };
+            if *state != Availability::Moved
+                || !declared
+                    .iter()
+                    .any(|f| f.id == *id && f.ty == ResolvedType::Bytes)
+                || fields.iter().filter(|f| f.field == *id).count() != 1
+            {
+                return Ok(());
+            }
+        }
+        if let Some(observed) = self.update_holes {
+            use crate::cleanup_plan::replay_btree_node_upper;
+            scope_checkpoint::charge::reserve(
+                replay_btree_node_upper::<ExpressionId, BTreeSet<DeclarationId>>().and_then(
+                    |map| {
+                        let node = replay_btree_node_upper::<DeclarationId, ()>()?;
+                        map.checked_add(node.checked_mul(binding.moved_places.len())?)
+                    },
+                ),
+            )?;
+            let mut holes = BTreeSet::new();
+            for path in binding.moved_places.keys() {
+                let [PlaceProjection::Field(id)] = path.as_slice() else {
+                    unreachable!("only direct fields passed the coverage check")
+                };
+                holes.insert(id.clone());
+            }
+            observed.borrow_mut().insert(base.id.clone(), holes);
+        }
+        let binding = scope
+            .get_mut(&place.root)?
+            .ok_or_else(|| hir_error("record update base disappeared during validation"))?;
+        binding.moved_places.clear();
+        binding.definitely_partial.clear();
+        Ok(())
+    }
+}
+
+type UpdateHoles = BTreeMap<ExpressionId, BTreeSet<DeclarationId>>;
+
+/// Reconstruct exact update holes from function ownership flow alone. Never
+/// consult the cleanup plan that this evidence will be used to replay.
+pub(crate) fn record_update_holes(
+    program: &ResolvedProgram,
+    function: &ResolvedFunction,
+) -> Result<UpdateHoles, Diagnostic> {
+    let observed = std::cell::RefCell::new(UpdateHoles::new());
+    let helpers = crate::loop_calls::byte_writer::ModuleIndex::new(program)?;
+    let seed = constructor_seed::ConstructorSeed::authenticate(program, None)?;
+    let loans = canonical_loans::Lookup::current(&seed)?;
+    let mut validator = HirValidator::from_constructor(seed, loans, None)?.with_helpers(&helpers);
+    validator.update_holes = Some(&observed);
+    let execution = program
+        .function_instances
+        .iter()
+        .find(|instance| instance.function.body.id == function.body.id)
+        .map_or_else(
+            || FunctionExecutionId::Monomorphic(function.id.clone()),
+            |instance| FunctionExecutionId::Generic(instance.id.clone()),
+        );
+    validator.validate_function(function, &execution)?;
+    drop(validator);
+    Ok(observed.into_inner())
+}

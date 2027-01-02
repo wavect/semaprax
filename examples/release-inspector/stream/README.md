@@ -325,8 +325,10 @@ subjects with `SPX-J100`.
 
 ## Still missing from #3991
 
-- Lock checks and the comparison with an earlier release joined to this stream.
-  The existing inspector still refuses archives over its limit.
+- Lock checks joined to this stream. To compare the release with an earlier
+  one, pipe a receipt into the
+  [release inspector](../README.md#inspect-a-large-archive-from-its-receipt).
+  That takes two commands; this one still makes no comparison.
 - Streaming ZIP structure checks.
 - Sigstore or attestation checks, authorized fetches, interface and provenance
   changes, and human-readable reports.

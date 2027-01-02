@@ -9,6 +9,8 @@ inspector before these additions. A maintainer pilot remains open. The v0.15.0 m
 is 43,930,045 bytes and exceeds the current 16 MiB input budget (#3991).
 The [native stream verifier](stream/README.md#use) can check this entire
 archive and print a receipt identifying the pinned release and commit.
+The inspector can [compare releases from that receipt](#inspect-a-large-archive-from-its-receipt).
+No run of the receipt mode is recorded yet.
 
 Audience: release maintainers and compiler contributors.
 
@@ -85,6 +87,44 @@ place. Output delivery can fail after replacement, and an I/O failure during
 rename can leave publication uncertain on some filesystems; exit status alone
 does not prove which report is present. The write is not a durability guarantee.
 
+### Inspect a large archive from its receipt
+
+`receipt` takes the same arguments as `release`, but reads one receipt from the
+[stream verifier](stream/README.md#use) instead of the archive. Together they
+check an archive over 16 MiB and compare its release with an earlier one.
+Build the verifier first, then run this in the directory that holds the inputs:
+
+```sh
+NAME=semaprax-v0.15.0-aarch64-apple-darwin.tar.gz
+# The extra dot keeps the final line end, which $(...) would remove.
+MANIFEST=$(cat new/release-manifest.json; printf .)
+SUMS=$(cat new/SHA256SUMS; printf .)
+"$SSD_TMP/release-stream-verifier" "$PIN" "${MANIFEST%.}" "${SUMS%.}" "$NAME" \
+  archive-receipt < "new/$NAME" |
+  semaprax run inspect.spx --allow-write out -- \
+    receipt old/release-manifest.json new/release-manifest.json new/SHA256SUMS \
+    "$PIN" "$NAME" json out/report.json
+```
+
+For a ZIP archive, pass `receipt` instead of `archive-receipt` to the verifier.
+
+The inspector repeats the pin, manifest and sums checks. It then rebuilds the
+receipt from the pinned manifest and requires the same bytes, including the
+final line end. Any difference gives exit 3 and keeps the previous report. A
+verifier that refuses the archive prints no receipt, so the pipe ends in exit 3
+too; its own message on stderr has the reason.
+
+| Receipt | `integrity` | `entry_names_checked` | Added to the report |
+| --- | --- | --- | --- |
+| `receipt` | `receipt` | `false` | nothing |
+| `archive-receipt` | `receipt` | `true` | `entries` and `file_bytes` |
+
+**A receipt is not signed.** Anyone who has the manifest can write one. Pipe it
+directly from a verifier that you built, and do not accept a receipt file from
+someone else. The report therefore says `receipt`, not `verified`. The manifest
+cannot confirm `entries` and `file_bytes`; the inspector only checks that they
+are canonical and within the verifier's limits.
+
 ## Trust
 
 `$PIN` is the lowercase SHA-256 of the new `release-manifest.json`. It is the
@@ -121,10 +161,9 @@ Sigstore bundles and attestations are not verified; see the
   lie, so an extractor still needs its own limits. Archive handling from #3924
   is not used.
 - Standard input is read whole, up to 16 MiB with the arguments. This is a bound,
-  not streaming. Larger archives are refused with exit 2. The
-  [streaming verifier](stream/README.md) checks their size and digest against a
-  pinned manifest and `SHA256SUMS`. It can check TAR structure too.
-  Comparing changes between two releases still needs the standalone command.
+  not streaming. Larger archives are refused with exit 2. Inspect those
+  [from a receipt](#inspect-a-large-archive-from-its-receipt), which needs the
+  separately built native stream verifier.
 - Manifests may have 131,072 bytes and 64 artifacts; a report 65,536 bytes.
 - The manifest carries no language or CLI interface data, so interface changes
   are not reported. Its `installers` are ignored.
@@ -186,7 +225,15 @@ files, arguments and standard streams.
 ```sh
 SPX=/path/to/semaprax python3 examples/release-inspector/verify.py
 SPX=/path/to/semaprax python3 examples/release-inspector/verify.py --native
+SPX=/path/to/semaprax python3 examples/release-inspector/verify.py --native \
+  --stream "$SSD_TMP/release-stream-verifier"
 ```
+
+The first two forms test the receipt mode with receipts that the driver builds
+itself, and with altered, truncated and mismatched ones. `--stream` takes the
+absolute path of the [built verifier](stream/README.md#use). It also makes a
+synthetic `tar.gz` over 16 MiB, requires the `release` form to refuse it, and
+inspects both of its real receipts.
 
 The fixtures are small synthetic archives sealed by the repository's
 `scripts/release-manifest.py` with its real workflow and changelog, plus the

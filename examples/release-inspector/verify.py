@@ -3,18 +3,23 @@
 This driver makes inputs, carries bytes and compares results with an inventory
 it knows independently. It holds no inspection logic for the program to borrow.
 
-    SPX=/path/to/semaprax python3 examples/release-inspector/verify.py [--native]
+    SPX=/path/to/semaprax python3 examples/release-inspector/verify.py [--native] [--stream VERIFIER]
+
+`VERIFIER` is an absolute path to the native command built from `stream/`. With
+it, real receipts for an archive over the inspector's input limit are checked.
 """
 
+import argparse
+import gzip
 import hashlib
 import importlib.util
 import io
 import json
 import os
+import random
 import shutil
 import struct
 import subprocess
-import sys
 import tarfile
 import zipfile
 from pathlib import Path
@@ -23,7 +28,13 @@ from tempfile import TemporaryDirectory
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[1]
 SPX = Path(os.environ["SPX"]).resolve()
-NATIVE = "--native" in sys.argv[1:]
+parser = argparse.ArgumentParser()
+parser.add_argument("--native", action="store_true")
+parser.add_argument("--stream", type=Path, metavar="VERIFIER")
+OPTIONS = parser.parse_args()
+if OPTIONS.stream and not (OPTIONS.stream.is_absolute() and OPTIONS.stream.is_file()):
+    parser.error("--stream needs the absolute path of a built verifier")
+NATIVE = OPTIONS.native
 WINDOWS = "x86_64-pc-windows-msvc"
 LINUX = "x86_64-unknown-linux-gnu"
 
@@ -248,6 +259,181 @@ def hostile_archives(spx, work):
         spx.refuse(3, message, *args, stdin=data)
 
 
+def receipt_args(root, target, form, **options):
+    args, data = release_args(root, target, form, **options)
+    return ["receipt", *args[1:]], data
+
+
+def receipt_bytes(root, args, data, totals=None, **changes):
+    """The stream verifier's documented receipt, built without its code."""
+    text = (root / "release-manifest.json").read_bytes()
+    manifest = json.loads(text)
+    row = next(a for a in manifest["artifacts"] if a["name"] == args[5])
+    kind = "release-receipt" if totals is None else "release-archive-receipt"
+    fields = {
+        "schema": f"semaprax.{kind}.v1", "status": "release-verified",
+        "manifest_sha256": sha(text), "archive": row["name"], "platform": row["platform"],
+        **{key: manifest[key] for key in ("tag", "version", "commit", "changelog_section_digest")},
+        "bytes": len(data), "sha256": sha(data),
+    }
+    if totals is not None:
+        fields["entries"], fields["file_bytes"] = totals
+    fields.update(changes)
+    return (json.dumps(fields, separators=(",", ":")) + "\n").encode()
+
+
+def expect_receipt_report(spx, args, receipt, base, candidate, totals):
+    """Both reports say `receipt`, never `verified`, and repeat exactly."""
+    text = spx.accept(*args[:6], "json", stdin=receipt)
+    assert text == spx.accept(*args[:6], "json", stdin=receipt), "reports are deterministic"
+    archive = {"name": args[5], "integrity": "receipt", "entry_names_checked": totals is not None}
+    if totals is not None:
+        archive["entries"], archive["file_bytes"] = totals
+    before = {a["platform"]: a["digest"] for a in base["artifacts"]}
+    assert json.loads(text) == {
+        "schema": "semaprax.release-inspection.v1",
+        **{
+            key: {"from": base[key], "to": candidate[key]}
+            for key in ("version", "commit", "changelog_section_digest")
+        },
+        "required_checks_changed": False,
+        "archive": archive,
+        "artifacts": [
+            {
+                "platform": a["platform"],
+                "status": "unchanged" if before[a["platform"]] == a["digest"] else "changed",
+            }
+            for a in candidate["artifacts"]
+        ],
+    }, text
+    human = spx.accept(*args[:6], "human", stdin=receipt)
+    lines = f"archive {args[5]}: receipt\nentry names checked: {str(totals is not None).lower()}\n"
+    if totals is not None:
+        lines += f"entries: {totals[0]}\nfile bytes: {totals[1]}\n"
+    assert lines + "platform " in human, human
+
+
+def receipts(spx, work):
+    """Compare releases from a receipt, without the archive bytes."""
+    good = work / "good"
+    base = json.loads((work / "base/release-manifest.json").read_bytes())
+    candidate = json.loads((good / "release-manifest.json").read_bytes())
+    args, data = receipt_args(good, LINUX, "json")
+    zip_args, zip_data = receipt_args(good, WINDOWS, "json")
+
+    expect_receipt_report(spx, args, receipt_bytes(good, args, data), base, candidate, None)
+    expect_receipt_report(spx, zip_args, receipt_bytes(good, zip_args, zip_data), base, candidate, None)
+    for totals in ((1, 0), (8, 99_890_722), (256, 536_870_912)):
+        receipt = receipt_bytes(good, args, data, totals)
+        expect_receipt_report(spx, args, receipt, base, candidate, totals)
+
+    plain = receipt_bytes(good, args, data)
+    full = receipt_bytes(good, args, data, (2, 10))
+    tail = b'"entries":2,"file_bytes":10}\n'
+    assert full.endswith(tail)
+    bad = [
+        b"",  # A failed verifier leaves its stdout empty.
+        data,
+        b"\xff" * len(plain),
+        plain[:-1],
+        plain + b"\n",
+        plain + plain,
+        b" " + plain,
+        plain.replace(b"\n", b"\r\n"),
+        plain.replace(b'","', b'", "', 1),
+        full[:-1],
+        full + b"x",
+        receipt_bytes(good, zip_args, zip_data),  # Another archive of this release.
+        receipt_bytes(good, zip_args, zip_data, (1, 1)),
+        b'{"schema":"semaprax.stream-verification.v1","status":"measured","bytes":%d,"sha256":"%s"}\n'
+        % (len(data), sha(data).encode()),
+    ]
+    for key, value in {
+        "schema": "semaprax.release-receipt.v2", "status": "measured", "manifest_sha256": "0" * 64,
+        "archive": "other.tar.gz", "platform": WINDOWS, "tag": "v0.10.2", "version": "0.10.2",
+        "commit": "b" * 40, "changelog_section_digest": "sha256:" + "0" * 64,
+        "bytes": len(data) + 1, "sha256": "0" * 64,
+    }.items():
+        bad.append(receipt_bytes(good, args, data, **{key: value}))
+        bad.append(receipt_bytes(good, args, data, (2, 10), **{key: value}))
+    # The totals are the only values that the manifest cannot confirm.
+    for ending in (
+        b"}\n",
+        b'"entries":2}\n',
+        b'"entries":,"file_bytes":10}\n',
+        b'"entries":02,"file_bytes":10}\n',
+        b'"entries":-2,"file_bytes":10}\n',
+        b'"entries":2.0,"file_bytes":10}\n',
+        b'"entries":"2","file_bytes":10}\n',
+        b'"entries":257,"file_bytes":10}\n',
+        b'"entries":2,"file_bytes":}\n',
+        b'"entries":2,"file_bytes":010}\n',
+        b'"entries":2,"file_bytes":536870913}\n',
+        b'"entries":2,"file_bytes":1000000000000000}\n',
+        b'"entries":2,"file_bytes":99999999999999999999}\n',
+        b'"entries":2,"file_bytes":10,"extra":1}\n',
+        b'"file_bytes":10,"entries":2}\n',
+    ):
+        bad.append(full[: -len(tail)] + ending)
+    for receipt in bad:
+        spx.refuse(3, "not a receipt", *args, stdin=receipt)
+    # The verifier checks structure only for TAR.GZ, so it cannot have said this.
+    spx.refuse(3, "not a receipt", *zip_args, stdin=receipt_bytes(good, zip_args, zip_data, (1, 1)))
+
+    # A receipt does not replace the checks that the archive form makes.
+    spx.refuse(3, "size differs", "release", *args[1:], stdin=plain)
+    spx.refuse(3, "trust pin", *args[:4], "0" * 64, *args[5:], stdin=plain)
+    spx.refuse(3, "does not list", *args[:5], "other.tar.gz", "json", stdin=plain)
+    spx.refuse(2, "usage", *args[:6], "xml", stdin=plain)
+    sums = good / "SHA256SUMS"
+    kept = sums.read_bytes()
+    sums.write_bytes(b"0" * 64 + kept[64:])
+    spx.refuse(3, "disagree", *args, stdin=plain)
+    sums.write_bytes(kept)
+
+
+def streamed_receipts(spx, work, verifier):
+    """Inspect an archive that is too large for the inspector's own input."""
+    members = {"large/noise": random.Random(0).randbytes(17 << 20), "large/LICENSE": b"text\n"}
+    out = io.BytesIO()
+    with tarfile.open(fileobj=out, mode="w", format=tarfile.USTAR_FORMAT) as archive:
+        for name, body in members.items():
+            info = tarfile.TarInfo(name)
+            info.size = len(body)
+            archive.addfile(info, io.BytesIO(body))
+    large = gzip.compress(out.getvalue(), compresslevel=1, mtime=0)
+    assert len(large) > 16 << 20
+    totals = (len(members), sum(map(len, members.values())))
+
+    root = work / "large"
+    make_release(root, "0.10.1", "a" * 40)
+    args, _ = release_args(root, LINUX, "json")
+    (root / args[5]).write_bytes(large)
+    candidate = seal(root, "0.10.1", "a" * 40)
+    base = json.loads((work / "base/release-manifest.json").read_bytes())
+    args, data = receipt_args(root, LINUX, "json")
+    texts = [(root / name).read_bytes().decode() for name in ("release-manifest.json", "SHA256SUMS")]
+
+    def verify(mode, blob):
+        return subprocess.run(
+            [verifier, args[4], *texts, args[5], mode], input=blob, capture_output=True, timeout=300
+        )
+
+    # The archive form cannot read this input; its receipt can be inspected.
+    spx.refuse(2, "", "release", *args[1:], stdin=data)
+    for mode, known in (("receipt", None), ("archive-receipt", totals)):
+        done = verify(mode, data)
+        assert done.returncode == 0 and done.stderr == b"", (mode, done)
+        assert done.stdout == receipt_bytes(root, args, data, known), (mode, done)
+        expect_receipt_report(spx, args, done.stdout, base, candidate, known)
+
+        # The verifier's refusal flows through the pipe as an empty receipt.
+        flipped = data[:-1] + bytes([data[-1] ^ 1])
+        done = verify(mode, flipped)
+        assert done.returncode == 3 and done.stdout == b"", (mode, done)
+        spx.refuse(3, "not a receipt", *args, stdin=done.stdout)
+
+
 def dependency_locks(spx, work):
     lock = (REPO / "Cargo.lock").read_text(encoding="utf-8")
     block = 'name = "adler2"\nversion = "2.0.1"\n'
@@ -425,6 +611,9 @@ def main():
         shutil.copyfile(HERE / "inspect.spx", work / "inspect.spx")
         spx = Inspector(work)
         releases(spx, work)
+        receipts(spx, work)
+        if OPTIONS.stream:
+            streamed_receipts(spx, work, OPTIONS.stream)
         hostile_archives(spx, work)
         dependency_locks(spx, work)
         if NATIVE and os.name == "posix":

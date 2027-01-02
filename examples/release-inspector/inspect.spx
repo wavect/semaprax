@@ -511,8 +511,18 @@ fn member_change(base: borrow Json, next: borrow Json, key: borrow str, machine:
     change(key, string_as_str(before), string_as_str(after), machine)
 }
 
+// The archive part of a release report. `integrity` is `verified` when this
+// process hashed the archive and `receipt` when it read a verifier's receipt.
+@id("inspector.archive_text")
+fn archive_text(name: borrow str, integrity: borrow str, names: bool, members: borrow str, machine: bool) -> string
+{
+    let checked = if names { "true" } else { "false" };
+    if machine { return "\"archive\":{\"name\":\"" + name + "\",\"integrity\":\"" + integrity + "\",\"entry_names_checked\":" + checked + members + "}"; }
+    "archive " + name + ": " + integrity + "\nentry names checked: " + checked + "\n" + members
+}
+
 @id("inspector.release_text")
-fn release_text(base: borrow Json, next: borrow Json, name: borrow str, zip: bool, machine: bool) -> string
+fn release_text(base: borrow Json, next: borrow Json, archive: borrow str, machine: bool) -> string
 {
     let version = member_change(base, next, str"version", machine);
     let commit = member_change(base, next, str"commit", machine);
@@ -520,12 +530,11 @@ fn release_text(base: borrow Json, next: borrow Json, name: borrow str, zip: boo
     let old_checks = base["required_checks"].to_string();
     let new_checks = next["required_checks"].to_string();
     let checks = if old_checks == new_checks { "false" } else { "true" };
-    let names = if zip { "true" } else { "false" };
     let rows = current_rows(base, next, 0, machine) + removed_rows(base, next, 0, machine);
     if machine {
-        return "{\"schema\":\"semaprax.release-inspection.v1\"," + version + commit + changelog + "\"required_checks_changed\":" + checks + ",\"archive\":{\"name\":\"" + name + "\",\"integrity\":\"verified\",\"entry_names_checked\":" + names + "},\"artifacts\":[" + without_last(rows) + "]}\n";
+        return "{\"schema\":\"semaprax.release-inspection.v1\"," + version + commit + changelog + "\"required_checks_changed\":" + checks + "," + archive + ",\"artifacts\":[" + without_last(rows) + "]}\n";
     }
-    "release inspection\n" + version + commit + changelog + "required checks changed: " + checks + "\narchive " + name + ": verified\nentry names checked: " + names + "\n" + rows
+    "release inspection\n" + version + commit + changelog + "required checks changed: " + checks + "\n" + archive + rows
 }
 
 // Validation precedes replacement; output follows it. A later output failure
@@ -553,8 +562,174 @@ fn is_zip(name: borrow str) -> bool
     string_find(text, ".zip", from) == from
 }
 
+@id("inspector.is_tar_gz")
+fn is_tar_gz(name: borrow str) -> bool
+{
+    let text = string_from_str(name);
+    let from = string_len(text) - 7;
+    if from < 1 { return false; }
+    string_find(text, ".tar.gz", from) == from
+}
+
+// What a stream verifier receipt says beyond the pinned manifest. Kinds: 0 not
+// a receipt for this release, 1 matching bytes, 2 matching bytes and a sound
+// TAR structure with these totals.
+@id("inspector.receipt")
+record Receipt {
+    @id("inspector.receipt.kind")
+    kind: i64,
+    @id("inspector.receipt.entries")
+    entries: i64,
+    @id("inspector.receipt.file_bytes")
+    file_bytes: i64,
+}
+
+// Whether `data` holds all of `text` at `at`.
+@id("inspector.text_at")
+fn text_at(data: borrow Slice<u8>, at: i64, text: borrow str) -> bool
+{
+    let wanted = str_as_bytes(text);
+    let length = i64_from_usize(byte_len(wanted));
+    let mut index = 0;
+    let mut same = at + length <= i64_from_usize(byte_len(data));
+    while index < length && same {
+        same = byte_or_zero(data, at + index) == byte_or_zero(wanted, index);
+        index = index + 1;
+        0
+    }
+    same
+}
+
+// The end of a canonical decimal of at most 15 digits at `at`, or -1.
+@id("inspector.decimal_end")
+fn decimal_end(data: borrow Slice<u8>, at: i64) -> i64
+{
+    let mut index = at;
+    let mut scanning = true;
+    while scanning && index - at < 16 {
+        let byte = byte_or_zero(data, index);
+        scanning = byte >= 48 && byte <= 57;
+        index = if scanning { index + 1 } else { index };
+        0
+    }
+    let digits = index - at;
+    if digits < 1 || digits > 15 { return -1; }
+    if digits > 1 && byte_or_zero(data, at) == 48 { return -1; }
+    index
+}
+
+// Only for a range that `decimal_end` accepted.
+@id("inspector.decimal_value")
+fn decimal_value(data: borrow Slice<u8>, start: i64, end: i64) -> i64
+{
+    let mut index = start;
+    let mut value = 0;
+    while index < end {
+        value = value * 10 + byte_or_zero(data, index) - 48;
+        index = index + 1;
+        0
+    }
+    value
+}
+
+// The receipt up to its last shared field, as the stream verifier writes it for
+// artifact `i`. Every value comes from the pinned manifest, whose checks admit
+// no character that needs escaping.
+@id("inspector.receipt_head")
+fn receipt_head(m: borrow Json, i: i64, pin: borrow str, schema: borrow str) -> string
+{
+    let name = item_text(m, i, str"name");
+    let platform = item_text(m, i, str"platform");
+    let digest = item_text(m, i, str"digest");
+    let tag = member(m, str"tag");
+    let version = member(m, str"version");
+    let commit = member(m, str"commit");
+    let changelog = member(m, str"changelog_section_digest");
+    let size = string_from_i64(item_size(m, i));
+    let hash = string_slice(digest, 7, 71);
+    let selected = "{\"schema\":\"" + schema + "\",\"status\":\"release-verified\",\"manifest_sha256\":\"" + pin + "\",\"archive\":\"" + name + "\",\"platform\":\"" + platform;
+    let identity = "\",\"tag\":\"" + tag + "\",\"version\":\"" + version + "\",\"commit\":\"" + commit + "\",\"changelog_section_digest\":\"" + changelog;
+    selected + identity + "\",\"bytes\":" + size + ",\"sha256\":\"" + hash + "\""
+}
+
+// The member totals that end an archive receipt, within the verifier's limits
+// of 256 entries and 536870912 decoded bytes.
+@id("inspector.receipt_totals")
+fn receipt_totals(data: borrow Slice<u8>, at: i64) -> Receipt
+{
+    let gap = str",\"file_bytes\":";
+    let middle = decimal_end(data, at);
+    if middle < 0 || !text_at(data, middle, gap) { return Receipt { kind: 0, entries: 0, file_bytes: 0 }; }
+    let from = middle + str_len_bytes(gap);
+    let end = decimal_end(data, from);
+    if end < 0 || !text_at(data, end, str"}\n") || end + 2 != i64_from_usize(byte_len(data)) { return Receipt { kind: 0, entries: 0, file_bytes: 0 }; }
+    let entries = decimal_value(data, at, middle);
+    let files = decimal_value(data, from, end);
+    if entries > 256 || files > 536870912 { return Receipt { kind: 0, entries: 0, file_bytes: 0 }; }
+    Receipt { kind: 2, entries: entries, file_bytes: files }
+}
+
+// The expected bytes are rebuilt from the pinned manifest and compared, so no
+// field of the receipt is trusted or copied except the two member totals.
+@id("inspector.match_receipt")
+fn match_receipt(data: borrow Slice<u8>, m: borrow Json, i: i64, pin: borrow str) -> Receipt
+{
+    let plain = receipt_head(m, i, pin, str"semaprax.release-receipt.v1") + "}\n";
+    let length = i64_from_usize(byte_len(data));
+    if length == string_len(plain) && text_at(data, 0, string_as_str(plain)) { return Receipt { kind: 1, entries: 0, file_bytes: 0 }; }
+    let name = item_text(m, i, str"name");
+    let head = receipt_head(m, i, pin, str"semaprax.release-archive-receipt.v1") + ",\"entries\":";
+    if !is_tar_gz(string_as_str(name)) || !text_at(data, 0, string_as_str(head)) { return Receipt { kind: 0, entries: 0, file_bytes: 0 }; }
+    receipt_totals(data, string_len(head))
+}
+
+@id("inspector.read_receipt")
+fn read_receipt(m: borrow Json, i: i64, pin: borrow str) -> Receipt
+{
+    let input = stdin_read();
+    let data = bytes_as_slice(input);
+    match_receipt(data, m, i, pin)
+}
+
+@id("inspector.totals_text")
+fn totals_text(found: Receipt, machine: bool) -> string
+{
+    if found.kind != 2 { return ""; }
+    let entries = string_from_i64(found.entries);
+    let files = string_from_i64(found.file_bytes);
+    if machine { return ",\"entries\":" + entries + ",\"file_bytes\":" + files; }
+    "entries: " + entries + "\nfile bytes: " + files + "\n"
+}
+
+// The report part for a receipt on standard input, or "" after a refusal.
+@id("inspector.from_receipt")
+fn from_receipt(m: borrow Json, i: i64, name: borrow str, pin: borrow str, machine: bool) -> string
+{
+    let found = read_receipt(m, i, pin);
+    if found.kind == 0 {
+        eprintln("refused: standard input is not a receipt for this archive and pinned manifest");
+        return "";
+    }
+    let members = totals_text(found, machine);
+    archive_text(name, str"receipt", found.kind == 2, string_as_str(members), machine)
+}
+
+// The report part for the archive on standard input, or "" after a refusal.
+@id("inspector.from_archive")
+fn from_archive(m: borrow Json, i: i64, name: borrow str, machine: bool) -> string
+{
+    let digest = item_text(m, i, str"digest");
+    let zip = is_zip(name);
+    let fault = archive_fault(string_as_str(digest), item_size(m, i), zip);
+    if fault != 0 {
+        eprintln("refused: " + fault_text(fault));
+        return "";
+    }
+    archive_text(name, str"verified", zip, str"", machine)
+}
+
 @id("inspector.inspect")
-fn inspect(base: borrow Json, next: borrow Json, sums: borrow str, name: borrow str, machine: bool, target: borrow str) -> i64
+fn inspect(base: borrow Json, next: borrow Json, sums: borrow str, name: borrow str, pin: borrow str, receipt: bool) -> i64
 {
     let at = find_item(next, str"name", name, 0);
     if at < 0 {
@@ -565,14 +740,11 @@ fn inspect(base: borrow Json, next: borrow Json, sums: borrow str, name: borrow 
         eprintln("refused: SHA256SUMS and the manifest disagree");
         return 3;
     }
-    let digest = item_text(next, at, str"digest");
-    let zip = is_zip(name);
-    let fault = archive_fault(string_as_str(digest), item_size(next, at), zip);
-    if fault != 0 {
-        eprintln("refused: " + fault_text(fault));
-        return 3;
-    }
-    let report = release_text(base, next, name, zip, machine);
+    let machine = machine_format(6usize);
+    let target = arg_utf8(7usize);
+    let archive = if receipt { from_receipt(next, at, name, pin, machine) } else { from_archive(next, at, name, machine) };
+    if string_len(archive) == 0 { return 3; }
+    let report = release_text(base, next, string_as_str(archive), machine);
     publish(target, string_as_str(report))
 }
 
@@ -588,6 +760,7 @@ fn readable(path: borrow str) -> bool
 fn usage() -> i64
 {
     eprintln("usage: release BASE_MANIFEST MANIFEST SHA256SUMS MANIFEST_SHA256 ARCHIVE_NAME json|human REPORT < ARCHIVE");
+    eprintln("       receipt BASE_MANIFEST MANIFEST SHA256SUMS MANIFEST_SHA256 ARCHIVE_NAME json|human REPORT < RECEIPT");
     eprintln("       locks BASE_LOCK LOCK json|human REPORT");
     2
 }
@@ -617,8 +790,9 @@ fn pinned(text: borrow str, pin: borrow str) -> bool
     found == wanted
 }
 
+// With `receipt`, standard input holds a stream verifier receipt, not the archive.
 @id("inspector.release")
-fn release() -> i64
+fn release(receipt: bool) -> i64
 {
     if !format_ok(6usize) { return usage(); }
     let base_path = arg_utf8(1usize);
@@ -626,7 +800,6 @@ fn release() -> i64
     let sums_path = arg_utf8(3usize);
     let pin = arg_utf8(4usize);
     let name = arg_utf8(5usize);
-    let target = arg_utf8(7usize);
     if !readable(base_path) || !readable(next_path) || !readable(sums_path) { return 2; }
     let candidate = file_read_text(next_path);
     if !pinned(string_as_str(candidate), pin) {
@@ -645,7 +818,7 @@ fn release() -> i64
         eprintln("a release manifest is malformed or unsupported");
         return 2;
     }
-    inspect(base, next, string_as_str(sums), name, machine_format(6usize), target)
+    inspect(base, next, string_as_str(sums), name, pin, receipt)
 }
 
 // Guard every quoted line that the bounded lock scanner slices. This is a
@@ -986,7 +1159,8 @@ fn main() -> i64
 {
     if args_len() == 0usize { return usage(); }
     let mode = string_from_str(arg_utf8(0usize));
-    if mode == "release" && args_len() == 8usize { return release(); }
+    if mode == "release" && args_len() == 8usize { return release(false); }
+    if mode == "receipt" && args_len() == 8usize { return release(true); }
     if mode == "locks" && args_len() == 5usize { return locks(); }
     usage()
 }

@@ -279,6 +279,8 @@ mod scalar_web_records;
 mod scalar_wit_interface;
 #[path = "project/returned_view_names.rs"]
 mod returned_view_names;
+#[path = "project/returned_view_windows.rs"]
+mod returned_view_windows;
 #[path = "project/returned_views.rs"]
 mod returned_views;
 #[path = "project/view_report.rs"]

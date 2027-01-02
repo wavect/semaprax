@@ -22,18 +22,20 @@ struct Template {
     origin: ViewOrigin,
 }
 
-/// The end of one range step. `ByteLen` is the length of the view that the
+/// One endpoint of a range step. `ByteLen` is the length of the view that the
 /// step reads, never of another input or of the ultimate owner.
 #[derive(Clone, Copy)]
 pub(crate) enum RangeEnd {
     Literal(u64),
+    Parameter(usize),
     ByteLen,
 }
 
-/// The JSON spelling: a bare integer or the quoted symbolic end.
+/// Compact JSON spelling shared with the package report.
 impl std::fmt::Display for RangeEnd {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
+            Self::Parameter(slot) => write!(f, "{{\"parameter\":{slot}}}"),
             Self::Literal(end) => write!(f, "{end}"),
             Self::ByteLen => write!(f, "\"{}\"", crate::byte_ops::LEN_NAME),
         }
@@ -43,6 +45,9 @@ impl std::fmt::Display for RangeEnd {
 impl serde::Serialize for RangeEnd {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
         match self {
+            Self::Parameter(slot) => {
+                serde::Serialize::serialize(&json!({"parameter":slot}), serializer)
+            }
             Self::Literal(end) => serializer.serialize_u64(*end),
             Self::ByteLen => serializer.serialize_str(crate::byte_ops::LEN_NAME),
         }
@@ -55,7 +60,7 @@ impl serde::Serialize for RangeEnd {
 pub(crate) struct ViewOrigin {
     pub(crate) arity: usize,
     pub(crate) input: usize,
-    pub(crate) ranges: Vec<(u64, RangeEnd)>,
+    pub(crate) ranges: Vec<(RangeEnd, RangeEnd)>,
 }
 
 struct Site {
@@ -72,7 +77,7 @@ struct Site {
 
 fn refusal(span: Span, message: &str) -> Diagnostic {
     Diagnostic::error("SPX-Y107",message,span).with_help(
-        "use one explicitly identified view_ helper taking one or two borrowed byte slices and returning one input, its constant byte_range, its suffix byte_range(input, 1usize, byte_len(input)) or a checked view_ call on named inputs")
+        "use one explicitly identified view_ helper taking one or two borrowed byte slices and returning one input, its constant byte_range, its suffix byte_range(input, 1usize, byte_len(input)) or a checked view_ call on named inputs, or take a slice and two usize values for byte_range(input, start, end)")
 }
 
 const MAX_TEMPLATE_RANGES: usize = 16;
@@ -82,7 +87,7 @@ enum ResultBody<'a> {
     Forward {
         callee: &'a Function,
         inputs: [usize; 2],
-        range: Option<(u64, RangeEnd)>,
+        range: Option<(RangeEnd, RangeEnd)>,
     },
 }
 
@@ -113,7 +118,7 @@ fn result_body<'a>(
     helpers: &BTreeMap<&str, &'a Function>,
 ) -> Option<ResultBody<'a>> {
     if f.return_type != Type::SliceU8
-        || !(1..=2).contains(&f.params.len())
+        || !(1..=3).contains(&f.params.len())
         || !f.explicit_id
         || !f.name.starts_with("view_")
         || f.name == "view_"
@@ -123,14 +128,21 @@ fn result_body<'a>(
         || !f.effects.is_empty()
         || !f.requires.is_empty()
         || !f.ensures.is_empty()
-        || f.params.iter().any(|p| {
-            p.ty != Type::SliceU8
-                || p.mode != ParamMode::Borrow
+        || f.params.iter().enumerate().any(|(i, p)| {
+            let valid_type = if f.params.len() == 3 && i > 0 {
+                p.ty == Type::Usize && p.mode == ParamMode::Value
+            } else {
+                p.ty == Type::SliceU8 && p.mode == ParamMode::Borrow
+            };
+            !valid_type
                 || !crate::source_verify::valid_local_name(&p.name)
                 || p.name == "byte_range"
                 || helpers.contains_key(p.name.as_str())
         })
-        || f.params.windows(2).any(|pair| pair[0].name == pair[1].name)
+        || f.params
+            .iter()
+            .enumerate()
+            .any(|(i, p)| f.params[..i].iter().any(|earlier| earlier.name == p.name))
     {
         return None;
     }
@@ -139,6 +151,34 @@ fn result_body<'a>(
     };
     if !statements.is_empty() {
         return None;
+    }
+    // A dynamic window has one source and two value parameters. The
+    // declaration is erased, so authenticate every argument here, including
+    // in unused templates. No computed expressions or forwarding.
+    if f.params.len() == 3 {
+        let ExprKind::Call {
+            name,
+            args,
+            type_arguments,
+        } = &tail.kind
+        else {
+            return None;
+        };
+        if name != crate::byte_ops::RANGE_NAME
+            || !type_arguments.is_empty()
+            || args.len() != 3
+            || !args
+                .iter()
+                .zip(&f.params)
+                .all(|(arg, p)| matches!(&arg.kind, ExprKind::Var(v) if *v == p.name))
+        {
+            return None;
+        }
+        return Some(ResultBody::Terminal(ViewOrigin {
+            arity: 3,
+            input: 0,
+            ranges: vec![(RangeEnd::Parameter(1), RangeEnd::Parameter(2))],
+        }));
     }
     // A wrapper may add one check around the selected result of another
     // helper. Do not combine offsets, even for statically nested intervals.
@@ -155,7 +195,7 @@ fn result_body<'a>(
                 return None;
             };
             let hi = range_end(f, &source.kind, &end.kind)?;
-            (&source.kind, Some((*lo, hi)))
+            (&source.kind, Some((RangeEnd::Literal(*lo), hi)))
         }
         kind => (kind, None),
     };
@@ -387,7 +427,31 @@ struct Projection {
     sites: Vec<Site>,
 }
 
+/// Only the linker calls this, after the complete Project passed ordinary
+/// verification. The smaller entry join may omit the sole application.
+/// Validate declarations and scan every surviving use before removing any.
+pub(crate) fn prune_unused_selection(program: &mut Program) -> Result<(), Vec<Diagnostic>> {
+    if present(program) {
+        let projection = project_selection(program)?;
+        if projection.sites.is_empty() {
+            *program = projection.core;
+        }
+    }
+    Ok(())
+}
+
 fn project(authored: &Program) -> Result<Projection, Vec<Diagnostic>> {
+    let projection = project_selection(authored)?;
+    if projection.sites.is_empty() {
+        return Err(vec![Diagnostic::io(
+            "SPX-Y108",
+            "inline views require one to 256 named applications",
+        )]);
+    }
+    Ok(projection)
+}
+
+fn project_selection(authored: &Program) -> Result<Projection, Vec<Diagnostic>> {
     let templates = extract(authored).map_err(|d| vec![d])?;
     // Program::clone descends recursively. Check the caller and contracts
     // iteratively before cloning, including ASTs supplied through the API.
@@ -434,7 +498,7 @@ fn project(authored: &Program) -> Result<Projection, Vec<Diagnostic>> {
     for function in &mut program.functions {
         lower::lower(function, &templates, &mut sites, &prefix).map_err(|d| vec![d])?;
     }
-    if sites.is_empty() || sites.len() > 256 {
+    if sites.len() > 256 {
         return Err(vec![Diagnostic::io(
             "SPX-Y108",
             "inline views require one to 256 named applications",
@@ -458,12 +522,23 @@ impl Projection {
     ) -> Result<Vec<serde_json::Value>, Vec<Diagnostic>> {
         // A chain can introduce many intermediate ranges. Index bindings once
         // per module and fail closed on ambiguous names in the same caller.
-        let mut slices = BTreeMap::new();
+        let mut locals = BTreeMap::new();
+        let mut offsets = BTreeMap::new();
         for function in &checked.functions {
             let ResolvedExprKind::Block { statements, .. } = &function.body.kind else {
                 continue;
             };
+            for param in &function.params {
+                if param.ty == ResolvedType::Usize {
+                    offsets.insert((function.id.as_str(), &param.id), param.name.as_str());
+                }
+            }
             for stmt in statements {
+                if let ResolvedStatement::Let { binding, .. } = stmt {
+                    if binding.ty == ResolvedType::Usize {
+                        offsets.insert((function.id.as_str(), &binding.id), binding.name.as_str());
+                    }
+                }
                 if let ResolvedStatement::Let {
                     binding,
                     value,
@@ -471,8 +546,8 @@ impl Projection {
                     ..
                 } = stmt
                 {
-                    if binding.ty == ResolvedType::SliceU8 {
-                        slices
+                    if matches!(binding.ty, ResolvedType::SliceU8 | ResolvedType::Usize) {
+                        locals
                             .entry((function.id.as_str(), binding.name.as_str()))
                             .and_modify(|pair| *pair = None)
                             .or_insert(Some((binding, value)));
@@ -483,7 +558,10 @@ impl Projection {
         let mut calls = Vec::new();
         for site in &self.sites {
             let slice = |name: &str| {
-                let (binding, value) = (*slices.get(&(site.caller.as_str(), name))?)?;
+                let (binding, value) = (*locals.get(&(site.caller.as_str(), name))?)?;
+                if binding.ty != ResolvedType::SliceU8 {
+                    return None;
+                }
                 let origin = checked.declarations.byte_slice_provenance(&binding.id)?;
                 Some((binding, value, origin))
             };
@@ -508,9 +586,34 @@ impl Projection {
                 return Err(invalid());
             }
             // Even the discarded input must be live at the call.
-            for alias in &site.aliases {
-                slice(alias).ok_or_else(invalid)?;
+            let window = expected.arity == 3;
+            for (slot, alias) in site.aliases.iter().enumerate() {
+                if !window || slot == 0 {
+                    slice(alias).ok_or_else(invalid)?;
+                }
             }
+            // Bind each endpoint to the immutable snapshot at that ordinal.
+            // Equal run-time values never make two distinct slots interchangeable.
+            let endpoint = |slot: usize, expr: &hir::ResolvedExpr| {
+                let Some(alias) = site.aliases.get(slot) else {
+                    return false;
+                };
+                let Some(Some((binding, value))) =
+                    locals.get(&(site.caller.as_str(), alias.as_str()))
+                else {
+                    return false;
+                };
+                window
+                    && binding.ty == ResolvedType::Usize
+                    && binding.ownership == hir::OwnershipMode::Value
+                    && value.ty == ResolvedType::Usize
+                    && value.ownership == hir::OwnershipMode::Value
+                    && matches!(&value.kind, ResolvedExprKind::Place(p) if p.projections.is_empty()
+                        && offsets.get(&(site.caller.as_str(), &p.root)).copied() == Some(site.arguments[slot].as_str()))
+                    && expr.ty == ResolvedType::Usize
+                    && expr.ownership == hir::OwnershipMode::Value
+                    && matches!(&expr.kind, ResolvedExprKind::Place(p) if p.root == binding.id && p.projections.is_empty())
+            };
             let (binding, value, origin) = slice(&site.binding).ok_or_else(invalid)?;
             let (argument, _, actual) = slice(&site.aliases[site.input]).ok_or_else(invalid)?;
             if expected.ranges.is_empty() {
@@ -541,7 +644,15 @@ impl Projection {
                 let Some((step, prefix)) = derived.ranges.split_last() else {
                     return Err(invalid());
                 };
+                let start_matches = match lo {
+                    RangeEnd::Literal(n) => {
+                        matches!(start.kind, ResolvedExprKind::Usize(m) if m == n)
+                    }
+                    RangeEnd::Parameter(slot) => endpoint(slot, start),
+                    RangeEnd::ByteLen => false,
+                };
                 let end_matches = match (hi, &end.kind) {
+                    (RangeEnd::Parameter(slot), _) => endpoint(slot, end),
                     (RangeEnd::Literal(hi), ResolvedExprKind::Usize(n)) => *n == hi,
                     (
                         RangeEnd::ByteLen,
@@ -566,7 +677,7 @@ impl Projection {
                 if operation.as_str() != crate::byte_ops::RANGE_ID
                     || !matches!(&source.kind, ResolvedExprKind::Place(p)
                         if &p.root == previous && p.projections.is_empty())
-                    || !matches!(start.kind, ResolvedExprKind::Usize(n) if n == lo)
+                    || !start_matches
                     || !end_matches
                     || &step.source != previous
                     || step.producer != expr.id

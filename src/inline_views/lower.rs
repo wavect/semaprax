@@ -16,10 +16,14 @@
 //! initializer then reads only the alias of the input that the result
 //! borrows. The other alias keeps its
 //! argument in the checked tree, and its borrow ends before the next use.
+//!
+//! A window helper takes one slice and two `usize` endpoints. Its endpoint
+//! aliases are typed `usize` snapshots, and its one range reads those aliases
+//! as its start and end, never the authored names.
 
 use std::collections::BTreeMap;
 
-use super::{RangeEnd, Site, Template};
+use super::{RangeEnd, Site, Template, ViewOrigin};
 use crate::ast::{
     Expr, ExprKind, Function, LetSyntax, MatchPattern, RecordMatchFieldPattern,
     RecordMatchPatternField, Span, Statement, Type,
@@ -28,6 +32,9 @@ use crate::byte_ops::{LEN_NAME, RANGE_NAME};
 use crate::diagnostic::Diagnostic;
 
 const CODE: &str = "SPX-Y108";
+
+/// The slice, the start and the end of a window helper.
+const WINDOW_ARITY: usize = 3;
 
 const SHAPE_HELP: &str = "write the call as the whole initializer of an immutable `let` directly \
      in the function body, with one named argument per helper parameter: \
@@ -39,7 +46,7 @@ const SHADOW_HELP: &str = "rename the local; inside a function that is projected
 struct Planned {
     statement: usize,
     /// The range steps in evaluation order, empty for a plain alias.
-    ranges: Vec<(u64, RangeEnd)>,
+    ranges: Vec<(RangeEnd, RangeEnd)>,
     site: Site,
 }
 
@@ -57,6 +64,8 @@ impl Planned {
         };
         // Each actual has to meet the declared type, even if the body
         // selects a different argument or the caller ignores the result.
+        // Only a window helper has three inputs, and its last two are offsets.
+        let window = args.len() == WINDOW_ARITY;
         for (input, argument) in args.iter_mut().enumerate() {
             let alias = format!("{alias_prefix}_{input}");
             let place = argument.span;
@@ -69,7 +78,11 @@ impl Planned {
                 name: alias.clone(),
                 name_span: place,
                 mutable: false,
-                declared: Some(Type::SliceU8),
+                declared: Some(if window && input > 0 {
+                    Type::Usize
+                } else {
+                    Type::SliceU8
+                }),
                 value: std::mem::replace(argument, read),
                 span: place,
             });
@@ -91,7 +104,7 @@ impl Planned {
                 span,
             };
             let mut step_args = std::mem::replace(args, vec![read]);
-            push_bounds(&mut step_args, bounds, span);
+            push_bounds(&mut step_args, bounds, &site.aliases, span);
             lowered.push(Statement::Let {
                 syntax: LetSyntax::Authored,
                 name: alias.clone(),
@@ -111,23 +124,51 @@ impl Planned {
             site.range_aliases.push(alias);
         }
         RANGE_NAME.clone_into(name);
-        push_bounds(args, last, span);
+        push_bounds(args, last, &site.aliases, span);
         site
     }
 }
 
 /// `args` holds only the view that this step reads. A symbolic end measures
 /// that same view, so an outer step never sees the length of an earlier one.
-fn push_bounds(args: &mut Vec<Expr>, (start, end): (u64, RangeEnd), span: Span) {
-    let end = match end {
-        RangeEnd::Literal(end) => ExprKind::Usize(end),
-        RangeEnd::ByteLen => ExprKind::Call {
-            name: LEN_NAME.to_owned(),
-            type_arguments: Vec::new(),
-            args: args.clone(),
+/// A parameter bound reads the snapshot of that argument in `aliases`;
+/// `accepted` admits only the indices of a window helper.
+fn push_bounds(
+    args: &mut Vec<Expr>,
+    (start, end): (RangeEnd, RangeEnd),
+    aliases: &[String],
+    span: Span,
+) {
+    let bounds = [start, end].map(|bound| Expr {
+        kind: match bound {
+            RangeEnd::Literal(offset) => ExprKind::Usize(offset),
+            RangeEnd::ByteLen => ExprKind::Call {
+                name: LEN_NAME.to_owned(),
+                type_arguments: Vec::new(),
+                args: args.clone(),
+            },
+            RangeEnd::Parameter(input) => ExprKind::Var(aliases[input].clone()),
         },
-    };
-    args.extend([ExprKind::Usize(start), end].map(|kind| Expr { kind, span }));
+        span,
+    });
+    args.extend(bounds);
+}
+
+/// Whether the ranges fit the arity. A window is exactly one range from the
+/// second to the third parameter of its first one. No other helper has a
+/// parameter bound.
+fn consistent(origin: &ViewOrigin) -> bool {
+    if origin.arity == WINDOW_ARITY {
+        origin.input == 0
+            && matches!(
+                origin.ranges.as_slice(),
+                [(RangeEnd::Parameter(1), RangeEnd::Parameter(2))]
+            )
+    } else {
+        !origin.ranges.iter().any(|(start, end)| {
+            matches!(start, RangeEnd::Parameter(_)) || matches!(end, RangeEnd::Parameter(_))
+        })
+    }
 }
 
 /// `fresh_prefix` is a valid start of a local name that occurs nowhere in the
@@ -202,9 +243,9 @@ pub(super) fn lower(
     // The same holds for `byte_len`, which only a symbolic end names.
     if let Some(span) = scan.len_binder {
         if planned.iter().any(|plan| {
-            plan.ranges
-                .iter()
-                .any(|(_, end)| matches!(end, RangeEnd::ByteLen))
+            plan.ranges.iter().any(|(start, end)| {
+                matches!(start, RangeEnd::ByteLen) || matches!(end, RangeEnd::ByteLen)
+            })
         }) {
             return Err(refuse(
                 format!(
@@ -245,7 +286,7 @@ fn accepted(
     statement: &Statement,
     caller: &str,
     templates: &BTreeMap<String, Template>,
-) -> Result<Option<(Vec<(u64, RangeEnd)>, Site)>, Diagnostic> {
+) -> Result<Option<(Vec<(RangeEnd, RangeEnd)>, Site)>, Diagnostic> {
     let Statement::Let {
         syntax,
         name: binding,
@@ -299,14 +340,25 @@ fn accepted(
     let expected = match template.origin.arity {
         1 => "one",
         2 => "two",
+        WINDOW_ARITY => "three",
         _ => {
             return Err(refuse(
-                format!("view helper `{helper}` does not take one or two views"),
+                format!(
+                    "view helper `{helper}` does not take one or two views, or one view and two \
+                     offsets"
+                ),
                 value.span,
                 SHAPE_HELP,
             ));
         }
     };
+    if !consistent(&template.origin) {
+        return Err(refuse(
+            format!("range of view helper `{helper}` does not match its parameters"),
+            value.span,
+            SHAPE_HELP,
+        ));
+    }
     if args.len() != template.origin.arity {
         return Err(refuse(
             format!(

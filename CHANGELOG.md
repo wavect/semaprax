@@ -1,3 +1,11 @@
+## Borrowed byte windows
+
+- Return a [window](docs/INLINE-BYTE-VIEWS-V1.md#return-a-window-at-caller-provided-offsets)
+  from a helper using two caller-supplied offsets. Graph and package reports
+  name the parameter supplying each bound (#4221).
+- Keep a helper used only in Project tests without requiring an extra call
+  in the application (#4223).
+
 ## Rust task scopes
 
 - Hold tasks until all workers start. A denied start names the failed task,

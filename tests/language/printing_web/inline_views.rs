@@ -17,6 +17,8 @@ mod suffix;
 mod two_input_errors;
 #[path = "inline_views/two_inputs.rs"]
 mod two_inputs;
+#[path = "inline_views/windows.rs"]
+mod windows;
 use semaprax::inline_views::expand;
 use semaprax::{format, graph, parse};
 use serde_json::Value;

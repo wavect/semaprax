@@ -92,6 +92,17 @@ a source dependency through an imported `view_` helper. A local alias
 may have any ordinary allowed name. Collisions preserve the provider's
 helper status and the joined graph identifies it by persistent ID.
 The caller holds the actual storage for the lifetime of the result.
+For a [window](INLINE-BYTE-VIEWS-V1.md#return-a-window-at-caller-provided-offsets)
+the signature also names two offsets. A consumer snapshots those values
+at its own call site. The provider report records their argument positions.
+
+A module in the Project can supply an ordinary function to the entry point and
+a byte-view helper exclusively to the tests. The linker verifies the
+complete Project first. When the smaller entry join retains helper
+declarations but no application, it checks that selection for malformed
+declarations and invalid uses, removes those unused helpers and verifies
+the selected program. The full joined graph and revision retain the
+authored helpers. A Project without a single application still fails.
 
 ## Lock and inspect a joined program
 

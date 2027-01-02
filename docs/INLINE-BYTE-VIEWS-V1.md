@@ -35,6 +35,34 @@ copy before execution. Both operations reuse the caller's storage.
 `fmt` retains helper declarations, calls and comments. Keep editing the
 authored source.
 
+## Return a window at caller-provided offsets
+
+A packet parser can first check a header and then extract a payload whose
+position varies between records. Name both offsets in the caller.
+
+```text
+@id("headers.window")
+fn view_window(input: borrow Slice<u8>, start: usize, end: usize) -> Slice<u8>
+{
+    byte_range(input, start, end)
+}
+```
+
+With a live named slice `packet` and two named `usize` values, write
+`let payload = view_window(packet, start, end);`. The caller takes three
+immutable snapshots from left to right. The range is relative to the
+supplied slice, even if it is itself a subrange. Equal endpoints give
+an empty view. Reversed or out-of-bounds endpoints fail the ordinary
+range check. No byte payload is copied. The selected owner must remain
+live until the last read of the result.
+
+The helper must take the slice first and both scalar parameters by value.
+The body passes all three parameters directly to `byte_range` in order.
+A wrapper cannot forward this three-argument form. The source verifier
+checks the snapshot types and binds each endpoint to its own local ID.
+[Examples and checks](../tests/language/printing_web/inline_views/windows.rs)
+also cover repeated actuals and a move before the last read.
+
 ## Strip a fixed header
 
 Use the length of the same parameter to return the rest of a packet.
@@ -251,6 +279,14 @@ The [name collision test](../tests/project/returned_view_names.rs) also checks
 that a module named `view.payload` cannot turn an ordinary function into a
 view helper.
 
+A module in the Project can declare a helper used only by the Project's
+tests. The linker first verifies the entire Project, including the test
+application. If the smaller entry join retains helpers and has no calls,
+the linker checks those declarations, removes the unused helpers from that
+join and checks the resulting entry. The authored revision and whole
+program retain the declarations. The [entry selection tests](../tests/project/returned_view_names.rs)
+cover malformed templates and a missing application in both modules.
+
 The [package report](PACKAGE-REPORT-V2.md#source-only-byte-views) describes
 the provider relationship. The provider must itself pass standalone checking,
 including at least one application. The same core checks below apply after
@@ -270,8 +306,9 @@ the [Project linker](PROJECT-PROGRAM-V1.md#dependencies) joins the sources.
   the `core.` prefix for its own operations on this helper path. Bodies and
   contracts may contain up to 64 expression levels including their root.
 - A template has an explicit `@id`, a name beginning with `view_` and a
-  nonempty suffix, one or two distinctly named borrowed byte slices and
-  a byte slice result. The expression is a parameter, its range with two
+  nonempty suffix and a byte slice result. The [window form](#return-a-window-at-caller-provided-offsets)
+  takes one slice and two offsets. Other forms take one or two distinctly
+  named borrowed byte slices. The expression is a parameter, its range with two
   literal `usize` bounds, a [suffix](#strip-a-fixed-header), a forwarding
   call or a literal range of a forwarding call. A declaration resolves to at most
   16 range steps. The ordinary range operation checks each step's bounds
@@ -300,7 +337,10 @@ range step has `"range":null` and a view with one step has
 `"range":[lo,hi]`. A view with several steps replaces that property with
 `"ranges":[[lo,hi],[lo,hi]]`, listing each step in evaluation order
 relative to the preceding view. A suffix records the symbolic end as
-`"byte_len"`. For example, `"ranges":[[2,"byte_len"],[0,1]]` first
+`"byte_len"`. A dynamic window records
+`"range":[{"parameter":1},{"parameter":2}]` with zero-based positions in
+the helper signature. This describes the two checked arguments and
+carries no runtime byte offsets. For example, `"ranges":[[2,"byte_len"],[0,1]]` first
 skips two bytes and then selects the next byte. The `calls` array
 links each helper to the checked caller, result and owner. For a field,
 `projections` lists the stable field IDs from that owner to its borrowed

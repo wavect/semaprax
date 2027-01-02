@@ -590,6 +590,14 @@ fn link_sources(
         return Err(layout.locate_calls(analysis.diagnostics, &names));
     }
     let checked = analysis.resolved.ok_or_else(Refusal::new)?;
+    // The checked whole applies its helpers, perhaps only from the test module.
+    // A smaller entry join may keep a helper and no call: that projection alone
+    // drops it, checked, before the ordinary verification. `whole` is untouched.
+    let mut program = program;
+    if reached.len() < all.len() && crate::inline_views::present(&whole) {
+        crate::inline_views::prune_unused_selection(&mut program)
+            .map_err(|errors| layout.locate_calls(errors, &names))?;
+    }
     let selected = crate::verify::verify(&program);
     if failed(&selected) {
         return Err(layout.locate_calls(selected, &names));

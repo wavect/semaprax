@@ -42,7 +42,13 @@ the source relationship while excluding it from executable exports.
 {"stable_id":"acme.bytes.pick","name":"view_pick","reason":"inline_byte_view","arity":2,"input":1,"range":null}
 ```
 
-All inputs are immutable borrowed byte slices. `input` is the zero-based
+A [dynamic window](INLINE-BYTE-VIEWS-V1.md#return-a-window-at-caller-provided-offsets)
+uses a borrowed slice followed by two `usize` values. It has `arity` 3,
+`input` 0 and `"range":[{"parameter":1},{"parameter":2}]`. These are
+zero-based signature positions. Replay checks the source declaration,
+including both positions, before the consumer uses the report.
+
+For the other forms all inputs are immutable borrowed byte slices. `input` is the zero-based
 position that supplies the result. `range` is `null` for the whole input
 or a pair of literal start and exclusive end offsets in bytes, relative
 to that input. For a [suffix](INLINE-BYTE-VIEWS-V1.md#strip-a-fixed-header)

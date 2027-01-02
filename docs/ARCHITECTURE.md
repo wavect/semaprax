@@ -3392,7 +3392,15 @@ pool scoped to the current invocation.
 edges in graph and bounded context facts.
 
 `src/structured_tasks.rs` owns the bounded Rust scoped-thread runtime and its
-invocation-owned HTTPS task adapter. The [scoped mailbox](SCOPED-MAILBOX-V1.md)
+invocation-owned HTTPS task adapter. The gate in
+`src/structured_tasks/startup.rs` releases bodies only after all starts
+succeed. [Byte transforms](STRUCTURED-TASKS-RUNTIME-V1.md#transforming-disjoint-byte-ranges-from-rust)
+in `src/structured_tasks/ranges.rs` bind pure functions by ID. Their engine
+splits a Rust vector into exclusive slices and shares only scalar inputs
+with the interpreter. It reuses the same stack-sized worker entry point
+as the timed mailbox in `src/interpreter/retained_call.rs`.
+
+The [scoped mailbox](SCOPED-MAILBOX-V1.md)
 in `src/structured_tasks/mailbox.rs` serializes accepted messages and
 commits only a successful checked reducer result. Its handler module
 selects a pure export from a retained Project revision.

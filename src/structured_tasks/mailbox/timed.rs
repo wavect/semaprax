@@ -1,7 +1,7 @@
 //! One scoped evaluation thread shared by all requests in this run.
 //! The in-flight envelope retains its queue slot until its result commits.
 use super::{Action, Config, Error, Inbox, Reject, Reply, Report, Service, Worker, SEND_LIMIT};
-use crate::interpreter::retained_call::MailboxEvaluator;
+use crate::interpreter::retained_call::WorkerEvaluator;
 use std::sync::{Condvar, Mutex};
 use std::time::{Duration, Instant};
 
@@ -136,7 +136,7 @@ impl Service<'_> {
                     capacity: config.capacity,
                 };
                 let Ok(handle) =
-                    MailboxEvaluator::spawn(scope, |evaluator| pump(worker, &shared, evaluator))
+                    WorkerEvaluator::spawn(scope, |evaluator| pump(worker, &shared, evaluator))
                 else {
                     failed_start = true;
                     return;
@@ -156,7 +156,7 @@ impl Service<'_> {
     }
 }
 
-fn pump(worker: &mut Worker<'_>, shared: &Shared, evaluator: &MailboxEvaluator) {
+fn pump(worker: &mut Worker<'_>, shared: &Shared, evaluator: &WorkerEvaluator) {
     let mut state = shared.state.lock().unwrap();
     loop {
         if state.cancelled {

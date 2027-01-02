@@ -3,7 +3,8 @@ use super::pipeline::Failure;
 use crate::diagnostic::Diagnostic;
 use crate::hir::ResolvedProgram;
 use crate::interpreter::retained_call::{
-    evaluate_retained_call, PreparedRetainedCall, RetainedCallOutcome, RetainedValue,
+    evaluate_retained_call, PreparedRetainedCall, RetainedCallEvaluation, RetainedCallOutcome,
+    RetainedValue,
 };
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
@@ -16,8 +17,14 @@ pub(super) fn call(
     let evaluation = catch_unwind(AssertUnwindSafe(|| {
         evaluate_retained_call(program, prepared, arguments, max_steps)
     }))
-    .map_err(|_| Failure::Panicked)?
-    .map_err(|errors| refusal(&errors))?;
+    .map_err(|_| Failure::Panicked)?;
+    normalize(evaluation)
+}
+
+pub(super) fn normalize(
+    evaluation: Result<RetainedCallEvaluation, Vec<Diagnostic>>,
+) -> Result<RetainedValue, Failure> {
+    let evaluation = evaluation.map_err(|errors| refusal(&errors))?;
     match evaluation.outcome {
         RetainedCallOutcome::Returned(value) => Ok(value),
         RetainedCallOutcome::LanguageFailure(status) => Err(Failure::Language(status)),

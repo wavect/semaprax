@@ -394,15 +394,23 @@ pub fn evaluate_retained_call_metered(
 
 /// Only a scoped interpreter thread with the normal evaluation stack can
 /// mint this token. It cannot be sent or shared with a caller's thread.
-pub(crate) struct MailboxEvaluator(std::marker::PhantomData<std::rc::Rc<()>>);
+pub(crate) struct WorkerEvaluator(std::marker::PhantomData<std::rc::Rc<()>>);
 
-impl MailboxEvaluator {
+impl WorkerEvaluator {
     pub(crate) fn spawn<'scope, 'env: 'scope>(
         scope: &'scope std::thread::Scope<'scope, 'env>,
         run: impl FnOnce(&Self) + Send + 'scope,
     ) -> std::io::Result<std::thread::ScopedJoinHandle<'scope, ()>> {
+        Self::spawn_named(scope, "semaprax-mailbox", run)
+    }
+
+    pub(crate) fn spawn_named<'scope, 'env: 'scope>(
+        scope: &'scope std::thread::Scope<'scope, 'env>,
+        name: &'static str,
+        run: impl FnOnce(&Self) + Send + 'scope,
+    ) -> std::io::Result<std::thread::ScopedJoinHandle<'scope, ()>> {
         std::thread::Builder::new()
-            .name("semaprax-mailbox".to_owned())
+            .name(name.to_owned())
             .stack_size(evaluation_stack_bytes())
             .spawn_scoped(scope, move || run(&Self(std::marker::PhantomData)))
     }

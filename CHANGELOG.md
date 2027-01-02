@@ -1,3 +1,11 @@
+## Rust task scopes
+
+- Hold tasks until all workers start. A denied start names the failed task,
+  drains workers and settles HTTPS providers without transport (#4218).
+- Transform [disjoint regions](benchmarks/byte-transforms-v1/README.md) of
+  one Rust vector with checked SEMAPRAX functions. Successful calls preserve
+  its allocation and failures discard partial edits (#4219).
+
 ## Byte owners
 
 - Pass a [whole byte record or subtree](docs/TASK-SCOPES-V1.md#moving-records-into-tasks)

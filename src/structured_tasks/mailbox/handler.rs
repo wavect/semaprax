@@ -97,7 +97,7 @@ impl<'a> Handler<'a> {
 
     pub(super) fn apply_on(
         &self,
-        evaluator: Option<&crate::interpreter::retained_call::MailboxEvaluator>,
+        evaluator: Option<&crate::interpreter::retained_call::WorkerEvaluator>,
         state: i64,
         message: i64,
         max_steps: usize,

@@ -1,9 +1,10 @@
 //! Bounded structured task runtime.
 //!
 //! Tasks are registered inside a lexical `std::thread::scope`, started in
-//! stable-identity order, cooperatively cancelled after the first observed
-//! failure, and joined before the scope returns. Borrowed captures are allowed
-//! because no worker can outlive the scope.
+//! stable-identity order, held until every thread has started, cooperatively
+//! cancelled after the first observed failure, and joined before the scope
+//! returns. Borrowed captures are allowed because no worker can outlive the
+//! scope.
 
 #![forbid(unsafe_code)]
 
@@ -12,13 +13,17 @@ pub mod collection;
 pub mod io;
 pub mod mailbox;
 pub mod pipeline;
+pub mod ranges;
 pub mod search;
+mod startup;
 
 use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+
+use startup::Startup;
 
 /// Deliberately below the proof model's structural bound: one runtime scope
 /// must not create an unbounded number of operating-system threads.
@@ -85,6 +90,8 @@ pub enum TaskRuntimeError {
     ZeroPhysicalFailure,
     InvalidDeadline,
     OutputPoisoned,
+    /// No thread could start for this stable task identity. No task body ran.
+    Start(String),
 }
 
 impl fmt::Display for TaskRuntimeError {
@@ -97,6 +104,7 @@ impl fmt::Display for TaskRuntimeError {
             Self::ZeroPhysicalFailure => f.write_str("physical task failure code must be nonzero"),
             Self::InvalidDeadline => f.write_str("HTTPS task deadline must be within 1ns..=30s"),
             Self::OutputPoisoned => f.write_str("HTTPS task output slot is poisoned"),
+            Self::Start(id) => write!(f, "could not start a thread for task `{id}`"),
         }
     }
 }
@@ -193,9 +201,9 @@ impl<'scope, 'env> TaskScope<'scope, 'env> {
     }
 
     /// Spawn one invocation-owned HTTPS request. The provider is moved into
-    /// the task, settled exactly once on success, failure, or panic, and never
-    /// outlives the lexical scope. Cancellation is checked before transport;
-    /// started blocking I/O drains. A response that completes after `deadline`
+    /// the task, settled exactly once on success, failure, panic, or refused
+    /// thread startup, and never outlives the lexical scope. Cancellation is checked
+    /// before transport. Started blocking I/O drains. A response that completes after `deadline`
     /// is discarded and reported as `DeadlineExceeded`.
     pub fn spawn_https_get<P>(
         &mut self,
@@ -235,23 +243,70 @@ impl<'scope, 'env> TaskScope<'scope, 'env> {
         })
     }
 
-    fn finish(mut self) -> TaskReport {
+    fn finish(self) -> Result<TaskReport, TaskRuntimeError> {
+        self.finish_with(|_| true)
+    }
+
+    /// `allow` receives each zero-based launch ordinal in canonical order. A
+    /// refusal takes the same path as an operating-system start failure.
+    fn finish_with(
+        mut self,
+        mut allow: impl FnMut(usize) -> bool,
+    ) -> Result<TaskReport, TaskRuntimeError> {
         self.pending.sort_by(|left, right| left.0.cmp(&right.0));
         let mut handles = Vec::with_capacity(self.pending.len());
-        for (id, body) in self.pending {
+        let mut pending = self.pending.into_iter();
+        let mut refused = None;
+        // Declared last so unwinding opens the gate before dropping captures
+        // and before the enclosing thread scope waits for its workers.
+        let gate = Startup::new();
+        for (ordinal, (id, body)) in pending.by_ref().enumerate() {
             let token = self.cancellation.clone();
-            handles.push((
-                id,
-                self.scope.spawn(move || {
-                    let _on_panic = CancelOnPanic(&token.0);
-                    let result = body(token.clone());
-                    if result.is_err() {
-                        token.0.store(true, Ordering::Release);
-                    }
-                    result
-                }),
-            ));
+            let waiter = gate.waiter();
+            let worker = move || {
+                if !waiter.ready() {
+                    // The body drops here without running. This result is
+                    // discarded in favor of the start error.
+                    return Err(TaskFailure::Cancelled);
+                }
+                let _on_panic = CancelOnPanic(&token.0);
+                let result = body(token.clone());
+                if result.is_err() {
+                    token.0.store(true, Ordering::Release);
+                }
+                result
+            };
+            let started = if allow(ordinal) {
+                // A failed start drops the closure and its captures.
+                std::thread::Builder::new()
+                    .spawn_scoped(self.scope, worker)
+                    .ok()
+            } else {
+                drop(worker);
+                None
+            };
+            match started {
+                Some(handle) => handles.push((id, handle)),
+                None => {
+                    refused = Some(id);
+                    break;
+                }
+            }
         }
+        if let Some(id) = refused {
+            // Abort before joining: every started worker waits on the gate.
+            // Settle unstarted bodies too, in case a started capture's
+            // destructor depends on one of them.
+            drop(gate);
+            drop(pending);
+            for (_, handle) in handles {
+                // A capture's destructor may panic. Joining consumes that
+                // panic so that the start failure remains selected.
+                let _ = handle.join();
+            }
+            return Err(TaskRuntimeError::Start(id));
+        }
+        gate.release();
         let mut tasks = Vec::with_capacity(handles.len());
         let mut first_failure = None;
         for (id, handle) in handles {
@@ -263,15 +318,19 @@ impl<'scope, 'env> TaskScope<'scope, 'env> {
             }
             tasks.push(TaskResult { id, outcome });
         }
-        TaskReport {
+        Ok(TaskReport {
             tasks,
             first_failure,
-        }
+        })
     }
 }
 
-/// Run one lexical task scope. Every registered task is joined, including
+/// Run one lexical task scope. Every started task is joined, including
 /// after sibling failure; therefore borrowed captures cannot escape.
+///
+/// No task body runs until a thread has started for every registered task. If
+/// one cannot start, all captures are dropped, started threads are joined and
+/// [`TaskRuntimeError::Start`] names the refused task.
 pub fn task_scope<'env, F, R>(body: F) -> Result<(R, TaskReport), TaskRuntimeError>
 where
     F: for<'scope> FnOnce(&mut TaskScope<'scope, 'env>) -> Result<R, TaskRuntimeError>,
@@ -284,12 +343,14 @@ where
             pending: Vec::new(),
         };
         let value = body(&mut tasks)?;
-        Ok((value, tasks.finish()))
+        let report = tasks.finish()?;
+        Ok((value, report))
     })
 }
 
 #[cfg(test)]
 mod tests {
+    mod startup_tests;
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -298,6 +359,7 @@ mod tests {
         result: Result<Vec<u8>, crate::network_provider::HttpFailure>,
         settlements: Arc<AtomicUsize>,
         delay: Duration,
+        transports: Arc<AtomicUsize>,
         panic: bool,
     }
 
@@ -307,6 +369,7 @@ mod tests {
             _url: &str,
             _max: usize,
         ) -> Result<Vec<u8>, crate::network_provider::HttpFailure> {
+            self.transports.fetch_add(1, Ordering::SeqCst);
             if self.panic {
                 panic!("provider panic");
             }
@@ -370,6 +433,7 @@ mod tests {
             result,
             settlements,
             delay: Duration::ZERO,
+            transports: Arc::new(AtomicUsize::new(0)),
             panic: false,
         }
     }

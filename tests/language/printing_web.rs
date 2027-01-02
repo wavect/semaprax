@@ -1099,6 +1099,8 @@ mod angles;
 mod basics;
 #[path = "printing_web/byte_scan.rs"]
 mod byte_scan;
+#[path = "printing_web/byte_transforms.rs"]
+mod byte_transforms;
 #[path = "printing_web/clash.rs"]
 mod clash;
 #[path = "printing_web/class_members.rs"]

@@ -483,6 +483,12 @@ outside locks. Active evaluations drain and all threads join before return.
 Run the `printing_web::pipeline::` language tests and the
 `structured_tasks::pipeline::queue::` library tests for this profile.
 
+### Transforming one buffer in place
+
+A Rust host can [assign disjoint ranges](STRUCTURED-TASKS-RUNTIME-V1.md#transforming-disjoint-byte-ranges-from-rust)
+of one vector to pure checked SEMAPRAX byte callbacks. Rust owns the exclusive
+slices throughout. The source callback receives two scalar values.
+
 ## Cooperative search
 
 A [Rust-hosted binary search](TASK-CHECKPOINTS-V1.md) can tighten a child

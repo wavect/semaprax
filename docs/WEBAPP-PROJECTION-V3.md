@@ -190,8 +190,8 @@ followed by 64 hexadecimal digits derived from those files.
 
 The worker answers only exact GET requests for `/offline/` and those four
 asset URLs. Requests with a query string, `Range` or conditional headers
-go to the network. API responses, sessions, uploads, changes and rendered
-dashboards are never stored. The digests detect mixed or damaged files.
+go to the network. The worker never caches API responses, sessions, uploads, changes or
+rendered dashboards. The digests detect mixed or damaged files.
 They cannot authenticate the server that supplied the worker.
 
 Opening `/offline/` tries the network first. The saved page appears only
@@ -234,6 +234,54 @@ and delete other local data for the origin.
 
 The [field work example](../examples/field-work/README.md#check-the-offline-shell)
 describes the browser check.
+
+### Private device records
+
+The generated `runtime.js` also provides an explicit browser storage
+operation for a client that needs to resume with no network. Importing
+the module, signing in or saving the public shell opens no database.
+The generated dashboard has no capture or unlock screen yet.
+
+1. Choose a stable, public scope specific to the application, account,
+   device and record. Use 1 to 160 ASCII letters, digits or `._:-`.
+   Avoid names, email addresses and other sensitive values.
+2. Call `newDeviceKey()` in a secure context. Keep the 64 lowercase
+   hexadecimal digits in a separate trusted location. Use a fresh key
+   for each scope. Never derive one from a password, send it to the
+   server or save it alongside the record.
+3. Call `await createDeviceRecord(scope, key, text)` once. It refuses to
+   overwrite an occupied scope. The text must be well-formed Unicode
+   and fit in 65,536 UTF-8 bytes.
+4. To resume, supply the key again and call
+   `await openDeviceRecord(scope, key)`. A missing, malformed or
+   unauthenticated record stops the operation. Do not initialize a new
+   queue after an open failure. Check the origin, profile, scope and
+   key before attempting recovery.
+5. Both operations return a snapshot. Validate its `text`, including
+   owner, schema and application invariants. Use
+   `await snapshot.replace(nextText)` for a complete update or migration.
+   Keep the returned snapshot for the next write. If another tab won,
+   reopen the record and review the change before trying again.
+
+IndexedDB database `spx-device-v1` stores a single string per scope in
+`records`. The string encodes a random 96-bit IV followed by the
+ciphertext and 128-bit tag in lowercase hex. [Web Crypto AES-GCM](https://developer.mozilla.org/en-US/docs/Web/API/AesGcmParams)
+authenticates the format and scope along with the payload. Every write
+uses a fresh IV, including a rewrite with identical text. One
+[IndexedDB transaction](https://developer.mozilla.org/en-US/docs/Web/API/IDBTransaction)
+compares the prior stored bytes and writes the replacement. It requests
+strict durability and reports success only on completion. An abort
+leaves the previous record intact. If a tab exits before it sees the
+result, reopen and inspect the record before repeating an operation.
+
+The scope, size and presence of a record are visible. Anyone with the
+key can read it. Local decryption gives no server permissions. A hostile
+same-origin script can capture keys during use, delete data or replay a
+previous valid record. Use a dedicated origin and separate profiles.
+Removing the offline shell leaves these records in place. Clearing site
+data, eviction, device failure or losing the only key can permanently
+lose unsynced work. Keep recoverable backups where the application
+requires them.
 
 ## Initialize the first account offline
 

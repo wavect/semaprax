@@ -591,3 +591,101 @@ function dashboardTile(h, enums, e, inputs) {
 export function dashboardView(h, { app, enums, entities }, tiles) {
   return h("div", {}, h("h1", {}, app.title), h("div", { class: "grid" }, entities.map((e, i) => dashboardTile(h, enums, e, tiles[i]))));
 }
+
+// ---- private device records (browser only, explicit calls only) ----
+// One encrypted text per public scope. The caller keeps the key elsewhere.
+// Nothing here stores, logs or sends it. The scope and the ciphertext
+// length stay visible to anything that can read this origin's storage.
+const DEVICE_FORMAT = "spx-device-v1", DEVICE_TEXT_MAX = 65536, DEVICE_IV = 12, DEVICE_TAG = 16;
+const toHex = (bytes) => Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+const fromHex = (hex) => Uint8Array.from({ length: hex.length / 2 }, (_, i) => parseInt(hex.slice(2 * i, 2 * i + 2), 16));
+const deviceRequire = (ok) => { if (!ok) throw new Error("invalid device record"); };
+// Every failure looks the same, whether the key, record or storage was at fault.
+async function deviceOperation(work) {
+  try { return await work(); } catch { throw new Error("device record unavailable"); }
+}
+
+export function newDeviceKey() {
+  deviceRequire(globalThis.isSecureContext && globalThis.crypto?.subtle);
+  return toHex(crypto.getRandomValues(new Uint8Array(32)));
+}
+
+async function deviceCipher(scope, key) {
+  deviceRequire(globalThis.isSecureContext && globalThis.crypto?.subtle);
+  deviceRequire(typeof scope === "string" && /^[a-zA-Z0-9._:-]{1,160}$/.test(scope));
+  deviceRequire(typeof key === "string" && /^[0-9a-f]{64}$/.test(key));
+  const secret = await crypto.subtle.importKey("raw", fromHex(key), "AES-GCM", false, ["encrypt", "decrypt"]);
+  const params = (iv) => ({ name: "AES-GCM", iv, tagLength: 8 * DEVICE_TAG,
+    additionalData: new TextEncoder().encode(DEVICE_FORMAT + "\n" + scope) });
+  return {
+    async seal(text) {
+      // Reject a lone surrogate here. TextEncoder would silently replace it.
+      deviceRequire(typeof text === "string" && text.length <= DEVICE_TEXT_MAX &&
+        !BAD_SURROGATE.test(text) && len(text) <= BigInt(DEVICE_TEXT_MAX));
+      const iv = crypto.getRandomValues(new Uint8Array(DEVICE_IV));
+      const body = await crypto.subtle.encrypt(params(iv), secret, new TextEncoder().encode(text));
+      return toHex(iv) + toHex(new Uint8Array(body));
+    },
+    async open(sealed) {
+      const overhead = DEVICE_IV + DEVICE_TAG;
+      deviceRequire(typeof sealed === "string" && sealed.length % 2 === 0 && sealed.length >= 2 * overhead &&
+        sealed.length <= 2 * (overhead + DEVICE_TEXT_MAX) && /^[0-9a-f]+$/.test(sealed));
+      const bytes = fromHex(sealed);
+      const body = await crypto.subtle.decrypt(params(bytes.subarray(0, DEVICE_IV)), secret, bytes.subarray(DEVICE_IV));
+      // ignoreBOM keeps a leading U+FEFF in the text.
+      return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(body);
+    },
+  };
+}
+
+// Run one transaction on its own connection. `work` only queues requests,
+// so no await can end the transaction early. It may return a request whose
+// result is wanted. Success means the transaction completed.
+async function deviceTransaction(mode, work) {
+  const db = await new Promise((resolve, reject) => {
+    const request = indexedDB.open(DEVICE_FORMAT, 1);
+    request.onupgradeneeded = () => request.result.createObjectStore("records");
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  try {
+    return await new Promise((resolve, reject) => {
+      const tx = db.transaction("records", mode, { durability: "strict" });
+      tx.onabort = () => reject(tx.error ?? new Error("aborted"));
+      const request = work(tx.objectStore("records"), tx);
+      tx.oncomplete = () => resolve(request?.result);
+    });
+  } finally { db.close(); }
+}
+
+// Each seal has a fresh IV, so the sealed string identifies one exact write
+// even when two writes carry the same text.
+function deviceSnapshot(scope, cipher, sealed, text) {
+  return Object.freeze({
+    text,
+    replace: (nextText) => deviceOperation(async () => {
+      const next = await cipher.seal(nextText);
+      await deviceTransaction("readwrite", (store, tx) => {
+        const current = store.get(scope);
+        current.onsuccess = () => {
+          if (current.result === sealed) store.put(next, scope);
+          else tx.abort();
+        };
+      });
+      return deviceSnapshot(scope, cipher, next, nextText);
+    }),
+  });
+}
+
+export const createDeviceRecord = (scope, key, text) => deviceOperation(async () => {
+  const cipher = await deviceCipher(scope, key), sealed = await cipher.seal(text);
+  // add() aborts on any existing entry, including an unreadable one.
+  await deviceTransaction("readwrite", (store) => { store.add(sealed, scope); });
+  return deviceSnapshot(scope, cipher, sealed, text);
+});
+
+export const openDeviceRecord = (scope, key) => deviceOperation(async () => {
+  const cipher = await deviceCipher(scope, key);
+  const sealed = await deviceTransaction("readonly", (store) => store.get(scope));
+  return deviceSnapshot(scope, cipher, sealed, await cipher.open(sealed));
+});

@@ -186,6 +186,13 @@ installation and replacement, successful activation, offline removal and
 a server without the option. A loopback proxy interrupted transfers
 without changing the generated files.
 
+The [device record check](device-records.mjs) uses the same restart to
+open a separate [encrypted record](../../docs/WEBAPP-PROJECTION-V3.md#private-device-records).
+The driver holds the test key outside the browser. The
+[fault checks](device-record-faults.mjs) interrupt a replacement and
+try damaged or swapped records. This exercises the generated host's
+storage service. The dashboard still has no offline capture screen.
+
 ## Review conflicting readings
 
 A supervisor needs no row number or typed address.

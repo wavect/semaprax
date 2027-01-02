@@ -10,6 +10,7 @@
 // reverse proxy supplies the faults: a truncated asset during installation,
 // an unreachable server and an HTTP refusal.
 import assert from "node:assert/strict";
+import { prepareRecords, recoverRecords } from "./device-records.mjs";
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
 import { existsSync, readdirSync, rmSync } from "node:fs";
@@ -230,6 +231,13 @@ async function direct(profile, data) {
   assert.match(saved[0].name, SHELL);
   assert.deepEqual(saved[0].entries, await expected(origin));
 
+  // Loading the app and installing the public shell must never open a
+  // private database. The test explicitly invokes the platform service.
+  assert.deepEqual(await page.evaluate(() => indexedDB.databases()), []);
+  const runtime = saved[0].entries.find(entry => entry.url.endsWith("/runtime.js")).url;
+  const record = await prepareRecords(page, runtime);
+  assert.deepEqual(await page.evaluate(shells), saved);
+
   // The flag is removed. The online 404 is shown, not the saved copy, which
   // nevertheless stays in the profile.
   await desk.stop();
@@ -254,6 +262,11 @@ async function direct(profile, data) {
   await status(page, READY).waitFor();
   assert.equal(await button(page, "Sign out").count(), 0);
   assert.equal((await page.locator("body").innerText()).includes(email), false);
+
+  // The key stayed outside the browser profile. Supply it again only
+  // after verifying that the disconnected page starts signed out.
+  await recoverRecords(page, runtime, record);
+  assert.deepEqual(await page.evaluate(shells), saved);
 
   // Only the exact shell requests are answered.
   const asset = saved[0].entries[0].url;
@@ -389,7 +402,7 @@ async function run() {
     next = (await serve(second, data, await freePort(), ["--offline-shell"])).url;
   }
   await faulted(context, desk.url, next);
-  return { status: "passed", chromium: context.browser()?.version() ?? null, replacement: Boolean(second), synthetic: true };
+  return { status: "passed", chromium: context.browser()?.version() ?? null, replacement: Boolean(second), privateRecords: true, synthetic: true };
 }
 
 try {

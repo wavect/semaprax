@@ -675,6 +675,20 @@ contains the change. [Review the stored data](#review-a-write-after-an-interrupt
 or [check the active account](#when-sign-out-cannot-be-confirmed) before
 deciding what to do next.
 
+### Audit sequence limits
+
+The server reads audit sequence numbers as positive decimal integers
+through 9,007,199,254,740,991. A string, fraction, exponent or larger
+number in a stored entry stops startup. For a file snapshot the check
+precedes mirror repair. Preserve the directory and restore a verified
+backup if the counter is damaged. Renumbering entries can obscure gaps.
+
+A write can use the last valid number. Further audited writes return
+HTTP 503 with `{"error":"audit sequence exhausted"}` before publication,
+including after restart. Reads and sign-in can continue. Retrying cannot
+advance the counter. This differs from a post-publication 503 carrying
+`committed:true`.
+
 ### Recover an unfinished storage stage
 
 Keep the data directory private on a trusted local filesystem. Only the

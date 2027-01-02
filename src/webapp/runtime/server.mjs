@@ -743,9 +743,12 @@ function writeAtomic(file, text, directory = dir) {
 
 // state.json is the publication boundary, including all required audit facts.
 // Legacy files remain readable mirrors; a restart repairs them from this snapshot.
-if (!SHARED && fs.existsSync(stateFile)) {
+const log = []; let seq = 1;
+const hasSnapshot = !SHARED && fs.existsSync(stateFile);
+if (hasSnapshot) {
   const state = JSON.parse(decodeStorage(fs.readFileSync(stateFile)));
   if (state.version !== 1 || ![state.db, state.auth, state.audit].every((v) => typeof v === "string")) throw new Error("corrupt state snapshot");
+  loadAudit(state.audit); // refuse invalid counters before repairing any mirrors
   writeAtomic(dbFile, state.db); writeAtomic(authFile, state.auth); writeAtomic(auditFile, state.audit);
 }
 
@@ -813,18 +816,28 @@ function authText() {
 }
 const saveAuth = () => persistState();
 // audit.jsonl: ordered audit mirror; state.json binds it to the row/auth publication.
-const log = []; let seq = 1;
 function loadAudit(bytes) {
   if (bytes === undefined && !fs.existsSync(auditFile)) return;
   const text = bytes ?? decodeStorage(fs.readFileSync(auditFile));
-  if (text && !text.endsWith("\n")) fs.appendFileSync(auditFile, "\n"); // a torn last line stays unparsed
   for (const line of text.split("\n")) {
-    let o; try { o = rt.parseJSON(line); } catch { continue; }
+    let o;
+    try { o = rt.parseJSON(line); } catch {
+      // Keep tolerating a torn suffix, but never silently discard the
+      // invalid counter tokens emitted by older poisoned writers.
+      const bad = /^\{"seq":([^,]*),/.exec(line);
+      if (bad && !/^[1-9]\d*$/.test(bad[1])) throw new Error("invalid audit sequence");
+      continue;
+    }
     const num = (v) => String(v && v.source !== undefined ? v.source : v);
-    const n = Number(num(o.seq));
+    // Sequences are canonical positive integer tokens. Check the original
+    // spelling too, before a rounded value can advance the shared counter.
+    const raw = rt.isJSONNumber(o?.seq) ? num(o.seq) : "", n = Number(raw);
+    if (!Number.isSafeInteger(n) || n < 1 || String(n) !== raw)
+      throw new Error("invalid audit sequence");
     log.push({ p: o.entity, id: BigInt(num(o.id)), seq: n, line });
     seq = Math.max(seq, n + 1);
   }
+  if (bytes === undefined && text && !text.endsWith("\n")) fs.appendFileSync(auditFile, "\n");
 }
 // Capture an authoritative generation before authorization and after
 // every asynchronous request step. No database lock spans a body or KDF.
@@ -849,7 +862,7 @@ function currentStore(res) {
   try { refreshShared(); storageReady = true; return true; }
   catch { storageReady = false; fail(res, 503, "shared storage unavailable"); return false; }
 }
-if (!SHARED) { load(); loadAuth(); loadAudit(); }
+if (!SHARED) { load(); loadAuth(); if (!hasSnapshot) loadAudit(); }
 else if (!INIT) {
   try { refreshShared(); }
   catch { console.error("invalid shared application state"); process.exit(1); }
@@ -1291,6 +1304,13 @@ function persistState() {
 // A failure before publication restores memory. A post-pivot failure is explicit
 // committed uncertainty: restart replays the snapshot, with exactly one audit fact.
 function commit(res, undo, { old, ...entry }, ticketConflict) {
+  // The previous entry can use the last safe integer. Roll back the
+  // provisional mutation before publishing anything beyond that point.
+  if (!Number.isSafeInteger(seq)) {
+    undo();
+    fail(res, 503, "audit sequence exhausted");
+    return false;
+  }
   log.push(entry); seq++;
   try {
     persistState();
@@ -1827,6 +1847,8 @@ async function api(req, res, parts, c, routed = null) {
       if (constraints.length) return verrs(res, constraints);
       const why = referrer(c, t, id);
       if (why) return fail(res, 409, why);
+      // A delete followed by reinsertion would change iteration order.
+      if (!Number.isSafeInteger(seq)) return fail(res, 503, "audit sequence exhausted");
       const key = String(id), pw = t === accT ? auth.pw.get(key) : undefined;
       const restore = t === accT ? revokeSessions(key) : null;
       t.rows.delete(id);

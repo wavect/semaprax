@@ -26,7 +26,7 @@ could read the released ticket after reactivation.
 | Application logic, authorization, UI definitions, migration | [support-desk.spx](support-desk.spx) |
 | Smaller earlier schema, the starting point of the upgrade drill | [support-desk-v1.spx](support-desk-v1.spx) |
 | Generated | The `site/` directories: schema, browser application and server |
-| Test drivers, no desk rules | [check.mjs](check.mjs), [history-policy.mjs](history-policy.mjs), [browser.mjs](browser.mjs), [client.mjs](client.mjs), [split-check.mjs](split-check.mjs) |
+| Test drivers, no desk rules | [check.mjs](check.mjs), [history-policy.mjs](history-policy.mjs), [history-sequence.mjs](history-sequence.mjs), [browser.mjs](browser.mjs), [client.mjs](client.mjs), [split-check.mjs](split-check.mjs) |
 | Test infrastructure, no desk rules | [split.mjs](split.mjs), a loopback static host and reverse proxy |
 | Platform | Node.js 22 or later, a browser, a local filesystem |
 
@@ -49,10 +49,11 @@ For the compiler and server permission regressions, use the same private
 scratch directory and set `SPX` to the absolute path of the compiler.
 
 ```sh
-mkdir "$DESK/policy" "$DESK/actors" "$DESK/history"
+mkdir "$DESK/policy" "$DESK/actors" "$DESK/history" "$DESK/sequence"
 node examples/support-desk/delete-policy.mjs "$SPX" "$DESK/policy"
 node examples/support-desk/actor-inputs.mjs "$SPX" "$DESK/actors"
 node examples/support-desk/history-policy.mjs "$SPX" "$DESK/history"
+node examples/support-desk/history-sequence.mjs "$DESK/history/site" "$DESK/sequence"
 ```
 
 The [browser walkthrough](BROWSER-WALK.md) checks five pages of tickets,

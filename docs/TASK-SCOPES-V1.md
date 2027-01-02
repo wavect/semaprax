@@ -191,6 +191,34 @@ as another task, including overlapping ranges. A move consumes its owner
 once at the ordinary checked call boundary. By-value scalar tasks may
 use the resulting integers.
 
+Each such call may take up to seven additional by-value scalar arguments.
+The capture can appear in any position. For example, a reader can use an
+offset from an earlier task and pass its result to a consumer of a separate
+buffer.
+
+```spx
+tasks {
+    let offset = add(base, 1);
+    let value = read(offset, 1, view);
+    let total = consume(value, 1, body);
+    join total
+}
+```
+
+A scalar input can be a literal, a whole scalar binding or a previous
+result. A computed input needs a separate binding. The same rule applies
+when moving a [byte record](#moving-records-into-tasks). Passing two
+captures to one call is outside this profile. Ordinary call evaluation and
+ownership commit still run left to right. A parameterized capture runs on
+the caller. An eligible prefix before an earlier transfer can still run on
+workers.
+
+The [task facts](#inspection) give the capture's zero-based argument
+position. An owner's commit names this same parameter. Each dependency
+records its own argument position independently.
+[Graph v92](NESTED-OWNED-BYTE-RECORDS-V1.md#graph-v92-and-scalar-arguments)
+covers mixed projected loans and transfers with scalar arguments.
+
 A [locked dependency](../tests/project/scoped_tasks.rs) can provide the
 reader and the consumer. Use an ordinary Project without a `profile`.
 The [joined program](PROJECT-PROGRAM-V1.md#dependencies) checks the imported

@@ -228,6 +228,18 @@ projection. The [graph cases](../tests/language/printing_web/task_captures.rs)
 exercise both task orders, a redirected path, a forged overlap at last
 use, the bounded context and refusal by legacy evidence routes.
 
+### Graph v92 and scalar arguments
+
+In a mixed projected scope from v89 through v91, a reader or consuming
+task that also takes scalar arguments selects `semaprax.graph.v92`.
+The reader's loan names the actual argument position of the borrowed
+slice. The consuming call records the parameter where ownership transfers.
+A preceding task can supply a scalar without changing either capture.
+The profile keeps the same origin, parent-chain and disjointness checks.
+Legacy projections and frozen evidence routes refuse this composition.
+[The focused cases](../tests/language/printing_web/task_captures.rs) also
+check a forged schema and a transfer directed at the wrong argument.
+
 ## Runtime lowering
 
 The reference interpreter, native C11 backend, and Core Wasm backend consume

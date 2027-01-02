@@ -1,3 +1,8 @@
+## Task arguments
+
+- Pass scalar values and earlier results alongside [one task capture](docs/TASK-SCOPES-V1.md#whole-byte-owners-and-immutable-views).
+  Graph facts report the actual borrow or ownership parameter (#4229).
+
 ## Locked library proofs
 
 - Bind review and approval to a [fresh entry proof](docs/PACKAGE-PUBLISH-V1.md#require-a-linked-entry-proof)

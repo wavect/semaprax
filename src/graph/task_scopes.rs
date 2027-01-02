@@ -69,7 +69,7 @@ pub(super) fn append(
                     }
                 }
                 output.write_char(']').unwrap();
-                if let [argument] = args.as_slice() {
+                for (position, argument) in args.iter().enumerate() {
                     if let ResolvedExprKind::Place(place) = &argument.kind {
                         // An outer input with an i64 result is a capture. Stages
                         // of the owned chain keep their `transfer` fact: the
@@ -91,7 +91,7 @@ pub(super) fn append(
                             && value.ty == hir::ResolvedType::I64
                             && !earlier.contains(&place.root);
                         if outer && (owner || argument.ty == hir::ResolvedType::SliceU8) {
-                            append_capture(output, value, callee, argument, place);
+                            append_capture(output, value, callee, position, argument, place);
                         } else if argument.ty == hir::ResolvedType::Bytes {
                             write!(output, ",\"transfer\":{{\"mode\":\"own\",\"source\":{},\"commit\":\"call\",\"span\":[{},{}]}}",
                                 quote_json(place.root.as_str()),argument.span.start,argument.span.end).unwrap();
@@ -109,7 +109,7 @@ pub(super) fn append(
     }
 }
 
-/// Describe the sole outer argument of a task by naming checked records, never
+/// Describe the sole non-scalar outer argument of a task by naming checked records, never
 /// by copying or deriving an order. An owner commits at the `call_commit` of
 /// this call in the caller's cleanup plan, and the callee's own plan then
 /// orders its cleanup. A view is lent until the point after the call, in the
@@ -120,6 +120,7 @@ fn append_capture(
     output: &mut impl Write,
     call: &ResolvedExpr,
     callee: &DeclarationId,
+    position: usize,
     argument: &ResolvedExpr,
     place: &hir::Place,
 ) {
@@ -147,7 +148,7 @@ fn append_capture(
     }
     write!(
         output,
-        ",\"argument\":0,\"span\":[{},{}]",
+        ",\"argument\":{position},\"span\":[{},{}]",
         argument.span.start, argument.span.end
     )
     .unwrap();
@@ -155,7 +156,7 @@ fn append_capture(
     if owned {
         write!(
             output,
-            ",\"commit\":{{\"kind\":\"call_commit\",\"call\":{call},\"parameter_index\":0}},\"cleanup_order\":{{\"kind\":\"cleanup_plan\",\"function\":{}}}}}",
+            ",\"commit\":{{\"kind\":\"call_commit\",\"call\":{call},\"parameter_index\":{position}}},\"cleanup_order\":{{\"kind\":\"cleanup_plan\",\"function\":{}}}}}",
             quote_json(callee.as_str())
         )
         .unwrap();

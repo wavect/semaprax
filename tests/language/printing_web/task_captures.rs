@@ -777,3 +777,261 @@ fn run(first: own Pair<Bytes, bool>, second: own Pair<Bytes, bool>) -> i64 {
         );
     }
 }
+
+// A single owner or view can appear alongside scalar arguments at either end.
+fn scalar_capture(capture_first: bool) -> String {
+    let (view_params, owner_params, view_args, owner_args) = if capture_first {
+        (
+            "view: borrow Slice<u8>, n: i64, extra: i64",
+            "input: own Bytes, n: i64, extra: i64",
+            "view, seed, 1",
+            "body, seed, 1",
+        )
+    } else {
+        (
+            "n: i64, extra: i64, view: borrow Slice<u8>",
+            "n: i64, extra: i64, input: own Bytes",
+            "seed, 1, view",
+            "seed, 1, body",
+        )
+    };
+    format!(
+        r#"module scalar_capture;
+@id("scalar_capture.add") fn add(a: i64, b: i64) -> i64 {{ a + b }}
+@id("scalar_capture.read") fn read({view_params}) -> i64 {{ i64_from_usize(byte_len(view)) + n + extra }}
+@id("scalar_capture.consume") fn consume({owner_params}) -> i64 {{ i64_from_usize(byte_len(bytes_as_slice(input))) + n + extra }}
+@id("scalar_capture.run") fn run(data: own Bytes, body: own Bytes, base: i64) -> i64 {{
+    let view = bytes_as_slice(data);
+    tasks {{ let seed = add(base, 1); let a = read({view_args}); let b = consume({owner_args}); let answer = add(a, b); join answer }}
+}}
+@id("scalar_capture.main") fn main() -> i64 {{
+    let data = bytes_zeroed(4usize);
+    let body = bytes_zeroed(20usize);
+    run(data, body, 2)
+}}
+"#
+    )
+}
+
+#[test]
+fn scalar_arguments_keep_capture_and_dependency_facts() {
+    for first in [true, false] {
+        let source = scalar_capture(first);
+        let ast = parse(&source, "scalar-capture.spx").unwrap();
+        let canonical = format::canonical(&ast);
+        let ast = parse(&canonical, "scalar-capture.spx").unwrap();
+        assert_eq!(format::canonical(&ast), canonical);
+        hir::validate(&hir::resolve(&ast).unwrap()).unwrap();
+        let document = graph::to_json(&ast).unwrap();
+        graph::verify_json(&ast, &document).unwrap();
+        let g: Value = serde_json::from_str(&document).unwrap();
+        let f = g["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["id"] == "scalar_capture.run")
+            .unwrap();
+        let tasks = f["task_scopes"][0]["tasks"].as_array().unwrap();
+        for (index, mode) in [(1, "borrow"), (2, "own")] {
+            let task = &tasks[index];
+            assert_eq!(task["capture"]["mode"], mode);
+            assert_eq!(task["capture"]["argument"], if first { 0 } else { 2 });
+            assert_eq!(task["dependencies"][0]["task"], tasks[0]["id"]);
+            assert_eq!(
+                task["dependencies"][0]["argument"],
+                if first { 1 } else { 0 }
+            );
+            if mode == "own" {
+                assert_eq!(task["capture"]["commit"]["call"], task["call"]);
+                assert_eq!(
+                    task["capture"]["commit"]["parameter_index"],
+                    task["capture"]["argument"]
+                );
+                assert_eq!(task["capture"]["cleanup_order"]["function"], task["callee"]);
+            } else {
+                assert_eq!(task["capture"]["borrow_end"]["expression"], task["call"]);
+            }
+        }
+        super::default_prints(&canonical, 32, "");
+    }
+}
+
+#[test]
+fn scalar_capture_preserves_source_order_failure() {
+    for first in [true, false] {
+        let source = scalar_capture(first)
+            .replace(
+                "i64_from_usize(byte_len(view)) + n + extra",
+                "n / (extra - 1)",
+            )
+            .replace(
+                "i64_from_usize(byte_len(bytes_as_slice(input))) + n + extra",
+                "9223372036854775807 + n",
+            );
+        super::default_fails(&source, super::ARITHMETIC, "semaprax.arithmetic.v1 4");
+    }
+}
+
+#[test]
+fn scalar_arguments_do_not_admit_multiple_captures_or_hidden_calls() {
+    let source = scalar_capture(true);
+    let two = source
+        .replace(
+            "fn consume(input: own Bytes, n: i64, extra: i64)",
+            "fn consume(input: own Bytes, other: borrow Slice<u8>, extra: i64)",
+        )
+        .replace(
+            "+ n + extra }\n@id(\"scalar_capture.run\")",
+            "+ i64_from_usize(byte_len(other)) + extra }\n@id(\"scalar_capture.run\")",
+        )
+        .replace("consume(body, seed, 1)", "consume(body, view, 1)");
+    let errors = hir::resolve(&parse(&two, "two-captures.spx").unwrap()).unwrap_err();
+    assert!(errors.iter().any(|e| e.code == "SPX-T398"), "{errors:?}");
+    let hidden = source.replace("read(view, seed, 1)", "read(view, add(seed, 1), 1)");
+    assert_eq!(
+        parse(&hidden, "nested-call.spx").unwrap_err().code,
+        "SPX-P199"
+    );
+    let wrong = source.replace("read(view, seed, 1)", "read(view, true, 1)");
+    assert!(hir::resolve(&parse(&wrong, "bad-scalar.spx").unwrap()).is_err());
+}
+
+#[test]
+fn scalar_arguments_keep_projected_owner_paths_and_conflicts() {
+    for first in [true, false] {
+        let (params, args) = if first {
+            ("value: own Bytes, n: i64", "packet.left.payload, seed")
+        } else {
+            ("n: i64, value: own Bytes", "seed, packet.left.payload")
+        };
+        let mut source = settling(&format!(
+            "let seed = 2; tasks {{ let a = consume_extra({args}); let b = consume(packet.right.payload); let c = combine(a, b); join c }}"
+        ));
+        source.push_str(&format!("\n@id(\"audit.consume_extra\") fn consume_extra({params}) -> i64 {{ consume(value) + n }}\n"));
+        let ast = parse(&source, "projected-scalars.spx").unwrap();
+        let canonical = format::canonical(&ast);
+        let ast = parse(&canonical, "projected-scalars.spx").unwrap();
+        assert_eq!(format::canonical(&ast), canonical);
+        let doc = graph::to_json(&ast).unwrap();
+        graph::verify_json(&ast, &doc).unwrap();
+        let graph: Value = serde_json::from_str(&doc).unwrap();
+        let f = graph["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["id"] == "audit.settle")
+            .unwrap();
+        let capture = &f["task_scopes"][0]["tasks"][0]["capture"];
+        assert_eq!(capture["argument"], if first { 0 } else { 1 });
+        assert_eq!(
+            capture["projections"],
+            serde_json::json!(["audit.envelope.left", "audit.leaf.payload"])
+        );
+        super::default_prints(&canonical, 95, "");
+        // The renderer suppresses related locations on the same line.
+        // Task lists format compactly, so place the conflict on a new line.
+        let overlap = source.replace("; let ", ";\nlet ").replace(
+            "consume(packet.right.payload)",
+            "consume(packet.left.payload)",
+        );
+        let errors = hir::resolve(&parse(&overlap, "overlap.spx").unwrap()).unwrap_err();
+        let error = errors
+            .iter()
+            .find(|e| e.code == "SPX-T399")
+            .unwrap_or_else(|| panic!("{errors:?}"));
+        assert_eq!(
+            error.shown_related().next().unwrap().span.start,
+            overlap.find("packet.left.payload").unwrap()
+        );
+        assert_eq!(
+            error.span.unwrap().start,
+            overlap.rfind("packet.left.payload").unwrap()
+        );
+    }
+}
+
+#[test]
+fn scalar_capture_projects_nonzero_view_and_transfer_slots() {
+    let source = mixed_fields(true, true)
+        .replace("fn peek(view:", "fn peek(delta: i64, view:")
+        .replace("{ i64_from_usize(byte_len(view)) }", "{ delta + i64_from_usize(byte_len(view)) }")
+        .replace("peek(view);", "peek(2, view);")
+        .replace("consume(packet.left.payload);", "adjust(a, packet.left.payload);")
+        + "\n@id(\"audit.adjust\") fn adjust(n: i64, value: own Bytes) -> i64 { consume(value) + n }\n";
+    let ast = parse(&source, "positioned-loan.spx").unwrap();
+    let document = graph::to_json(&ast).unwrap();
+    graph::verify_json(&ast, &document).unwrap();
+    let g: Value = serde_json::from_str(&document).unwrap();
+    assert_eq!(g["schema"], "semaprax.graph.v92");
+    let f = g["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["id"] == "audit.settle")
+        .unwrap();
+    let tasks = &f["task_scopes"][0]["tasks"];
+    assert_eq!(tasks[0]["capture"]["argument"], 1);
+    assert_eq!(tasks[1]["capture"]["commit"]["parameter_index"], 1);
+    assert_eq!(tasks[1]["dependencies"][0]["argument"], 0);
+    assert_eq!(graph::to_legacy_json(&ast).unwrap_err()[0].code, "SPX-G410");
+    assert!(graph::reject_evidence_schema("semaprax.graph.v92").is_err());
+    let forged = document.replacen("semaprax.graph.v92", "semaprax.graph.v91", 1);
+    assert!(graph::verify_json(&ast, &forged).is_err());
+    super::default_prints(&source, 40, "");
+}
+
+#[test]
+fn scalar_capture_middle_slot_and_forged_generic_arguments() {
+    use hir::{OwnershipMode, ResolvedExprKind as E, ResolvedStatement as S};
+    let source = r#"module indexed;
+@id("indexed.pair")
+record Pair<T> { @id("indexed.payload") payload: T, }
+@id("indexed.score")
+fn score(n: i64, item: own Pair<Bytes>, extra: i64) -> i64 {
+    match own item {
+        Pair { payload: data } => n + (byte_len(bytes_as_slice(data)) as i64) + extra,
+    }
+}
+@id("indexed.run")
+fn run(first: own Pair<Bytes>, second: own Pair<Bytes>) -> i64 {
+    tasks { let a = score(1, first, 2); let b = score(a, second, 3); join b }
+}
+@id("indexed.main") fn main() -> i64 {
+    let first = Pair<Bytes> { payload: bytes_zeroed(2usize) };
+    let second = Pair<Bytes> { payload: bytes_zeroed(3usize) };
+    run(first, second)
+}
+"#;
+    let ast = parse(source, "indexed.spx").unwrap();
+    let valid = hir::resolve(&ast).unwrap();
+    hir::validate(&valid).unwrap();
+    let document = graph::to_json(&ast).unwrap();
+    graph::verify_json(&ast, &document).unwrap();
+    super::default_prints(source, 11, "");
+    for slot in 0..3 {
+        let mut hostile = valid.clone();
+        let f = hostile
+            .functions
+            .iter_mut()
+            .find(|f| f.id.as_str() == "indexed.run")
+            .unwrap();
+        let E::Block { tail, .. } = &mut f.body.kind else {
+            panic!()
+        };
+        let E::Block { statements, .. } = &mut tail.kind else {
+            panic!()
+        };
+        let S::Let { value, .. } = &mut statements[1] else {
+            panic!()
+        };
+        let E::Call { args, .. } = &mut value.kind else {
+            panic!()
+        };
+        if slot == 1 {
+            args[slot].ownership = OwnershipMode::Borrow;
+        } else {
+            args[slot] = args[1].clone();
+        }
+        assert_eq!(hir::validate(&hostile).unwrap_err().code, "SPX-H006");
+    }
+}

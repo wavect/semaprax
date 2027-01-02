@@ -117,12 +117,21 @@ fn check(
             }
             return Err(invalid());
         }
-        if let Some((mode, parameter)) = captured(validator, target) {
-            let ([argument], ResolvedStatement::Let { binding, value, .. }) =
-                (args.as_slice(), statement)
-            else {
+        if let Some((capture_index, mode, parameter)) = captured(validator, target) {
+            let ResolvedStatement::Let { binding, value, .. } = statement else {
                 return Err(invalid());
             };
+            if args.len() != target.params.len() || args.len() > 8 {
+                return Err(invalid());
+            }
+            for (position, (arg, param)) in args.iter().zip(&target.params).enumerate() {
+                if position != capture_index
+                    && (arg.ty != param.ty || !scalar_argument(arg, &results, index))
+                {
+                    return Err(invalid());
+                }
+            }
+            let argument = &args[capture_index];
             let ResolvedExprKind::Place(place) = &argument.kind else {
                 return Err(invalid());
             };
@@ -187,29 +196,8 @@ fn check(
         {
             return Err(invalid());
         }
-        for arg in args {
-            use ResolvedExprKind as E;
-            let allowed = match &arg.kind {
-                E::Place(place) => {
-                    place.projections.is_empty()
-                        && results
-                            .get(&place.root)
-                            .is_none_or(|source| *source < index)
-                }
-                E::Int(_)
-                | E::Int32(_)
-                | E::Uint8(_)
-                | E::Usize(_)
-                | E::Char(_)
-                | E::Float32(_)
-                | E::Float64(_)
-                | E::Bool(_) => true,
-                _ => false,
-            };
-            if !allowed
-                || arg.ownership != OwnershipMode::Value
-                || !is_scalar_resolved_type(&arg.ty)
-            {
+        for (arg, param) in args.iter().zip(&target.params) {
+            if arg.ty != param.ty || !scalar_argument(arg, &results, index) {
                 return Err(invalid());
             }
         }
@@ -230,6 +218,31 @@ fn check(
         }
         _ => Err(invalid()),
     }
+}
+
+/// A scalar task argument is a literal or an unprojected place. Task results
+/// are available only after their defining row; ordinary validation rechecks
+/// the place's actual type and binding.
+fn scalar_argument(arg: &ResolvedExpr, results: &BTreeMap<&ValueId, usize>, index: usize) -> bool {
+    use ResolvedExprKind as E;
+    let allowed = match &arg.kind {
+        E::Place(place) => {
+            place.projections.is_empty()
+                && results
+                    .get(&place.root)
+                    .is_none_or(|source| *source < index)
+        }
+        E::Int(_)
+        | E::Int32(_)
+        | E::Uint8(_)
+        | E::Usize(_)
+        | E::Char(_)
+        | E::Float32(_)
+        | E::Float64(_)
+        | E::Bool(_) => true,
+        _ => false,
+    };
+    allowed && arg.ownership == OwnershipMode::Value && is_scalar_resolved_type(&arg.ty)
 }
 
 /// An alias or range keeps its entire backing place. Recheck that place
@@ -310,32 +323,39 @@ enum Capture {
     Record,
 }
 
-/// The capture mode and parameter of a pure target whose whole signature is
-/// one captured byte value or byte record returning `i64`. Any other target
-/// keeps the scalar rules. This admits a source-order call only: it grants no
-/// worker dispatch, and ordinary call validation still checks the owner and
-/// every loan.
+/// A pure i64 task may take exactly one capture and up to seven value
+/// scalars. This admits a source-order call only, never worker dispatch.
 fn captured<'a>(
     validator: &HirValidator<'_>,
     target: &'a ResolvedFunction,
-) -> Option<(Capture, &'a ResolvedParam)> {
-    let [parameter] = target.params.as_slice() else {
-        return None;
-    };
-    if !target.effects.is_empty() || target.return_type != ResolvedType::I64 {
+) -> Option<(usize, Capture, &'a ResolvedParam)> {
+    if !target.effects.is_empty()
+        || target.return_type != ResolvedType::I64
+        || target.params.is_empty()
+        || target.params.len() > 8
+    {
         return None;
     }
-    let mode = match (parameter.ownership, &parameter.ty) {
-        (OwnershipMode::Borrow, ResolvedType::SliceU8) => Capture::Shared,
-        (OwnershipMode::Own, ResolvedType::Bytes) => Capture::Moved,
-        (OwnershipMode::Own, ty)
-            if crate::hir::is_repairable_update(&validator.program.declarations, ty) =>
-        {
-            Capture::Record
+    let mut capture = None;
+    for (index, parameter) in target.params.iter().enumerate() {
+        let mode = match (parameter.ownership, &parameter.ty) {
+            (OwnershipMode::Borrow, ResolvedType::SliceU8) => Some(Capture::Shared),
+            (OwnershipMode::Own, ResolvedType::Bytes) => Some(Capture::Moved),
+            (OwnershipMode::Own, ty)
+                if crate::hir::is_repairable_update(&validator.program.declarations, ty) =>
+            {
+                Some(Capture::Record)
+            }
+            (OwnershipMode::Value, ty) if is_scalar_resolved_type(ty) => None,
+            _ => return None,
+        };
+        if let Some(mode) = mode {
+            if capture.replace((index, mode, parameter)).is_some() {
+                return None;
+            }
         }
-        _ => return None,
-    };
-    Some((mode, parameter))
+    }
+    capture
 }
 
 /// The one effect row a task target may declare: `network.http`, alone or

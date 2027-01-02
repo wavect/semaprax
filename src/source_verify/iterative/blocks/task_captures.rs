@@ -1,6 +1,8 @@
 //! Task rows that read or move one value from outside their scope.
 //!
-//! Such a row is `let r = f(x);` for a direct, pure, monomorphic
+//! Such a row is a direct, pure, monomorphic call with one capture and up
+//! to seven scalar arguments, including earlier scalar task results. For
+//! example, `let r = f(x);` calls a
 //! `fn(borrow Slice<u8>) -> i64` or `fn(own Bytes) -> i64`, where `x` names a
 //! whole binding from outside the scope and never a sibling result. An owner
 //! may also be one `Bytes` leaf `x.left.payload` of an owned nested byte
@@ -17,7 +19,7 @@
 
 use crate::ast::{ExprKind, LetSyntax, ParamMode, Span, Statement, Type};
 use crate::diagnostic::RelatedLocation;
-use crate::source_verify::diagnostics::error;
+use crate::source_verify::diagnostics::{error, is_scalar_source_type};
 use crate::source_verify::iterative::records::records_are_monomorphic;
 use crate::source_verify::place::{source_place, SourcePlace};
 use crate::source_verify::IterativeVerifier;
@@ -197,21 +199,16 @@ impl IterativeVerifier<'_, '_, '_> {
         else {
             return None;
         };
-        let [argument] = args.as_slice() else {
+        if args.len() > 8 {
             return None;
-        };
+        }
         let is_task = |word: &str| {
             statements
                 .iter()
                 .any(|row| matches!(row, Statement::Let { name, .. } if name == word))
         };
         let bindings = &self.scopes[scope].bindings;
-        let place = source_place(argument, bindings, self.types)?;
-        if !type_arguments.is_empty()
-            || is_task(&place.root)
-            || is_task(callee)
-            || bindings.contains_key(callee.as_str())
-        {
+        if !type_arguments.is_empty() || is_task(callee) || bindings.contains_key(callee.as_str()) {
             return None;
         }
         let f = self.functions.get(callee.as_str())?.payload();
@@ -220,9 +217,25 @@ impl IterativeVerifier<'_, '_, '_> {
             && f.yields.is_none()
             && f.session_follows().is_none()
             && f.return_type == Type::I64;
-        let [parameter] = f.params.as_slice() else {
+        if args.len() != f.params.len() {
             return None;
-        };
+        }
+        let mut captured = None;
+        for (argument, parameter) in args.iter().zip(&f.params) {
+            if parameter.mode == ParamMode::Value && is_scalar_source_type(&parameter.ty) {
+                // Scalar rows admit names and literals, but never field paths.
+                if matches!(argument.kind, ExprKind::Project { .. }) {
+                    return None;
+                }
+            } else if captured.replace((argument, parameter)).is_some() {
+                return None;
+            }
+        }
+        let (argument, parameter) = captured?;
+        let place = source_place(argument, bindings, self.types)?;
+        if is_task(&place.root) {
+            return None;
+        }
         let whole = place.projections.is_empty();
         let binding = bindings.get(&place.root)?;
         let mode = match (parameter.mode, &parameter.ty) {

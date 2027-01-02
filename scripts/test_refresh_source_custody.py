@@ -355,6 +355,64 @@ class AuthorityCheckTests(unittest.TestCase):
                          'restoring a manifest pin must preserve already-correct domain hashes')
 
 
+class AdditionFragmentTests(unittest.TestCase):
+    def setUp(self):
+        self.before = dict(rows=[dict(source=f'old/{i}') for i in range(519)])
+        self.ov = dict(V3_ROOTS=('old/2', 'old/74', 'old/518'),
+                       V8_CARRIERS=[(9, 'old/9', 'digest', 16, 'old/16')])
+        self.compact = dict(replacements=[], additions=[
+            dict(source='new/z'), dict(source='new/a'), dict(source='new/m')])
+
+    def test_only_old_roots_reference_additions_in_wire_order(self):
+        def replacement(position):
+            return dict(old519_index=[position, 'pin', [[1, position]], [
+                dict(canonical_source='new/m'),
+                dict(canonical_source='old/5'),
+                dict(canonical_source='new/z'),
+                dict(canonical_source='new/m'),
+                dict(canonical_source='new/a', extra=True),
+                dict(canonical_source='new/a'),
+            ]])
+
+        slots = self.compact['replacements']
+        slots.extend(replacement(i) for i in (9, 518, 2, 74, 16))
+        slots.append(dict(source='old/8', fragments=[dict(canonical_source='new/a')]))
+        slots.append(dict(old519_index=[17, 'pin', [], None]))
+        self.compact['additions'][0]['fragments'] = [dict(canonical_source='new/a')]
+        predecessor = canonical(self.before)
+        expected = json.loads(canonical(self.compact))
+        for slot in expected['replacements'][1:4]:
+            slot['old519_index'][3] = [
+                dict(canonical_source=521), dict(canonical_source='old/5'),
+                dict(canonical_source=519), dict(canonical_source=521),
+                dict(canonical_source='new/a', extra=True), dict(canonical_source=520),
+            ]
+
+        CUSTODY.compact_addition_fragments(self.ov, self.before, self.compact)
+        self.assertEqual(canonical(self.before), predecessor)
+        self.assertEqual(canonical(self.compact), canonical(expected))
+
+    def test_retains_a_repeated_literal_path_for_v27(self):
+        names = ['src/a.rs', 'src/b.rs', 'src/b.rs', 'src/a.rs']
+        self.compact['additions'] = [dict(source=p) for p in names[:2]]
+        fragments = [dict(canonical_source=p) for p in names]
+        self.compact['replacements'] = [dict(old519_index=[2, 'pin', [], fragments])]
+        CUSTODY.compact_addition_fragments(self.ov, self.before, self.compact)
+        self.assertEqual([f['canonical_source'] for f in fragments],
+                         [519, 'src/b.rs', 'src/b.rs', 519])
+
+    def test_rejects_duplicate_additions_and_predecessor_sources(self):
+        for source in ('new/z', 'old/518'):
+            with self.subTest(source=source):
+                compact = json.loads(canonical(self.compact))
+                compact['additions'].append(dict(source=source))
+                with self.assertRaises(AssertionError):
+                    CUSTODY.compact_addition_fragments(self.ov, self.before, compact)
+        self.before['rows'][10]['source'] = 'old/11'
+        with self.assertRaises(AssertionError):
+            CUSTODY.compact_addition_fragments(self.ov, self.before, self.compact)
+
+
 class OverlayArchiveGapTests(unittest.TestCase):
     def test_reports_absent_and_foreign_archives_by_source_view_and_path(self):
         with tempfile.TemporaryDirectory() as directory:

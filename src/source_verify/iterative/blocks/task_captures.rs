@@ -5,7 +5,7 @@
 //! whole binding from outside the scope and never a sibling result. An owner
 //! may also be one `Bytes` leaf `x.left.payload` of an owned nested byte
 //! record. Ordinary scalar rows may surround it. A reader may accompany
-//! a move only when it borrows a separate whole byte owner. Views may repeat
+//! a move only when it borrows a disjoint byte owner. Views may repeat
 //! or overlap each other. Each owner, identified by its
 //! root binding and exact field path, moves at most once.
 //!
@@ -89,11 +89,33 @@ impl IterativeVerifier<'_, '_, '_> {
                     .and_then(|binding| binding.borrow_origin.as_ref());
                 !self.current.payload().type_parameters.is_empty()
                     || !origin.is_some_and(|origin| {
-                        origin.projections.is_empty()
-                            && origin.root != owner.place.root
-                            && outer.get(&origin.root).is_some_and(|root| {
-                                root.mode == ParamMode::Own && root.ty == Type::Bytes
-                            })
+                        let fields = &origin.projections;
+                        let moved = &owner.place.projections;
+                        if origin.root == owner.place.root
+                            && (fields.starts_with(moved) || moved.starts_with(fields))
+                        {
+                            return false;
+                        }
+                        let Some(root) = outer.get(&origin.root) else {
+                            return false;
+                        };
+                        if root.mode != ParamMode::Own {
+                            return false;
+                        }
+                        if fields.is_empty() {
+                            return root.ty == Type::Bytes;
+                        }
+                        // Follow the stored loan to the original leaf, even
+                        // when the task itself sees only a range of an alias.
+                        self.types.is_nested_owned_byte_record(&root.ty)
+                            && fields.iter().try_fold(root.ty.clone(), |ty, field| {
+                                let declared = self
+                                    .types
+                                    .record_fields(&ty)?
+                                    .iter()
+                                    .find(|f| f.name == *field)?;
+                                self.types.record_field_type(&ty, declared)
+                            }) == Some(Type::Bytes)
                     })
             });
         if let Some(first) = conflict {
@@ -106,7 +128,7 @@ impl IterativeVerifier<'_, '_, '_> {
             } else {
                 (
                     "a task view must borrow a separate byte owner from every move".to_owned(),
-                    "borrow a different whole `Bytes` buffer or use separate task scopes",
+                    "borrow a disjoint `Bytes` field or buffer, or use separate task scopes",
                 )
             };
             let label = format!("`{}` is {} here first", first.display(), first.mode.verb());

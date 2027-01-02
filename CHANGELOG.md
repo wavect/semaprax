@@ -1,3 +1,8 @@
+## Source evidence
+
+- Reuse authenticated addition positions when packing source history.
+  The page retains every prior pin under the existing size limits (#4179).
+
 ## Borrowed byte results
 
 - Use local [byte view helpers](docs/INLINE-BYTE-VIEWS-V1.md) directly in
@@ -6,6 +11,9 @@
 
 ## Byte loans and tasks
 
+- A task can read a slice of one record field while another consumes a
+  disjoint sibling. Aliases and subranges retain the original field path
+  for conflict checks in either task order (#4178).
 - Read a view while transferring a separate buffer in the same
   [task scope](docs/TASK-SCOPES-V1.md#whole-byte-owners-and-immutable-views).
   Mixed scopes run in source order on the caller (#4175).

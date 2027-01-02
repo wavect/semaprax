@@ -1,4 +1,4 @@
-//! Borrow and whole-owner checks at source task boundaries (#4146).
+//! Borrow and owner checks at source task boundaries (#4146).
 use semaprax::{format, graph, hir, parse};
 use serde_json::Value;
 const SOURCE: &str = include_str!("../../../examples/task-captures.spx");
@@ -304,10 +304,22 @@ fn settling(body: &str) -> String {
     )
 }
 
-/// The `capture` facts of the two moving tasks in `settle`.
-fn projected_facts(source: &str) -> [Value; 2] {
+/// The `capture` facts of the first two tasks in `settle`.
+fn projected_facts(source: &str, modes: [&str; 2]) -> [Value; 2] {
     let ast = parse(source, "projected.spx").unwrap();
-    let g: Value = serde_json::from_str(&graph::to_json(&ast).unwrap()).unwrap();
+    let document = graph::to_json(&ast).unwrap();
+    let g: Value = serde_json::from_str(&document).unwrap();
+    if modes.contains(&"borrow") {
+        assert_eq!(g["schema"], "semaprax.graph.v89");
+        graph::verify_json(&ast, &document).unwrap();
+        assert_eq!(graph::to_legacy_json(&ast).unwrap_err()[0].code, "SPX-G410");
+        assert!(graph::reject_evidence_schema("semaprax.graph.v89").is_err());
+        let forged = document.replacen("semaprax.graph.v89", "semaprax.graph.v27", 1);
+        assert_eq!(
+            graph::verify_json(&ast, &forged).unwrap_err()[0].code,
+            "SPX-G411"
+        );
+    }
     let f = g["nodes"]
         .as_array()
         .unwrap()
@@ -334,10 +346,15 @@ fn projected_facts(source: &str) -> [Value; 2] {
     assert!(tasks[2].get("capture").is_none());
     [0, 1].map(|index| {
         let capture = &tasks[index]["capture"];
-        assert_eq!(capture["mode"], "own");
+        assert_eq!(capture["mode"], modes[index]);
         assert!(capture["source"].is_string());
-        assert_eq!(capture["commit"]["call"], tasks[index]["call"]);
-        assert_eq!(capture["cleanup_order"]["function"], "audit.consume");
+        if modes[index] == "own" {
+            assert_eq!(capture["commit"]["call"], tasks[index]["call"]);
+            assert_eq!(capture["cleanup_order"]["function"], "audit.consume");
+        } else {
+            assert_eq!(capture["borrow_end"]["expression"], tasks[index]["call"]);
+            assert_eq!(capture["borrow_end"]["phase"], "after");
+        }
         capture.clone()
     })
 }
@@ -350,7 +367,7 @@ fn projected_capture_paths_keep_one_root_and_stable_fields() {
     let canonical = format::canonical(&parse(&source, "projected.spx").unwrap());
     let parsed = parse(&canonical, "projected.spx").unwrap();
     assert_eq!(format::canonical(&parsed), canonical);
-    let [left, right] = projected_facts(&canonical);
+    let [left, right] = projected_facts(&canonical, ["own"; 2]);
     assert_eq!(left["source"], right["source"]);
     assert_eq!(
         left["projections"],
@@ -370,10 +387,76 @@ fn projected_capture_of_equal_paths_in_two_roots_is_admitted() {
         "first: own Envelope, second: own Envelope) -> i64\n{\n    tasks { let a = consume(first.left.payload); let b = consume(second.left.payload); let c = combine(a, b); join c }",
         "settle(make(), make())",
     );
-    let [first, second] = projected_facts(&source);
+    let [first, second] = projected_facts(&source, ["own"; 2]);
     assert_ne!(first["source"], second["source"]);
     assert_eq!(first["projections"], second["projections"]);
     super::default_prints(&source, 77, "");
+}
+
+fn mixed_fields(reader_first: bool, ranged: bool) -> String {
+    let binding = if ranged {
+        "let original = bytes_as_slice(packet.right.payload); let alias = original; let view = byte_range(alias, 1usize, 2usize);"
+    } else {
+        "let view = bytes_as_slice(packet.right.payload);"
+    };
+    let calls = if reader_first {
+        "let a = peek(view);\nlet b = consume(packet.left.payload);"
+    } else {
+        "let a = consume(packet.left.payload);\nlet b = peek(view);"
+    };
+    let mut source = settling(&format!(
+        "{binding}\ntasks {{ {calls} let c = combine(a, b); join c }}"
+    ));
+    source.push_str(
+        r#"
+@id("audit.peek")
+fn peek(view: borrow Slice<u8>) -> i64 { i64_from_usize(byte_len(view)) }
+"#,
+    );
+    source
+}
+
+#[test]
+fn projected_capture_mixes_sibling_fields_in_either_order() {
+    for (reader_first, ranged, expected) in [
+        (true, false, 27),
+        (false, false, 72),
+        (true, true, 17),
+        (false, true, 71),
+    ] {
+        let source = mixed_fields(reader_first, ranged);
+        let canonical = format::canonical(&parse(&source, "projected.spx").unwrap());
+        assert_eq!(
+            format::canonical(&parse(&canonical, "projected.spx").unwrap()),
+            canonical
+        );
+        let modes = if reader_first {
+            ["borrow", "own"]
+        } else {
+            ["own", "borrow"]
+        };
+        let facts = projected_facts(&canonical, modes);
+        let moved = &facts[usize::from(reader_first)];
+        assert_eq!(
+            moved["projections"],
+            serde_json::json!(["audit.envelope.left", "audit.leaf.payload"])
+        );
+        super::default_prints(&canonical, expected, "");
+    }
+}
+
+#[test]
+fn projected_capture_overlap_is_refused_even_at_last_read() {
+    for reader_first in [true, false] {
+        for ranged in [true, false] {
+            let source = mixed_fields(reader_first, ranged);
+            // The reader's last use cannot release the field for a sibling task.
+            conflict(&source.replace(
+                "consume(packet.left.payload)",
+                "consume(packet.right.payload)",
+            ));
+        }
+    }
 }
 
 #[test]
@@ -388,30 +471,15 @@ fn projected_capture_duplicates_mixed_modes_and_reuse_are_refused() {
             "tasks { let a = consume(packet.left.payload); let b = consume(packet.right.payload); let d = consume(packet.left.payload); let c = combine(a, d); join c }",
             "packet.left.payload",
         ),
-        // A disjoint leaf still cannot mix a view with a move.
-        (
-            "let view = bytes_as_slice(packet.right.payload); tasks { let a = peek(view); let b = consume(packet.left.payload); let c = combine(a, b); join c }",
-            "packet.left.payload",
-        ),
     ] {
-        let mut source = settling(&body.replace("; let ", ";\nlet "));
-        if body.contains("peek(view)") {
-            source.push_str(r#"
-@id("audit.peek")
-fn peek(view: borrow Slice<u8>) -> i64 { i64_from_usize(byte_len(view)) }
-"#);
-        }
+        let source = settling(&body.replace("; let ", ";\nlet "));
         let errors = hir::resolve(&parse(&source, "projected.spx").unwrap()).unwrap_err();
         let error = errors
             .iter()
             .find(|e| e.code == "SPX-T399")
             .unwrap_or_else(|| panic!("{errors:?}\n{source}"));
         let earlier = error.shown_related().next().expect("prior capture");
-        let first = if body.contains("peek(view)") {
-            source.find("peek(view)").unwrap() + "peek(".len()
-        } else {
-            source.find(conflict).unwrap()
-        };
+        let first = source.find(conflict).unwrap();
         assert_eq!(earlier.span.start, first, "{error:?}");
         let span = error.span.unwrap();
         assert_eq!(span.start, source.rfind(conflict).unwrap(), "{error:?}");
@@ -434,7 +502,9 @@ fn peek(view: borrow Slice<u8>) -> i64 { i64_from_usize(byte_len(view)) }
 #[test]
 fn projected_capture_rejects_forward_dependencies_and_computed_paths() {
     for argument in ["later.left", "a.left", "packet.left()", "packet.left + 1"] {
-        let body = format!("tasks {{ let a = consume({argument}); let later = consume(packet.right.payload); join a }}");
+        let body = format!(
+            "tasks {{ let a = consume({argument}); let later = consume(packet.right.payload); join a }}"
+        );
         let error = parse(&settling(&body), "task-path.spx").unwrap_err();
         assert_eq!(error.code, "SPX-P199", "{argument}: {error:?}");
     }
@@ -469,4 +539,79 @@ fn forged_duplicate_owner_is_refused_before_execution() {
     };
     place.root = f.params[0].id.clone();
     assert_eq!(hir::validate(&program).unwrap_err().code, "SPX-H006");
+}
+
+#[test]
+fn forged_sibling_view_cannot_alias_the_moved_field() {
+    use hir::{ResolvedExprKind as E, ResolvedStatement as S};
+    for reader_first in [true, false] {
+        let source = mixed_fields(reader_first, true);
+        let mut program = hir::resolve(&parse(&source, "fields.spx").unwrap()).unwrap();
+        hir::validate(&program).unwrap();
+        let f = program
+            .functions
+            .iter_mut()
+            .find(|f| f.id.as_str() == "audit.settle")
+            .unwrap();
+        let E::Block { statements, tail } = &mut f.body.kind else {
+            panic!()
+        };
+        let S::Let { value, .. } = &mut statements[0] else {
+            panic!()
+        };
+        let E::BorrowPlace {
+            place: borrowed, ..
+        } = &mut value.kind
+        else {
+            panic!()
+        };
+        let E::Block {
+            statements: rows, ..
+        } = &tail.kind
+        else {
+            panic!()
+        };
+        let S::Let { value, .. } = &rows[usize::from(reader_first)] else {
+            panic!()
+        };
+        let E::Call { args, .. } = &value.kind else {
+            panic!()
+        };
+        let E::Place(moved) = &args[0].kind else {
+            panic!()
+        };
+        assert_eq!(borrowed.root, moved.root);
+        assert_ne!(borrowed.projections, moved.projections);
+        // Keep the type and root identical but redirect the original view,
+        // two aliases before the task, onto the leaf consumed by its sibling.
+        borrowed.projections.clone_from(&moved.projections);
+        let error = hir::validate(&program).unwrap_err();
+        assert_eq!(error.code, "SPX-H006");
+        // A transfer before the read also violates the ordinary loan
+        // rule. A last read before transfer needs the scope entry check.
+        let expected = if reader_first {
+            "invalid lexical task scope"
+        } else {
+            "move, mutation, or transfer overlaps an active shared loan"
+        };
+        assert_eq!(error.message, expected, "reader_first={reader_first}");
+    }
+}
+
+#[test]
+fn mixed_fields_leave_only_the_untouched_owners_with_the_parent() {
+    let source = mixed_fields(true, false)
+        .replace("tasks {", "let answer = tasks {")
+        .replace("join c }", "join c }; answer + consume(packet.trailing)");
+    let parsed = parse(&source, "after-join.spx").unwrap();
+    hir::resolve(&parsed).unwrap();
+    let reused = source.replace("consume(packet.trailing)", "consume(packet.left.payload)");
+    let errors = hir::resolve(&parse(&reused, "moved.spx").unwrap()).unwrap_err();
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.code.starts_with("SPX-O") || e.message.contains("moved")),
+        "{errors:?}"
+    );
+    assert!(errors.iter().all(|e| e.code != "SPX-T399"), "{errors:?}");
 }

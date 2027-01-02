@@ -904,6 +904,41 @@ def overlay_archive_gaps(repo, rows):
         yield from walk(row)
 
 
+def compact_addition_fragments(ov, before, compact):
+    """Use V7 addition positions in the three authenticated root lists."""
+    prior = [row['source'] for row in before['rows']]
+    assert len(prior) == 519 and len(set(prior)) == len(prior)
+    additions = {row['source']: index for index, row in enumerate(compact['additions'], 519)}
+    assert len(additions) == len(compact['additions']) and additions.keys().isdisjoint(prior)
+
+    references = []
+    seen = set()
+    retained = None
+    for row in compact['replacements']:
+        if 'old519_index' not in row:
+            continue
+        index, _, _, fragments = row['old519_index']
+        assert type(index) is int and 0 <= index < len(prior)
+        if prior[index] not in ov['V3_ROOTS'] or fragments is None:
+            continue
+        for fragment in fragments:
+            if fragment.keys() != {'canonical_source'}:
+                continue
+            path = fragment['canonical_source']
+            if path not in additions:
+                continue
+            # V27 and its successors require a repeated literal source path.
+            # Keep the first repeated eligible spelling in traversal order.
+            if retained is None and path in seen and re.fullmatch(r'src/[A-Za-z0-9_./-]{1,512}', path):
+                retained = path
+            seen.add(path)
+            references.append(fragment)
+    for fragment in references:
+        path = fragment['canonical_source']
+        if path != retained:
+            fragment['canonical_source'] = additions[path]
+
+
 def refresh_overlay_v21(repo, guard, before, policy, wire, original, label, admit, attach_fragments=None):
     """Refresh the V21 transport while keeping both historical input sets."""
     ov = guard['_OVERLAY_NS']
@@ -1004,6 +1039,7 @@ def refresh_overlay_v21(repo, guard, before, policy, wire, original, label, admi
             policy['additions'].append(dict(source=source, compiled=row['compiled']))
             compact['additions'].append(packed(row))
 
+    compact_addition_fragments(ov, before, compact)
     v9 = ov['transform_v9_pin_slots'](compact, True)
     v9['schema'] = ov['V9_SCHEMA']
     v10 = ov['encode_v10_with_prefixes'](v9, logical['page']['archive_prefixes'])

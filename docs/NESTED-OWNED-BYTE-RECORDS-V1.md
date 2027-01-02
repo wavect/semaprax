@@ -172,6 +172,23 @@ bounds and the cleanup status source. A named intermediate range, a
 computed end or bounds outside the array cannot select v88. Frozen
 evidence and legacy projections refuse v88. Execution rules are unchanged.
 
+### Graph v89 and mixed task scopes
+
+A program that combines the direct reader with a [mixed task scope](TASK-SCOPES-V1.md)
+can select Graph v89. In each nested function with loans, the loans must
+form one chain from the same nested byte field, through its named views
+and optional ranges, to the first argument of a reader task. That scope
+must also contain a consuming task. Every range in the function must
+belong to the chain. Separate array-range construction remains outside
+this profile. Reader helpers can borrow a byte slice and convert its
+length with `i64_from_usize`.
+
+The complete current program must pass HIR, loan, byte-capacity and
+cleanup replay. The HIR validator checks the borrowed path against
+every moved path at scope entry. Serial execution respects the same
+source order as other mixed scopes. Frozen evidence and legacy graph
+routes refuse this composition.
+
 ## Runtime lowering
 
 The reference interpreter, native C11 backend, and Core Wasm backend consume

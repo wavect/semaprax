@@ -564,6 +564,20 @@ case retains the v1 routes and refusals and adds v2 reconstruction, version,
 type, range, UTF-8 and authentication controls; their execution remains pending
 the joint focused batch.
 
+## Addition references during refresh
+
+When a changed page is packed, the writer uses the existing V7 positions
+for children of the three V3 roots. The first addition is 519. Every
+later position follows the emitted addition order. Duplicate source names
+invalidate the index. Predecessor paths and the two V8 carrier exceptions
+stay literal. V18 strips the reference wrapper in the compact frame.
+
+The writer preserves the first repeated eligible `src/` path as a literal
+wherever it occurs, so the V27 path stream can encode a back-reference.
+The refresh compares every composed row with the intended row, including
+the order of fragments and every prior pin. A refresh with no source
+changes leaves the page untouched. See [the writer tests](../scripts/test_refresh_source_custody.py).
+
 ## V35 compressed transport
 
 The V35 writer abbreviates whole runs of lowercase ASCII letters in the

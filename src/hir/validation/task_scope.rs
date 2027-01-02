@@ -76,7 +76,7 @@ fn check(
     // A scope is pure in every row or an HTTP scope in every row.
     let mut http = None;
     // A pure scope may both borrow byte views and move byte owners only when
-    // their roots are proven distinct, which is checked after every row.
+    // their places are proven disjoint, which is checked after every row.
     let mut viewed = BTreeSet::new();
     let mut moved = BTreeSet::new();
     for (index, statement) in statements.iter().enumerate() {
@@ -193,7 +193,7 @@ fn check(
         && !moved.is_empty()
         && !viewed
             .iter()
-            .all(|view| separate_root(validator, scope, view, &moved))
+            .all(|view| separate_origin(validator, scope, view, &moved, expression.span))
     {
         return Err(invalid());
     }
@@ -207,26 +207,31 @@ fn check(
     }
 }
 
-/// Whether `view` borrows one whole owned `Bytes` binding in `scope` that no
-/// task of the scope moves from. The origin is the one this validator derived
-/// from the resolved view binding, so an alias or a range stands for its full
-/// root. A view parameter, a projected owner and an unknown origin all fail.
-/// This proves distinct roots only: ordinary validation still applies every
-/// loan and move rule to each row.
-fn separate_root(
+/// An alias or range keeps its entire backing place. Recheck that place
+/// at entry, before a last read can release a loan. Ordinary validation
+/// still checks the moves and loans of every row.
+fn separate_origin(
     validator: &HirValidator<'_>,
     scope: Option<&dyn ScopeRead>,
     view: &ValueId,
     moved: &BTreeSet<(&ValueId, &[PlaceProjection])>,
+    span: crate::ast::Span,
 ) -> bool {
     let (Some(scope), Some(origin)) = (scope, validator.byte_slice_aliases.get(view)) else {
         return false;
     };
-    origin.projections.is_empty()
-        && scope.get(&origin.root).is_some_and(|owner| {
-            owner.ty == ResolvedType::Bytes && owner.ownership == OwnershipMode::Own
+    // Whole-buffer views also allow borrowed storage in ordinary calls.
+    // Mixed scopes require an owned root even in that case.
+    scope
+        .get(&origin.root)
+        .is_some_and(|owner| owner.ownership == OwnershipMode::Own)
+        && validator
+            .validate_byte_view_place(crate::byte_ops::ByteOp::BytesAsSlice, origin, span, scope)
+            .is_ok()
+        && moved.iter().all(|(root, path)| {
+            **root != origin.root
+                || (!origin.projections.starts_with(path) && !path.starts_with(&origin.projections))
         })
-        && moved.iter().all(|(root, _)| **root != origin.root)
 }
 
 /// How a scalar-result task reads the one outer byte value it names.

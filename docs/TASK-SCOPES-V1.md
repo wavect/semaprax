@@ -203,13 +203,22 @@ tasks {
 }
 ```
 
-In a mixed scope each reader must trace to a whole owned byte buffer
-with a different root from every transfer. An alias or range keeps its
-full root. The verifier compares captures at scope entry, before a last
-read can release a view. Reversing the rows cannot make an overlapping
-transfer valid. A view parameter or a view of a record field lacks the
-required whole-buffer origin. The HIR validator checks the same rule
-against the resolved aliases and live bindings. All mixed scopes run
+A reader can also borrow one owned `Bytes` field while a different
+task consumes a sibling. For example, a view bound with
+`let view = bytes_as_slice(packet.right.payload);` can accompany
+`consume(packet.left.payload)`. A range of that view still borrows
+the entire right payload. It cannot accompany a move of the right payload.
+
+In a mixed scope each reader must trace to an owned buffer or a byte
+leaf of an admitted owned record. An alias or range preserves the root
+and every field in the path. On a shared root, equal paths and paths
+where either is a prefix of the other conflict. The verifier compares
+captures at scope entry, before a last read can release a view.
+Reversing the rows cannot make an overlapping transfer valid. A view
+parameter alone gives no proof of disjointness. The HIR validator checks
+the same rule against resolved aliases and live bindings.
+[Graph v89](NESTED-OWNED-BYTE-RECORDS-V1.md#graph-v89-and-mixed-task-scopes)
+records this combination with a direct byte reader. All mixed scopes run
 serially on the caller, including their readers. A later failure does
 not return an owner that an earlier call already consumed.
 

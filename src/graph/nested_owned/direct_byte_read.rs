@@ -6,6 +6,9 @@
 //! Arrays are Copy storage, so these views own no cleanup and plan no loan;
 //! their root and extent are checked here against the authenticated provenance.
 //!
+//! Graph v89 combines direct readers with a projected slice passed to
+//! a mixed task scope. The current HIR validator replays disjointness.
+//!
 //! Each profile is a closed whole-program allow-list. Selection replaces only
 //! the refusal of the frozen nested loan guard, so no older schema moves, and a
 //! shape owned by another additive schema cannot be masked by this one.
@@ -25,23 +28,27 @@ use crate::string_ops::I64_FROM_U8_ID;
 pub(in crate::graph) const SCHEMA: &str = "semaprax.graph.v87";
 pub(in crate::graph) const RANGED_SCHEMA: &str = "semaprax.graph.v88";
 
+pub(in crate::graph) const TASK_SCHEMA: &str = "semaprax.graph.v89";
+
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum Profile {
+    Tasks,
     Direct,
     Ranged,
 }
 
 /// Label an already authenticated program. This grants no admission: a program
-/// outside both profiles also receives [`SCHEMA`], so callers must first pass
+/// outside these profiles also receives [`SCHEMA`], so callers must first pass
 /// [`authenticate`] (or [`requires`] on a refusing route).
 pub(super) fn schema(program: &ResolvedProgram) -> &'static str {
     match profile(program) {
+        Some(Profile::Tasks) => TASK_SCHEMA,
         Some(Profile::Ranged) => RANGED_SCHEMA,
         Some(Profile::Direct) | None => SCHEMA,
     }
 }
 
-/// Select v87 or v88 only for the exact complete function set of the current
+/// Select v87 through v89 only for the exact complete function set of the current
 /// program, after replaying HIR (including byte-view provenance), loans,
 /// capacity and cleanup plans independently.
 pub(super) fn authenticate(
@@ -81,10 +88,15 @@ fn profile(program: &ResolvedProgram) -> Option<Profile> {
     }
     let mut nested = false;
     let mut read = false;
+    let mut tasks = false;
     for function in &program.functions {
         let has_nested = function_has_nested_storage(function).ok()?;
         nested |= has_nested;
         if !function.loan_plan.loans.is_empty() {
+            if has_nested && projected_task_reader(function) {
+                tasks = true;
+                continue;
+            }
             if has_nested || !is_direct_reader(function) {
                 return None;
             }
@@ -94,9 +106,22 @@ fn profile(program: &ResolvedProgram) -> Option<Profile> {
     if !nested || !read {
         return None;
     }
-    let mut selected = Profile::Direct;
+    let mut selected = if tasks {
+        Profile::Tasks
+    } else {
+        Profile::Direct
+    };
     for function in &program.functions {
+        if tasks
+            && !function.loan_plan.loans.is_empty()
+            && function_has_nested_storage(function).ok()?
+        {
+            continue; // projected_task_reader checked the entire range chain.
+        }
         if has_eligible_ranges(program, function)? {
+            if tasks {
+                return None;
+            }
             selected = Profile::Ranged;
         }
     }
@@ -105,6 +130,58 @@ fn profile(program: &ResolvedProgram) -> Option<Profile> {
         .iter()
         .all(|function| function_is_in_profile(program, function, selected))
         .then_some(selected)
+}
+
+/// One chain from a nested byte leaf, through named views and ranges, to
+/// argument zero of a task beside a consuming task. The membership check
+/// only selects a schema. Complete HIR and plan replay authenticate every
+/// expression, alias, loan endpoint and move before emission.
+fn projected_task_reader(function: &ResolvedFunction) -> bool {
+    let Some((call, views)) = function.loan_plan.loans.split_last() else {
+        return false;
+    };
+    if views.is_empty()
+        || call.cause != (LoanCause::BorrowedCall { argument: 0 })
+        || call.origin.projections.len() < 2
+    {
+        return false;
+    }
+    let mut parent = None;
+    for view in views {
+        if view.cause != LoanCause::SliceView || view.origin != call.origin || view.parent != parent
+        {
+            return false;
+        }
+        parent = Some(view.id);
+    }
+    if call.parent != parent {
+        return false;
+    }
+    let mut found = false;
+    let mut valid = true;
+    crate::hir::function_value::walk(function, |expr| match &expr.kind {
+        K::Block { statements, .. } => {
+            let mut reader = false;
+            let mut transfer = false;
+            for statement in statements {
+                let ResolvedStatement::Let {
+                    task: true, value, ..
+                } = statement
+                else {
+                    continue;
+                };
+                reader |= value.id == call.site;
+                if let K::Call { args, .. } = &value.kind {
+                    transfer |= matches!(args.as_slice(), [arg] if arg.ty == ResolvedType::Bytes
+                        && arg.ownership == OwnershipMode::Own);
+                }
+            }
+            found |= reader && transfer;
+        }
+        K::ByteRange { .. } => valid &= views.iter().any(|loan| loan.site == expr.id),
+        _ => {}
+    });
+    valid && found
 }
 
 /// `Some(false)` without ranges, `Some(true)` when every range is eligible,
@@ -297,10 +374,12 @@ fn function_is_in_profile(
     if !function.effects.is_empty()
         || function.yields.is_some()
         || function.params.iter().any(|parameter| {
-            !matches!(
+            !(matches!(
                 parameter.ownership,
                 OwnershipMode::Value | OwnershipMode::Own
-            )
+            ) || (selected == Profile::Tasks
+                && parameter.ownership == OwnershipMode::Borrow
+                && parameter.ty == ResolvedType::SliceU8))
         })
         || function.cleanup.slots.iter().any(|slot| {
             slot.ty != ResolvedType::Bytes
@@ -327,8 +406,8 @@ fn expression_is_in_profile(
     selected: Profile,
 ) -> bool {
     match &expression.kind {
-        // `profile` selects v88 only after checking every range.
-        K::ByteRange { .. } => selected == Profile::Ranged,
+        // Only ranges already checked by the selected profile.
+        K::ByteRange { .. } => selected != Profile::Direct,
         K::Int(_)
         | K::Int32(_)
         | K::Uint32(_)
@@ -360,6 +439,7 @@ fn expression_is_in_profile(
                     // The checked-overflow variant widens the byte it read.
                     // v87 keeps refusing this infallible scalar conversion.
                     || (selected == Profile::Ranged && callee.as_str() == I64_FROM_U8_ID)
+                    || (selected == Profile::Tasks && callee.as_str() == crate::string_ops::I64_FROM_USIZE_ID)
                     || program
                         .functions
                         .iter()

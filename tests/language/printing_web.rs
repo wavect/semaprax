@@ -1105,6 +1105,8 @@ mod clash;
 mod class_members;
 #[path = "printing_web/classes.rs"]
 mod classes;
+#[path = "printing_web/collection.rs"]
+mod collection;
 #[path = "printing_web/compiled_schema.rs"]
 mod compiled_schema;
 #[path = "printing_web/everyday.rs"]
@@ -1129,8 +1131,14 @@ mod float_texts;
 mod given_back;
 #[path = "printing_web/growing_push.rs"]
 mod growing_push;
+#[path = "printing_web/http_tasks.rs"]
+mod http_tasks;
 #[path = "printing_web/implied_output.rs"]
 mod implied_output;
+#[path = "printing_web/inferred_place.rs"]
+mod inferred_place;
+#[path = "printing_web/inline_views.rs"]
+mod inline_views;
 #[path = "printing_web/joined.rs"]
 mod joined;
 #[path = "printing_web/json_values.rs"]
@@ -1147,6 +1155,8 @@ mod loop_invariants;
 mod loops;
 #[path = "printing_web/map_rows.rs"]
 mod map_rows;
+#[path = "printing_web/native_task_graph.rs"]
+mod native_task_graph;
 #[path = "printing_web/nested_maps.rs"]
 mod nested_maps;
 #[path = "printing_web/number.rs"]
@@ -1157,6 +1167,8 @@ mod old_values;
 mod open_lists;
 #[path = "printing_web/owning_outcomes.rs"]
 mod owning_outcomes;
+#[path = "printing_web/pipeline.rs"]
+mod pipeline;
 #[path = "printing_web/protocol_bounds.rs"]
 mod protocol_bounds;
 #[path = "printing_web/quantifier_bounds.rs"]
@@ -1171,34 +1183,26 @@ mod refinements;
 mod remainders;
 #[path = "printing_web/row_vectors.rs"]
 mod row_vectors;
-#[path = "printing_web/collection.rs"]
-mod collection;
-#[path = "printing_web/http_tasks.rs"]
-mod http_tasks;
-#[path = "printing_web/search.rs"]
-mod search;
-#[path = "printing_web/task_captures.rs"]
-mod task_captures;
-#[path = "printing_web/inline_views.rs"]
-mod inline_views;
-#[path = "printing_web/inferred_place.rs"]
-mod inferred_place;
-#[path = "printing_web/pipeline.rs"]
-mod pipeline;
-#[path = "printing_web/native_task_graph.rs"]
-mod native_task_graph;
 #[path = "printing_web/scoped_pair.rs"]
 mod scoped_pair;
 #[path = "printing_web/scoped_task_counts.rs"]
 mod scoped_task_counts;
 #[path = "printing_web/scoped_tasks.rs"]
 mod scoped_tasks;
+#[path = "printing_web/search.rs"]
+mod search;
 #[path = "printing_web/split.rs"]
 mod split;
 #[path = "printing_web/statistics.rs"]
 mod statistics;
 #[path = "printing_web/taken_values.rs"]
 mod taken_values;
+#[path = "printing_web/task_captures.rs"]
+mod task_captures;
+#[path = "printing_web/task_reader_parity.rs"]
+mod task_reader_parity;
+#[path = "printing_web/task_reader_workers.rs"]
+mod task_reader_workers;
 #[path = "printing_web/text_copies.rs"]
 mod text_copies;
 #[path = "printing_web/variant_lists.rs"]

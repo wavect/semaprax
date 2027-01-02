@@ -36,6 +36,7 @@ fn scalar(ty: &ResolvedType) -> bool {
 fn graph<'x>(
     program: &ResolvedProgram,
     functions: &'x HashMap<FunctionExecutionId, CFunction>,
+    profile: NativeOutputProfile,
     block: &'x ResolvedExpr,
     statements: &'x [ResolvedStatement],
 ) -> Option<(Vec<Node<'x>>, bool)> {
@@ -71,14 +72,20 @@ fn graph<'x>(
             return None;
         };
         let target = functions.get(&FunctionExecutionId::Monomorphic(callee.clone()))?;
-        if !type_arguments.is_empty()
+        let reader = target.params.as_slice() == [ResolvedType::SliceU8]
+            && target.param_ownerships.as_slice() == [hir::OwnershipMode::Borrow]
+            && target.return_type == ResolvedType::I64;
+        // A stream view can carry a pointer to a mutable host epoch.
+        if (reader && profile != NativeOutputProfile::Legacy)
+            || !type_arguments.is_empty()
             || args.len() > MAX_ARGUMENTS
             || args.len() != target.params.len()
             || target.lent.contains(&true)
-            || target
-                .param_ownerships
-                .iter()
-                .any(|mode| *mode != hir::OwnershipMode::Value)
+            || (!reader
+                && target
+                    .param_ownerships
+                    .iter()
+                    .any(|mode| *mode != hir::OwnershipMode::Value))
             || !scalar(&target.return_type)
             || value.ty != target.return_type
             || binding.ty != target.return_type
@@ -88,7 +95,7 @@ fn graph<'x>(
         let mut arguments = Vec::with_capacity(args.len());
         let mut dependencies = 0u32;
         for (argument, expected) in args.iter().zip(&target.params) {
-            if argument.ty != *expected || !scalar(expected) {
+            if argument.ty != *expected || (!reader && !scalar(expected)) {
                 return None;
             }
             let source = match &argument.kind {
@@ -151,19 +158,23 @@ pub(in crate::codegen::native_emit) fn emit_graphs(
     function: &ResolvedFunction,
     e: &NativeEmissionContext<'_>,
 ) -> Result<(), Diagnostic> {
-    let execution = FunctionExecutionId::Monomorphic(function.id.clone());
     if !scoped_pair::available(e.output_profile)
         || function.cleanup_plan.lexical_control.is_some()
-        || e.semantic
-            .and_then(|meter| meter.ordinal(&execution))
-            .is_some()
+        // Even an unmetered caller may reach a metered child.
+        || e.semantic.is_some()
     {
         return Ok(());
     }
     let mut pending = vec![&function.body];
     while let Some(expression) = pending.pop() {
         if let ResolvedExprKind::Block { statements, .. } = &expression.kind {
-            if let Some((nodes, _)) = graph(e.program, e.functions, expression, statements) {
+            if let Some((nodes, _)) = graph(
+                e.program,
+                e.functions,
+                e.output_profile,
+                expression,
+                statements,
+            ) {
                 emit_graph(out, &graph_symbol(&expression.id), &nodes, e)?;
             }
         }
@@ -249,12 +260,18 @@ impl<O: COutput> CEmitter<'_, O> {
     ) -> Result<bool, Diagnostic> {
         if !scoped_pair::available(self.output_profile)
             || self.bytes_plan.is_some()
-            || self.semantic_metered
+            || self.program_metered
             || self.exact_terminal_routes()
         {
             return Ok(false);
         }
-        let Some((nodes, split)) = graph(self.program, self.functions, expr, statements) else {
+        let Some((nodes, split)) = graph(
+            self.program,
+            self.functions,
+            self.output_profile,
+            expr,
+            statements,
+        ) else {
             return Ok(false);
         };
         if !self.has_task_thunk(expr) {
@@ -267,6 +284,7 @@ impl<O: COutput> CEmitter<'_, O> {
         let masks = format!("spx_task_dependencies_{local}");
         let failed = format!("spx_task_failed_{local}");
         self.line(&format!("struct {symbol} {frame} = {{0}};"));
+        let mut reader_limits = Vec::new();
         for (index, node) in nodes.iter().enumerate() {
             for (position, argument) in node.arguments.iter().enumerate() {
                 let Argument::Snapshot(argument) = argument else {
@@ -274,11 +292,13 @@ impl<O: COutput> CEmitter<'_, O> {
                 };
                 let value = self.emit_expr(argument)?;
                 self.require_type(&value.ty, &node.target.params[position], "task argument")?;
-                self.line(&format!(
-                    "{frame}.{} = {};",
-                    argument_field(index, position),
-                    value.code
-                ));
+                let field = argument_field(index, position);
+                self.line(&format!("{frame}.{field} = {};", value.code));
+                if value.ty == ResolvedType::SliceU8 {
+                    // Internal views can be larger than the public slice
+                    // limit. Keep the larger values on the original thread.
+                    reader_limits.push(format!("{frame}.{field}.len <= SPX_SLICE_U8_MAX_BYTES"));
+                }
             }
         }
         self.line(&format!("uint32_t {failed} = UINT32_C(0);"));
@@ -299,9 +319,21 @@ impl<O: COutput> CEmitter<'_, O> {
             self.line(&format!(
                 "const uint32_t {masks}[{count}] = {{{dependencies}}};"
             ));
-            self.line(&format!(
-            "spx_status = spx_task_dispatch(spx_ctx, UINT32_C({count}), {masks}, {symbol}_call, &{frame}, &{failed});"
-        ));
+            let dispatch = format!(
+                "spx_status = spx_task_dispatch(spx_ctx, UINT32_C({count}), {masks}, {symbol}_call, &{frame}, &{failed});"
+            );
+            if reader_limits.is_empty() {
+                self.line(&dispatch);
+            } else {
+                let within_limit = reader_limits.budgeted_join(" && ");
+                self.line(&format!("if ({within_limit}) {{"));
+                self.line(&format!("    {dispatch}"));
+                self.line("} else {");
+                self.line(&format!(
+                    "    spx_status = spx_task_serial(spx_ctx, UINT32_C({count}), {symbol}_call, &{frame}, &{failed});"
+                ));
+                self.line("}");
+            }
         }
         // Exact terminal routes were refused above. Every failed task leaves
         // through the common epilogue, so its index selects no other exit.

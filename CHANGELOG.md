@@ -10,6 +10,10 @@
 
 ## Task captures and cleanup
 
+- [Read two borrowed byte ranges concurrently](docs/TASK-SCOPES-V1.md#whole-byte-owners-and-immutable-views)
+  on the native task queue. Bounded readers share the caller's bytes and
+  finish before the parent releases them (#4165).
+
 - [Move two byte fields from one record](docs/TASK-SCOPES-V1.md#whole-byte-owners-and-immutable-views)
   into separate tasks. The graph identifies the full path of each move
   and duplicate moves point to both arguments (#4146).

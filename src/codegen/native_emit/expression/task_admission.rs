@@ -2,8 +2,10 @@
 //!
 //! The parser's marker is a request, not authority. This check proves from
 //! the HIR alone that each task and everything it can call, contracts
-//! included, is pure scalar code with a finite, bounded run. A refusal is
+//! included, is pure scalar code or a bounded immutable byte read. A refusal is
 //! not an error: the caller lowers the same block serially.
+#[path = "task_admission/reader.rs"]
+mod reader;
 #[path = "task_admission/split.rs"]
 pub(in crate::codegen::native_emit) mod split;
 use super::*;
@@ -90,6 +92,31 @@ pub(in crate::codegen::native_emit) fn admit(
     let mut nodes = MAX_NODES;
     statements.iter().enumerate().all(|(index, statement)| {
         let value = statement.value();
+        // Reader admission is deliberately confined to top-level tasks.
+        // A transitive scalar helper may never acquire a borrowed parameter.
+        if let ResolvedExprKind::Call {
+            callee,
+            type_arguments,
+            instance: None,
+            args,
+        } = &value.kind
+        {
+            if let [argument] = args.as_slice() {
+                if argument.ty == ResolvedType::SliceU8 {
+                    return type_arguments.is_empty()
+                        && value.ty == bindings[index].ty
+                        && scalar_value(value)
+                        && value.ty == ResolvedType::I64
+                        && argument.ownership == hir::OwnershipMode::Borrow
+                        && place_root(argument).is_some_and(|root| {
+                            !bindings.iter().any(|binding| binding.id == *root)
+                        })
+                        && functions
+                            .get(callee)
+                            .is_some_and(|function| reader::admit(function, &mut nodes));
+                }
+            }
+        }
         let Some((function, args)) = direct_call(&functions, value) else {
             return false;
         };

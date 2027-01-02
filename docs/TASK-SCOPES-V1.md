@@ -85,10 +85,11 @@ overlap, input handling and cancellation (#4147).
 
 ## Native scheduling
 
-On Unix and macOS, the native emitter can run bounded pure scalar work
+On Unix and macOS, the native emitter can run bounded scalar computations
+and [immutable byte readers](#whole-byte-owners-and-immutable-views)
 concurrently in an ordinary function body. Each invocation gets its own
 typed inputs, result fields, dependency masks, worker contexts and error
-slots. External scalar inputs are read left to right before dispatch.
+slots. The caller snapshots scalars and view descriptors left to right.
 These reads are infallible. A task may read a sibling result only after
 that sibling succeeds. The scope publishes its joined result only after
 all workers finish.
@@ -115,13 +116,13 @@ The emitter rechecks the entire callee graph, including contracts.
 It admits scalar expressions, immutable locals, conditionals, direct
 calls to other eligible helpers and the [bounded countdown fold](SCOPED-PAIR-V1.md#bounded-countdown-folds).
 The ready queue refuses cycles and nested worker scopes. It checks at most 65,536
-expressions per scope, caps the sum of calls and countdown steps per
+expressions per scope, caps the sum of calls and loop iterations per
 task at 67,108,864, and limits a call path to 4,096 expression and
 frame units (16 units per frame). These are admission limits, not
 measurements of stack bytes or elapsed time.
 
 A graph outside those bounds keeps ordinary checked execution. Other
-serial cases include metered functions, active runtime tracing, contexts
+serial cases include metered programs, active runtime tracing, contexts
 over 16 KiB, ownership cleanup routes and non-POSIX builds. A worker
 inherits invocation identity and call depth. It receives no imports,
 capabilities, provider state or trace buffer. The queue is local to one
@@ -216,10 +217,33 @@ tasks {
 }
 ```
 
-The interpreter, native and Web backends run these calls synchronously in
-declaration order. No worker holds the owner's storage. The existing loan
-plan and cleanup plan remain authoritative. A call finishes before the
-next capture. Reusing an owner or mixing modes produces `SPX-T399` with
+All three backends consume owners synchronously in declaration order.
+The interpreter and Web backend also run these borrowed calls in order.
+The native executable can give several readers the same storage. It
+copies just the pointer and length into the task frame. The parent keeps
+the bytes live and immutable through the join, including when a reader
+fails. For an external root the host must already guarantee a valid,
+immutable buffer for the entire call.
+
+The native worker accepts the exact indexed fold in `sum` above. The
+index starts at zero and advances by one while below `byte_len(view)`.
+Each iteration matches `byte_get` at that index, converts the byte to
+`i64` and updates a literal-initialized accumulator with one checked
+arithmetic operation. No other calls, effects or contracts are admitted
+in that reader. The compiler charges the maximum length plus one call
+against the task limit. If **any** input exceeds 65,536 bytes, the entire
+scope runs on the caller. Only the ordinary native profile can dispatch
+shared readers. Stream epochs, resource adapters and arbitrary loops
+remain outside that profile. An already started reader drains on
+cancellation. The parent publishes the earliest failure after joining.
+
+[Worker probes](../tests/language/printing_web/task_reader_workers.rs)
+check overlapping execution, descriptor identity and joins, including
+denied startup and a single worker. [Backend cases](../tests/language/printing_web/task_reader_parity.rs)
+cover results, failure, a different stride and native oversized fallback.
+
+The existing loan and cleanup plans remain authoritative.
+Reusing an owner or mixing modes produces `SPX-T399` with
 the conflicting arguments. Ordinary move and loan diagnostics also apply.
 An exclusive mutable view, local future, closure or host handle does not
 gain task admission through this rule.

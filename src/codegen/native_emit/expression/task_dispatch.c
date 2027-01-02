@@ -45,6 +45,17 @@ static __attribute__((noinline)) spx_status_token spx_task_parallel(
 }
 #endif
 
+static spx_status_token spx_task_serial(
+    struct spx_context *ctx, uint32_t count,
+    spx_task_call call, void *frame, uint32_t *failed
+) {
+    for (*failed = 0; *failed < count; ++*failed) {
+        spx_status_token status = call(ctx, *failed, frame);
+        if (status != SPX_STATUS_SUCCESS) return status;
+    }
+    return SPX_STATUS_SUCCESS;
+}
+
 static __attribute__((unused)) spx_status_token spx_task_dispatch(
     struct spx_context *ctx, uint32_t count, const uint32_t *dependencies,
     spx_task_call call, void *frame, uint32_t *failed
@@ -54,9 +65,5 @@ static __attribute__((unused)) spx_status_token spx_task_dispatch(
         return spx_task_parallel(ctx, count, dependencies, call, frame, failed);
 #endif
     (void)dependencies;
-    for (*failed = 0; *failed < count; ++*failed) {
-        spx_status_token status = call(ctx, *failed, frame);
-        if (status != SPX_STATUS_SUCCESS) return status;
-    }
-    return SPX_STATUS_SUCCESS;
+    return spx_task_serial(ctx, count, call, frame, failed);
 }

@@ -3377,6 +3377,9 @@ bindings and dependencies alongside ordinary block checks. The interpreter
 and Web backends use ordinary block lowering. Native lowering in
 `src/codegen/native_emit/expression/task_graph.rs` can dispatch a typed
 frame after `task_admission.rs` rechecks the transitive scalar callees.
+`task_admission/reader.rs` checks the complete indexed byte fold.
+The ordinary native profile snapshots immutable slice descriptors and
+bounds every length before a worker can read the caller's storage.
 `task_queue.c` owns the bounded ready set and mandatory joins.
 `task_admission/split.rs` checks the single decreasing recursive shape.
 `task_split.c` reserves a thread per outstanding right subtree in a

@@ -1596,7 +1596,7 @@ impl<'a> HirValidator<'a> {
                 statements, tail, ..
             } => {
                 super::vec_constructor::authenticate(expression)?;
-                task_scope::authenticate(self, expression, statements, tail)?;
+                task_scope::authenticate_template(self, expression, statements, tail)?;
                 let mut block_values = values.checkpoint()?;
                 for (index, statement) in statements.iter().enumerate() {
                     self.validate_template_statement(
@@ -2604,7 +2604,7 @@ impl<'a> HirValidator<'a> {
                     statements, tail, ..
                 } => {
                     super::vec_constructor::authenticate(expression)?;
-                    task_scope::authenticate(validator, expression, statements, tail)?;
+                    task_scope::authenticate(validator, expression, statements, tail, &scope)?;
                     validator.validate_record_traversal(expression, &scope)?;
                     let outer_ids = scope.ids();
                     let outer = scope.clone();
@@ -6665,7 +6665,7 @@ impl<'a> HirValidator<'a> {
                 statements, tail, ..
             } => {
                 super::vec_constructor::authenticate(expression)?;
-                task_scope::authenticate(self, expression, statements, tail)?;
+                task_scope::authenticate(self, expression, statements, tail, scope)?;
                 self.validate_record_traversal(expression, scope)?;
                 let mut block_scope = scope.clone();
                 for (index, statement) in statements.iter().enumerate() {

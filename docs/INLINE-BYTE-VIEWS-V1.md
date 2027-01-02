@@ -75,7 +75,9 @@ file. Use the generated core for execution, formatting and semantic edits.
   the outer function body. Nested uses, shadowing a helper, mutable bindings
   and inline argument expressions get `SPX-Y108`. Ordinary diagnostics
   apply to the lowered code. In particular moving the owner before the last
-  read of its view is `SPX-T265`.
+  read of its view is `SPX-T265`. For a live result on an earlier line,
+  the related location points into the original input. The diagnostic
+  omits generated alias names.
 - The compiler resolves and checks the transformed tree, obtains the root
   of every result from checked slice provenance, prints the canonical core,
   then parses and checks that core to produce its graph. It accepts no

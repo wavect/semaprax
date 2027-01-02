@@ -59,37 +59,195 @@ fn checked_captures_preserve_order_and_borrow_end() {
     super::default_prints(&shared, 42, "");
 }
 
+fn mixed(reader_first: bool) -> String {
+    let calls = if reader_first {
+        "let view = bytes_as_slice(first); tasks { let a = sum(view);\nlet b = size(second);"
+    } else {
+        "let view = bytes_as_slice(second); tasks { let a = size(first);\nlet b = sum(view);"
+    };
+    SOURCE
+        .replace("tasks { let a = size(first); let b = size(second);", calls)
+        .replace(
+            "    total\n}",
+            "    total + i64_from_usize(byte_len(view))\n}",
+        )
+        .replace("if total == 42 && count == 42 { 42 } else { 0 }", "count")
+}
+
+fn ranged(source: &str) -> String {
+    let (prefix, body) = source.split_once("fn owned_sizes").unwrap();
+    let body = body
+        .replace(
+            "let view = bytes_as_slice(",
+            "let original = bytes_as_slice(",
+        )
+        .replace(
+            "; tasks {",
+            "; let alias = original; let view = byte_range(alias, 1usize, 3usize); tasks {",
+        );
+    format!("{prefix}fn owned_sizes{body}")
+}
+
+fn conflict(source: &str) {
+    let errors = hir::resolve(&parse(source, "capture.spx").unwrap()).unwrap_err();
+    let error = errors
+        .iter()
+        .find(|e| e.code == "SPX-T399")
+        .unwrap_or_else(|| panic!("{errors:?}\n{source}"));
+    let argument = |binding: &str| {
+        let start = source.rfind(binding).unwrap();
+        start + source[start..].find('(').unwrap() + 1
+    };
+    assert_eq!(
+        error.shown_related().next().unwrap().span.start,
+        argument("let a = ")
+    );
+    assert_eq!(error.span.unwrap().start, argument("let b = "));
+}
+
 #[test]
 fn conflicting_transfers_highlight_both_sites() {
-    for changed in [
-        SOURCE.replace("let b = size(second);", "\nlet b = size(first);"),
-        SOURCE
+    conflict(&SOURCE.replace("let b = size(second);", "\nlet b = size(first);"));
+    for reader_first in [true, false] {
+        let source = mixed(reader_first);
+        let ast = parse(&source, "capture.spx").unwrap();
+        hir::resolve(&ast).unwrap();
+        let (read, moved) = if reader_first {
+            ("first", "second")
+        } else {
+            ("second", "first")
+        };
+        let view = format!("let view = bytes_as_slice({read}); ");
+        let same = source.replace(&view, &format!("let view = bytes_as_slice({moved}); "));
+        conflict(&same);
+        conflict(&ranged(&same));
+        let unknown = source
+            .replace(&view, "")
             .replace(
-                "let a = size(first); let b = size(second);",
-                "let a = size(first);\nlet b = sum(view);",
+                "second: own Bytes)",
+                "second: own Bytes, view: borrow Slice<u8>)",
             )
             .replace(
-                "tasks { let a = size(first);",
-                "let view = bytes_as_slice(second); tasks { let a = size(first);",
-            ),
-        SOURCE
-            .replace(
-                "let a = size(first); let b = size(second);",
-                "let a = sum(view);\nlet b = size(second);",
-            )
-            .replace(
-                "tasks { let a = sum(view);",
-                "let view = bytes_as_slice(first); tasks { let a = sum(view);",
-            ),
-    ] {
-        let errors = hir::resolve(&parse(&changed, "capture.spx").unwrap()).unwrap_err();
-        assert!(
-            errors
-                .iter()
-                .any(|e| e.code == "SPX-T399" && e.related.is_some()),
-            "{errors:?}"
-        );
+                "owned_sizes(first, second)",
+                "owned_sizes(first, second, view)",
+            );
+        conflict(&unknown);
     }
+}
+
+#[test]
+fn mixed_captures_round_trip_and_settle_in_order() {
+    for reader_first in [true, false] {
+        let source = mixed(reader_first);
+        let canonical = format::canonical(&parse(&source, "mixed.spx").unwrap());
+        let ast = parse(&canonical, "mixed.spx").unwrap();
+        assert_eq!(format::canonical(&ast), canonical);
+        let id = "task_captures.owned_sizes";
+        let g: Value = serde_json::from_str(&graph::to_json(&ast).unwrap()).unwrap();
+        let f = g["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["id"] == id)
+            .unwrap();
+        let opts = graph::AgentContextV2Options::new(
+            0,
+            16384,
+            1,
+            [graph::AgentContextFilter::Effects],
+            graph::AgentContextDirection::Forward,
+        )
+        .unwrap();
+        let context: Value = serde_json::from_str(
+            &graph::agent_context_v2_json(&ast, id, &opts)
+                .unwrap()
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(context["facts"][0]["task_scopes"], f["task_scopes"]);
+        let tasks = &f["task_scopes"][0]["tasks"];
+        let reader = &tasks[usize::from(!reader_first)];
+        let owner = &tasks[usize::from(reader_first)];
+        assert_eq!(reader["capture"]["mode"], "borrow");
+        assert_eq!(
+            reader["capture"]["borrow_end"]["expression"],
+            reader["call"]
+        );
+        assert_eq!(owner["capture"]["mode"], "own");
+        assert_eq!(owner["capture"]["commit"]["call"], owner["call"]);
+        assert_eq!(
+            owner["capture"]["cleanup_order"]["function"],
+            "task_captures.size"
+        );
+        // Only the mixed reader sees zeroes. The array reader in main succeeds.
+        super::default_prints(&canonical, 42, "");
+        let failure = source.replace("total = total + value", "total = total / value");
+        super::default_fails(&failure, super::ARITHMETIC, "semaprax.arithmetic.v1 4");
+    }
+}
+
+#[test]
+fn mixed_tasks_stay_on_the_caller() {
+    // Replace the other, worker-eligible scope with ordinary calls.
+    for reader_first in [true, false] {
+        // Keep the worker-eligible fold intact. The pure reader scope
+        // dispatches once, and removing it leaves no dispatch at all.
+        let both = mixed(reader_first).replace("total + i64_from_usize(byte_len(view))", "total");
+        let emit =
+            |source: &str| semaprax::codegen::emit_c(&parse(source, "mixed.spx").unwrap()).unwrap();
+        let dispatch = "spx_status = spx_task_dispatch(";
+        assert_eq!(emit(&both).matches(dispatch).count(), 1);
+        let source = both.replace(
+            "tasks { let a = sum(left); let b = sum(right); let c = add(a, b); join c }",
+            "let a = sum(left); let b = sum(right); add(a, b)",
+        );
+        assert_eq!(source.matches("tasks {").count(), 1);
+        assert!(!emit(&source).contains(dispatch));
+    }
+}
+
+#[test]
+fn mixed_scope_does_not_restore_a_transferred_owner() {
+    let source = mixed(true)
+        .replace("; tasks {", "; let answer = tasks {")
+        .replace(
+            "size(second); let c = add(a, b); join c }",
+            "size(second); let c = add(a, b); join c }; answer + size(second)",
+        );
+    let errors = hir::resolve(&parse(&source, "mixed.spx").unwrap()).unwrap_err();
+    assert!(
+        errors
+            .iter()
+            .any(|e| e.code.starts_with("SPX-O") || e.message.contains("moved")),
+        "{errors:?}"
+    );
+    assert!(errors.iter().all(|e| e.code != "SPX-T399"), "{errors:?}");
+}
+
+#[test]
+fn forged_root_behind_a_range_alias_is_refused() {
+    use hir::{ResolvedExprKind as E, ResolvedStatement as S};
+    let source = ranged(&mixed(true));
+    let mut program = hir::resolve(&parse(&source, "mixed.spx").unwrap()).unwrap();
+    hir::validate(&program).unwrap();
+    let f = program
+        .functions
+        .iter_mut()
+        .find(|f| f.id.as_str() == "task_captures.owned_sizes")
+        .unwrap();
+    let E::Block { statements, .. } = &mut f.body.kind else {
+        panic!()
+    };
+    let S::Let { value, .. } = &mut statements[0] else {
+        panic!()
+    };
+    let E::BorrowPlace { place, .. } = &mut value.kind else {
+        panic!()
+    };
+    place.root = f.params[1].id.clone();
+    let error = hir::validate(&program).unwrap_err();
+    assert_eq!(error.code, "SPX-H006");
+    assert_eq!(error.message, "invalid lexical task scope");
 }
 
 #[test]

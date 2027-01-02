@@ -1,3 +1,11 @@
+## Byte loans and tasks
+
+- Read a view while transferring a separate buffer in the same
+  [task scope](docs/TASK-SCOPES-V1.md#whole-byte-owners-and-immutable-views).
+  Mixed scopes run in source order on the caller (#4175).
+- When an operation would invalidate a live view, `SPX-T265` now shows
+  where the overlapping borrow began on an earlier line (#4174).
+
 ## Solver replies
 
 - [Check the complete solver response](docs/SMT-DISCHARGE-V1.md#provisioning-and-process-bounds)

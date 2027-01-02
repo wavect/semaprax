@@ -8,8 +8,8 @@ use crate::source_verify::diagnostics::{
     error, is_scalar_source_type, mutable_traversal_refusal, reject_native_unit_value,
 };
 use crate::source_verify::loans::{
-    activate_local_loan, has_active_overlapping_loan, local_borrow_origin,
-    mark_value_sources_moved, merge_moved, release_dead_local_loans,
+    activate_local_loan, local_borrow_origin, mark_value_sources_moved, merge_moved,
+    overlapping_loan, release_dead_local_loans,
 };
 use crate::source_verify::place::same_ownership;
 use crate::source_verify::IterativeVerifier;
@@ -221,7 +221,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                     if !allowed
                         && !self.owned_task_chain(statements, tail, block_scope)
                         && !self.http_task_scope(statements, tail, block_scope)
-                        && !self.task_capture(statements, index, block_scope)
+                        && !self.task_capture(statements, index, block_scope, parent_scope)
                     {
                         self.diagnostics.push(error(
                             self.program,
@@ -530,7 +530,7 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         (
                             binding.mutable,
                             binding.ty.clone(),
-                            has_active_overlapping_loan(binding, &assigned_projections),
+                            overlapping_loan(binding, &assigned_projections),
                         )
                     });
                 if target.is_none() {
@@ -541,14 +541,17 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                         *name_span,
                     ));
                 }
-                if let Some((mutable, binding_ty, has_active_loans)) = target {
-                    if has_active_loans {
-                        self.diagnostics.push(error(
-                            self.program,
-                            "SPX-T265",
-                            "assignment would replace storage held by a lexical byte view",
-                            *name_span,
-                        ));
+                if let Some((mutable, binding_ty, active_loan)) = target {
+                    if let Some(location) = active_loan {
+                        self.diagnostics.push(
+                            error(
+                                self.program,
+                                "SPX-T265",
+                                "assignment would replace storage held by a lexical byte view",
+                                *name_span,
+                            )
+                            .with_related(location),
+                        );
                     }
                     match field {
                         Some(field) => {
@@ -1208,11 +1211,10 @@ impl<'a, 'v, 'p> IterativeVerifier<'a, 'v, 'p> {
                             root: source.to_owned(),
                             element: binding.ty.clone(),
                             index_inserted: false,
-                            freeze: crate::source_verify::binding::SourceLoanId {
-                                borrower: item.to_owned(),
-                                start: values.span.start,
-                                end: body.span.end,
-                            },
+                            freeze: crate::source_verify::binding::SourceLoanId::at(
+                                item.to_owned(),
+                                values.span.merge(body.span),
+                            ),
                         }));
                 }
             }

@@ -3280,9 +3280,9 @@
         "src/workspace_report.rs",
         "src/workspace_report/site.rs"
       ],
-      "full_manifest_sha256": "aa7497c25262f8a65d8b62704c0ef5f722b45b014235aae62062759c4581e9e1",
-      "full_raw_sha256": "c3b9c05eae0fabb74d421f48feebcffb7489acce4f5cd9f9cf3b9c898c9f96a9",
-      "full_authenticated_production_sha256": "698212b265d5c9db96acff44ee7dfcd79b3fb1c6db26f1351f731567ebdaf231"
+      "full_manifest_sha256": "68b80632c8f8cd73887d79bfd84fc160d164e52efe1e6dceff0c3584792a255a",
+      "full_raw_sha256": "482d2412f4a097d654cf9946e29308b9dfa7a4f5ad1252a3618df5d556598c01",
+      "full_authenticated_production_sha256": "2d4c8e81425f1f24e4efd0e31b3ed8c5be10529bd5ddb66a28b7676d12b16696"
     },
     "projection": {
       "baseline": "a82e00cc83f99b16249181c45710d962598577db",
@@ -4640,9 +4640,9 @@
         "src/workspace_report.rs",
         "src/workspace_report/site.rs"
       ],
-      "full_manifest_sha256": "2ad06ce1d332aad5447e51732068f42a5dde370bcae37df266d5521d7b8ef122",
-      "full_raw_sha256": "97a254f6c0e22074b6fdda3d14faa4f520101c3ec5ff7b406cdf5422f6e341f6",
-      "full_authenticated_production_sha256": "425d1560e3669eb096764997a27d59d3dc2e90561efb44801be6c071f52a3f13"
+      "full_manifest_sha256": "49d705fc32f5f9e073677843ad85beb24b7c80deceac305a7280cec77a6e53d0",
+      "full_raw_sha256": "380c639d8b28c48eee10e26514bab3da0b495c85a7e8541b91ec529d1697096b",
+      "full_authenticated_production_sha256": "31712f06cd3ffbd15d6633aee50b1ef1c5f2a6454a920d692bdb29adcecc06e9"
     }
   }
 }

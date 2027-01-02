@@ -62,6 +62,17 @@ the owner place or an overlapping prefix/descendant. Shared
 loans never make an unavailable owner available and never alter Cleanup
 Inventory or CleanupPlan liveness.
 
+For a conflicting move, replacement, call or owning closure capture,
+`SPX-T265` marks the rejected operation. Its related location identifies
+the earliest overlapping active loan in source order. A local view points
+to its binding, including a range or reborrow that keeps the owner live.
+A temporary loan points to the protecting expression. A traversal freeze
+starts at the traversed value. The source verifier keeps the coordinates
+with the loan, so displaying the conflict requires no second syntax walk.
+As elsewhere, reports omit synthesized and same-line locations. The
+[ownership tests](../tests/language/ownership_help.rs) check byte offsets,
+JSON coordinates, disjoint fields and last use.
+
 A read of the owner is no transfer. `==`, `!=` and every compiler-owned text
 function that borrows its operand, such as `string_len(s)` or
 `string_contains(s, n)`, may read a named `string` while a view of it is in use

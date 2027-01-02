@@ -2,11 +2,34 @@
 //! task bit to authorize dispatch or bypass ordinary call and place validation.
 use super::*;
 
+/// `scope` holds the bindings live where the task scope begins.
 pub(super) fn authenticate(
     validator: &HirValidator<'_>,
     expression: &ResolvedExpr,
     statements: &[ResolvedStatement],
     tail: &ResolvedExpr,
+    scope: &dyn ScopeRead,
+) -> Result<(), Diagnostic> {
+    check(validator, expression, statements, tail, Some(scope))
+}
+
+/// A generic body has no authenticated view origins, so it cannot mix borrowed
+/// views and moved owners. Every other rule is the same.
+pub(super) fn authenticate_template(
+    validator: &HirValidator<'_>,
+    expression: &ResolvedExpr,
+    statements: &[ResolvedStatement],
+    tail: &ResolvedExpr,
+) -> Result<(), Diagnostic> {
+    check(validator, expression, statements, tail, None)
+}
+
+fn check(
+    validator: &HirValidator<'_>,
+    expression: &ResolvedExpr,
+    statements: &[ResolvedStatement],
+    tail: &ResolvedExpr,
+    scope: Option<&dyn ScopeRead>,
 ) -> Result<(), Diagnostic> {
     if !statements
         .iter()
@@ -52,8 +75,9 @@ pub(super) fn authenticate(
     }
     // A scope is pure in every row or an HTTP scope in every row.
     let mut http = None;
-    // A pure scope captures shared byte views or moves byte owners, never both.
-    let mut capture = None;
+    // A pure scope may both borrow byte views and move byte owners only when
+    // their roots are proven distinct, which is checked after every row.
+    let mut viewed = BTreeSet::new();
     let mut moved = BTreeSet::new();
     for (index, statement) in statements.iter().enumerate() {
         let ResolvedExprKind::Call {
@@ -107,7 +131,6 @@ pub(super) fn authenticate(
             };
             if !type_arguments.is_empty()
                 || target.yields.is_some()
-                || *capture.get_or_insert(mode) != mode
                 || value.ty != ResolvedType::I64
                 || value.ownership != OwnershipMode::Value
                 || binding.ty != ResolvedType::I64
@@ -120,6 +143,9 @@ pub(super) fn authenticate(
                     && !moved.insert((&place.root, place.projections.as_slice())))
             {
                 return Err(invalid());
+            }
+            if mode == Capture::Shared {
+                viewed.insert(&place.root);
             }
             continue;
         }
@@ -163,6 +189,14 @@ pub(super) fn authenticate(
             }
         }
     }
+    if !viewed.is_empty()
+        && !moved.is_empty()
+        && !viewed
+            .iter()
+            .all(|view| separate_root(validator, scope, view, &moved))
+    {
+        return Err(invalid());
+    }
     match &tail.kind {
         ResolvedExprKind::Place(place)
             if place.projections.is_empty() && results.contains_key(&place.root) =>
@@ -171,6 +205,28 @@ pub(super) fn authenticate(
         }
         _ => Err(invalid()),
     }
+}
+
+/// Whether `view` borrows one whole owned `Bytes` binding in `scope` that no
+/// task of the scope moves from. The origin is the one this validator derived
+/// from the resolved view binding, so an alias or a range stands for its full
+/// root. A view parameter, a projected owner and an unknown origin all fail.
+/// This proves distinct roots only: ordinary validation still applies every
+/// loan and move rule to each row.
+fn separate_root(
+    validator: &HirValidator<'_>,
+    scope: Option<&dyn ScopeRead>,
+    view: &ValueId,
+    moved: &BTreeSet<(&ValueId, &[PlaceProjection])>,
+) -> bool {
+    let (Some(scope), Some(origin)) = (scope, validator.byte_slice_aliases.get(view)) else {
+        return false;
+    };
+    origin.projections.is_empty()
+        && scope.get(&origin.root).is_some_and(|owner| {
+            owner.ty == ResolvedType::Bytes && owner.ownership == OwnershipMode::Own
+        })
+        && moved.iter().all(|(root, _)| **root != origin.root)
 }
 
 /// How a scalar-result task reads the one outer byte value it names.

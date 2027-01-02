@@ -17,11 +17,7 @@ pub(super) fn element(ty: &Type) -> Option<Type> {
 
 /// One freeze per traversal statement, spanning its source through its body.
 pub(super) fn freeze_id(item: &str, values: Span, body: Span) -> SourceLoanId {
-    SourceLoanId {
-        borrower: format!("for byte traversal `{item}`"),
-        start: values.start,
-        end: body.end,
-    }
+    SourceLoanId::at(format!("for byte traversal `{item}`"), values.merge(body))
 }
 
 /// Freezes the whole or subrange root behind `source`. A parameter view has

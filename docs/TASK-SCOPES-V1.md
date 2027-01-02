@@ -50,7 +50,7 @@ condition could be mistaken for a block delimiter.
 | `SPX-T202` | Unknown input or use of a task name outside its scope |
 | `SPX-T209` | Shadowing an enclosing binding |
 | `SPX-T398` | Inadmissible task target or signature |
-| `SPX-T399` | A repeated move of the same owner or a mix of moved owners and shared views |
+| `SPX-T399` | A repeated move or a view whose independence from a moved owner cannot be established |
 | `SPX-H006` | Inconsistent task markers, dependencies or targets in supplied HIR |
 
 ## Execution
@@ -187,8 +187,31 @@ In a pure scalar-result scope a task may instead call a monomorphic
 Pass one whole outer binding or move a `Bytes` field out of an owned byte
 record. A call may borrow the same immutable view
 as another task, including overlapping ranges. A move consumes its owner
-once at the ordinary checked call boundary. A scope cannot mix these
-two modes. By-value scalar tasks may use the resulting integers.
+once at the ordinary checked call boundary. By-value scalar tasks may
+use the resulting integers.
+
+A nongeneric caller can read a header and transfer a different buffer
+in one scope. Here `header` and `body` are separate owned `Bytes` bindings.
+
+```spx
+let view = bytes_as_slice(header);
+tasks {
+    let a = sum(view);
+    let b = size(body);
+    let c = add(a, b);
+    join c
+}
+```
+
+In a mixed scope each reader must trace to a whole owned byte buffer
+with a different root from every transfer. An alias or range keeps its
+full root. The verifier compares captures at scope entry, before a last
+read can release a view. Reversing the rows cannot make an overlapping
+transfer valid. A view parameter or a view of a record field lacks the
+required whole-buffer origin. The HIR validator checks the same rule
+against the resolved aliases and live bindings. All mixed scopes run
+serially on the caller, including their readers. A later failure does
+not return an owner that an earlier call already consumed.
 
 [The example](../examples/task-captures.spx) binds two disjoint ranges
 of the same view before calling the two readers. Neither range copies the
@@ -243,7 +266,7 @@ denied startup and a single worker. [Backend cases](../tests/language/printing_w
 cover results, failure, a different stride and native oversized fallback.
 
 The existing loan and cleanup plans remain authoritative.
-Reusing an owner or mixing modes produces `SPX-T399` with
+Moving an owner twice or failing the mixed-scope check produces `SPX-T399` with
 the conflicting arguments. Ordinary move and loan diagnostics also apply.
 An exclusive mutable view, local future, closure or host handle does not
 gain task admission through this rule.

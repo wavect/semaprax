@@ -3,7 +3,7 @@
 
 use super::binding::{Availability, Binding, CheckedValue, SourceLoan, SourceLoanId};
 use super::diagnostics::error;
-use super::loans::{has_active_overlapping_loan, mark_value_sources_moved};
+use super::loans::{mark_value_sources_moved, overlapping_loan};
 use super::place::source_place;
 use super::type_table::TypeTable;
 use crate::ast::program_source::ProgramSource;
@@ -47,16 +47,19 @@ pub(super) fn check_argument_ownership(
     match mode {
         ParamMode::Own => {
             if let Some(place) = source_place(arg, variables, types) {
-                if variables
+                if let Some(location) = variables
                     .get(&place.root)
-                    .is_some_and(|binding| has_active_overlapping_loan(binding, &place.projections))
+                    .and_then(|binding| overlapping_loan(binding, &place.projections))
                 {
-                    diagnostics.push(error(
-                        program,
-                        "SPX-T265",
-                        "move or call transfer would invalidate a lexical byte view",
-                        arg.span,
-                    ));
+                    diagnostics.push(
+                        error(
+                            program,
+                            "SPX-T265",
+                            "move or call transfer would invalidate a lexical byte view",
+                            arg.span,
+                        )
+                        .with_related(location),
+                    );
                     return;
                 }
             }
@@ -318,11 +321,7 @@ pub(super) fn activate_borrowed_bytes_call_loans(
         let Some((root, projections)) = origin else {
             continue;
         };
-        let id = SourceLoanId {
-            borrower: format!("borrowed call argument {index}"),
-            start: borrowed.span.start,
-            end: borrowed.span.end,
-        };
+        let id = SourceLoanId::at(format!("borrowed call argument {index}"), borrowed.span);
         if let Some(owner) = variables.get_mut(&root) {
             owner.active_loans.insert(SourceLoan {
                 id: id.clone(),

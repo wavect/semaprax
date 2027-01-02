@@ -4,8 +4,9 @@
 //! `fn(borrow Slice<u8>) -> i64` or `fn(own Bytes) -> i64`, where `x` names a
 //! whole binding from outside the scope and never a sibling result. An owner
 //! may also be one `Bytes` leaf `x.left.payload` of an owned nested byte
-//! record. Ordinary scalar rows may surround it. One scope either reads views
-//! or moves owners. Views may repeat or overlap. Each owner, identified by its
+//! record. Ordinary scalar rows may surround it. A reader may accompany
+//! a move only when it borrows a separate whole byte owner. Views may repeat
+//! or overlap each other. Each owner, identified by its
 //! root binding and exact field path, moves at most once.
 //!
 //! This admits a shape and grants nothing. The ordinary call, move and loan
@@ -65,6 +66,7 @@ impl IterativeVerifier<'_, '_, '_> {
         statements: &[Statement],
         index: usize,
         scope: usize,
+        parent_scope: usize,
     ) -> bool {
         let Some(capture) = self.capture_row(statements, index, scope) else {
             return false;
@@ -72,8 +74,27 @@ impl IterativeVerifier<'_, '_, '_> {
         let conflict = (0..index)
             .filter_map(|earlier| self.capture_row(statements, earlier, scope))
             .find(|earlier| {
-                earlier.mode != capture.mode
-                    || (capture.mode == Mode::Owner && earlier.same_place(&capture))
+                let (view, owner) = match (earlier.mode, capture.mode) {
+                    (Mode::Owner, Mode::Owner) => return earlier.same_place(&capture),
+                    (Mode::View, Mode::View) => return false,
+                    (Mode::View, Mode::Owner) => (earlier, &capture),
+                    (Mode::Owner, Mode::View) => (&capture, earlier),
+                };
+                // The current scope may have released a reader at its last
+                // use. Always consult the bindings at scope entry, so the
+                // answer is independent of which task came first.
+                let outer = &self.scopes[parent_scope].bindings;
+                let origin = outer
+                    .get(&view.place.root)
+                    .and_then(|binding| binding.borrow_origin.as_ref());
+                !self.current.payload().type_parameters.is_empty()
+                    || !origin.is_some_and(|origin| {
+                        origin.projections.is_empty()
+                            && origin.root != owner.place.root
+                            && outer.get(&origin.root).is_some_and(|root| {
+                                root.mode == ParamMode::Own && root.ty == Type::Bytes
+                            })
+                    })
             });
         if let Some(first) = conflict {
             let owner = capture.display();
@@ -84,8 +105,8 @@ impl IterativeVerifier<'_, '_, '_> {
                 )
             } else {
                 (
-                    "a task scope cannot both borrow views and move owners".to_owned(),
-                    "use only `borrow Slice<u8>` tasks or only `own Bytes` tasks in one scope",
+                    "a task view must borrow a separate byte owner from every move".to_owned(),
+                    "borrow a different whole `Bytes` buffer or use separate task scopes",
                 )
             };
             let label = format!("`{}` is {} here first", first.display(), first.mode.verb());

@@ -114,11 +114,8 @@ pub(super) fn check(
         }
     }
     let mut index_inserted = false;
-    let freeze = crate::source_verify::binding::SourceLoanId {
-        borrower: item.clone(),
-        start: values.span.start,
-        end: body.span.end,
-    };
+    let freeze =
+        crate::source_verify::binding::SourceLoanId::at(item.clone(), values.span.merge(body.span));
     if borrowing && item_inserted {
         if let Some(root) = source {
             match crate::source_verify::record_traversal::body_binding_conflict(

@@ -191,4 +191,26 @@ The fixtures are small synthetic archives sealed by the repository's
 real `Cargo.lock`. They are not published release bytes. Cases cover a wrong
 pin, corrupted and truncated bytes, disagreeing sums, path traversal, excessive
 expansion, malformed archives, missing dependencies and a refused publication.
-The last one blocks the target path; it does not kill the process mid-write.
+The refused publication case blocks the target path.
+
+### Interrupted publication
+
+On POSIX, the native regression also limits each interrupted writer to a
+64-byte file with `RLIMIT_FSIZE`. The process receives `SIGXFSZ` during
+staging. The driver requires a partial file containing exactly the first
+64 bytes of the expected lock report, empty stdout and an unchanged
+destination. It tries both a previously published report and an absent
+destination. It retries without the limit while the abandoned files still
+exist and compares the new report with an uninterrupted run.
+
+A focused run passed on macOS 26.5.1 arm64 using the native inspector
+built with compiler revision `8462fe1bd8` for the lock checks. The inputs
+were the repository lock and a synthetic package version change. This
+tests interruption before rename. It does not test a power failure, storage
+durability or a failure after rename.
+
+Keep the output directory private. A terminated writer can leave a partial
+report under a temporary name. Read only the chosen destination. To clean
+up, first stop writers and confirm which files belong to the interrupted
+invocation. The test removes its own private scratch directory after the
+children exit. Never remove another writer's staging files by wildcard.

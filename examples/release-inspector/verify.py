@@ -374,6 +374,50 @@ def dependency_locks(spx, work):
         refuse_either_side(3, "ambiguous")
 
 
+def interrupted_publication(spx, work):
+    """Kill only the native writer after a partial staging write."""
+    import resource
+    import signal
+
+    args = ("locks", "base.lock", "next.lock", "json")
+    expected = spx.accept(*args).encode()
+    prior = spx.accept("locks", "base.lock", "base.lock", "json").encode()
+    limit = 64
+    assert len(prior) < limit < len(expected)
+
+    def limit_writer():
+        signal.signal(signal.SIGXFSZ, signal.SIG_DFL)
+        resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+        resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+
+    report = spx.report
+    abandoned = set()
+    for replacing in (True, False):
+        if not replacing:
+            report.unlink()  # Only our successful retry's destination.
+        before = set(report.parent.iterdir())
+        done = subprocess.run(
+            [*spx.command, "--allow-write", "out", "--", *args, "out/report"],
+            cwd=work, input=b"", capture_output=True, timeout=300,
+            preexec_fn=limit_writer,
+        )
+        assert done.returncode == -signal.SIGXFSZ, done
+        assert done.stdout == b"", done
+        if replacing:
+            assert report.read_bytes() == prior
+        else:
+            assert not os.path.lexists(report)
+
+        # Leave each orphan in place until the private scratch tree is retired.
+        staged, = set(report.parent.iterdir()) - before
+        assert staged.read_bytes() == expected[:limit]
+        abandoned.add(staged)
+        assert spx.accept(*args).encode() == expected
+        assert set(report.parent.iterdir()) == abandoned | {report}
+        for path in abandoned:
+            assert path.read_bytes() == expected[:limit]
+
+
 def main():
     with TemporaryDirectory() as scratch:
         work = Path(scratch)
@@ -383,6 +427,8 @@ def main():
         releases(spx, work)
         hostile_archives(spx, work)
         dependency_locks(spx, work)
+        if NATIVE and os.name == "posix":
+            interrupted_publication(spx, work)
     print(f"release inspector passed on {'native C' if NATIVE else 'the interpreter'}")
 
 

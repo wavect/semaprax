@@ -6,7 +6,10 @@ Skewed gives one of those countdowns eight times as much work. Deep is
 one dependent chain. Each ordinary countdown takes 200,000 steps. The
 [generator](inputs.py) computes expected results independently in Python.
 
-## Local results
+## Original queue measurements
+
+These results come from the [original queue implementation](https://github.com/wavect/semaprax/commit/9efbfbbb37)
+and its recorded compiler hash. Deep used the queue at that revision.
 
 The table shows medians of three fresh processes on macOS arm64, after
 one untimed launch. Each process runs one graph. The sequential arm uses
@@ -37,13 +40,34 @@ The one-worker task path was slower than ordinary sequential code on
 all three graphs. Three rounds rotate the four positions incompletely.
 These numbers do not establish a general speedup or a crossover point.
 
+## Dependent calls
+
+The updated driver checks for direct calls on deep and actual queue dispatch
+on wide and skewed. For deep it builds one task binary with the first selected
+worker setting. The separate probe requires zero queue samples and zero thread
+starts. The earlier queue measurements above retain their original meaning.
+
+To measure small calls, pass `--shape deep --workers 4 --iterations 1
+--deep-repetitions 50000` to the command below. Both programs feed each
+chain's result into the next. The Python oracle checks the final value.
+The worker setting should have no effect on a direct chain.
+
+On macOS arm64, the [matched run](direct-chain-macos-arm64.json) took
+29.91 ms with the queue at [20f48be541](https://github.com/wavect/semaprax/commit/20f48be54183a6a3568dc4ca73851bd92e2eb716)
+and 9.74 ms with direct calls. Ordinary bindings took 10.98 ms. Each number
+is the median of three fresh processes after one warmup, including startup
+and 50,000 chains of 31 calls per process. The queue ran first, using the
+same task source and Clang flags as the direct arm. Every run returned
+561885. The short samples and fixed order limit this comparison to this
+workload on this machine.
+
 ## Repeat locally
 
 Use a trusted compiler and Clang, with a private empty scratch directory.
 The [driver](measure.py) captures the actual compiler-generated C through a
 temporary Clang wrapper and recompiles the measured arms with the same
-optimization flags. It rejects a wrong answer or a task run without
-queue observations. Each process is bounded by a timeout.
+optimization flags. It rejects a wrong answer, a missing queue on a branching graph or
+a dispatch on a chain. Each process is bounded by a timeout.
 
 ```sh
 python3 -IB benchmarks/native-task-graph-v1/measure.py \

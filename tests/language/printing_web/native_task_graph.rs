@@ -177,8 +177,19 @@ fn native_task_graph_carries_typed_results_and_repeated_dependencies() {
 }
 "#;
     let c = codegen::emit_c(&parse(source, "typed.spx").unwrap()).unwrap();
-    assert!(c.contains("spx_status = spx_task_dispatch("));
+    assert!(!c.contains("spx_status = spx_task_dispatch("));
+    assert!(!c.contains("spx_task_frame_"));
     super::default_prints(source, 42, "");
+
+    // Both readers depend on `test` and may run in parallel. The first
+    // reader still takes that same typed result in two argument slots.
+    let branched = source.replace(
+        "let choice = choose(test, test); join choice",
+        "let choice = choose(test, test); let sibling = choose(test, test); join choice",
+    );
+    let c = codegen::emit_c(&parse(&branched, "typed-branch.spx").unwrap()).unwrap();
+    assert!(c.contains("spx_status = spx_task_dispatch("));
+    super::default_prints(&branched, 42, "");
 }
 
 const SPLIT: &str = r#"module split;
@@ -255,4 +266,60 @@ fn nested_split_keeps_selected_failure_and_worker_detail() {
     let both = right.replace("{ seed }", "{ 1 / (seed - 16) }");
     assert!(emits_split(&both));
     super::default_fails(&both, super::ARITHMETIC, "semaprax.arithmetic.v1 4");
+}
+
+fn sequential_graph(length: usize) -> String {
+    assert!((1..=32).contains(&length));
+    let mut tasks = String::from("let s0 = seed(1); ");
+    for i in 1..length {
+        tasks.push_str(&format!("let s{i} = left(s{}); ", i - 1));
+    }
+    tasks.push_str(&format!("join s{}", length - 1));
+    let (prefix, _) = GRAPH.split_once("@id(\"task.main\")").unwrap();
+    format!("{prefix}@id(\"task.main\") fn main() -> i64 {{ tasks {{ {tasks} }} }}\n")
+}
+
+#[test]
+fn singleton_and_maximum_length_chains_use_direct_calls() {
+    for length in [1, 32] {
+        let source = sequential_graph(length);
+        let ast = parse(&source, "direct-chain.spx").unwrap();
+        let canonical = format::canonical(&ast);
+        let again = parse(&canonical, "direct-chain.spx").unwrap();
+        assert_eq!(format::canonical(&again), canonical);
+        let doc: serde_json::Value =
+            serde_json::from_str(&graph::to_json(&again).unwrap()).unwrap();
+        let main = doc["nodes"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["id"] == "task.main")
+            .unwrap();
+        assert_eq!(
+            main["task_scopes"][0]["tasks"].as_array().unwrap().len(),
+            length
+        );
+        let c = codegen::emit_c(&again).unwrap();
+        assert!(!c.contains("spx_status = spx_task_dispatch("));
+        assert!(!c.contains("spx_task_frame_"));
+        super::default_prints(&canonical, length as i64, "");
+    }
+}
+
+#[test]
+fn direct_chain_preserves_the_first_failure_across_backends() {
+    let source = sequential_graph(3)
+        .replace(
+            "fn left(x: i64) -> i64 { x + 1 }",
+            "fn left(x: i64) -> i64 { 1 / (x - 1) }",
+        )
+        .replace("let s2 = left(s1)", "let s2 = right(s1)")
+        .replace(
+            "fn right(x: i64) -> i64 { x + 2 }",
+            "fn right(x: i64) -> i64 { 9223372036854775807 + x }",
+        );
+    let c = codegen::emit_c(&parse(&source, "failing-chain.spx").unwrap()).unwrap();
+    assert!(!c.contains("spx_status = spx_task_dispatch("));
+    assert!(!c.contains("spx_task_frame_"));
+    super::default_fails(&source, super::ARITHMETIC, "semaprax.arithmetic.v1 4");
 }

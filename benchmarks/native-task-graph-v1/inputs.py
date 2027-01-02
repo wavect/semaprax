@@ -59,12 +59,17 @@ fn {name}(seed: i64) -> i64
 '''
 
 
-def generate(shape: str, iterations: int) -> Case:
+def generate(shape: str, iterations: int, repetitions: int = 1) -> Case:
     """Generate one matched pair; reject unknown shapes and unsafe sizes."""
     if shape not in SHAPES:
         raise ValueError("shape must be wide, deep, or skewed")
     if type(iterations) is not int or not 1 <= iterations <= MAX_ITERATIONS:
         raise ValueError(f"iterations must be an integer in 1..{MAX_ITERATIONS}")
+
+    if type(repetitions) is not int or not 1 <= repetitions <= 100_000:
+        raise ValueError("repetitions must be an integer in 1..100000")
+    if repetitions != 1 and (shape != "deep" or repetitions * iterations > 100_000):
+        raise ValueError("repeated runs require deep and at most 100000 iterations per leaf overall")
 
     steps = {"compute": iterations}
     if shape == "skewed":
@@ -123,4 +128,28 @@ fn main() -> i64
     sequential_source = prelude + "".join(
         f"    {binding}\n" for binding in bindings
     ) + f"    {result}\n}}\n"
-    return Case(task_source, sequential_source, values[result])
+    expected = values[result]
+    if repetitions > 1:
+        # Feed the previous result into the next call. Constant independent
+        # inputs would allow an optimizer to hoist the chain out of the loop.
+        def repeat(source):
+            inner = source.replace(
+                '@id("benchmark.main")\nfn main()', '@id("benchmark.chain")\nfn chain(input: i64)'
+            ).replace("compute(1);", "compute(input);")
+            return inner + f"""\n@id("benchmark.main")
+fn main() -> i64
+{{
+    let mut remaining = {repetitions};
+    let mut result = 1;
+    while remaining > 0 {{
+        result = chain(result);
+        remaining = remaining - 1;
+        0
+    }}
+    result
+}}
+"""
+        task_source, sequential_source = repeat(task_source), repeat(sequential_source)
+        for _ in range((repetitions - 1) * len(calls)):
+            expected = _leaf(expected, iterations)
+    return Case(task_source, sequential_source, expected)

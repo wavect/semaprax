@@ -1,3 +1,8 @@
+## Native task scheduling
+
+- Skip queue setup for [fully dependent chains](benchmarks/native-task-graph-v1/README.md#dependent-calls).
+  Branching tasks still use workers when eligible (#4238).
+
 ## Conditional packet layouts
 
 - [Take a borrowed window inside an if arm](docs/INLINE-BYTE-VIEWS-V1.md#choose-a-packet-layout-before-taking-a-view).

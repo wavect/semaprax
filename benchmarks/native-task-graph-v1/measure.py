@@ -7,7 +7,7 @@ Run with a trusted local compiler and an empty scratch directory:
       --compiler "$SPX" --clang "$CLANG" --scratch "$SCRATCH"
 
 The JSON receipt on stdout holds every sample. A wrong result, a failed
-process or a task graph that never dispatches exits 1. Timing is reported and
+process or an unexpected serial or queued route exits 1. Timing is reported and
 never decides success.
 
 The compiler has no command that prints C, so a clang wrapper keeps the unit
@@ -15,8 +15,9 @@ that `semaprax build --target native` compiles. Every arm is then built from
 those bytes with the same flags. Only the task arms define SPX_TASK_WORKERS.
 
 Times cover a fresh process including startup, output and exit. Queue and
-thread counts come from separate untimed builds. Three rounds rotate the four
-arms, which varies their position without balancing it completely.
+thread counts come from separate untimed builds. Deep only uses the first
+worker setting and checks that no dispatch is generated. Three rounds rotate
+the selected arms, which need not balance positions completely.
 """
 
 import argparse
@@ -37,7 +38,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from inputs import MAX_ITERATIONS, SHAPES, generate
 
 WORKERS = (1, 2, 4)
-ARMS = ("sequential", *(f"workers-{n}" for n in WORKERS))
 ROUNDS = 3
 BUILD_TIMEOUT = 300
 RUN_TIMEOUT = 120
@@ -166,12 +166,16 @@ def instrument(text):
     return before + header + PROBE + after
 
 
-def counters(row, workers, what):
+def counters(row, workers, what, *, serial=False):
     found = re.fullmatch(r"task-probe (\d+) (\d+) (\d+) (\d+) (\d+)\n", row["stderr"])
     require(found, f"{what} has no single probe report: {row['stderr'][-500:]!r}")
     samples, ready, active, attempts, started = map(int, found.groups())
-    require(samples > 0, f"{what} dispatched no task graph")
-    require(1 <= active <= workers, f"{what} had {active} active tasks for {workers} workers")
+    if serial:
+        require((samples, ready, active, attempts, started) == (0, 0, 0, 0, 0),
+                f"{what} entered the queue or started workers")
+    else:
+        require(samples > 0, f"{what} dispatched no task graph")
+        require(1 <= active <= workers, f"{what} had {active} active tasks for {workers} workers")
     require(started <= workers, f"{what} started {started} threads for {workers} workers")
     return dict(queue_samples=samples, max_ready=ready, max_active=active,
                 pthread_create_attempts=attempts, pthread_workers_started=started)
@@ -179,7 +183,7 @@ def counters(row, workers, what):
 
 def prepare(shape, options, env, scratch):
     """Emit, compile and check one shape. Returns its receipt and binaries."""
-    case = generate(shape, options.iterations)
+    case = generate(shape, options.iterations, options.deep_repetitions)
     root = scratch / shape
     root.mkdir()
     units, receipt = {}, dict(expected=case.expected, sources={}, arms={})
@@ -188,22 +192,37 @@ def prepare(shape, options, env, scratch):
         source.write_text(text)
         units[kind] = emit(options.compiler, env, source, unit)
         receipt["sources"][kind] = dict(source_sha256=sha256(source), c_sha256=sha256(unit))
-    # One definition and at least one generated call. Otherwise the worker
-    # arms would time the sequential fallback under another name.
-    require(len(re.findall(r"\bspx_task_run\s*\(", units["tasks"])) >= 2,
-            f"{shape}: emitted C has no spx_task_run dispatch")
-    require("SPX_TASK_WORKERS" in units["tasks"], f"{shape}: emitted C ignores SPX_TASK_WORKERS")
-    require("SPX_TASK_QUEUE_SAMPLE" in units["tasks"], f"{shape}: emitted C has no queue sample")
+    # Match generated call sites and per-scope frames, not definitions of the
+    # shared runtime, which may remain in an otherwise serial translation unit.
+    dispatch = "spx_status = spx_task_dispatch("
+    serial_dispatch = "spx_status = spx_task_serial("
+    if shape == "deep":
+        require(dispatch not in units["tasks"] and serial_dispatch not in units["tasks"],
+                "deep: emitted task scope still calls the queue")
+        require("spx_task_frame_" not in units["tasks"] and "spx_task_graph_" not in units["tasks"],
+                "deep: emitted task scope still has a frame or thunk")
+        receipt["route"] = "source_order"
+    else:
+        require(dispatch in units["tasks"], f"{shape}: emitted C has no task dispatch")
+        require(len(re.findall(r"\bspx_task_run\s*\(", units["tasks"])) >= 2,
+                f"{shape}: emitted C has no spx_task_run dispatch")
+        require("SPX_TASK_WORKERS" in units["tasks"], f"{shape}: emitted C ignores SPX_TASK_WORKERS")
+        require("spx_task_frame_" in units["tasks"] and "spx_task_graph_" in units["tasks"],
+                f"{shape}: emitted C has no task frame or thunk")
+        require("SPX_TASK_QUEUE_SAMPLE" in units["tasks"], f"{shape}: emitted C has no queue sample")
+        receipt["route"] = "queue"
     probe = root / "probe.c"
     probe.write_text(instrument(units["tasks"]))
 
     binaries = {}
-    for arm, workers in zip(ARMS, (None, *WORKERS)):
+    configurations = (None, options.workers[0]) if shape == "deep" else (None, *options.workers)
+    for workers in configurations:
+        arm = "sequential" if workers is None else ("direct" if shape == "deep" else f"workers-{workers}")
         unit = root / ("sequential.c" if workers is None else "tasks.c")
         flags = [*FLAGS, *([] if workers is None else [f"-DSPX_TASK_WORKERS={workers}"])]
-        binary = binaries[arm] = root / arm
+        binary = root / arm
         command([options.clang, *flags, unit, "-o", binary], f"clang {shape} {arm}", env=env)
-        # The first start of a new executable can include a system inspection.
+        binaries[arm] = binary
         row = run(binary)
         check(row, case.expected, f"{shape} {arm}")
         require(not row["stderr"], f"{shape} {arm} wrote to stderr")
@@ -214,7 +233,7 @@ def prepare(shape, options, env, scratch):
             command([options.clang, *flags, probe, "-o", observed], f"clang {what}", env=env)
             row = run(observed)
             check(row, case.expected, what)
-            record["instrumented"] = counters(row, workers, what)
+            record["instrumented"] = counters(row, workers, what, serial=shape == "deep")
     return receipt, binaries
 
 
@@ -234,7 +253,7 @@ def measure(options, receipt):
     wrapper.write_text(WRAPPER)
     wrapper.chmod(0o700)
     env = dict(os.environ, PATH=f"{tools}{os.pathsep}{os.environ.get('PATH', os.defpath)}",
-               TASK_GRAPH_CLANG=str(options.clang), TMPDIR=str(temporary), LC_ALL="C")
+               TASK_GRAPH_CLANG=str(options.clang), CLANG=str(wrapper), TMPDIR=str(temporary), LC_ALL="C")
     receipt["host"] = dict(
         platform=platform.platform(), machine=platform.machine(), cpu_count=os.cpu_count(),
         python=platform.python_version(), load_average=os.getloadavg(),
@@ -243,13 +262,15 @@ def measure(options, receipt):
     receipt["compiler_sha256"] = sha256(options.compiler)
 
     binaries = {}
-    for shape in SHAPES:
+    shapes = (options.shape,) if options.shape else SHAPES
+    for shape in shapes:
         receipt["shapes"][shape], binaries[shape] = prepare(shape, options, env, scratch)
     for turn in range(ROUNDS):
-        for shape in SHAPES[turn % len(SHAPES):] + SHAPES[:turn % len(SHAPES)]:
+        for shape in shapes[turn % len(shapes):] + shapes[:turn % len(shapes)]:
             record = receipt["shapes"][shape]
-            shift = turn % len(ARMS)
-            for position, arm in enumerate(ARMS[shift:] + ARMS[:shift]):
+            arms = tuple(binaries[shape])
+            shift = turn % len(arms)
+            for position, arm in enumerate(arms[shift:] + arms[:shift]):
                 row = run(binaries[shape][arm])
                 what = f"{shape} {arm} round {turn}"
                 check(row, record["expected"], what)
@@ -268,9 +289,20 @@ def main():
     parser.add_argument("--scratch", type=Path, required=True, help="existing empty directory")
     parser.add_argument("--iterations", type=int, default=200000,
                         help=f"steps per ordinary leaf, 1..{MAX_ITERATIONS} (default: 200000)")
+    parser.add_argument("--shape", choices=SHAPES, help="measure only one shape")
+    parser.add_argument("--workers", type=int, choices=WORKERS, action="append",
+                        help="worker configuration to measure; repeat to select several")
+    parser.add_argument("--deep-repetitions", type=int, default=1,
+                        help="feed each deep result into the next chain, only with --shape deep")
     options = parser.parse_args()
+    if options.deep_repetitions != 1 and options.shape != "deep":
+        parser.error("--deep-repetitions requires --shape deep")
+    options.workers = tuple(options.workers or WORKERS)
+    if len(set(options.workers)) != len(options.workers):
+        parser.error("--workers values must be distinct")
     receipt = dict(
-        schema="semaprax.native-task-graph.v1", iterations=options.iterations, rounds=ROUNDS,
+        schema="semaprax.native-task-graph.v2", iterations=options.iterations, rounds=ROUNDS,
+        deep_repetitions=options.deep_repetitions,
         scope="fresh process including startup, output and exit; no speed claim", shapes={})
     try:
         measure(options, receipt)

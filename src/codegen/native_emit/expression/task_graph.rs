@@ -166,7 +166,15 @@ fn graph<'x>(
     }
     // The costlier transitive check of the callees runs on a fitting shape only.
     if scoped_pair::task_admission::admit(program, block, scheduled) {
-        Some((nodes, false))
+        // Every row waiting for its immediate predecessor leaves at most one
+        // ready row. Keep the ordinary checked calls and their cleanup rather
+        // than constructing a frame and queue that cannot overlap work.
+        let chain = nodes
+            .iter()
+            .enumerate()
+            .skip(1)
+            .all(|(index, node)| node.dependencies & (1u32 << (index - 1)) != 0);
+        (!chain).then_some((nodes, false))
     } else {
         (scheduled == tasks.len() && scoped_pair::task_admission::split::admit(program, block))
             .then_some((nodes, true))

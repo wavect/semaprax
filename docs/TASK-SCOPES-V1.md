@@ -97,7 +97,15 @@ all workers finish.
 The ready set represents all 32 positions without a separate overflow
 queue. A worker claims the earliest ready declaration, runs its checked
 function outside the queue lock and publishes completion under the lock.
-A chain runs on the caller alone. Independent work can start additional
+For a singleton or a chain where every later task reads the immediately
+preceding result, the native emitter uses ordinary checked calls in the
+caller. Such a chain cannot have two ready tasks. The emitted code skips
+the task frame, dispatch and queue, even when a row reads a result twice.
+The semantic graph still records all dependencies and their positions.
+A row that can run independently breaks this chain. See the [focused
+comparison](../benchmarks/native-task-graph-v1/README.md#dependent-calls).
+
+Independent work can start additional
 threads, up to four workers including the caller by default. Compile the
 emitted C with `-DSPX_TASK_WORKERS=N` for a limit of 1 through 16. A
 failed thread start leaves unclaimed work for existing workers. A failed

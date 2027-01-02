@@ -101,7 +101,9 @@ after reading the request body.
 Use [`verified:<name>`](WEBAPP-VERIFIED-ROUTES-V1.md) for a GET or POST
 that requires an operator-provided external identity. These routes refuse
 browser credentials. With row guards required, pair each verified action
-with a view on the same entity and verifier.
+with a view on the same entity and verifier. Use
+[`--verified-routes-only`](WEBAPP-VERIFIED-ROUTES-V1.md#serve-only-verified-integrations)
+to expose just those integrations and the readiness probe.
 
 For session routes, use the same deployment pins, session pin, cookies and CSRF token as for
 the [generated client](WEBAPP-CLIENT-V1.md). For a conditional action,

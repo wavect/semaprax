@@ -23,6 +23,32 @@ Keep issuers, subjects and keys out of it. The app needs an account entity.
 Entities with a [projected view](WEBAPP-ROUTES-V1.md#keep-stored-fields-on-the-server)
 cannot use verified routes.
 
+## Serve only verified integrations
+
+For a separate machine-facing listener, initialize the account store offline
+with `--init-account`, then preload the [verifier](#supply-the-verifier)
+pinned to the full generated site. For example, on loopback run
+
+```sh
+node --import ./identity-host.mjs server.mjs --data /srv/desk-data \
+  --verified-routes-only --require-projection --require-row-guards
+```
+
+Only declared `verified:<name>` routes and the exact `GET` or `HEAD`
+probe at `/api/~ready` are available. The probe requires no credentials or
+projection header. A supplied stale deployment pin still fails. Other paths,
+including the UI, static assets, session endpoints, generic API, public and
+signed-in routes, return 404. Queries, encoded spellings and trailing
+slashes do not create aliases. On a matching path a 405 lists only enabled
+methods. No request on this listener issues a browser credential.
+
+The server checks the same site files, identities, row policies and write
+guards as usual. Startup requires a verified route, its verifier and an
+account with a stored password record. Run setup and administrative commands
+separately. Only host, port, HTTPS settings, data directory, shared SQLite,
+projection and row guard options can accompany this flag. Do not start two
+file-store servers on the same directory.
+
 ## Supply the verifier
 
 The operator writes a trusted ES module and preloads it with Node's

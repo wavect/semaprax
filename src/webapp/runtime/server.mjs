@@ -43,11 +43,11 @@ const { entities, enums } = M, ACCOUNT = M.account ?? null;
 const PUBLIC = new Map(S.entities.map((ent) => [ent.path, ent]));
 const opt = { port: "8080", host: "127.0.0.1", data: "./data" };
 const tlsFlags = ["https-origin", "tls-key", "tls-cert"];
-const flags = new Set(["shared-sqlite", "init-shared", "self-test", "self-test-offline", "setup", "migrate", "render-dashboard", "revalidate-assets", "pin-assets", "offline-shell", "cache-pinned-assets", "init-account", "check-https", "self-service-password", "require-row-guards", "require-create-ticket", "require-session-pin", "clear-on-hide", "require-projection", "for-migration", "allow-uploads", "live-updates"]);
+const flags = new Set(["shared-sqlite", "init-shared", "self-test", "self-test-offline", "setup", "migrate", "render-dashboard", "revalidate-assets", "pin-assets", "offline-shell", "cache-pinned-assets", "init-account", "check-https", "self-service-password", "require-row-guards", "require-create-ticket", "require-session-pin", "clear-on-hide", "require-projection", "verified-routes-only", "for-migration", "allow-uploads", "live-updates"]);
 const migrationOptions = ["plan-migration", "migrate-from", "expect-migration-sha256", "expect-plan"];
 const optionsSeen = new Set();
 function usage() {
-  console.error("usage: node server.mjs [--host H] [--data DIR] [--shared-sqlite] [--migrate] [--render-dashboard] [--pin-assets] [--offline-shell] [--revalidate-assets | --cache-pinned-assets] [--self-service-password] [--require-row-guards] [--require-create-ticket] [--require-session-pin] [--clear-on-hide] [--require-projection] [--allow-uploads] [--live-updates] [--port N [--setup] | --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE] | --check-https --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE | --data DIR --backup-to NEW_DIR [--for-migration] | --plan-migration BACKUP_DIR --expect-migration-sha256 HEX | --migrate-from BACKUP_DIR --expect-migration-sha256 HEX --expect-plan HEX --data NEW_DIR | --restore-from BACKUP_DIR --expect-sha256 HEX --data NEW_DIR | --init-account [--shared-sqlite] --data EMPTY_DIR | --init-shared --shared-sqlite --data EMPTY_DIR | --self-test [--data DIR] | --self-test-offline");
+  console.error("usage: node server.mjs [--host H] [--data DIR] [--shared-sqlite] [--migrate] [--render-dashboard] [--pin-assets] [--offline-shell] [--revalidate-assets | --cache-pinned-assets] [--self-service-password] [--require-row-guards] [--require-create-ticket] [--require-session-pin] [--clear-on-hide] [--require-projection] [--verified-routes-only] [--allow-uploads] [--live-updates] [--port N [--setup] | --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE] | --check-https --https-origin https://HOST[:PORT] --tls-key FILE --tls-cert FILE | --data DIR --backup-to NEW_DIR [--for-migration] | --plan-migration BACKUP_DIR --expect-migration-sha256 HEX | --migrate-from BACKUP_DIR --expect-migration-sha256 HEX --expect-plan HEX --data NEW_DIR | --restore-from BACKUP_DIR --expect-sha256 HEX --data NEW_DIR | --init-account [--shared-sqlite] --data EMPTY_DIR | --init-shared --shared-sqlite --data EMPTY_DIR | --self-test [--data DIR] | --self-test-offline");
   process.exit(2);
 }
 for (let i = 2; i < process.argv.length; i++) {
@@ -78,6 +78,11 @@ const SELF_PASSWORD = optionsSeen.has("self-service-password");
 const REQUIRE_SESSION_PIN = optionsSeen.has("require-session-pin");
 const CLEAR_ON_HIDE = optionsSeen.has("clear-on-hide");
 const REQUIRE_PROJECTION = optionsSeen.has("require-projection");
+const VERIFIED_ONLY = optionsSeen.has("verified-routes-only");
+if (VERIFIED_ONLY && [...optionsSeen].some((name) => ![
+  "verified-routes-only", "host", "port", "data", "shared-sqlite", "https-origin",
+  "tls-key", "tls-cert", "require-projection", "require-row-guards",
+].includes(name))) usage();
 // A declared field grants nothing. The operator separately allows storage.
 const ALLOW_UPLOADS = optionsSeen.has("allow-uploads");
 const uploadFields = (ent) => ent.fields.filter((f) => f.type === "upload");
@@ -93,6 +98,10 @@ if (HAS_UPLOADS && (SELF || SELF_OFFLINE)) {
 const verifierOf = (route) => route.access.startsWith("verified:") ? route.access.slice(9) : null;
 const VERIFIERS = new Set(entities.flatMap((ent) => (ent.routes || []).map(verifierOf)).filter((name) => name !== null));
 if (VERIFIERS.size && (!ACCOUNT || ![...VERIFIERS].every((name) => /^[a-z][a-z0-9_]{0,31}$/.test(name)))) projectionMismatch();
+if (VERIFIED_ONLY && !VERIFIERS.size) {
+  console.error("--verified-routes-only requires at least one verified route");
+  process.exit(2);
+}
 if (REQUIRE_ROW_GUARDS && entities.some(({ routes }) => routes?.some((post) =>
   post.method === "POST" && verifierOf(post) &&
   !routes.some((get) => get.method === "GET" && get.access === post.access)))) {
@@ -866,6 +875,10 @@ if (!SHARED) { load(); loadAuth(); if (!hasSnapshot) loadAudit(); }
 else if (!INIT) {
   try { refreshShared(); }
   catch { console.error("invalid shared application state"); process.exit(1); }
+}
+if (VERIFIED_ONLY && ![...auth.pw.keys()].some((id) => /^[1-9]\d{0,18}$/.test(id) && accT.rows.has(BigInt(id)))) {
+  console.error("--verified-routes-only requires an initialized account store; use --init-account first");
+  process.exit(2);
 }
 let setupOpen = !SHARED && SETUP && auth.pw.size === 0;
 // Only startup validation or a complete publication establishes readiness.
@@ -2290,8 +2303,9 @@ function matchesAsset(field, tag, weak) {
 
 // Checked WebRoute declarations. Literal segments start with a letter and
 // an ID with a digit, so one URL can match only one path template.
-const ROUTES = entities.flatMap((ent) => (ent.routes || []).map((route) =>
-  ({ ent, route, segments: route.path.split("/") })));
+const ROUTES = entities.flatMap((ent) => (ent.routes || [])
+  .filter((route) => !VERIFIED_ONLY || verifierOf(route))
+  .map((route) => ({ ent, route, segments: route.path.split("/") })));
 // Match the raw request target. A query, trailing slash, encoded spelling or
 // noncanonical ID is not an alias of a declared path.
 function declaredRoutes(url) {
@@ -2350,6 +2364,10 @@ async function declaredRoute(req, res, { matches, id }) {
 async function dispatch(req, res) {
   const declared = declaredRoutes(req.url);
   if (declared) return declaredRoute(req, res, declared);
+  if (VERIFIED_ONLY) {
+    if (req.url === "/api/~ready") return route(req, res, ["~ready"]);
+    return fail(res, 404, "not found");
+  }
   if (strayToken(req)) return unverified(res);
   if (offline && (req.method === "GET" || req.method === "HEAD") &&
       (req.url === "/offline/" || req.url === "/offline/worker.js")) {

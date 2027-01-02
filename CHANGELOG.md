@@ -1,3 +1,8 @@
+## Web integration listeners
+
+- [Serve verified routes and readiness alone](docs/WEBAPP-VERIFIED-ROUTES-V1.md#serve-only-verified-integrations)
+  with `--verified-routes-only` on a generated Node server (#4239).
+
 ## Native task scheduling
 
 - Skip queue setup for [fully dependent chains](benchmarks/native-task-graph-v1/README.md#dependent-calls).

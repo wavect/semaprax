@@ -46,18 +46,19 @@ const configure = (verifiers, projection = projectionDigest) => write("snapshot.
 const script = join(root, "server.mjs"), dataDir = join(dir, "data");
 const serve = [script, "--data", dataDir, "--host", "127.0.0.1", "--port", "0", "--require-row-guards"];
 const operator = ["--import", preload.href];
-function run(args, input) {
+function run(args, input, diagnostic) {
   const result = spawnSync(process.execPath, args, { input, encoding: "utf8", timeout: 10000 });
   assert.ifError(result.error);
   assert.equal(result.signal, null);
   const output = result.stdout + result.stderr;
   checkLeaks(output);
   assert.doesNotMatch(output, /listening on/);
+  if (diagnostic) assert.match(output, diagnostic);
   return result.status;
 }
 let fixture;
-async function start() {
-  const child = spawn(process.execPath, [...operator, ...serve], { stdio: ["ignore", "pipe", "pipe", "ipc"] });
+async function start(extra = []) {
+  const child = spawn(process.execPath, [...operator, ...serve, ...extra], { stdio: ["ignore", "pipe", "pipe", "ipc"] });
   let logs = "";
   const closed = once(child, "close");
   fixture = { child, closed, output: () => logs };
@@ -186,6 +187,67 @@ try {
   await call(action, 401, { authorization: rotated, ...guard(last.tag) }, amount);
   assert.equal((await call("api/task/1", 200, browser)).data.points, 5);
   snapshot().forEach(bytes => checkLeaks(bytes.toString()));
+
+  // Re-enable the existing agent through the normal server, then restart the
+  // same initialized store as a listener dedicated to verified integrations.
+  const disabled = await call("api/member/2", 200, browser);
+  await session("api/member/2", 200, member(agent), "PUT", guard(disabled.tag));
+  const browserCookie = sid;
+  await stop();
+  const verifiedOnly = "--verified-routes-only";
+  assert.equal(run([...serve, verifiedOnly], undefined, /identity host mismatch/), 2);
+  const empty = [...operator, script, "--data", join(dir, "missing"), "--host", "127.0.0.1", "--port", "0", verifiedOnly];
+  assert.equal(run(empty, undefined, /requires an initialized account store/), 2);
+  for (const option of ["--setup", "--migrate", "--init-account", "--self-test", "--pin-assets"]) {
+    assert.equal(run([...operator, ...serve, verifiedOnly, option], undefined, /usage: node server/), 2, option);
+  }
+  await start([verifiedOnly, "--require-projection"]);
+  const pin = { "x-semaprax-projection": projectionDigest };
+  const auth = { ...pin, authorization: rotated };
+  const rotatedReader = { ...pin, authorization: bearer({ sub: "private-reader" }, 1) };
+  await call("tasks/1", 412, { authorization: rotated });
+  await call("tasks/1", 401, { ...pin, authorization: good });
+  await call("tasks/2", 404, rotatedReader);
+  const isolated = await call("tasks/1", 200, auth);
+  assert.deepEqual(isolated.data, { title: "Work" });
+  assert.match(isolated.tag, /^[0-9a-f]{64}$/);
+  await call("tasks/1", 401, { ...pin, cookie: browserCookie });
+  await call("tasks/1", 401, { ...auth, cookie: browserCookie });
+  await call(action, 403, { ...rotatedReader, ...guard(isolated.tag) }, amount);
+  await call(action, 428, auth, amount);
+  await call(action, 412, { ...auth, ...guard(isolated.tag), "x-semaprax-projection": "sha256:" + "0".repeat(64) }, amount);
+  const isolatedGuard = { ...auth, ...guard(isolated.tag) };
+  assert.equal((await call(action, 200, isolatedGuard, amount)).data.points, 7);
+  await call(action, 412, isolatedGuard, amount);
+
+  // Do not decode or fall through to browser, session, generic API, or
+  // static routes, even when both previously valid credentials are present.
+  for (const path of [
+    "", "index.html", "app.js", "api/task/1", "api/session", "api/session/csrf", "articles/1",
+    "api/~ready/", "api/~ready?q", "api//~ready", "~ready", "api/%7Eready",
+    "tasks/1/", "tasks/1?q", "tasks/01", "tasks/%31", "tasks//1",
+  ]) {
+    const before = snapshot();
+    const response = await fetch(new URL(path, fixture.baseURL), {
+      headers: { ...auth, cookie: browserCookie }, redirect: "error", signal: AbortSignal.timeout(10000),
+    });
+    const text = await response.text();
+    checkLeaks(text + JSON.stringify([...response.headers]));
+    assert.equal(response.status, 404, path);
+    assert.equal(response.headers.get("set-cookie"), null, path);
+    snapshot().forEach((bytes, i) => assert.ok(bytes.equals(before[i]), path + " changed storage"));
+  }
+  for (const method of ["GET", "HEAD"]) {
+    const response = await fetch(new URL("api/~ready", fixture.baseURL), { method, signal: AbortSignal.timeout(10000) });
+    assert.equal(response.status, 204, method);
+    assert.equal(response.headers.get("set-cookie"), null);
+  }
+  await call("api/~ready", 412, { "x-semaprax-projection": "stale" });
+  await call("api/~ready", 405, {}, undefined, "POST");
+  const unsupported = await fetch(new URL("tasks/1", fixture.baseURL), { method: "DELETE", headers: auth, signal: AbortSignal.timeout(10000) });
+  assert.equal(unsupported.status, 405);
+  assert.equal(unsupported.headers.get("allow"), "GET");
+  assert.equal(unsupported.headers.get("set-cookie"), null);
   console.log("Verified Web routes passed with local storage and independently signed tokens.");
 } finally {
   try { await stop(); }

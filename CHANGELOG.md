@@ -1,5 +1,9 @@
 ## Offline assignments
 
+- [Call the field-work snapshot rules from Swift and Kotlin](examples/field-work/README.md#generate-mobile-bindings).
+  The local checks cover contract failures, a held assignment and a
+  pending reading across reauthorization (#4164).
+
 - [Check assignment recovery in Chromium](examples/field-work/README.md#run-the-browser-regression)
   after an interrupted write and account deactivation. The signed-in
   browser test keeps an offline reading through reauthorization (#4163).

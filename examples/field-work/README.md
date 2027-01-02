@@ -174,24 +174,46 @@ same generated site. No screen reader was exercised.
 
 ## Generate mobile bindings
 
-The [mobile generator](../mobile-bindings/README.md) takes the same file.
+[Generate and verify](mobile/prepare.sh) Swift and Kotlin methods for
+the same [30 declarations](mobile/exports.txt). These include the nine
+assignment snapshot rules, the outbox, the packed reading format, the
+seal, the response rules and team checks. Use a fresh private directory
+for `WORK` as shown above.
 
 ```sh
 cargo build --offline --locked --example mobile-bindings
-"${CARGO_TARGET_DIR:-target}/debug/examples/mobile-bindings" generate \
-  examples/field-work/src/domain.spx "$WORK/mobile" \
-  fieldwork.outbox.valid fieldwork.outbox.can_capture fieldwork.outbox.capture \
-  fieldwork.outbox.next fieldwork.outbox.acknowledged fieldwork.outbox.acknowledge \
-  fieldwork.outbox.pending fieldwork.outbox.requeue fieldwork.outbox.slot \
-  fieldwork.entry.valid \
-  fieldwork.entry.pack fieldwork.entry.assignment fieldwork.entry.reading \
-  fieldwork.entry.condition fieldwork.entry.upgrade fieldwork.entry.matches \
-  fieldwork.seal.step fieldwork.sync.reply fieldwork.sync.lookup fieldwork.team_allows \
-  fieldwork.may_submit
+tool="${CARGO_TARGET_DIR:-target}/debug/examples/mobile-bindings"
+bash examples/field-work/mobile/prepare.sh "$tool" "$WORK/mobile"
 ```
 
-This produces callable functions. An app still needs its own screens,
-storage and HTTP transport.
+For the [local binding check](mobile/check.sh) use macOS with Xcode,
+`JAVA_HOME` pointing to JDK 22 and `KOTLIN_LIB` pointing to an existing
+directory of Kotlin 2.0.21 compiler, stdlib and dependency jars, such as
+the `lib` directory of Gradle 8.14.3. The script runs the [Swift caller](mobile/main.swift)
+and the [Kotlin caller](mobile/Caller.kt) with the generated native code.
+
+```sh
+bash examples/field-work/mobile/check.sh "$WORK/mobile" "$WORK/callers"
+```
+
+Both callers use synthetic worker 3, team 1, device 8 and assignment 7.
+They reject another worker or device, a foreign row and a stale reply.
+Publishing 33 assignments raises a checked contract failure in each
+language. One reading of 82 survives a denied refresh and a hold.
+A successful refresh restores capture. Acknowledgment clears the queue.
+
+Both callers passed on macOS 26.5.1 arm64 with the macOS 26.5 SDK,
+Apple Clang 21.0.0, Swift 6.3.3, Kotlin 2.0.21 and JDK 22.0.2.
+The generator was linked directly against the local compiler library.
+Two generations of the six-file output were byte-identical.
+The SHA-256 prefixes were `23815023a9d3` for the domain source,
+`139b84a85d80` for the C implementation, `e607493ea1e4` for the
+Swift bindings and `58e6a182897d` for Kotlin (#4164).
+
+These are host calls with in-memory values. They exercise neither
+persistent device storage nor a mobile network or UI. See the [mobile
+binding guide](../mobile-bindings/README.md) for platform packaging and
+its separate simulator and emulator evidence.
 
 ## Rules
 
@@ -281,8 +303,8 @@ supervisors and workers. Supervisors create assignments and devices.
   reads behind a refresh are not one server transaction.
 - If storing a hold is interrupted, a restart shows the earlier snapshot until
   the next contact. The stored titles are not encrypted or erased by a hold.
-- The Node and Chromium tests use the snapshot. The mobile recipe does
-  not include it and there is no capture screen.
+- The mobile bindings expose the snapshot decisions. Only the Node and
+  Chromium tests exercise snapshot storage. There is no capture screen.
 - An observation carries a number and a condition, without text or photos.
 - There is no packaged client or capture UI that signs in and syncs. The
   JavaScript device code is synthetic test scaffolding, not an application.

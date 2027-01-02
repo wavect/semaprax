@@ -8421,6 +8421,17 @@ record Content {
 }
 ```
 
+### `std.tar.stream`
+
+An incremental archive check. Treat both fields as opaque.
+
+```semaprax
+record TarStream {
+    data: Bytes,
+    position: usize,
+}
+```
+
 ### `std.tar.decompress`
 
 Decode a GZIP stream of exactly one member. At most 131,072 bytes in and out.
@@ -8488,6 +8499,61 @@ and stays readable in place through its `content_start` and `size`.
 ```semaprax
 fn read(archive: borrow Slice<u8>, index: usize) -> Content
     ensures result.fault <= 8usize
+```
+
+### `std.tar.stream-open`
+
+Begin checking an archive that arrives in chunks. All storage, 128,576 bytes,
+is allocated here. The limits are 256 members, 536,870,912 archive bytes with
+headers and padding, and 2,097,152 comparison units.
+
+```semaprax
+fn stream_open() -> TarStream
+```
+
+### `std.tar.stream-push`
+
+Check the next archive bytes, in chunks of any length. Member content is
+skipped without being kept or judged. The first fault sticks and does not
+depend on how the archive was split. Nothing allocates.
+
+```semaprax
+fn stream_push(state: own TarStream, input: borrow Slice<u8>) -> TarStream
+```
+
+### `std.tar.stream-finish`
+
+Declare the end of the input. An archive that stops inside a member, lacks
+its two terminal blocks or ends in a partial block is fault 1. A refused or
+finished state is returned unchanged.
+
+```semaprax
+fn stream_finish(state: own TarStream) -> TarStream
+```
+
+### `std.tar.stream-fault`
+
+A fault code from 1 to 5, or zero. Zero accepts the archive only after
+`stream_finish`; before it, zero means no fault so far.
+
+```semaprax
+fn stream_fault(state: borrow TarStream) -> i64
+```
+
+### `std.tar.stream-entries`
+
+The members admitted so far, directories included, or zero after a fault.
+
+```semaprax
+fn stream_entries(state: borrow TarStream) -> i64
+```
+
+### `std.tar.stream-bytes`
+
+The sum of the admitted members' declared sizes, or zero after a fault.
+
+```semaprax
+fn stream_bytes(state: borrow TarStream) -> i64
 ```
 
 ## `std.test`
@@ -10668,4 +10734,57 @@ the unread bytes or the CRC. A finished or refused cursor keeps its status.
 
 ```semaprax
 fn stream_stop(cursor: own Stream) -> Stream
+```
+
+### `std.zip.gzip-open`
+
+Incremental GZIP reading over a sliding input window. The cursor is a `Stream`
+with the fields above and three more: 33896 is 1 for a GZIP cursor, 33900 the
+input bytes to discard and 33904 the window length the next call expects. The
+bit cursor at 33844 is relative to the window. Mode 3 expects the GZIP header.
+The size at 33876 lies 65,536 above the expansion limit, so output past the
+limit is fault 2 and never mistaken for malformed data. The length at 33892
+matches no archive, so stream_next refuses a GZIP cursor.
+All storage, 33,908 bytes, is allocated here. One member expands to at most
+536,870,912 bytes and keeps the block work limit of 67,108,864 units.
+
+```semaprax
+fn gzip_open() -> Stream
+```
+
+### `std.zip.gzip-next`
+
+Advance over `source`, the filled part of an input window of at most 73,728
+bytes. Pass `eof` once no input remains beyond the window. stream_status then
+reads as follows.
+  0 More input is needed; never returned with `eof`. Drop the first
+    gzip_discard bytes, keep all others in order and append at least one byte,
+    or pass `eof`. At most 67,000 bytes are kept, so 4,096 more always fit.
+  1 One to 32,768 decoded bytes are at stream_start..stream_end of `data`.
+    Call again with the identical window.
+  2 The member ended exactly at the end of the input, and its CRC-32 and
+    decoded size matched. Until then every chunk is provisional.
+  3 Stopped by stream_stop.
+  4 Refused, with the reason in stream_fault: 1 bad signature, incomplete
+    header, bytes after the trailer (another member included), or a window
+    of another length; 2 header above 4,096 bytes, output above 536,870,912
+    bytes, block work above 67,108,864 units, or window above 73,728 bytes;
+    3 another method or a header flag other than the file name; 6 malformed
+    or truncated compressed data, truncated trailer, or another decoded
+    size; 7 CRC mismatch.
+A cursor from stream_open is fault 1. Statuses 2 to 4 are final and return the
+cursor unchanged. stream_decoded counts output; stream_consumed stays zero.
+Only the window length is rechecked, not its bytes. Nothing allocates.
+
+```semaprax
+fn gzip_next(cursor: own Stream, source: borrow Slice<u8>, eof: bool) -> Stream
+```
+
+### `std.zip.gzip-discard`
+
+The whole input bytes to drop from the front of the window before refilling
+it. Zero unless the status is 0.
+
+```semaprax
+fn gzip_discard(cursor: borrow Stream) -> i64
 ```

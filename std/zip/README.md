@@ -73,6 +73,50 @@ DEFLATE work is bounded separately. Each symbol consumes at least one source
 bit. Each block charges 1,024 units plus 5,088 for a dynamic header, up to
 67,108,864 units per stream. Archive names remain inert throughout.
 
+## Reading GZIP incrementally
+
+`gzip_open`, `gzip_next` and `gzip_discard` decode one GZIP member larger than
+any single buffer. The [release inspector](../../examples/release-inspector/stream/README.md#check-a-compressed-tar-archive)
+exercised this locally on native C11. Interpreter and Wasm checks for this
+addition remain pending.
+They reuse the `Stream` type and its accessors.
+
+| Function | Result |
+| --- | --- |
+| `gzip_open()` | A `Stream` waiting for input |
+| `gzip_next(cursor, source, eof)` | The `Stream` after the next output, request or verdict |
+| `gzip_discard(cursor)` | `i64` leading window bytes to drop, zero unless the status is 0 |
+
+Keep an input window of 73,728 bytes and pass only its filled part as `source`.
+Pass `eof` as true once no input remains beyond the window. Then act on
+`stream_status(cursor)`.
+
+| Status | Action |
+| --- | --- |
+| 0 | Drop `gzip_discard` leading bytes, keep the rest in order, append up to 4,096 bytes and call again. Never returned with `eof` |
+| 1 | Read `stream_start..stream_end` of `data`, then call again with the identical window |
+| 2 | Finished. The CRC-32 and decoded size matched and no input follows the trailer |
+| 4 | Refused. Read `stream_fault(cursor)` |
+
+At most 67,000 bytes are kept after a request, so 4,096 more always fit. Append
+at least one byte or pass `eof`, otherwise the same request returns. Only the
+window length is rechecked. Supplying the same bytes after status 1 is the
+caller's duty. Every chunk stays provisional until status 2.
+
+| Fault | GZIP meaning |
+| --- | --- |
+| 1 | Bad signature, incomplete header, bytes after the trailer, or a window of unexpected length |
+| 2 | Header above 4,096 bytes, output above 536,870,912 bytes, block work above 67,108,864 units, or window above 73,728 bytes |
+| 3 | Another method, or any header flag other than the file name |
+| 6 | Malformed or truncated DEFLATE data, truncated trailer, or wrong decoded size |
+| 7 | CRC-32 mismatch |
+
+The cursor allocates 33,908 bytes once in `gzip_open`. Advancing allocates
+nothing. The file name is skipped without interpretation. Extra fields,
+comments, header CRCs and a second member are refused. `stream_consumed` stays
+zero for a GZIP cursor and `stream_next` refuses one. `stream_stop` works as
+above.
+
 ## Export
 
 ```text
@@ -168,8 +212,8 @@ Unicode are distinct names.
   `new_draft` and `finish` allocate.
 - Exports are not compressed. A file `a` beside an entry `a/b` is not refused,
   nor are names that collide only on a case-insensitive file system.
-- Streaming input, streaming output and other compression methods are outside
-  this package.
+- ZIP archives must be supplied whole. Only GZIP accepts input in pieces.
+  Streaming output and other compression methods are outside this package.
 
 ## Export checks
 

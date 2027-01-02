@@ -426,6 +426,11 @@ no bytes. Consume it through `[dependencies] std.zip = "^0.1.0"` with the
 `owned-data-api.v1` profile. The [package guide](../std/zip/README.md) owns the
 limits and fault codes.
 
+`gzip_open`, `gzip_next` and `gzip_discard` decode one GZIP member from a sliding
+input window, up to 536,870,912 decoded bytes. Chunks are provisional until the
+CRC-32 and decoded size match at the end of the input. The [release inspector](../examples/release-inspector/stream/README.md#check-a-compressed-tar-archive)
+exercised the cursor locally on native C11. Other engines remain unverified.
+
 ### tar.gz bundles from supplied bytes
 
 `std.tar` is a Partial alloc package written in SEMAPRAX. Its focused checks
@@ -437,6 +442,12 @@ It has no effects and extracts nothing. Consume it through
 `[dependencies] std.tar = "^0.1.0"` with the `owned-data-api.v1` profile. The
 [package guide](../std/tar/README.md) owns the limits, fault codes and a release
 manifest example.
+
+`stream_open`, `stream_push` and `stream_finish` check a TAR archive that arrives
+in chunks, up to 536,870,912 bytes and 256 members. `stream_fault`,
+`stream_entries` and `stream_bytes` report the fault and member totals. Member
+content is skipped. The release inspector exercised this locally on native
+C11. Other engines remain unverified.
 
 ### XML documents from supplied bytes
 
@@ -598,11 +609,11 @@ lanes in [Architecture](ARCHITECTURE.md#compiler-and-execution-lanes).
 | `std.bigint` | Exact signed integer arithmetic | Partial. Bounded parse, compare, add, subtract, multiply and paired division in a private Project on the interpreter, native C11 and Core Wasm. |
 | `std.decimal` | Bounded signed decimal arithmetic | Partial: parsing, comparison, add, subtract, multiply and divide at an explicit scale and rounding policy for values of at most 64 digits, with stable fault codes. Local interpreter, native and Core Wasm checks passed. Exponents, locale formatting, remainders and a public Web export are Missing. [Package guide](../std/decimal/README.md) |
 | `std.simhash` | Approximate document matching | Partial. [Scheme 1](../std/simhash/README.md) has local checks against an independent implementation on the interpreter, native and Core Wasm. |
-| `std.tar` | Bounded tar.gz inspection and GZIP round trips | Partial. Local interpreter, native and Wasm checks cover one GZIP member, and ustar or GNU-magic files and directories from supplied bytes. Pax, GNU long names, links, multi-member GZIP, streaming, size-reducing compression and TAR writing are Missing. [Package guide](../std/tar/README.md) |
+| `std.tar` | Bounded tar.gz inspection and GZIP round trips | Partial. Local interpreter, native and Wasm checks cover one GZIP member, and ustar or GNU-magic files and directories from supplied bytes. Incremental TAR checking passed focused native tests only. Pax, GNU long names, links, multi-member GZIP, size-reducing compression and TAR writing are Missing. [Package guide](../std/tar/README.md) |
 | `std.xml` | Bounded XML parsing and namespace-aware lookup | Partial. The focused local checks cover validation, traversal and decoding of one supplied UTF-8 document with fixed ceilings and stable fault codes. The chunk cursor distinguishes an intentional stop from a completed validation. DTDs are refused. Other encodings, stream handles, XPath, schemas and writing are Missing. [Package guide](../std/xml/README.md) |
 | `std.yaml` | Bounded YAML configuration reading and writing | Partial. Local interpreter, native and Wasm checks cover a block-style YAML 1.2 subset with source offsets for faults, core schema scalar types with exact number text, single-scalar replacement and one canonical encoding. Folded blocks, scalars over several lines, filled flow mappings, tags, aliases, merge keys, several documents and a document builder are Missing. [Package guide](../std/yaml/README.md) |
 | `std.audio` | Integer PCM, WAV and duration | Partial. Bounded mono and stereo layout checks, chunk validation and canonical export. [Package guide](../std/audio/README.md) |
-| `std.zip` | Bounded archive listing, decoding and stored export | Partial. The focused local checks cover listing and stored/deflate decoding of one entry from supplied bytes, with fixed limits and stable fault codes. The same engines produce identical stored exports. ZIP64, encryption, archive comments, streaming and compressed writing are Missing. [Package guide](../std/zip/README.md) |
+| `std.zip` | Bounded archive listing, decoding and stored export | Partial. The focused local checks cover listing and stored/deflate decoding of one entry from supplied bytes, with fixed limits and stable fault codes. The same engines produce identical stored exports. Incremental GZIP decoding passed focused native tests only. ZIP64, encryption, archive comments, streaming ZIP input and compressed writing are Missing. [Package guide](../std/zip/README.md) |
 | `std.regex` | Bounded regular expressions | Partial. [Dialect and limits](../std/regex/README.md) cover UTF-8 search, extraction, replacement and splitting. |
 | `std.sync` | Mutexes, read/write locks, atomics, and synchronization contracts | Missing |
 | `std.task` | Structured tasks, cancellation, scheduling, and channels | Missing; [Scoped Task Model v1](SCOPED-TASKS-V1.md) is the design. `std.async` holds the pure bounded-readiness-loop helpers (timeout clamping, exponential backoff, retry policy, round-robin handle selection, stream-end detection) for `net_wait`-driven loops |

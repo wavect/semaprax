@@ -27,6 +27,36 @@ A member's content is also readable in place, without a copy:
 path is the prefix range, a slash when `prefix_length` is not zero, and the name
 range.
 
+## Check an archive incrementally
+
+A `TarStream` (ID `std.tar.stream`) checks an archive too large to hold.
+The [release inspector](../../examples/release-inspector/stream/README.md#check-a-compressed-tar-archive)
+exercised this locally on native C11. Interpreter and Wasm checks for this
+addition remain pending.
+
+| Function | Result |
+| --- | --- |
+| `stream_open()` | An empty `TarStream` |
+| `stream_push(state, input)` | The `TarStream` after the next archive bytes, in chunks of any length |
+| `stream_finish(state)` | The `TarStream` after the end of the input |
+| `stream_fault(state)` | `i64` fault code from 1 to 5, or 0 |
+| `stream_entries(state)` | `i64` admitted members, directories included |
+| `stream_bytes(state)` | `i64` sum of the admitted members' declared sizes |
+
+Call `stream_finish` once after the last chunk. Only a zero fault after that
+call accepts the archive. Truncation, a missing terminal block and a partial
+final block are fault 1. The first fault sticks, does not depend on the chunk
+boundaries and sets both totals to zero.
+
+The header, path, duplicate and padding rules are those of `inspect`. Member
+content is skipped. It is neither kept nor judged, and names are not reported.
+Both fields of the state are opaque.
+
+For a `tar.gz`, feed each output chunk of the incremental
+[GZIP reader](../zip/README.md#reading-gzip-incrementally) to `stream_push`.
+Call `stream_finish` after GZIP status 2. Keep a GZIP refusal separate from a
+TAR fault, because the two codes describe different layers.
+
 ## Check a release manifest
 
 [examples.spx](src/examples.spx) decompresses a bundle, compares the member
@@ -85,10 +115,14 @@ members. The manifest itself must come from a source you trust.
 | Copied member | 131,072 bytes; larger ones stay readable in place |
 | Path comparison | 2,097,152 units: the shared path length, one, and both prefix lengths per pair |
 | Decoding | 2,097,152 units, as in `std.zip` |
+| Incremental TAR archive | 536,870,912 bytes with headers and padding |
+| Incremental members and path comparison | 256 members and 2,097,152 units, as above |
+| Incremental state | 128,576 bytes, allocated once by `stream_open` |
 
-The language caps one owned byte value at 131,072 bytes. A `tar.gz` whose TAR is
-larger cannot be decoded here, which excludes most release binaries. A caller
-that already has the TAR bytes can inspect up to 1 MiB.
+The language caps one owned byte value at 131,072 bytes. `decompress` cannot
+decode a `tar.gz` whose TAR is larger, which excludes most release binaries.
+Use the incremental check for those. A caller that already has the TAR bytes
+can inspect up to 1 MiB.
 
 `decompress`, `compress` and `read` allocate, so they cannot be called in a
 `while` loop (`SPX-T267`). Each `decompress` counts as up to three of the 32

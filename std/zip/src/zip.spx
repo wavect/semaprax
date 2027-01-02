@@ -1278,9 +1278,11 @@ fn stream_header(cursor: own Buffer, source: borrow Slice<u8>) -> Buffer
 }
 
 // Decode symbols up to `goal` decoded bytes or the end of the block. A match
-// that does not fit stays pending. A literal without room is refused.
+// that does not fit stays pending. A literal without room is refused. When more
+// source may follow, `guarded` stops before a symbol with fewer than eight bytes
+// left: a length, a distance and their extra bits take at most 48 bits.
 @id("std.zip.internal.stream-symbols")
-fn stream_symbols(cursor: own Buffer, source: borrow Slice<u8>, goal: i64) -> Buffer
+fn stream_symbols(cursor: own Buffer, source: borrow Slice<u8>, goal: i64, guarded: bool) -> Buffer
 {
     let end = i64_from_usize(byte_len(source)) * 8;
     let size = load4(cursor, 33876);
@@ -1292,7 +1294,7 @@ fn stream_symbols(cursor: own Buffer, source: borrow Slice<u8>, goal: i64) -> Bu
     let mut distance = 0;
     let mut mode = 1;
     let mut fault = 0;
-    let mut going = true;
+    let mut going = !guarded || end - at >= 64;
     while going {
         let step = next_symbol(next, source, false, at, end);
         let value = if step < 0 { 286 } else { step % 1024 };
@@ -1301,7 +1303,7 @@ fn stream_symbols(cursor: own Buffer, source: borrow Slice<u8>, goal: i64) -> Bu
         if value == 256 { mode = after; }
         if value > 285 { fault = 6; }
         if value > 256 && value < 286 { let extra = length_extra(value - 257); let span = length_base(value - 257) + peek_bits(source, at, extra); let far = next_symbol(next, source, true, at + extra, end); let choice = if far < 0 { 30 } else { far % 1024 }; if choice > 29 { fault = 6; } else { let width = distance_extra(choice); distance = distance_base(choice) + peek_bits(source, far / 1024, width); at = far / 1024 + width; if at > end || distance > count || span > size - count { fault = 6; } else { let taken = i64_min(span, goal - count); next = stream_replay(next, count, distance, taken); count = count + taken; pending = span - taken; } } }
-        going = fault == 0 && mode == 1 && pending == 0 && count < goal;
+        going = fault == 0 && mode == 1 && pending == 0 && count < goal && (!guarded || end - at >= 64);
         0
     }
     let counted = store4(next, 33840, count);
@@ -1317,7 +1319,7 @@ fn stream_step(cursor: own Buffer, source: borrow Slice<u8>, goal: i64) -> Buffe
 {
     let pending = load4(cursor, 33848) > 0;
     let header = load4(cursor, 33856) == 0;
-    if pending { stream_copy(cursor, source, goal) } else { if header { stream_header(cursor, source) } else { stream_symbols(cursor, source, goal) } }
+    if pending { stream_copy(cursor, source, goal) } else { if header { stream_header(cursor, source) } else { stream_symbols(cursor, source, goal, false) } }
 }
 
 @id("std.zip.internal.stream-unfinished")
@@ -1441,4 +1443,199 @@ fn stream_stop(cursor: own Stream) -> Stream
 {
     let open = stream_status(cursor) <= 1;
     if open { into_stream(stream_halt(into_buffer(cursor))) } else { cursor }
+}
+
+// Incremental GZIP reading over a sliding input window. The cursor is a `Stream`
+// with the fields above and three more: 33896 is 1 for a GZIP cursor, 33900 the
+// input bytes to discard and 33904 the window length the next call expects. The
+// bit cursor at 33844 is relative to the window. Mode 3 expects the GZIP header.
+// The size at 33876 lies 65,536 above the expansion limit, so output past the
+// limit is fault 2 and never mistaken for malformed data. The length at 33892
+// matches no archive, so stream_next refuses a GZIP cursor.
+// All storage, 33,908 bytes, is allocated here. One member expands to at most
+// 536,870,912 bytes and keeps the block work limit of 67,108,864 units.
+@id("std.zip.gzip-open")
+fn gzip_open() -> Stream
+{
+    let storage = bytes_zeroed(33908usize);
+    let blank = Buffer { data: storage, position: 0usize };
+    let moded = store4(blank, 33856, 3);
+    let summed = store4(moded, 33868, 4294967295);
+    let limited = store4(summed, 33872, 536870912);
+    let sized = store4(limited, 33876, 536936448);
+    let measured = store4(sized, 33892, 4294967295);
+    into_stream(store4(measured, 33896, 1))
+}
+
+// The offset of the first block, or a negated fault. The header takes at most
+// 4,096 bytes. A file name is skipped without interpretation; every other flag,
+// the reserved ones included, is unsupported.
+@id("std.zip.internal.gzip-header-end")
+fn gzip_header_end(source: borrow Slice<u8>) -> i64
+{
+    let length = i64_from_usize(byte_len(source));
+    let limit = i64_min(length, 4096);
+    let flags = byte_or_zero(source, 3);
+    let known = flags == 0 || flags == 8;
+    let mut fault = 0;
+    if length < 10 || byte_or_zero(source, 0) != 31 || byte_or_zero(source, 1) != 139 { fault = 1; }
+    if fault == 0 && (byte_or_zero(source, 2) != 8 || !known) { fault = 3; }
+    let mut at = 10;
+    let mut open = fault == 0 && flags == 8;
+    while open && at < limit {
+        open = byte_or_zero(source, at) != 0;
+        at = at + 1;
+        0
+    }
+    if open { fault = if length >= 4096 { 2 } else { 1 }; }
+    if fault == 0 { at } else { 0 - fault }
+}
+
+// Read the header once the window could also hold a whole block, or at the end
+// of the input.
+@id("std.zip.internal.gzip-begin")
+fn gzip_begin(cursor: own Buffer, source: borrow Slice<u8>, eof: bool) -> Buffer
+{
+    let due = load4(cursor, 33856) == 3 && (eof || byte_len(source) >= 67000usize);
+    let at = if due { gzip_header_end(source) } else { 0 };
+    if !due { cursor } else { if at < 0 { store4(cursor, 33828, 0 - at) } else { store4(store4(cursor, 33844, at * 8), 33856, 0) } }
+}
+
+// Whether the next step has the input it may need. A block start waits for
+// 67,000 bytes, more than a stored block or a dynamic header takes, so a pending
+// stored copy always has its source bytes in the window.
+@id("std.zip.internal.gzip-ready")
+fn gzip_ready(cursor: borrow Buffer, length: i64, eof: bool) -> bool
+{
+    let mode = load4(cursor, 33856);
+    let rest = length * 8 - load4(cursor, 33844);
+    let needed = if mode == 0 { 536000 } else { 64 };
+    mode != 3 && (eof || load4(cursor, 33848) > 0 || rest >= needed)
+}
+
+@id("std.zip.internal.gzip-step")
+fn gzip_step(cursor: own Buffer, source: borrow Slice<u8>, goal: i64, guarded: bool) -> Buffer
+{
+    let pending = load4(cursor, 33848) > 0;
+    let header = load4(cursor, 33856) == 0;
+    if pending { stream_copy(cursor, source, goal) } else { if header { stream_header(cursor, source) } else { stream_symbols(cursor, source, goal, guarded) } }
+}
+
+// As stream_run, but also stop where more input is needed.
+@id("std.zip.internal.gzip-run")
+fn gzip_run(cursor: own Buffer, source: borrow Slice<u8>, goal: i64, eof: bool) -> Buffer
+{
+    let length = i64_from_usize(byte_len(source));
+    let guarded = !eof;
+    let full = load4(cursor, 33840) == goal;
+    let mut next = cursor;
+    let mut going = stream_unfinished(next) && gzip_ready(next, length, eof);
+    while going {
+        next = gzip_step(next, source, goal, guarded);
+        let count = load4(next, 33840);
+        going = stream_unfinished(next) && (full || count < goal) && gzip_ready(next, length, eof);
+        0
+    }
+    next
+}
+
+// Ask for input. Only the bit offset within the first kept byte survives.
+@id("std.zip.internal.gzip-request")
+fn gzip_request(cursor: own Buffer, length: i64) -> Buffer
+{
+    let at = load4(cursor, 33844);
+    let moved = store4(cursor, 33844, at % 8);
+    let dropped = store4(moved, 33900, at / 8);
+    let held = store4(dropped, 33904, length - at / 8);
+    let started = store4(held, 33832, 0);
+    let ended = store4(started, 33836, 0);
+    store4(ended, 33824, 0)
+}
+
+// The trailer is the last eight input bytes: CRC-32, then the decoded size.
+// A ninth byte is refused at once; otherwise wait for the end of the input.
+@id("std.zip.internal.gzip-trailer")
+fn gzip_trailer(cursor: own Buffer, source: borrow Slice<u8>, eof: bool) -> Buffer
+{
+    let length = i64_from_usize(byte_len(source));
+    let at = (load4(cursor, 33844) + 7) / 8;
+    let rest = length - at;
+    let crc = i64_from_usize(word(source, usize_from_i64(at), 4usize));
+    let size = i64_from_usize(word(source, usize_from_i64(at + 4), 4usize));
+    let sized = rest == 8 && size == load4(cursor, 33840);
+    let matched = i64_bit_xor(load4(cursor, 33868), 4294967295) == crc;
+    let fault = if rest > 8 { 1 } else { if !eof { 0 } else { if !sized { 6 } else { if matched { 0 } else { 7 } } } };
+    let moved = store4(cursor, 33844, at * 8);
+    if fault != 0 { stream_refuse(moved, fault) } else { if eof { store4(store4(store4(moved, 33832, 0), 33836, 0), 33824, 2) } else { gzip_request(moved, length) } }
+}
+
+// A fault withholds the bytes decoded in the same call. Decoded bytes are handed
+// out before input is requested, so the window stays unchanged until then.
+@id("std.zip.internal.gzip-settle")
+fn gzip_settle(cursor: own Buffer, source: borrow Slice<u8>, before: i64, eof: bool) -> Buffer
+{
+    let fault = load4(cursor, 33828);
+    let count = load4(cursor, 33840);
+    let unfinished = stream_unfinished(cursor);
+    if fault != 0 { stream_refuse(store4(cursor, 33840, before), fault) } else { if count > before { stream_publish(cursor, before, count) } else { if unfinished { gzip_request(cursor, i64_from_usize(byte_len(source))) } else { gzip_trailer(cursor, source, eof) } } }
+}
+
+@id("std.zip.internal.gzip-decode")
+fn gzip_decode(cursor: own Buffer, source: borrow Slice<u8>, eof: bool) -> Buffer
+{
+    let before = load4(cursor, 33840);
+    let room = i64_min(32768 - before % 32768, 536870912 - before);
+    let begun = gzip_begin(cursor, source, eof);
+    let run = gzip_run(begun, source, before + room, eof);
+    gzip_settle(run, source, before, eof)
+}
+
+// After a chunk the window must have the same length. After a request it holds
+// at least the bytes that were kept.
+@id("std.zip.internal.gzip-advance")
+fn gzip_advance(cursor: own Buffer, source: borrow Slice<u8>, eof: bool) -> Buffer
+{
+    let length = i64_from_usize(byte_len(source));
+    let held = load4(cursor, 33904);
+    let refilled = load4(cursor, 33824) == 0;
+    let same = length == held || refilled && length > held;
+    let fault = if length > 73728 { 2 } else { if same { 0 } else { 1 } };
+    if fault != 0 { stream_refuse(cursor, fault) } else { gzip_decode(store4(cursor, 33904, length), source, eof) }
+}
+
+// Advance over `source`, the filled part of an input window of at most 73,728
+// bytes. Pass `eof` once no input remains beyond the window. stream_status then
+// reads as follows.
+//   0 More input is needed; never returned with `eof`. Drop the first
+//     gzip_discard bytes, keep all others in order and append at least one byte,
+//     or pass `eof`. At most 67,000 bytes are kept, so 4,096 more always fit.
+//   1 One to 32,768 decoded bytes are at stream_start..stream_end of `data`.
+//     Call again with the identical window.
+//   2 The member ended exactly at the end of the input, and its CRC-32 and
+//     decoded size matched. Until then every chunk is provisional.
+//   3 Stopped by stream_stop.
+//   4 Refused, with the reason in stream_fault: 1 bad signature, incomplete
+//     header, bytes after the trailer (another member included), or a window
+//     of another length; 2 header above 4,096 bytes, output above 536,870,912
+//     bytes, block work above 67,108,864 units, or window above 73,728 bytes;
+//     3 another method or a header flag other than the file name; 6 malformed
+//     or truncated compressed data, truncated trailer, or another decoded
+//     size; 7 CRC mismatch.
+// A cursor from stream_open is fault 1. Statuses 2 to 4 are final and return the
+// cursor unchanged. stream_decoded counts output; stream_consumed stays zero.
+// Only the window length is rechecked, not its bytes. Nothing allocates.
+@id("std.zip.gzip-next")
+fn gzip_next(cursor: own Stream, source: borrow Slice<u8>, eof: bool) -> Stream
+{
+    let open = stream_status(cursor) <= 1;
+    let tagged = stream_word(cursor, 33896) == 1;
+    if !open { cursor } else { let active = into_buffer(cursor); let result_cursor = if tagged { gzip_advance(active, source, eof) } else { stream_refuse(active, 1) }; into_stream(result_cursor) }
+}
+
+// The whole input bytes to drop from the front of the window before refilling
+// it. Zero unless the status is 0.
+@id("std.zip.gzip-discard")
+fn gzip_discard(cursor: borrow Stream) -> i64
+{
+    if stream_status(cursor) == 0 { stream_word(cursor, 33900) } else { 0 }
 }

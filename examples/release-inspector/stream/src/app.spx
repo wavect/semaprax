@@ -1,4 +1,22 @@
 module release_stream.app;
+use type @id("std.zip.stream") from std.zip as Stream;
+use type @id("std.tar.stream") from std.tar as TarStream;
+use type @id("release_stream.window") from release_stream.window as Window;
+use function @id("release_stream.window.open") from release_stream.window as new_window;
+use function @id("release_stream.window.append") from release_stream.window as refill;
+use function @id("std.zip.gzip-open") from std.zip as gzip_open;
+use function @id("std.zip.gzip-next") from std.zip as gzip_next;
+use function @id("std.zip.gzip-discard") from std.zip as gzip_discard;
+use function @id("std.zip.stream-status") from std.zip as gzip_status;
+use function @id("std.zip.stream-fault") from std.zip as gzip_fault;
+use function @id("std.zip.stream-start") from std.zip as gzip_start;
+use function @id("std.zip.stream-end") from std.zip as gzip_end;
+use function @id("std.tar.stream-open") from std.tar as tar_open;
+use function @id("std.tar.stream-push") from std.tar as tar_push;
+use function @id("std.tar.stream-finish") from std.tar as tar_finish;
+use function @id("std.tar.stream-fault") from std.tar as tar_fault;
+use function @id("std.tar.stream-entries") from std.tar as tar_entries;
+use function @id("std.tar.stream-bytes") from std.tar as tar_bytes;
 use type @id("std.crypto.digest") from std.crypto as Sha;
 use function @id("std.crypto.stream_initial") from std.crypto as initial;
 use function @id("std.crypto.stream_zeros") from std.crypto as zeros;
@@ -106,7 +124,7 @@ fn publish(digest: Sha, length: i64) -> i64
 fn usage() -> i64
     uses { process.stderr.write }
 {
-    let message = "usage: release-stream-verifier [download LIMIT SHA256_OR_DASH | SHA256 SIZE | MANIFEST_SHA256 MANIFEST_TEXT SUMS_TEXT NAME [receipt]] < ARCHIVE\n";
+    let message = "usage: release-stream-verifier [download LIMIT SHA256_OR_DASH | SHA256 SIZE [tar.gz] | MANIFEST_SHA256 MANIFEST_TEXT SUMS_TEXT NAME [receipt]] < ARCHIVE\n";
     let view = string_as_str(message);
     let written = stderr_write(str_as_bytes(view));
     2
@@ -233,6 +251,75 @@ fn download_request() -> i64
     if str_len_bytes(mode) != 8 || !str_starts_with(mode, str"download") || limit < 1 || limit > 1073741824 || !unpinned && !digest_shape(str_as_bytes(pin)) { usage() } else { let head = "{\"schema\":\"semaprax.download.v1\",\"source\":\"release\",\"destination\":\"new-archive\",\"limit\":"; let size = string_concat(head, string_from_i64(limit)); let suffix = if unpinned { ",\"pinned\":false}\n" } else { ",\"pinned\":true}\n" }; let request = string_concat(size, suffix); let view = string_as_str(request); let written = stdout_write(str_as_bytes(view)); 0 }
 }
 
+// Release all views of each fixed-size owner before renewing it.
+@id("release_stream.archive.decode")
+fn decode(cursor: own Stream, window: borrow Window, eof: bool) -> Stream
+{
+    match borrow window { Window { data, position } => { let view = bytes_as_slice(data); gzip_next(cursor, byte_range(view, 0usize, position), eof) }, }
+}
+
+@id("release_stream.archive.feed")
+fn feed(state: own TarStream, cursor: borrow Stream) -> TarStream
+{
+    let start = usize_from_i64(gzip_start(cursor));
+    let end = usize_from_i64(gzip_end(cursor));
+    match borrow cursor { Stream { data, position } => { let view = bytes_as_slice(data); tar_push(state, byte_range(view, start, end)) }, }
+}
+
+// Integrity and structure are independent. Never publish provisional counts
+// as accepted entries when a late trailer or header check fails.
+@id("release_stream.archive.publish")
+fn publish_archive(digest: Sha, length: i64, compression: i64, state: borrow TarStream) -> i64
+    uses { process.args.read, process.stderr.write, process.stdout.write }
+{
+    let verdict = pinned_outcome(digest, length);
+    let structure = tar_fault(state);
+    let complete = compression == 0 && structure == 0;
+    let status = string_concat("{\"schema\":\"semaprax.stream-archive.v1\",\"status\":\"", status_text(verdict));
+    let size = string_concat("\",\"bytes\":", string_from_i64(length));
+    let hash = string_concat(",\"sha256\":\"", to_hex(digest));
+    let gzip = string_concat("\",\"gzip_fault\":", string_from_i64(compression));
+    let tar = string_concat(",\"tar_fault\":", string_from_i64(structure));
+    let entries = string_concat(",\"entries\":", string_from_i64(if complete { tar_entries(state) } else { 0 }));
+    let files = string_concat(",\"file_bytes\":", string_from_i64(if complete { tar_bytes(state) } else { 0 }));
+    let prefix = string_concat(string_concat(status, size), string_concat(hash, gzip));
+    let suffix = string_concat(string_concat(tar, entries), string_concat(files, "}\n"));
+    let text = string_concat(prefix, suffix);
+    let bytes = string_as_str(text);
+    if verdict == 1 && complete { let written = stdout_write(str_as_bytes(bytes)); 0 } else { let refused = stderr_write(str_as_bytes(bytes)); 3 }
+}
+
+// The same input drives the byte check and the independent archive check.
+// On malformed compression keep hashing up to the pinned size. Never
+// advance the reader while a borrowed chunk is live.
+@id("release_stream.archive.inspect")
+fn inspect_archive() -> i64
+    uses { process.args.read, process.stderr.write, process.stdin.read, process.stdout.write }
+{
+    let limit = pinned_limit();
+    let mut reader = stdin_stream_open();
+    let mut hash = initial();
+    let mut low = zeros();
+    let mut high = zeros();
+    let mut length = 0;
+    let mut window = new_window();
+    let mut cursor = gzip_open();
+    let mut state = tar_open();
+    let mut within = true;
+    let mut done = false;
+    while within && !done {
+        done = stdin_stream_eof(reader);
+        let chunk = stdin_stream_chunk(reader);
+        within = fits(limit, length, chunk);
+        if within { let fill = length % 64; let next_low = rest(low, high, fill, chunk, 0); let next_high = rest(low, high, fill, chunk, 32); hash = absorb(hash, low, high, fill, chunk); length = length + i64_from_usize(byte_len(chunk)); low = next_low; high = next_high; if gzip_status(cursor) == 0 { window = refill(window, gzip_discard(cursor), chunk); cursor = decode(cursor, window, done); let mut ready = gzip_status(cursor) == 1; while ready { state = feed(state, cursor); cursor = decode(cursor, window, done); ready = gzip_status(cursor) == 1; 0 } } }
+        if within && !done { reader = stdin_stream_next(reader); }
+        0
+    }
+    let final_state = tar_finish(state);
+    let fault = if gzip_status(cursor) == 2 { 0 } else { i64_max(1, gzip_fault(cursor)) };
+    if within { publish_archive(finish(hash, low, high, length), length, fault, final_state) } else { refuse_excess(limit) }
+}
+
 // Pins, the manifest and the sums are checked before any input is read.
 @id("release_stream.command")
 fn command() -> i64
@@ -240,7 +327,7 @@ fn command() -> i64
 {
     let count = args_len();
     let accepted = if count == 2usize { pin_ok() } else { count == 0usize };
-    if count == 5usize { let mode = arg_utf8(4usize); if str_len_bytes(mode) == 7 && str_starts_with(mode, str"receipt") { release() } else { usage() } } else { if count == 3usize { download_request() } else { if count == 4usize { release() } else { if accepted { verify() } else { usage() } } } }
+    if count == 5usize { let mode = arg_utf8(4usize); if str_len_bytes(mode) == 7 && str_starts_with(mode, str"receipt") { release() } else { usage() } } else { if count == 3usize { let kind = arg_utf8(2usize); if str_len_bytes(kind) == 6 && str_starts_with(kind, str"tar.gz") && pin_ok() { inspect_archive() } else { download_request() } } else { if count == 4usize { release() } else { if accepted { verify() } else { usage() } } } }
 }
 
 @id("release_stream.app.main")

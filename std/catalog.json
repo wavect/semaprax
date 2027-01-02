@@ -14598,6 +14598,23 @@
         },
         {
           "description": [
+            "An incremental archive check. Treat both fields as opaque."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "record TarStream {",
+            "    data: Bytes,",
+            "    position: usize,",
+            "}"
+          ],
+          "id": "std.tar.stream",
+          "kind": "record",
+          "name": "TarStream",
+          "requires": 0
+        },
+        {
+          "description": [
             "Decode a GZIP stream of exactly one member. At most 131,072 bytes in and out.",
             "The trailer's size bounds the output before it is allocated. A second member",
             "or trailing bytes, even zeros, are refused, as are a wrong size and CRC."
@@ -14705,6 +14722,97 @@
           "id": "std.tar.read",
           "kind": "function",
           "name": "read",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Begin checking an archive that arrives in chunks. All storage, 128,576 bytes,",
+            "is allocated here. The limits are 256 members, 536,870,912 archive bytes with",
+            "headers and padding, and 2,097,152 comparison units."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn stream_open() -> TarStream"
+          ],
+          "id": "std.tar.stream-open",
+          "kind": "function",
+          "name": "stream_open",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Check the next archive bytes, in chunks of any length. Member content is",
+            "skipped without being kept or judged. The first fault sticks and does not",
+            "depend on how the archive was split. Nothing allocates."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn stream_push(state: own TarStream, input: borrow Slice<u8>) -> TarStream"
+          ],
+          "id": "std.tar.stream-push",
+          "kind": "function",
+          "name": "stream_push",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Declare the end of the input. An archive that stops inside a member, lacks",
+            "its two terminal blocks or ends in a partial block is fault 1. A refused or",
+            "finished state is returned unchanged."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn stream_finish(state: own TarStream) -> TarStream"
+          ],
+          "id": "std.tar.stream-finish",
+          "kind": "function",
+          "name": "stream_finish",
+          "requires": 0
+        },
+        {
+          "description": [
+            "A fault code from 1 to 5, or zero. Zero accepts the archive only after",
+            "`stream_finish`; before it, zero means no fault so far."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn stream_fault(state: borrow TarStream) -> i64"
+          ],
+          "id": "std.tar.stream-fault",
+          "kind": "function",
+          "name": "stream_fault",
+          "requires": 0
+        },
+        {
+          "description": [
+            "The members admitted so far, directories included, or zero after a fault."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn stream_entries(state: borrow TarStream) -> i64"
+          ],
+          "id": "std.tar.stream-entries",
+          "kind": "function",
+          "name": "stream_entries",
+          "requires": 0
+        },
+        {
+          "description": [
+            "The sum of the admitted members' declared sizes, or zero after a fault."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn stream_bytes(state: borrow TarStream) -> i64"
+          ],
+          "id": "std.tar.stream-bytes",
+          "kind": "function",
+          "name": "stream_bytes",
           "requires": 0
         }
       ],
@@ -18254,6 +18362,77 @@
           "id": "std.zip.stream-stop",
           "kind": "function",
           "name": "stream_stop",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Incremental GZIP reading over a sliding input window. The cursor is a `Stream`",
+            "with the fields above and three more: 33896 is 1 for a GZIP cursor, 33900 the",
+            "input bytes to discard and 33904 the window length the next call expects. The",
+            "bit cursor at 33844 is relative to the window. Mode 3 expects the GZIP header.",
+            "The size at 33876 lies 65,536 above the expansion limit, so output past the",
+            "limit is fault 2 and never mistaken for malformed data. The length at 33892",
+            "matches no archive, so stream_next refuses a GZIP cursor.",
+            "All storage, 33,908 bytes, is allocated here. One member expands to at most",
+            "536,870,912 bytes and keeps the block work limit of 67,108,864 units."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn gzip_open() -> Stream"
+          ],
+          "id": "std.zip.gzip-open",
+          "kind": "function",
+          "name": "gzip_open",
+          "requires": 0
+        },
+        {
+          "description": [
+            "Advance over `source`, the filled part of an input window of at most 73,728",
+            "bytes. Pass `eof` once no input remains beyond the window. stream_status then",
+            "reads as follows.",
+            "  0 More input is needed; never returned with `eof`. Drop the first",
+            "    gzip_discard bytes, keep all others in order and append at least one byte,",
+            "    or pass `eof`. At most 67,000 bytes are kept, so 4,096 more always fit.",
+            "  1 One to 32,768 decoded bytes are at stream_start..stream_end of `data`.",
+            "    Call again with the identical window.",
+            "  2 The member ended exactly at the end of the input, and its CRC-32 and",
+            "    decoded size matched. Until then every chunk is provisional.",
+            "  3 Stopped by stream_stop.",
+            "  4 Refused, with the reason in stream_fault: 1 bad signature, incomplete",
+            "    header, bytes after the trailer (another member included), or a window",
+            "    of another length; 2 header above 4,096 bytes, output above 536,870,912",
+            "    bytes, block work above 67,108,864 units, or window above 73,728 bytes;",
+            "    3 another method or a header flag other than the file name; 6 malformed",
+            "    or truncated compressed data, truncated trailer, or another decoded",
+            "    size; 7 CRC mismatch.",
+            "A cursor from stream_open is fault 1. Statuses 2 to 4 are final and return the",
+            "cursor unchanged. stream_decoded counts output; stream_consumed stays zero.",
+            "Only the window length is rechecked, not its bytes. Nothing allocates."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn gzip_next(cursor: own Stream, source: borrow Slice<u8>, eof: bool) -> Stream"
+          ],
+          "id": "std.zip.gzip-next",
+          "kind": "function",
+          "name": "gzip_next",
+          "requires": 0
+        },
+        {
+          "description": [
+            "The whole input bytes to drop from the front of the window before refilling",
+            "it. Zero unless the status is 0."
+          ],
+          "effects": [],
+          "ensures": 0,
+          "head": [
+            "fn gzip_discard(cursor: borrow Stream) -> i64"
+          ],
+          "id": "std.zip.gzip-discard",
+          "kind": "function",
+          "name": "gzip_discard",
           "requires": 0
         }
       ],

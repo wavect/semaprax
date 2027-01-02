@@ -4,7 +4,7 @@ This driver makes inputs, carries bytes and compares results. The program does
 all hashing, pin parsing and reporting itself.
 
     SPX=/path/to/semaprax python3 examples/release-inspector/stream/verify.py --scratch DIR \
-        [--archive FILE --sha256 TRUSTED_DIGEST --size TRUSTED_SIZE]
+        [--archive FILE --sha256 TRUSTED_DIGEST --size TRUSTED_SIZE [--tar-totals ENTRIES:FILE_BYTES]]
         [--release DIR --manifest-sha256 TRUSTED_MANIFEST_DIGEST]
     SPX=/path/to/semaprax python3 examples/release-inspector/stream/verify.py --scratch DIR --consumer-only
 """
@@ -429,9 +429,25 @@ def receipt_regression(binary):
     refused_open(binary, args, len(data), data + b"!")
 
 
-def real_archive(binary, path, digest, size, release=None, *, receipt=False):
+def tar_totals_pair(text):
+    """Parse ENTRIES:FILE_BYTES as two canonical decimals. No archive is read."""
+    parts = text.split(":")
+    if len(parts) != 2 or not all(len(p) <= 9 and p.isascii() and p.isdigit() and str(int(p)) == p for p in parts):
+        raise argparse.ArgumentTypeError("expected ENTRIES:FILE_BYTES in canonical decimal")
+    entries, file_bytes = map(int, parts)
+    if entries > 256 or file_bytes > 536870912:
+        raise argparse.ArgumentTypeError("expected totals within the TAR profile")
+    return entries, file_bytes
+
+
+def real_archive(binary, path, digest, size, release=None, *, receipt=False, tar_totals=None):
     """Use the supplied pin. On macOS/Linux measure only the verifier process."""
     args = [binary, *(release or [digest, str(size)])]
+    if tar_totals is not None:
+        # Structure mode. The trusted member totals come from the caller.
+        assert not release and not receipt, "structure mode takes only the digest and size pin"
+        entries, file_bytes = tar_totals
+        args.append("tar.gz")
     if receipt:
         assert release and release[3] == path.name
         args.append("receipt")
@@ -474,6 +490,14 @@ def real_archive(binary, path, digest, size, release=None, *, receipt=False):
         wire = (json.dumps(wanted, separators=(",", ":")) + "\n").encode()
         assert done.returncode == 0 and not done.stderr and done.stdout == wire, done
         print(done.stdout.decode().rstrip())
+    elif tar_totals is not None:
+        wanted = {
+            "schema": "semaprax.stream-archive.v1", "status": status, "bytes": size, "sha256": digest,
+            "gzip_fault": 0, "tar_fault": 0, "entries": entries, "file_bytes": file_bytes,
+        }
+        wire = (json.dumps(wanted, separators=(",", ":")) + "\n").encode()
+        assert done.returncode == 0 and not done.stderr and done.stdout == wire, done
+        print(f"structure {entries} entries, {file_bytes} member file bytes")
     else:
         accepted(done, status, size, digest)
     print(f"{status} {size} bytes in {elapsed:.3f} s, peak RSS bytes {peak}")
@@ -484,6 +508,8 @@ def main():
     parser.add_argument("--archive", type=Path, action="append")
     parser.add_argument("--sha256", action="append")
     parser.add_argument("--size", type=int, action="append")
+    parser.add_argument("--tar-totals", type=tar_totals_pair, action="append", metavar="ENTRIES:FILE_BYTES",
+                        help="trusted member totals; inspect each --archive group as tar.gz")
     parser.add_argument("--release", type=Path, help="directory with release-manifest.json and SHA256SUMS")
     parser.add_argument("--receipt", action="store_true", help="compare a full receipt for each --release archive")
     parser.add_argument("--manifest-sha256", help="trusted manifest digest for --release")
@@ -492,6 +518,11 @@ def main():
     options = parser.parse_args()
     if options.consumer_only and (options.archive or options.sha256 or options.size or options.release or options.manifest_sha256):
         parser.error("--consumer-only takes no archive or release")
+    totals = options.tar_totals
+    if totals is not None and (options.consumer_only or options.release or options.manifest_sha256 or options.receipt):
+        parser.error("--tar-totals takes no --release, --receipt or --consumer-only")
+    if totals is not None and len(totals) != len(options.archive or []):
+        parser.error("--tar-totals is given once for every --archive group")
     if options.receipt and not options.release:
         parser.error("--receipt needs --release")
     given = [options.archive, options.sha256, options.size]
@@ -512,12 +543,13 @@ def main():
         release_regression(binary)
         receipt_regression(binary)
         if options.archive is not None:
-            for archive, digest, size in zip(*given, strict=True):
+            for index, (archive, digest, size) in enumerate(zip(*given, strict=True)):
                 release = None
                 if options.release:
                     texts = [(options.release / name).read_bytes().decode() for name in ("release-manifest.json", "SHA256SUMS")]
                     release = [options.manifest_sha256, *texts, archive.name]
-                real_archive(binary, archive, digest, size, release, receipt=options.receipt)
+                real_archive(binary, archive, digest, size, release, receipt=options.receipt,
+                             tar_totals=totals[index] if totals else None)
     print("release stream verifier passed on native C")
 
 

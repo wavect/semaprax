@@ -36,7 +36,8 @@ include neither compilation nor network access.
 The [release inspector](../README.md) reads a whole archive and stops at 16 MiB.
 This Project checks the size and SHA-256 of a streamed archive through one
 reused 4096-byte buffer, against a direct pin or a pinned release manifest. It
-does not replace the inspector's other checks.
+can also [check compressed TAR structure](#check-a-compressed-tar-archive)
+when given a direct pin.
 
 ## Use
 
@@ -130,6 +131,88 @@ The writer may then get a broken pipe (`SIGPIPE`).
 `measured` is not a verification. The pin is the only trust provider: take it
 from a manifest that you authenticated separately, not from the same download.
 
+## Check a compressed TAR archive
+
+Use a trusted size and digest. The final argument selects a separate
+structure check in the same pass over stdin.
+
+```sh
+"$SSD_TMP/release-stream-verifier" "$SHA256" "$SIZE" tar.gz < "$ARCHIVE"
+```
+
+[Checked source](src/app.spx) hashes the compressed bytes and feeds the
+[sliding input window](src/window.spx) to [std.zip](../../../std/zip/README.md).
+[std.tar](../../../std/tar/README.md) checks each decoded chunk. It retains
+headers for path comparisons and skips member bodies. It never extracts
+a file or interprets a member name as a host path.
+
+Read all three findings in the `semaprax.stream-archive.v1` JSON report.
+
+- `status` describes the compressed bytes alone. A malformed archive can
+  have status `verified` when it matches the supplied digest and size.
+- `gzip_fault` checks the single GZIP member, including CRC and decoded
+  size. Only DEFLATE with no flags or an optional filename is supported.
+- `tar_fault` checks the decoded prefix through its last available byte.
+  An incomplete GZIP stream can also leave TAR incomplete. Only regular
+  files and directories are admitted. Unsafe paths, duplicates, links,
+  extension headers, nonzero padding and missing end blocks are refused.
+
+Only a matching pin and two zero faults give exit 0 and a report on
+stdout. A refusal goes to stderr with exit 3. As in the two-argument
+form, exceeding the pin stops the reader immediately with `size-exceeded`.
+`entries` counts directories and files. `file_bytes` sums file sizes
+without headers or padding. Both counts are zero on a structure fault.
+This checks the archive envelope. It says nothing about whether a member
+is safe to run or whether a particular filesystem would alias two names.
+
+The application allocates a 73,728-byte input window, a 33,908-byte
+decoder and 128,576 bytes of TAR state. The runtime supplies a separate
+4,096-byte stdin buffer. The limits are 536,870,912 decoded bytes including
+padding, 256 entries, 67,108,864 units of DEFLATE block work and 2,097,152
+units of path comparison work. The GZIP header must fit in 4,096 bytes.
+
+### Local archive results
+
+On macOS arm64, two runs on the pinned
+[v0.15.0 release](https://github.com/wavect/semaprax/releases/tag/v0.15.0)
+archive `semaprax-v0.15.0-aarch64-apple-darwin.tar.gz` took 8.03 s and
+8.055 s. The second run measured 1,982,464 bytes peak RSS with `wait4`.
+Both verified 43,930,045 compressed bytes, eight entries and 99,890,722
+file bytes. A separate `tar -tvzf` listing agreed on the totals. The
+SHA-256 pin below matched the saved release asset metadata and SHA256SUMS.
+They come from the same publisher. These checks do not establish its identity.
+
+```sh
+SHA256=f0ee1e107e3eca786f2184841eede59c193af802502ae0a4dd2a30f54f8bc5d9
+"$SSD_TMP/release-stream-verifier" "$SHA256" 43930045 tar.gz < "$ARCHIVE"
+```
+
+Changing only the first trailer CRC byte produced `digest-mismatch` and
+GZIP fault 7. The verifier withheld both counts. All 210
+[synthetic cases](archive_cases.py) passed, including a one-byte final
+chunk, split headers, late path conflicts, the member limit and declared
+expansion above the cap. The test did not inflate 512 MiB of data.
+
+### Preserve a report
+
+Shell redirection truncates an existing report before checking starts.
+Use the [publication adapter](publish_archive.py) with absolute paths and
+a trusted verifier in a directory you control.
+
+```sh
+python3 publish_archive.py "$SSD_TMP/release-stream-verifier" "$ARCHIVE" \
+  "$SHA256" "$SIZE" "$REPORT"
+```
+
+The adapter supplies stdin and stages stdout beside the destination.
+It replaces the report only after exit 0, nonempty output and a successful
+file sync and close. A refusal leaves the previous report intact. The [publication tests](test_publish_archive.py)
+covered a valid replacement, refusals, empty and partial output, and aliases.
+A killed
+adapter can leave an unpublished temporary file. The adapter assumes a
+single writer and trusted parent directories. It does not guarantee
+directory durability after power loss.
+
 ## Reuse
 
 The [standard library](../../../std/crypto/README.md) owns the digest
@@ -196,8 +279,8 @@ subjects with `SPX-J100`.
   All arguments together may have 65,536 bytes; more is exit 2. Other local
   users may see arguments in the process list. The operating system may set a
   lower limit.
-- The program cannot write a report file or keep a previous one; the shell
-  redirects both streams.
+- The program has no filesystem grant. Its optional publication adapter
+  handles the selected report path.
 - The four-argument release form omits the archive name and ignores the
   commit, changelog digest and platforms. Neither release form checks
   installers or required checks, or compares an earlier release.
@@ -207,16 +290,30 @@ subjects with `SPX-J100`.
 
 - Lock checks and the comparison with an earlier release joined to this stream.
   The existing inspector still refuses archives over its limit.
-- Streaming ZIP and `tar.gz` structure checks: entry names, path traversal,
-  expansion limits and decompression (#3924).
+- Streaming ZIP structure checks and integration of TAR inspection with
+  the manifest and receipt forms.
 - Sigstore or attestation checks, authorized fetches, interface and provenance
   changes, and human-readable reports.
 - Packaging the parser and digest helpers, a cold install of the stream
-  project from a release, and interrupted publication tests.
+  project from a release and crash recovery during publication.
 - A maintainer pilot on two release candidates, with throughput, peak memory
   and feedback.
 
 ## Regression
+
+For the structure and publication checks, run these from the stream
+project directory with the native binary built above and temporary
+storage on the external SSD.
+
+```sh
+export TMPDIR="$SSD_TMP"
+python3 archive_cases.py "$SSD_TMP/release-stream-verifier"
+python3 test_publish_archive.py "$SSD_TMP/release-stream-verifier" --scratch "$SSD_TMP"
+```
+
+For a measured structure check, pass `--tar-totals ENTRIES:FILE_BYTES`
+once per archive to `verify.py`. Supply independently established totals.
+The option is separate from the release manifest and receipt checks.
 
 ```sh
 SPX=/path/to/semaprax python3 examples/release-inspector/stream/verify.py --scratch "$SSD_TMP"
@@ -241,7 +338,7 @@ of 1,785,856 bytes. For v0.14.0 (37,928,158 bytes) it took 0.771 s with
 peak RSS of 1,769,472 bytes. These local runs exclude acquisition and build
 time.
 
-[`verify.py`](verify.py) is the only code outside `.spx`. It builds the program
+The [driver](verify.py) builds the program
 in a temporary directory, makes inputs and compares results with `hashlib`. The
 cases cover padding and buffer boundaries, one-byte and irregular writes, an
 input over 16 MiB, corruption, truncation, malformed pins and a failed read.

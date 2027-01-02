@@ -190,6 +190,14 @@ as another task, including overlapping ranges. A move consumes its owner
 once at the ordinary checked call boundary. By-value scalar tasks may
 use the resulting integers.
 
+A [locked dependency](../tests/project/scoped_tasks.rs) can provide the
+reader and the consumer. Use an ordinary Project without a `profile`.
+The [joined program](PROJECT-PROGRAM-V1.md#dependencies) checks the imported
+bodies with the caller. The scalar snapshot alone rejects an `own Bytes`
+import. Export the application entry for the Web page so that the generated
+runtime handles the buffers. The caller still gets `SPX-T399` for conflicting
+tasks and `SPX-O101` for a second use of the transferred owner after join.
+
 A nongeneric caller can read a header and transfer a different buffer
 in one scope. Here `header` and `body` are separate owned `Bytes` bindings.
 

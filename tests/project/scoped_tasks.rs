@@ -1,4 +1,4 @@
-//! Issue #4144: a `tasks { … join name }` scope over a locked package helper.
+//! Scoped tasks over locked package helpers (#4144 and #4180).
 use std::fs;
 
 use semaprax::hir::{ResolvedExpr, ResolvedExprKind, ResolvedProgram};
@@ -82,7 +82,7 @@ fn project(label: &str, manifest: &str, modules: &[(&str, &str)]) -> ProjectFixt
     )
 }
 
-/// The number of statements in the outermost block that has any.
+/// Follow ordinary setup bindings to the task block in the tail expression.
 fn task_count(program: &ResolvedProgram) -> usize {
     let total = program
         .functions
@@ -91,7 +91,10 @@ fn task_count(program: &ResolvedProgram) -> usize {
         .expect("linked task scope");
     let mut body: &ResolvedExpr = &total.body;
     while let ResolvedExprKind::Block { statements, tail } = &body.kind {
-        if !statements.is_empty() {
+        if statements
+            .iter()
+            .any(|s| matches!(s, semaprax::hir::ResolvedStatement::Let { task: true, .. }))
+        {
             assert!(statements
                 .iter()
                 .all(|s| matches!(s, semaprax::hir::ResolvedStatement::Let { task: true, .. })));
@@ -114,20 +117,11 @@ fn locked_package_helper_runs_in_a_task_diamond_on_each_backend() {
         ],
     );
     let root = fixture.path();
-    // The fixture stores canonical text, so formatting must keep the scope.
-    let api = fs::read_to_string(root.join("src/api.spx")).unwrap();
-    assert!(api.contains("tasks {"), "{api}");
-    assert!(api.contains("join joined"), "{api}");
-
-    for mode in ["--write", "--verify"] {
-        let output = cli(root, &["lock", ".", mode]);
-        assert!(output.status.success(), "{mode}: {}", stderr(&output));
-    }
-
+    lock_tasks(&fixture);
     with_authenticated_project(&fixture.manifest(), |snapshot| {
         snapshot.check()?;
         let entry = snapshot.entry_program();
-        // The unrelated task stays in the checked program.
+        // All bindings, including any unrelated task, retain their markers.
         assert_eq!(task_count(entry), 5);
         assert_eq!(
             snapshot.execute_entry(&Default::default())?.outcome(),
@@ -147,8 +141,26 @@ fn locked_package_helper_runs_in_a_task_diamond_on_each_backend() {
     })
     .unwrap();
 
-    let changed = API.replace("scale(root, 5)", "scale(root, 6)");
-    assert_ne!(changed, API);
+    stale_tasks(&fixture, API, "scale(root, 5)", "scale(root, 6)");
+}
+
+fn lock_tasks(fixture: &ProjectFixture) {
+    let root = fixture.path();
+    // The fixture stores canonical text, so formatting must keep the scope.
+    let api = fs::read_to_string(root.join("src/api.spx")).unwrap();
+    assert!(api.contains("tasks {"), "{api}");
+    assert!(api.contains("join joined"), "{api}");
+
+    for mode in ["--write", "--verify"] {
+        let output = cli(root, &["lock", ".", mode]);
+        assert!(output.status.success(), "{mode}: {}", stderr(&output));
+    }
+}
+
+fn stale_tasks(fixture: &ProjectFixture, source: &str, before: &str, after: &str) {
+    let root = fixture.path();
+    let changed = source.replace(before, after);
+    assert_ne!(changed, source);
     fixture.write_source("src/api.spx", &changed);
     let stale = cli(root, &["lock", ".", "--verify"]);
     assert!(!stale.status.success(), "a changed task kept the lock");
@@ -202,4 +214,116 @@ fn a_task_refuses_an_imported_effectful_helper() {
     let source = fs::read_to_string(fixture.path().join("src/app.spx")).unwrap();
     let authored = source.lines().nth(line - 1).expect("authored line");
     assert!(authored.contains("sample(3)"), "{line}: {authored}");
+}
+
+const BUFFER_PROVIDER: &str = r#"module acme.math;
+@id("acme.math.measure") fn measure(x: borrow Slice<u8>) -> i64 {
+    i64_from_usize(byte_len(x))
+}
+@id("acme.math.consume") fn consume(x: own Bytes) -> i64 {
+    let view = bytes_as_slice(x);
+    i64_from_usize(byte_len(view))
+}
+@id("acme.math.main") fn main() -> i64 { 0 }
+"#;
+
+// Distinct lengths make the same noncommutative result as the diamond fixture.
+const BUFFER_API: &str = r#"module consumer.api;
+use function @id("acme.math.measure") from acme.math as measure;
+use function @id("acme.math.consume") from acme.math as consume;
+@id("consumer.combine") fn combine(left: i64, right: i64) -> i64 { left * 100 + right }
+@id("consumer.total") fn total(seed: i64) -> i64 {
+    let first = bytes_zeroed(9usize);
+    let second = bytes_zeroed(30usize);
+    let view = bytes_as_slice(first);
+    tasks {
+        let read = measure(view);
+        let moved = consume(second);
+        let joined = combine(read, moved);
+        join joined
+    }
+}
+"#;
+
+fn buffer_project(label: &str, api: &str) -> ProjectFixture {
+    crate::dependency_fixture::project(
+        label,
+        "acme.math",
+        "vendor/math.json",
+        BUFFER_PROVIDER,
+        &MANIFEST.replace("web = [\"consumer.total\"]", "web = [\"consumer.main\"]"),
+        &[
+            ("src/api.spx", api),
+            ("src/app.spx", APP),
+            ("src/tests.spx", TESTS),
+        ],
+    )
+}
+
+#[test]
+fn locked_package_tasks_read_and_transfer_distinct_buffers() {
+    let fixture = buffer_project("scoped-tasks-buffers", BUFFER_API);
+    lock_tasks(&fixture);
+    let root = fixture.path();
+    // A transfer across modules uses the authenticated joined program.
+    // The narrower scalar snapshot does not admit an owned Bytes import.
+    let joined = ProjectProgram::load(&fixture.manifest()).unwrap();
+    let entry = semaprax::hir::resolve(joined.program()).unwrap();
+    assert_eq!(task_count(&entry), 3);
+    for id in ["acme.math.measure", "acme.math.consume"] {
+        assert!(entry.functions.iter().any(|f| f.id.as_str() == id));
+    }
+    let run = cli(root, &["run", "."]);
+    assert!(run.status.success(), "{}", stderr(&run));
+    assert_eq!(run.stdout, b"930\n");
+    let native = codegen::emit_hir_c(&entry).unwrap();
+    compile_and_run_c(&native, root, "-O2", "930");
+    // Use the generated byte runtime. The scalar test host deliberately
+    // refuses all byte operations, including cleanup of moved buffers.
+    let build = cli(root, &["build", ".", "--target", "web", "-o", "site"]);
+    assert!(build.status.success(), "{}", stderr(&build));
+    let script = r#"import { readFileSync } from "node:fs";
+import { instantiateBytes } from "./site/semaprax.js";
+const { instance } = await instantiateBytes(readFileSync("site/app.wasm"));
+console.log(String(instance.exports.semaprax_main()));
+"#;
+    assert_eq!(crate::program_main::node(root, script), "930\n");
+    stale_tasks(
+        &fixture,
+        BUFFER_API,
+        "combine(read, moved)",
+        "combine(moved, read)",
+    );
+}
+
+#[test]
+fn locked_package_tasks_enforce_scope_and_post_join_ownership() {
+    // The view's last lexical use precedes the move, but its task still owns
+    // the read until the join.
+    let conflict = BUFFER_API.replace("bytes_as_slice(first)", "bytes_as_slice(second)");
+    let reuse = BUFFER_API
+        .replace("    tasks {", "    let answer = tasks {")
+        .replace(
+            "join joined\n    }",
+            "join joined\n    };\n    answer + consume(second)",
+        );
+    for (label, api, code) in [
+        ("scoped-tasks-conflict", conflict, "SPX-T399"),
+        ("scoped-tasks-reuse", reuse, "SPX-O101"),
+    ] {
+        let fixture = buffer_project(label, &api);
+        let errors = ProjectProgram::load(&fixture.manifest())
+            .err()
+            .expect("invalid capture accepted");
+        assert!(
+            errors.iter().any(|e| e.code == code
+                && e.path
+                    .as_deref()
+                    .is_some_and(|p| p.ends_with("src/api.spx"))),
+            "{errors:?}"
+        );
+        if code == "SPX-O101" {
+            assert!(errors.iter().all(|e| e.code != "SPX-T399"), "{errors:?}");
+        }
+    }
 }

@@ -86,7 +86,7 @@ enum ResultBody<'a> {
     Terminal(ViewOrigin),
     Forward {
         callee: &'a Function,
-        inputs: [usize; 2],
+        inputs: [usize; 3],
         range: Option<(RangeEnd, RangeEnd)>,
     },
 }
@@ -154,7 +154,7 @@ fn result_body<'a>(
     }
     // A dynamic window has one source and two value parameters. The
     // declaration is erased, so authenticate every argument here, including
-    // in unused templates. No computed expressions or forwarding.
+    // in unused templates. Forwarding preserves all three ordinals exactly.
     if f.params.len() == 3 {
         let ExprKind::Call {
             name,
@@ -164,8 +164,7 @@ fn result_body<'a>(
         else {
             return None;
         };
-        if name != crate::byte_ops::RANGE_NAME
-            || !type_arguments.is_empty()
+        if !type_arguments.is_empty()
             || args.len() != 3
             || !args
                 .iter()
@@ -174,11 +173,25 @@ fn result_body<'a>(
         {
             return None;
         }
-        return Some(ResultBody::Terminal(ViewOrigin {
-            arity: 3,
-            input: 0,
-            ranges: vec![(RangeEnd::Parameter(1), RangeEnd::Parameter(2))],
-        }));
+        if name == crate::byte_ops::RANGE_NAME {
+            return Some(ResultBody::Terminal(ViewOrigin {
+                arity: 3,
+                input: 0,
+                ranges: vec![(RangeEnd::Parameter(1), RangeEnd::Parameter(2))],
+            }));
+        }
+        // A three-parameter facade can only pass its slice and endpoints to
+        // another three-parameter helper unchanged. Its target is checked by
+        // the same traversal even when neither declaration is used.
+        let callee = *helpers.get(name.as_str())?;
+        if callee.params.len() != 3 {
+            return None;
+        }
+        return Some(ResultBody::Forward {
+            callee,
+            inputs: [0, 1, 2],
+            range: None,
+        });
     }
     // A wrapper may add one check around the selected result of another
     // helper. Do not combine offsets, even for statically nested intervals.
@@ -215,7 +228,7 @@ fn result_body<'a>(
                 return None;
             }
             // Validate even an input that the callee ultimately discards.
-            let mut inputs = [0; 2];
+            let mut inputs = [0; 3];
             for (slot, arg) in inputs.iter_mut().zip(args) {
                 let ExprKind::Var(v) = &arg.kind else {
                     return None;

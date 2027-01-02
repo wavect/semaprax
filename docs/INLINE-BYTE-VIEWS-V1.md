@@ -57,9 +57,25 @@ range check. No byte payload is copied. The selected owner must remain
 live until the last read of the result.
 
 The helper must take the slice first and both scalar parameters by value.
-The body passes all three parameters directly to `byte_range` in order.
-A wrapper cannot forward this three-argument form. The source verifier
-checks the snapshot types and binds each endpoint to its own local ID.
+Pass all three parameters directly to `byte_range` or to another window
+helper in the same order. For example, a packet library can expose the
+following helper over a local or imported `view_window`.
+
+```spx
+@id("packet.payload")
+fn view_payload(packet: borrow Slice<u8>, low: usize, high: usize) -> Slice<u8>
+{
+    view_window(packet, low, high)
+}
+```
+
+Every wrapper must supply its own three named parameters unchanged.
+Reordering or repeating parameters inside the wrapper, using computed
+bounds or forwarding to a different signature fails with `SPX-Y107`.
+A caller can still supply the same value for both offsets. The source
+verifier checks the snapshot types and binds each endpoint to its own
+local ID. A chain of wrappers contributes one terminal range check,
+relative to the immediate input slice.
 [Examples and checks](../tests/language/printing_web/inline_views/windows.rs)
 also cover repeated actuals and a move before the last read.
 
@@ -138,7 +154,7 @@ fn view_tail(bytes: borrow Slice<u8>) -> Slice<u8> {
 
 With `let part = view_pick(header, payload);`, the result borrows byte
 index 1 of `payload`. The caller must supply two live slices. After the call,
-only the selected input needs to stay live for `part`. A wrapper may
+only the selected input needs to stay live for `part`. A slice-only wrapper may
 reorder or repeat its parameters. Each argument must be a named slice
 parameter of that wrapper, including arguments the callee discards.
 
@@ -307,7 +323,7 @@ the [Project linker](PROJECT-PROGRAM-V1.md#dependencies) joins the sources.
   contracts may contain up to 64 expression levels including their root.
 - A template has an explicit `@id`, a name beginning with `view_` and a
   nonempty suffix and a byte slice result. The [window form](#return-a-window-at-caller-provided-offsets)
-  takes one slice and two offsets. Other forms take one or two distinctly
+  takes one slice and two offsets and may forward them unchanged. Other forms take one or two distinctly
   named borrowed byte slices. The expression is a parameter, its range with two
   literal `usize` bounds, a [suffix](#strip-a-fixed-header), a forwarding
   call or a literal range of a forwarding call. A declaration resolves to at most

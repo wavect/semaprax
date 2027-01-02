@@ -46,7 +46,10 @@ A [dynamic window](INLINE-BYTE-VIEWS-V1.md#return-a-window-at-caller-provided-of
 uses a borrowed slice followed by two `usize` values. It has `arity` 3,
 `input` 0 and `"range":[{"parameter":1},{"parameter":2}]`. These are
 zero-based signature positions. Replay checks the source declaration,
-including both positions, before the consumer uses the report.
+including both positions, before the consumer uses the report. An exact
+forwarding helper has its own stable ID and the same three positions.
+[The locked window cases](../tests/project/returned_view_windows.rs)
+exercise the relationship after import.
 
 For the other forms all inputs are immutable borrowed byte slices. `input` is the zero-based
 position that supplies the result. `range` is `null` for the whole input

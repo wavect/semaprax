@@ -130,15 +130,6 @@ fn only_the_exact_three_parameter_body_is_admitted() {
         let invalid = edited(&source, from, to);
         assert_eq!(refused(&invalid), ["SPX-Y107"], "{to}");
     }
-    let forwarded = "@id(\"inline.forward\") fn view_forward(v: borrow Slice<u8>, a: usize, b: usize) -> Slice<u8> { view_window(v, a, b) }";
-    assert_eq!(
-        refused(&program(
-            WINDOW,
-            forwarded,
-            "let a = 0usize; let b = 2usize; let part = view_forward(right_view, a, b); code(part)"
-        )),
-        ["SPX-Y107"]
-    );
     let forwarded_into =
         "@id(\"inline.identity\") fn view_identity(v: borrow Slice<u8>) -> Slice<u8> { v }";
     let dynamic = WINDOW.replace(
@@ -167,4 +158,114 @@ fn actuals_must_be_named_in_all_three_positions() {
         let invalid = edited(&source, "right_view, start, end", args);
         assert_eq!(refused(&invalid), ["SPX-Y108"], "{args}");
     }
+}
+
+const FORWARD: &str = r#"@id("inline.forward")
+fn view_forward(v: borrow Slice<u8>, a: usize, b: usize) -> Slice<u8> {
+    view_window(v, a, b)
+}
+@id("inline.facade")
+fn view_facade(data: borrow Slice<u8>, lo: usize, hi: usize) -> Slice<u8> {
+    view_forward(data, lo, hi)
+}"#;
+
+fn forwarded(lo: usize, hi: usize, tail: &str) -> String {
+    program(
+        WINDOW,
+        FORWARD,
+        &format!(
+        "let lo = {lo}usize; let hi = {hi}usize; let part = view_facade(right_view, lo, hi); {tail}"
+    ),
+    )
+}
+
+#[test]
+fn exact_window_forwarding_preserves_projection_and_execution() {
+    let source = forwarded(
+        1,
+        3,
+        "let seen = code(part); let moved = take(right); seen + moved",
+    );
+    let path = Path::new("window-forward.spx");
+    let checked = semaprax::check(&source, path).unwrap();
+    let canonical = format::canonical(&checked);
+    let round_trip = semaprax::check(&canonical, path).unwrap();
+    assert_eq!(format::canonical(&round_trip), canonical);
+    let graph: Value = serde_json::from_str(&graph::to_json(&checked).unwrap()).unwrap();
+    let again: Value = serde_json::from_str(&graph::to_json(&round_trip).unwrap()).unwrap();
+    assert_eq!(graph["inline_views"], again["inline_views"]);
+    let views = graph["inline_views"]["views"].as_array().unwrap();
+    for (id, name) in [
+        ("inline.window", "view_window"),
+        ("inline.forward", "view_forward"),
+        ("inline.facade", "view_facade"),
+    ] {
+        assert!(
+            views.contains(&json!({"id":id, "name":name, "arity":3, "input":0,
+            "range":[{"parameter":1},{"parameter":2}]})),
+            "{views:?}"
+        );
+    }
+    let calls = graph["inline_views"]["calls"].as_array().unwrap();
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0]["helper"], "inline.facade");
+    assert_eq!(calls[0]["argument"], "right_view");
+    assert_eq!(calls[0]["input"], 0);
+    assert_eq!(calls[0]["range_steps"], 1);
+    let report: Value = serde_json::from_str(&expand(&source, path).unwrap().report).unwrap();
+    assert_eq!(report["views"], graph["inline_views"]["views"]);
+    super::super::default_prints(&source, 89, "");
+
+    let repeated = program(WINDOW, FORWARD, "let point = 2usize; let part = view_facade(right_view, point, point); i64_from_usize(byte_len(part))");
+    super::super::default_prints(&repeated, 0, "");
+    for (lo, hi, code) in [(2, 1, 1), (0, 4, 2)] {
+        let source = forwarded(lo, hi, "i64_from_usize(byte_len(part))");
+        semaprax::check(&source, path).unwrap();
+        super::super::default_fails(
+            &source,
+            [
+                &format!("semaprax.byte-range.v1/{code}"),
+                "semaprax.byte-range.v1",
+            ],
+            &format!("semaprax.byte-range.v1 {code}"),
+        );
+    }
+    let stale = forwarded(0, 2, "let moved = take(right); code(part) + moved");
+    assert!(refused(&stale).contains(&"SPX-T265"));
+}
+
+#[test]
+fn malformed_and_cyclic_window_forwarding_stays_closed() {
+    let source = forwarded(0, 2, "code(part)");
+    for replacement in [
+        "view_window(v, b, a)",
+        "view_window(v, a, a)",
+        "view_window(v, a)",
+        "view_window(v, a, b, a)",
+        "view_window(v, a + 0usize, b)",
+        "view_window(byte_range(v, 0usize, 1usize), a, b)",
+        "view_window(v, a, missing)",
+        "view_forward(v, a, b)",
+    ] {
+        let invalid = edited(&source, "view_window(v, a, b)", replacement);
+        assert_eq!(refused(&invalid), ["SPX-Y107"], "{replacement}");
+    }
+    for (from, to) in [
+        ("a: usize", "a: i64"),
+        ("b: usize", "a: usize"),
+        ("v: borrow Slice<u8>", "v: borrow str"),
+    ] {
+        let invalid = edited(&source, from, to);
+        assert_eq!(refused(&invalid), ["SPX-Y107"], "{to}");
+    }
+    // Unused malformed wrappers are checked too.
+    let bad = FORWARD.replace("view_window(v, a, b)", "view_window(v, b, a)");
+    assert_eq!(
+        refused(&program(
+            WINDOW,
+            &bad,
+            "let a = 0usize; let b = 2usize; let part = view_window(right_view, a, b); code(part)"
+        )),
+        ["SPX-Y107"]
+    );
 }

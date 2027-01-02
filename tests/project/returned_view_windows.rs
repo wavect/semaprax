@@ -307,3 +307,147 @@ fn assert_forgery_rejected(envelope: &str, before: &str, after: &str) {
         "{error:?}"
     );
 }
+
+const FACADE: &str = r#"@id("consumer.window") fn view_facade(data: borrow Slice<u8>, low: usize, high: usize) -> Slice<u8> {
+    select_remote(data, low, high)
+}
+@id("consumer.outer") fn view_outer(data: borrow Slice<u8>, low: usize, high: usize) -> Slice<u8> {
+    view_facade(data, low, high)
+}
+"#;
+
+fn facade_api() -> String {
+    API.replace(
+        "@id(\"consumer.take\")",
+        &format!("{FACADE}@id(\"consumer.take\")"),
+    )
+    .replace(
+        "select_remote(frame, start, end)",
+        "view_outer(frame, start, end)",
+    )
+}
+
+#[test]
+fn locked_window_forwarding_facade_preserves_range_owner_and_last_use() {
+    let api = facade_api();
+    let fixture = locked("locked-window-facade", &api);
+    let joined: Value =
+        serde_json::from_slice(&success(&fixture, &["graph", "--joined", "."])).unwrap();
+    let graph = &joined["graph"];
+    let views = graph["inline_views"]["views"].as_array().unwrap();
+    for id in ["acme.bytes.window", "consumer.window", "consumer.outer"] {
+        let view = views
+            .iter()
+            .find(|row| row["id"] == id)
+            .unwrap_or_else(|| panic!("{id}: {views:?}"));
+        assert_eq!(view["arity"], 3);
+        assert_eq!(view["input"], 0);
+        assert_eq!(view["range"], window_facts());
+    }
+    let total = graph["nodes"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|n| n["id"] == "consumer.total")
+        .unwrap();
+    let packet = total["body"]["statements"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|s| s["binding"]["name"] == "packet")
+        .unwrap();
+    let call = graph["inline_views"]["calls"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["caller"] == "consumer.total" && c["helper"] == "consumer.outer")
+        .unwrap();
+    assert_eq!(call["argument"], "frame");
+    assert_eq!(call["root"], packet["binding"]["id"]);
+    assert_eq!(call["range_steps"], 1);
+    assert_engines(&fixture, Ok(78));
+
+    let early =
+        api.replace("take(packet)", "take(other)")
+            .replacen("take(other)", "take(packet)", 1);
+    fixture.write_source("src/api.spx", &early);
+    let errors = ProjectProgram::load(&fixture.manifest())
+        .err()
+        .expect("early transfer accepted");
+    assert!(errors.iter().any(|e| e.code == "SPX-T265"), "{errors:?}");
+
+    let repeated = api.replace(
+        "view_outer(frame, start, end)",
+        "view_outer(frame, start, start)",
+    );
+    assert_engines(&locked("facade-empty", &repeated), Ok(-11));
+    let reversed = api.replace(
+        "view_outer(frame, start, end)",
+        "view_outer(frame, end, start)",
+    );
+    assert_engines(&locked("facade-reversed", &reversed), Err(1));
+}
+
+#[test]
+fn window_forwarding_report_replays_each_parameter_fact() {
+    let fixture = ProjectFixture::new("window-forward-report");
+    let wrapper = r#"@id("acme.bytes.forward") fn view_forward(data: borrow Slice<u8>, low: usize, high: usize) -> Slice<u8> {
+    view_window(data, low, high)
+}
+"#;
+    let source = PROVIDER.replace(
+        "@id(\"acme.bytes.main\")",
+        &format!("{wrapper}@id(\"acme.bytes.main\")"),
+    );
+    fixture.write_source("views.spx", &source);
+    let envelope = report(fixture.path().join("views.spx"));
+    verify_envelope(&envelope).unwrap();
+    let parsed: Value = serde_json::from_str(&envelope).unwrap();
+    let exports = parsed["payload"]["unproven_exports"].as_array().unwrap();
+    for id in ["acme.bytes.window", "acme.bytes.forward"] {
+        let view = exports.iter().find(|e| e["stable_id"] == id).unwrap();
+        assert_eq!(view["arity"], 3);
+        assert_eq!(view["input"], 0);
+        assert_eq!(view["range"], window_facts());
+    }
+    let before = r#""name":"view_forward","reason":"inline_byte_view","arity":3,"input":0,"range":[{"parameter":1},{"parameter":2}]"#;
+    let after = r#""name":"view_forward","reason":"inline_byte_view","arity":3,"input":0,"range":[{"parameter":2},{"parameter":1}]"#;
+    assert_forgery_rejected(&envelope, before, after);
+}
+
+#[test]
+fn facade_refuses_malformed_forwarded_parameters_even_when_unused() {
+    for (label, replacement) in [
+        ("swap", "select_remote(data, high, low)"),
+        ("repeat", "select_remote(data, low, low)"),
+        ("literal", "select_remote(data, 0usize, high)"),
+        ("computed", "select_remote(data, low + 0usize, high)"),
+        ("omitted", "select_remote(data, low)"),
+    ] {
+        let api = facade_api().replace("select_remote(data, low, high)", replacement);
+        // Make the malformed facade unreachable from the application.
+        let api = api.replace(
+            "view_outer(frame, start, end)",
+            "select_remote(frame, start, end)",
+        );
+        let fixture = project(&format!("facade-invalid-{label}"), &api);
+        let errors = ProjectProgram::load(&fixture.manifest())
+            .err()
+            .expect("malformed forwarding accepted");
+        assert!(
+            errors.iter().any(|e| e.code == "SPX-Y107"),
+            "{label}: {errors:?}"
+        );
+    }
+    let wrong_type = facade_api()
+        .replacen("high: usize", "high: i64", 1)
+        .replace(
+            "view_outer(frame, start, end)",
+            "select_remote(frame, start, end)",
+        );
+    let fixture = project("facade-invalid-type", &wrong_type);
+    let errors = ProjectProgram::load(&fixture.manifest())
+        .err()
+        .expect("wrong parameter type accepted");
+    assert!(errors.iter().any(|e| e.code == "SPX-Y107"), "{errors:?}");
+}

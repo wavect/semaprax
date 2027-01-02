@@ -1,3 +1,8 @@
+## Borrowed packet windows
+
+- Forward [a borrowed slice and two named offsets](docs/INLINE-BYTE-VIEWS-V1.md#return-a-window-at-caller-provided-offsets)
+  through a chain of local helpers or a locked import (#4233).
+
 ## Native readers and ownership diagnostics
 
 - Seed a [native byte fold](docs/TASK-SCOPES-V1.md#seed-a-native-byte-fold)

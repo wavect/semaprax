@@ -260,6 +260,33 @@ consumes the other buffer. The mixed scope executes serially. Moving
 the selected field before its last read is a
 [compile-time error](../tests/language/printing_web/inline_views/record_errors.rs).
 
+## Choose a packet layout before taking a view
+
+A conditional can defer a range check until it knows the packet layout.
+The branches below can have different owners, lengths and offsets.
+
+```spx
+let count = if short {
+    let part = view_window(header, zero, header_end);
+    byte_len(part)
+} else {
+    let part = view_window(payload, skip, payload_end);
+    byte_len(part)
+};
+```
+
+The compiler checks both branches and keeps every snapshot and range
+inside the selected arm. A bad range in an unselected arm does not run.
+The two `part` bindings have different result identities. Each is tied
+to the argument aliases in its own lexical block, even when both branches
+give their inputs and offsets the same names. A view cannot escape its
+block. The owner must remain available until the last read on that path.
+
+Use an `if` as the tail of the function or the complete initializer of an
+ordinary immutable `let`. The same forms can nest in its arms. Applications
+in both arms count towards the module limit. The condition, loops, plain
+nested blocks and arguments to other calls do not gain helper applications.
+
 ## Import a helper
 
 An ordinary Project without a `profile` can import a helper from a locked
@@ -332,7 +359,8 @@ the [Project linker](PROJECT-PROGRAM-V1.md#dependencies) joins the sources.
   Contracts, effects, generics, local owners and other computed bounds on a
   template are outside this profile. Invalid declarations use `SPX-Y107`.
 - Supply 1 to 256 applications. Each initializes one immutable `let` in
-  the outer function body. Outside helper declarations, nested uses,
+  the outer function body or a [conditional arm](#choose-a-packet-layout-before-taking-a-view).
+  Outside helper declarations, other nested uses,
   shadowing a helper, mutable bindings
   and inline argument expressions get `SPX-Y108`. Ordinary diagnostics
   apply to the lowered code. In particular moving the owner before the last

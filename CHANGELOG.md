@@ -1,3 +1,8 @@
+## Conditional packet layouts
+
+- [Take a borrowed window inside an if arm](docs/INLINE-BYTE-VIEWS-V1.md#choose-a-packet-layout-before-taking-a-view).
+  Only the selected layout runs its range checks (#4237).
+
 ## Read-only task arguments
 
 - [Compare multiple borrowed windows](docs/TASK-SCOPES-V1.md#reading-multiple-byte-windows)

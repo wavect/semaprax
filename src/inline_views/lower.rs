@@ -1,7 +1,7 @@
 //! Lowers the accepted calls of inline view helpers in one function.
 //!
-//! The one accepted shape is the whole initializer of an authored immutable
-//! `let` directly in the function body: `let part = view_prefix(input);`.
+//! An accepted call is the whole initializer of an authored immutable `let`
+//! in the function body or an admitted `if` arm: `let part = view_prefix(input);`.
 //! Each such initializer is rewritten in the parsed tree to the alias `input`
 //! or to `byte_range(input, <start>usize, <end>)`, where the end is a `usize`
 //! literal or `byte_len` of the view that the same step reads. A helper with several
@@ -36,15 +36,14 @@ const CODE: &str = "SPX-Y108";
 /// The slice, the start and the end of a window helper.
 const WINDOW_ARITY: usize = 3;
 
-const SHAPE_HELP: &str = "write the call as the whole initializer of an immutable `let` directly \
-     in the function body, with one named argument per helper parameter: \
+const SHAPE_HELP: &str = "write the call as the whole initializer of an immutable `let` in the \
+     function body or an admitted `if` arm, with one named argument per helper parameter: \
      `let part = view_prefix(input);`";
 const SHADOW_HELP: &str = "rename the local; inside a function that is projected, a view helper's \
      name may only be called";
 
 /// One accepted call: the statement it initializes and its lowering.
 struct Planned {
-    statement: usize,
     /// The range steps in evaluation order, empty for a plain alias.
     ranges: Vec<(RangeEnd, RangeEnd)>,
     site: Site,
@@ -197,31 +196,14 @@ pub(super) fn lower(
     }
 
     let mut planned = Vec::new();
-    if let ExprKind::Block { statements, tail } = &function.body.kind {
-        for (index, statement) in statements.iter().enumerate() {
-            scan.statement_binders(statement)?;
-            if let Some((ranges, site)) = accepted(statement, &function.stable_id, templates)? {
-                if sites.len() + planned.len() >= 256 {
-                    return Err(refuse(
-                        "too many inline view calls".to_owned(),
-                        site.span,
-                        "use at most 256 inline view calls in one module",
-                    ));
-                }
-                planned.push(Planned {
-                    statement: index,
-                    ranges,
-                    site,
-                });
-                continue;
-            }
-            for child in 0..statement.child_count() {
-                if let Some(child) = statement.child(child) {
-                    scan.expression(child)?;
-                }
-            }
-        }
-        scan.expression(tail)?;
+    if matches!(&function.body.kind, ExprKind::Block { .. }) {
+        scan_block(
+            &function.body,
+            &function.stable_id,
+            &mut scan,
+            &mut planned,
+            sites.len(),
+        )?;
     } else {
         scan.expression(&function.body)?;
     }
@@ -258,24 +240,174 @@ pub(super) fn lower(
         }
     }
 
-    let ExprKind::Block { statements, .. } = &mut function.body.kind else {
-        return Ok(());
-    };
     if planned.is_empty() {
         return Ok(());
     }
-    // Plans are in statement order, so one pass places every alias.
-    let mut planned = planned.into_iter().peekable();
+    let mut plans = planned.into_iter();
+    lower_block(
+        &mut function.body,
+        &function.stable_id,
+        templates,
+        sites,
+        fresh_prefix,
+        &mut plans,
+    )?;
+    if let Some(extra) = plans.next() {
+        return Err(refuse(
+            "unmatched inline view plan".to_string(),
+            extra.site.span,
+            SHAPE_HELP,
+        ));
+    }
+    Ok(())
+}
+
+/// Scan an admitted block without mutating it. Only an immutable let whose
+/// entire initializer is an if, or an if in tail position, opens nested arms.
+fn scan_block<'a>(
+    block: &'a Expr,
+    caller: &str,
+    scan: &mut Scan<'a>,
+    planned: &mut Vec<Planned>,
+    prior_sites: usize,
+) -> Result<(), Diagnostic> {
+    let ExprKind::Block { statements, tail } = &block.kind else {
+        return scan.expression(block);
+    };
+    for statement in statements {
+        scan.statement_binders(statement)?;
+        if let Some((ranges, site)) = accepted(statement, caller, scan.templates)? {
+            if prior_sites + planned.len() >= 256 {
+                return Err(refuse(
+                    "too many inline view calls".to_owned(),
+                    site.span,
+                    "use at most 256 inline view calls in one module",
+                ));
+            }
+            planned.push(Planned { ranges, site });
+        } else if let Statement::Let {
+            syntax: LetSyntax::Authored,
+            mutable: false,
+            value,
+            ..
+        } = statement
+        {
+            if matches!(&value.kind, ExprKind::If { .. }) {
+                scan_if(value, caller, scan, planned, prior_sites)?;
+            } else {
+                scan.expression(value)?;
+            }
+        } else {
+            for child in 0..statement.child_count() {
+                if let Some(child) = statement.child(child) {
+                    scan.expression(child)?;
+                }
+            }
+        }
+    }
+    if matches!(&tail.kind, ExprKind::If { .. }) {
+        scan_if(tail, caller, scan, planned, prior_sites)
+    } else {
+        scan.expression(tail)
+    }
+}
+
+fn scan_if<'a>(
+    expression: &'a Expr,
+    caller: &str,
+    scan: &mut Scan<'a>,
+    planned: &mut Vec<Planned>,
+    prior_sites: usize,
+) -> Result<(), Diagnostic> {
+    let ExprKind::If {
+        condition,
+        then_branch,
+        else_branch,
+    } = &expression.kind
+    else {
+        return scan.expression(expression);
+    };
+    scan.expression(condition)?;
+    for branch in [then_branch, else_branch] {
+        match &branch.kind {
+            ExprKind::Block { .. } => scan_block(branch, caller, scan, planned, prior_sites)?,
+            ExprKind::If { .. } => scan_if(branch, caller, scan, planned, prior_sites)?,
+            _ => scan.expression(branch)?,
+        }
+    }
+    Ok(())
+}
+
+/// Replay the same lexical traversal after all refusals have been checked.
+fn lower_block(
+    block: &mut Expr,
+    caller: &str,
+    templates: &BTreeMap<String, Template>,
+    sites: &mut Vec<Site>,
+    fresh_prefix: &str,
+    plans: &mut impl Iterator<Item = Planned>,
+) -> Result<(), Diagnostic> {
+    let ExprKind::Block { statements, tail } = &mut block.kind else {
+        return Ok(());
+    };
     let authored = std::mem::take(statements);
     statements.reserve(authored.len());
-    for (index, mut statement) in authored.into_iter().enumerate() {
-        if let Some(plan) = planned.next_if(|plan| plan.statement == index) {
+    for mut statement in authored {
+        if accepted(&statement, caller, templates)?.is_some() {
+            let plan = plans.next().ok_or_else(|| {
+                refuse(
+                    "missing inline view plan".to_string(),
+                    block.span,
+                    SHAPE_HELP,
+                )
+            })?;
             if let Statement::Let { value, .. } = &mut statement {
                 let alias_prefix = format!("{fresh_prefix}{}", sites.len());
                 sites.push(plan.apply(value, &alias_prefix, statements));
             }
+        } else if let Statement::Let {
+            syntax: LetSyntax::Authored,
+            mutable: false,
+            value,
+            ..
+        } = &mut statement
+        {
+            if matches!(&value.kind, ExprKind::If { .. }) {
+                lower_if(value, caller, templates, sites, fresh_prefix, plans)?;
+            }
         }
         statements.push(statement);
+    }
+    if matches!(&tail.kind, ExprKind::If { .. }) {
+        lower_if(tail, caller, templates, sites, fresh_prefix, plans)?;
+    }
+    Ok(())
+}
+
+fn lower_if(
+    expression: &mut Expr,
+    caller: &str,
+    templates: &BTreeMap<String, Template>,
+    sites: &mut Vec<Site>,
+    fresh_prefix: &str,
+    plans: &mut impl Iterator<Item = Planned>,
+) -> Result<(), Diagnostic> {
+    let ExprKind::If {
+        then_branch,
+        else_branch,
+        ..
+    } = &mut expression.kind
+    else {
+        return Ok(());
+    };
+    for branch in [then_branch, else_branch] {
+        match &branch.kind {
+            ExprKind::Block { .. } => {
+                lower_block(branch, caller, templates, sites, fresh_prefix, plans)?
+            }
+            ExprKind::If { .. } => lower_if(branch, caller, templates, sites, fresh_prefix, plans)?,
+            _ => {}
+        }
     }
     Ok(())
 }

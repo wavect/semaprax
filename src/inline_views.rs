@@ -533,56 +533,73 @@ impl Projection {
         report: bool,
         spans: bool,
     ) -> Result<Vec<serde_json::Value>, Vec<Diagnostic>> {
-        // A chain can introduce many intermediate ranges. Index bindings once
-        // per module and fail closed on ambiguous names in the same caller.
+        // A fresh argument alias identifies the lexical block of a call.
+        // Authored result names may coincide in separate arms. Never search
+        // another block for a missing alias, offset or result binding.
         let mut locals = BTreeMap::new();
-        let mut offsets = BTreeMap::new();
+        let mut arguments = BTreeMap::new();
+        let mut blocks = BTreeMap::new();
         for function in &checked.functions {
-            let ResolvedExprKind::Block { statements, .. } = &function.body.kind else {
-                continue;
-            };
+            let caller = function.id.as_str();
             for param in &function.params {
-                if param.ty == ResolvedType::Usize {
-                    offsets.insert((function.id.as_str(), &param.id), param.name.as_str());
+                if matches!(param.ty, ResolvedType::Usize | ResolvedType::SliceU8) {
+                    arguments.insert((caller, &param.id), param.name.as_str());
                 }
             }
-            for stmt in statements {
-                if let ResolvedStatement::Let { binding, .. } = stmt {
-                    if binding.ty == ResolvedType::Usize {
-                        offsets.insert((function.id.as_str(), &binding.id), binding.name.as_str());
+            hir::function_value::walk(function, |expr| {
+                let ResolvedExprKind::Block { statements, .. } = &expr.kind else {
+                    return;
+                };
+                for stmt in statements {
+                    let ResolvedStatement::Let {
+                        binding,
+                        value,
+                        mutable,
+                        ..
+                    } = stmt
+                    else {
+                        continue;
+                    };
+                    if !matches!(binding.ty, ResolvedType::SliceU8 | ResolvedType::Usize) {
+                        continue;
                     }
-                }
-                if let ResolvedStatement::Let {
-                    binding,
-                    value,
-                    mutable: false,
-                    ..
-                } = stmt
-                {
-                    if matches!(binding.ty, ResolvedType::SliceU8 | ResolvedType::Usize) {
+                    let name = binding.name.as_str();
+                    arguments.insert((caller, &binding.id), name);
+                    if !*mutable {
+                        blocks
+                            .entry((caller, name))
+                            .and_modify(|block| *block = None)
+                            .or_insert(Some(&expr.id));
                         locals
-                            .entry((function.id.as_str(), binding.name.as_str()))
+                            .entry((caller, &expr.id, name))
                             .and_modify(|pair| *pair = None)
                             .or_insert(Some((binding, value)));
                     }
                 }
-            }
+            });
         }
         let mut calls = Vec::new();
         for site in &self.sites {
-            let slice = |name: &str| {
-                let (binding, value) = (*locals.get(&(site.caller.as_str(), name))?)?;
-                if binding.ty != ResolvedType::SliceU8 {
-                    return None;
-                }
-                let origin = checked.declarations.byte_slice_provenance(&binding.id)?;
-                Some((binding, value, origin))
-            };
             let invalid = || {
                 vec![refusal(
                     site.span,
                     "inline view requires live byte slice inputs and a result with known provenance",
                 )]
+            };
+            let caller = site.caller.as_str();
+            let anchor = site.aliases.first().ok_or_else(invalid)?;
+            let block = blocks
+                .get(&(caller, anchor.as_str()))
+                .copied()
+                .flatten()
+                .ok_or_else(invalid)?;
+            let slice = |name: &str| {
+                let (binding, value) = (*locals.get(&(caller, block, name))?)?;
+                if binding.ty != ResolvedType::SliceU8 {
+                    return None;
+                }
+                let origin = checked.declarations.byte_slice_provenance(&binding.id)?;
+                Some((binding, value, origin))
             };
             let expected = &self
                 .templates
@@ -602,7 +619,13 @@ impl Projection {
             let window = expected.arity == 3;
             for (slot, alias) in site.aliases.iter().enumerate() {
                 if !window || slot == 0 {
-                    slice(alias).ok_or_else(invalid)?;
+                    let (_, read, _) = slice(alias).ok_or_else(invalid)?;
+                    if !matches!(&read.kind, ResolvedExprKind::Place(p)
+                        if p.projections.is_empty() && arguments.get(&(caller, &p.root)).copied()
+                            == Some(site.arguments[slot].as_str()))
+                    {
+                        return Err(invalid());
+                    }
                 }
             }
             // Bind each endpoint to the immutable snapshot at that ordinal.
@@ -611,8 +634,7 @@ impl Projection {
                 let Some(alias) = site.aliases.get(slot) else {
                     return false;
                 };
-                let Some(Some((binding, value))) =
-                    locals.get(&(site.caller.as_str(), alias.as_str()))
+                let Some(Some((binding, value))) = locals.get(&(caller, block, alias.as_str()))
                 else {
                     return false;
                 };
@@ -622,7 +644,7 @@ impl Projection {
                     && value.ty == ResolvedType::Usize
                     && value.ownership == hir::OwnershipMode::Value
                     && matches!(&value.kind, ResolvedExprKind::Place(p) if p.projections.is_empty()
-                        && offsets.get(&(site.caller.as_str(), &p.root)).copied() == Some(site.arguments[slot].as_str()))
+                        && arguments.get(&(caller, &p.root)).copied() == Some(site.arguments[slot].as_str()))
                     && expr.ty == ResolvedType::Usize
                     && expr.ownership == hir::OwnershipMode::Value
                     && matches!(&expr.kind, ResolvedExprKind::Place(p) if p.root == binding.id && p.projections.is_empty())

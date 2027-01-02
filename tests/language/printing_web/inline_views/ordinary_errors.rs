@@ -268,3 +268,41 @@ fn ordinary_borrowed_result_signatures_keep_their_diagnostic() {
         }
     }
 }
+
+#[test]
+fn conditional_applications_check_inactive_arms_and_lexical_scope() {
+    // The branch is never executed, but its helper argument must still resolve.
+    let inactive = program(
+        IDENTITY,
+        PREFIX,
+        "if false { let part = view_prefix(missing); code(part) } else { 0 }",
+    );
+    rejected(&inactive);
+
+    let branch_only = program(
+        IDENTITY,
+        PREFIX,
+        "let seen = if true { let part = view_prefix(left_view); code(part) } else { 0 }; seen + code(part)",
+    );
+    rejected(&branch_only);
+
+    let moved = program(
+        IDENTITY,
+        PREFIX,
+        "if true { let part = view_prefix(left_view); let moved = take(left); code(part) + moved } else { 0 }",
+    );
+    conflict(&moved, "left", "let part = view_prefix(left_view);");
+}
+
+#[test]
+fn conditional_applications_keep_shadow_and_control_flow_refusals() {
+    for body in [
+        "if true { let view_prefix = 1; let part = view_prefix(left_view); code(part) } else { 0 }",
+        "if false { let mut part = view_prefix(left_view); code(part) } else { 0 }",
+        "if true { code(view_prefix(left_view)) } else { 0 }",
+        "let mut n = 0; while n < 1 { let part = view_prefix(left_view); n = n + 1; code(part) } n",
+        "let seen = { let part = view_prefix(left_view); code(part) }; seen",
+    ] {
+        rejected(&program(IDENTITY, PREFIX, body));
+    }
+}

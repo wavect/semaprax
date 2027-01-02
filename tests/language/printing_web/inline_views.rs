@@ -228,7 +228,7 @@ fn helpers_outside_the_exact_shape_are_refused() {
 }
 
 #[test]
-fn view_calls_outside_an_immutable_top_level_let_are_refused() {
+fn view_calls_outside_an_admitted_immutable_let_are_refused() {
     for body in [
         "    let mut part = view_prefix(left_view);\n    code(part)",
         "    code(view_prefix(left_view))",
@@ -242,4 +242,119 @@ fn view_calls_outside_an_immutable_top_level_let_are_refused() {
     ] {
         refused(&program(IDENTITY, PREFIX, body));
     }
+}
+
+fn branch_windows(pick: bool, as_initializer: bool, right_end: usize) -> String {
+    let helper = r#"@id("inline.window") fn view_window(input: borrow Slice<u8>, start: usize, end: usize) -> Slice<u8> {
+    byte_range(input, start, end)
+}"#;
+    let choice = format!(
+        r#"if {pick} {{
+        let local = left_view;
+        let start = 0usize;
+        let end = 2usize;
+        let part = view_window(local, start, end);
+        code(part)
+    }} else {{
+        let local = right_view;
+        let start = 1usize;
+        let end = {right_end}usize;
+        let part = view_window(local, start, end);
+        code(part)
+    }}"#
+    );
+    let body = if as_initializer {
+        format!("let selected = {choice}; selected + take(left) + take(right)")
+    } else {
+        choice
+    };
+    program(helper, "", &body)
+}
+
+#[test]
+fn branch_local_windows_preserve_binding_identity_and_source_spans() {
+    for as_initializer in [false, true] {
+        for (pick, expected) in [(true, 12), (false, 89)] {
+            let source = branch_windows(pick, as_initializer, 3);
+            let path = Path::new("branch-windows.spx");
+            let checked = semaprax::check(&source, path).unwrap();
+            let canonical = format::canonical(&checked);
+            let again = semaprax::check(&canonical, path).unwrap();
+            assert_eq!(format::canonical(&again), canonical);
+            let graph: Value = serde_json::from_str(&graph::to_json(&checked).unwrap()).unwrap();
+            let calls = graph["inline_views"]["calls"].as_array().unwrap();
+            assert_eq!(calls.len(), 2);
+            assert_eq!(calls[0]["argument"], "local");
+            assert_eq!(calls[1]["argument"], "local");
+            assert_ne!(calls[0]["result"], calls[1]["result"]);
+            assert_ne!(calls[0]["root"], calls[1]["root"]);
+            let report: Value =
+                serde_json::from_str(&expand(&source, path).unwrap().report).unwrap();
+            let calls = report["calls"].as_array().unwrap();
+            assert_eq!(calls.len(), 2);
+            assert_ne!(calls[0]["result"], calls[1]["result"]);
+            assert_ne!(calls[0]["root"], calls[1]["root"]);
+            for call in calls {
+                let start = call["span"][0].as_u64().unwrap() as usize;
+                let end = call["span"][1].as_u64().unwrap() as usize;
+                assert_eq!(&source[start..end], "view_window(local, start, end)");
+            }
+            assert_ne!(calls[0]["span"], calls[1]["span"]);
+            super::default_prints(&canonical, expected, "");
+        }
+    }
+}
+
+#[test]
+fn branch_local_windows_check_only_the_selected_range_at_runtime() {
+    for as_initializer in [false, true] {
+        let skipped = branch_windows(true, as_initializer, 4);
+        super::default_prints(&skipped, 12, "");
+        let selected = branch_windows(false, as_initializer, 4);
+        super::default_fails(
+            &selected,
+            ["semaprax.byte-range.v1/2", "semaprax.byte-range.v1"],
+            "semaprax.byte-range.v1 2",
+        );
+    }
+}
+
+#[test]
+fn branch_local_forwarded_calls_preserve_the_module_limit() {
+    let identity = format!("{IDENTITY}\n@id(\"inline.forward\") fn view_forward(input: borrow Slice<u8>) -> Slice<u8> {{ view_identity(input) }}");
+    let branch = |n: usize| {
+        let mut text = String::new();
+        for index in 0..n {
+            text.push_str(&format!("let item{index} = view_forward(left_view);\n"));
+        }
+        text.push_str("code(item0)");
+        text
+    };
+    // The per-function loan bound applies separately to the snapshots,
+    // aliases and borrowed calls. Distribute 256 applications across four
+    // functions and put the optional extra site in the last inactive arm.
+    let source = |extra: usize| {
+        let mut text = program(&identity, "", "batch0(left_view)");
+        for index in 0..4 {
+            let count = if index == 3 { 32 + extra } else { 32 };
+            text.push_str(&format!(
+                r#"
+@id("batch{index}") fn batch{index}(left_view: borrow Slice<u8>) -> i64 {{
+    if true {{ {} }} else {{ {} }}
+}}
+"#,
+                branch(32),
+                branch(count)
+            ));
+        }
+        text
+    };
+    let report: Value = serde_json::from_str(
+        &expand(&source(0), Path::new("branch-budget.spx"))
+            .unwrap()
+            .report,
+    )
+    .unwrap();
+    assert_eq!(report["calls"].as_array().unwrap().len(), 256);
+    assert_eq!(refused(&source(1)), ["SPX-Y108"]);
 }

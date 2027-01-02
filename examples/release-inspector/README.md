@@ -7,6 +7,8 @@ inspector using the repository's Cargo.lock. The earlier
 [cold compiler check](#cold-compiler-check) covered the standalone
 inspector before these additions. A maintainer pilot remains open. The v0.15.0 macOS arm64 archive
 is 43,930,045 bytes and exceeds the current 16 MiB input budget (#3991).
+The [native stream verifier](stream/README.md#use) can check this entire
+archive and print a receipt identifying the pinned release and commit.
 
 Audience: release maintainers and compiler contributors.
 

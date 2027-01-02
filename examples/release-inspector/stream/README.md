@@ -77,6 +77,30 @@ SUMS=$(cat SHA256SUMS; printf .)
 
 It then streams the archive and compares its size and digest with the manifest.
 
+To identify the verified archive in a machine-readable report, append
+`receipt` as a fifth argument.
+
+```sh
+"$SSD_TMP/release-stream-verifier" "$MANIFEST_SHA256" "${MANIFEST%.}" "${SUMS%.}" \
+  "$ARCHIVE" receipt < "$ARCHIVE"
+```
+
+Before reading stdin, this form also checks the selected basename (1–255
+bytes) and platform (1–96 bytes). Both start with an ASCII letter or digit.
+The rest can also contain dots, underscores and hyphens. Consecutive dots
+and escapes are forbidden. The commit must be 40 lowercase hex digits and
+the changelog field must contain `sha256:` followed by 64 lowercase hex
+digits. Malformed receipt fields give exit 2. A failed integrity check gives
+exit 3. Neither writes a receipt.
+
+After the final byte and verification, one line of
+`semaprax.release-receipt.v1` JSON records `status` (`release-verified`),
+`manifest_sha256`, `archive`, `platform`, `tag`, `version`, `commit`,
+`changelog_section_digest`, and the measured `bytes` and `sha256`. The
+manifest pin authenticates the declarations only to the extent that the
+caller trusts that pin. The verifier checks neither publisher identity nor
+the changelog contents.
+
 In the two-argument form, `SHA256` is 64 lowercase hexadecimal digits without a `sha256:` prefix. `SIZE`
 is a decimal byte count of at most 15 digits. Both are checked before input is
 read. The result is one line of JSON:
@@ -174,9 +198,9 @@ subjects with `SPX-J100`.
   lower limit.
 - The program cannot write a report file or keep a previous one; the shell
   redirects both streams.
-- The release mode ignores the manifest's commit, required checks, changelog
-  digest, platforms and installers, and compares no earlier release. The result
-  does not name the archive.
+- The four-argument release form omits the archive name and ignores the
+  commit, changelog digest and platforms. Neither release form checks
+  installers or required checks, or compares an earlier release.
 - One run checks one archive.
 
 ## Still missing from #3991
@@ -207,7 +231,15 @@ SPX=/path/to/semaprax python3 examples/release-inspector/stream/verify.py \
 
 Add `--release DIR --manifest-sha256 "$MANIFEST_SHA256"` to check the real
 archives in release mode. `DIR` holds `release-manifest.json` and `SHA256SUMS`,
-and each archive must keep its published file name.
+and each archive must keep its published file name. Add `--receipt` to
+compare the full receipt. The receipt regression also checks exact output
+bytes, segmented input and early refusal with stdin still open.
+
+One offline run per archive on macOS arm64 measured the verifier process
+with `wait4`. For v0.15.0 (43,930,045 bytes) it took 0.852 s with peak RSS
+of 1,785,856 bytes. For v0.14.0 (37,928,158 bytes) it took 0.771 s with
+peak RSS of 1,769,472 bytes. These local runs exclude acquisition and build
+time.
 
 [`verify.py`](verify.py) is the only code outside `.spx`. It builds the program
 in a temporary directory, makes inputs and compares results with `hashlib`. The

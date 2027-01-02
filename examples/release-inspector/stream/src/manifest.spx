@@ -284,3 +284,90 @@ fn release_fault(doc: borrow Slice<u8>, sums: borrow Slice<u8>, pin: borrow Slic
 {
     if !digest_matches(digest_of(doc), pin) { 1 } else { if !manifest_ok(doc) { 2 } else { if artifact(doc, name) == byte_len(doc) { 3 } else { if sums_agree(doc, sums) { 0 } else { 4 } } } }
 }
+
+// Match the opening quote and literal prefix, then exactly the requested
+// number of lowercase hexadecimal digits before the closing quote.
+@id("release_stream.manifest.receipt_hex")
+fn receipt_hex(doc: borrow Slice<u8>, at: usize, prefix: borrow str, digits: usize) -> bool
+{
+    let mark = str_as_bytes(prefix);
+    let mut index = at + byte_len(mark);
+    let end = index + digits;
+    let mut valid = kind(doc, at) == 3 && value_end(doc, at, 32usize) == end + 1usize && bytes_at(doc, at, mark);
+    while valid && index < end {
+        let code = match byte_get(doc, index) { Option::Some { value: byte } => i64_from_u8(byte), Option::None {} => -1, };
+        valid = code >= 48 && code <= 57 || code >= 97 && code <= 102;
+        index = index + 1usize;
+        0
+    }
+    valid
+}
+
+@id("release_stream.manifest.receipt_token")
+fn receipt_token(text: borrow Slice<u8>, limit: usize) -> bool
+{
+    let length = byte_len(text);
+    let mut valid = length > 0usize && length <= limit;
+    let mut index = 0usize;
+    let mut dot = false;
+    while valid && index < length {
+        let code = match byte_get(text, index) { Option::Some { value: byte } => i64_from_u8(byte), Option::None {} => -1, };
+        let alnum = code >= 48 && code <= 57 || code >= 65 && code <= 90 || code >= 97 && code <= 122;
+        valid = alnum || index > 0usize && (code == 45 || code == 95 || code == 46 && !dot);
+        dot = code == 46;
+        index = index + 1usize;
+        0
+    }
+    valid
+}
+
+// Only after release_fault has checked the pin, unique manifest, version,
+// tag and selected artifact. Receipt fields must be safe to copy verbatim.
+@id("release_stream.manifest.receipt_ok")
+fn receipt_ok(doc: borrow Slice<u8>, name: borrow Slice<u8>) -> bool
+{
+    let commit_field = "commit";
+    let digest_field = "changelog_section_digest";
+    let platform_field = "platform";
+    let quote = "\"";
+    let prefix = "\"sha256:";
+    let commit = member(doc, root(doc), string_as_str(commit_field));
+    let digest = member(doc, root(doc), string_as_str(digest_field));
+    let item = artifact(doc, name);
+    let at = item_name(doc, item);
+    let platform = member(doc, item, string_as_str(platform_field));
+    let named = kind(doc, at) == 3 && value_end(doc, at, 32usize) == at + 2usize + byte_len(name) && bytes_at(doc, at + 1usize, name);
+    let safe = if kind(doc, platform) == 3 { receipt_token(byte_range(doc, platform + 1usize, value_end(doc, platform, 32usize) - 1usize), 96usize) } else { false };
+    named && safe && receipt_token(name, 255usize) && receipt_hex(doc, commit, string_as_str(quote), 40usize) && receipt_hex(doc, digest, string_as_str(prefix), 64usize)
+}
+
+// Receipt validation admits only unescaped ASCII for these fields.
+// Copy the complete JSON string, including its quotes.
+@id("release_stream.manifest.receipt_json_field")
+fn receipt_json_field(doc: borrow Slice<u8>, object: usize, key: borrow str) -> string
+{
+    let at = member(doc, object, key);
+    let end = value_end(doc, at, 32usize);
+    string_from_utf8(byte_range(doc, at, end))
+}
+
+@id("release_stream.manifest.receipt")
+fn receipt(doc: borrow Slice<u8>, name: borrow Slice<u8>, pin: borrow Slice<u8>, length: i64, hash: borrow str) -> string
+{
+    let top = root(doc);
+    let item = artifact(doc, name);
+    let head = "{\"schema\":\"semaprax.release-receipt.v1\",\"status\":\"release-verified\",\"manifest_sha256\":\"";
+    let pinned = string_concat(head, string_from_utf8(pin));
+    let archive = string_concat("\",\"archive\":\"", string_from_utf8(name));
+    let platform = string_concat("\",\"platform\":", receipt_json_field(doc, item, str"platform"));
+    let selected = string_concat(pinned, string_concat(archive, platform));
+    let tag = string_concat(",\"tag\":", receipt_json_field(doc, top, str"tag"));
+    let version = string_concat(",\"version\":", receipt_json_field(doc, top, str"version"));
+    let commit = string_concat(",\"commit\":", receipt_json_field(doc, top, str"commit"));
+    let changelog = string_concat(",\"changelog_section_digest\":", receipt_json_field(doc, top, str"changelog_section_digest"));
+    let metadata = string_concat(string_concat(tag, version), string_concat(commit, changelog));
+    let size = string_concat(",\"bytes\":", string_from_i64(length));
+    let digest = string_concat(",\"sha256\":\"", string_from_utf8(str_as_bytes(hash)));
+    let suffix = string_concat(size, string_concat(digest, "\"}\n"));
+    string_concat(string_concat(selected, metadata), suffix)
+}

@@ -360,9 +360,81 @@ def release_regression(binary):
     assert done.returncode == 2 and done.stdout == b"", done
 
 
-def real_archive(binary, path, digest, size, release=None):
+def receipt_regression(binary):
+    """Bind the exact pinned bytes and selected row to a successful stream."""
+    data = b"receipt fixture"
+    digest = sha(data)
+    other = {"name": "other.zip", "platform": "other", "size": 1, "digest": "sha256:" + sha(b"x")}
+    selected = {
+        "name": "semaprax-v1.2.3-x86_64.tar.gz", "platform": "x86_64-linux",
+        "size": len(data), "digest": "sha256:" + digest,
+    }
+    document = {
+        "schema": "semaprax.release-manifest.v1", "version": "1.2.3", "tag": "v1.2.3",
+        "commit": "0123456789abcdef" * 2 + "01234567", "prerelease": False,
+        "required_checks": ["test"], "changelog_section_digest": "sha256:" + sha(b"changes"),
+        "artifacts": [other, selected],
+    }
+
+    def arguments(row=selected, **changes):
+        manifest = json.dumps({**document, "artifacts": [other, row], **changes}, indent=2, ensure_ascii=False) + "\n"
+        sums = f"{sha(b'x')}  other.zip\n{digest}  {row['name']}\n"
+        return [sha(manifest.encode()), manifest, sums, row["name"], "receipt"]
+
+    def success(row):
+        args = arguments(row)
+        expected = {
+            "schema": "semaprax.release-receipt.v1", "status": "release-verified",
+            "manifest_sha256": args[0], "archive": row["name"], "platform": row["platform"],
+            "tag": document["tag"], "version": document["version"], "commit": document["commit"],
+            "changelog_section_digest": document["changelog_section_digest"],
+            "bytes": len(data), "sha256": digest,
+        }
+        wire = (json.dumps(expected, separators=(",", ":")) + "\n").encode()
+        for done in (run(binary, *args, data=data), run_pieces(binary, data, [1, 3, len(data)], args=args)):
+            assert done.returncode == 0 and done.stderr == b"" and done.stdout == wire, done
+
+    success(selected)
+    success({**selected, "name": "0" + "A" * 254, "platform": "9" + "B" * 95})
+
+    def preflight(args, status=2, message=b"malformed"):
+        done = run_pieces(binary, b"", [], args=args, hold_open=True)
+        assert done.returncode == status and done.stdout == b"" and message in done.stderr, done
+
+    args = arguments()
+    preflight(["0" * 64, *args[1:]], 3, b"trust pin")
+    preflight([*args[:-1], "receipt!"], 2, b"usage")
+    preflight(arguments(tag="v1.2.4"))
+    duplicate = args[1].replace('"commit":', '"commit": "' + "a" * 40 + '", "commit":')
+    preflight([sha(duplicate.encode()), duplicate, *args[2:]])
+    preflight([args[0], args[1].rstrip(), *args[2:]], 3, b"trust pin")
+    for key, limit in (("name", 255), ("platform", 96)):
+        for bad in ("", ".hidden", "-flag", "_a", "a..b", "a/b", "a b", "aé", 'a"b', "a" * (limit + 1)):
+            preflight(arguments({**selected, key: bad}))
+    for key in ("commit", "changelog_section_digest"):
+        missing = json.dumps({k: v for k, v in document.items() if k != key}, indent=2) + "\n"
+        preflight([sha(missing.encode()), missing, *args[2:]])
+    preflight(arguments({k: v for k, v in selected.items() if k != "platform"}))
+    for bad in ("a" * 39, "a" * 41, "A" * 40, "g" * 40):
+        preflight(arguments(commit=bad))
+    for bad in ("0" * 64, "SHA256:" + "0" * 64, "sha256:" + "A" * 64, "sha256:" + "0" * 63):
+        preflight(arguments(changelog_section_digest=bad))
+    # A JSON escape can decode to the same legal identifier. Pin the changed bytes.
+    for value in (selected["name"], selected["platform"], document["commit"], document["changelog_section_digest"]):
+        escaped = args[1].replace('"' + value + '"', f'"\\u{ord(value[0]):04x}{value[1:]}"')
+        preflight([sha(escaped.encode()), escaped, *args[2:]])
+
+    for payload, status in ((data[:-1], "size-mismatch"), (data.upper(), "digest-mismatch")):
+        refused(run(binary, *args, data=payload), status, len(payload), sha(payload))
+    refused_open(binary, args, len(data), data + b"!")
+
+
+def real_archive(binary, path, digest, size, release=None, *, receipt=False):
     """Use the supplied pin. On macOS/Linux measure only the verifier process."""
     args = [binary, *(release or [digest, str(size)])]
+    if receipt:
+        assert release and release[3] == path.name
+        args.append("receipt")
     peak = "unmeasured"
     with path.open("rb") as archive:
         started = time.monotonic()
@@ -389,7 +461,21 @@ def real_archive(binary, path, digest, size, release=None):
             done = subprocess.run(args, stdin=archive, capture_output=True, timeout=1800)
             elapsed = time.monotonic() - started
     status = "release-verified" if release else "verified"
-    accepted(done, status, size, digest)
+    if receipt:
+        doc = json.loads(release[1])
+        [entry] = [row for row in doc["artifacts"] if row["name"] == path.name]
+        wanted = {
+            "schema": "semaprax.release-receipt.v1", "status": status,
+            "manifest_sha256": release[0], "archive": path.name, "platform": entry["platform"],
+            "tag": doc["tag"], "version": doc["version"], "commit": doc["commit"],
+            "changelog_section_digest": doc["changelog_section_digest"],
+            "bytes": size, "sha256": digest,
+        }
+        wire = (json.dumps(wanted, separators=(",", ":")) + "\n").encode()
+        assert done.returncode == 0 and not done.stderr and done.stdout == wire, done
+        print(done.stdout.decode().rstrip())
+    else:
+        accepted(done, status, size, digest)
     print(f"{status} {size} bytes in {elapsed:.3f} s, peak RSS bytes {peak}")
 
 
@@ -399,12 +485,15 @@ def main():
     parser.add_argument("--sha256", action="append")
     parser.add_argument("--size", type=int, action="append")
     parser.add_argument("--release", type=Path, help="directory with release-manifest.json and SHA256SUMS")
+    parser.add_argument("--receipt", action="store_true", help="compare a full receipt for each --release archive")
     parser.add_argument("--manifest-sha256", help="trusted manifest digest for --release")
     parser.add_argument("--scratch", required=True, type=Path, help="existing external scratch directory")
     parser.add_argument("--consumer-only", action="store_true", help="check only the second consumer, without a native build")
     options = parser.parse_args()
     if options.consumer_only and (options.archive or options.sha256 or options.size or options.release or options.manifest_sha256):
         parser.error("--consumer-only takes no archive or release")
+    if options.receipt and not options.release:
+        parser.error("--receipt needs --release")
     given = [options.archive, options.sha256, options.size]
     if len({len(v or []) for v in given}) != 1:
         parser.error("--archive, --sha256 and --size go together")
@@ -421,13 +510,14 @@ def main():
         binary = build(Path(scratch))
         regression(binary)
         release_regression(binary)
+        receipt_regression(binary)
         if options.archive is not None:
             for archive, digest, size in zip(*given, strict=True):
                 release = None
                 if options.release:
                     texts = [(options.release / name).read_bytes().decode() for name in ("release-manifest.json", "SHA256SUMS")]
                     release = [options.manifest_sha256, *texts, archive.name]
-                real_archive(binary, archive, digest, size, release)
+                real_archive(binary, archive, digest, size, release, receipt=options.receipt)
     print("release stream verifier passed on native C")
 
 

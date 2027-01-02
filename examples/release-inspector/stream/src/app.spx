@@ -14,6 +14,8 @@ use function @id("release_stream.manifest.artifact") from release_stream.manifes
 use function @id("release_stream.manifest.item_digest") from release_stream.manifest as item_digest;
 use function @id("release_stream.manifest.item_size") from release_stream.manifest as item_size;
 use function @id("release_stream.manifest.fault") from release_stream.manifest as release_fault;
+use function @id("release_stream.manifest.receipt_ok") from release_stream.manifest as receipt_ok;
+use function @id("release_stream.manifest.receipt") from release_stream.manifest as receipt;
 
 permit { process.args.read, process.stderr.write, process.stdin.read, process.stdout.write }
 
@@ -57,7 +59,7 @@ fn outcome(digest: Sha, length: i64) -> i64
     uses { process.args.read }
 {
     let count = args_len();
-    if count == 0usize { 0 } else { if count == 4usize { release_outcome(digest, length) } else { pinned_outcome(digest, length) } }
+    if count == 0usize { 0 } else { if count == 4usize || count == 5usize { release_outcome(digest, length) } else { pinned_outcome(digest, length) } }
 }
 
 @id("release_stream.status")
@@ -75,13 +77,26 @@ fn report(digest: Sha, length: i64, verdict: i64) -> string
     string_concat(string_concat(status, size), string_concat(hash, "\"}\n"))
 }
 
+// This command has authenticated the pin and checked receipt fields before
+// reading stdin. Publish their identity only after the archive matches too.
+@id("release_stream.release_receipt")
+fn release_receipt(digest: Sha, length: i64) -> string
+    uses { process.args.read }
+{
+    let pin = arg_utf8(0usize);
+    let manifest = arg_utf8(1usize);
+    let name = arg_utf8(3usize);
+    let hash = to_hex(digest);
+    receipt(str_as_bytes(manifest), str_as_bytes(name), str_as_bytes(pin), length, string_as_str(hash))
+}
+
 // A mismatch report goes to stderr, so stdout holds accepted results only.
 @id("release_stream.publish")
 fn publish(digest: Sha, length: i64) -> i64
     uses { process.args.read, process.stderr.write, process.stdout.write }
 {
     let verdict = outcome(digest, length);
-    let text = report(digest, length, verdict);
+    let text = if verdict == 2 && args_len() == 5usize { release_receipt(digest, length) } else { report(digest, length, verdict) };
     let view = string_as_str(text);
     let bytes = str_as_bytes(view);
     if verdict < 3 { let written = stdout_write(bytes); 0 } else { let refused = stderr_write(bytes); 3 }
@@ -91,7 +106,7 @@ fn publish(digest: Sha, length: i64) -> i64
 fn usage() -> i64
     uses { process.stderr.write }
 {
-    let message = "usage: release-stream-verifier [download LIMIT SHA256_OR_DASH | SHA256 SIZE | MANIFEST_SHA256 MANIFEST_TEXT SUMS_TEXT NAME] < ARCHIVE\n";
+    let message = "usage: release-stream-verifier [download LIMIT SHA256_OR_DASH | SHA256 SIZE | MANIFEST_SHA256 MANIFEST_TEXT SUMS_TEXT NAME [receipt]] < ARCHIVE\n";
     let view = string_as_str(message);
     let written = stderr_write(str_as_bytes(view));
     2
@@ -121,7 +136,7 @@ fn declared_limit() -> i64
     uses { process.args.read }
 {
     let count = args_len();
-    if count == 0usize { -1 } else { if count == 4usize { release_limit() } else { pinned_limit() } }
+    if count == 0usize { -1 } else { if count == 4usize || count == 5usize { release_limit() } else { pinned_limit() } }
 }
 
 // The rest of the input is unread, so there is no total size and no digest.
@@ -174,7 +189,10 @@ fn release_check() -> i64
     let manifest = arg_utf8(1usize);
     let sums = arg_utf8(2usize);
     let name = arg_utf8(3usize);
-    release_fault(str_as_bytes(manifest), str_as_bytes(sums), str_as_bytes(pin), str_as_bytes(name))
+    let doc = str_as_bytes(manifest);
+    let archive = str_as_bytes(name);
+    let fault = release_fault(doc, str_as_bytes(sums), str_as_bytes(pin), archive);
+    if fault == 0 && args_len() == 5usize && !receipt_ok(doc, archive) { 2 } else { fault }
 }
 
 @id("release_stream.fault_text")
@@ -222,7 +240,7 @@ fn command() -> i64
 {
     let count = args_len();
     let accepted = if count == 2usize { pin_ok() } else { count == 0usize };
-    if count == 3usize { download_request() } else { if count == 4usize { release() } else { if accepted { verify() } else { usage() } } }
+    if count == 5usize { let mode = arg_utf8(4usize); if str_len_bytes(mode) == 7 && str_starts_with(mode, str"receipt") { release() } else { usage() } } else { if count == 3usize { download_request() } else { if count == 4usize { release() } else { if accepted { verify() } else { usage() } } } }
 }
 
 @id("release_stream.app.main")

@@ -141,7 +141,7 @@ def consumer_regression(work):
     for args in (["fmt", ".", "--check"], ["check", "."], ["test", "."]):
         done = call(*args)
         assert done.returncode == 0, (args, done)
-    assert b"project tests passed (6 named cases)" in done.stdout, done
+    assert b"project tests passed (18 named cases)" in done.stdout, done
     done = call("run", ".")
     assert done.returncode == 0 and done.stdout == b"3\n", done
 

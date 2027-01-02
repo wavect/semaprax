@@ -1,4 +1,9 @@
 module release_audit.app;
+use function @id("release_audit.zip.count") from release_audit.zip as zip_count;
+use function @id("release_audit.tar.count") from release_audit.tar as tar_count;
+use function @id("release_stream.manifest.bytes_at") from release_stream.manifest as bytes_at;
+use function @id("release_stream.manifest.item_digest") from release_stream.manifest as item_digest;
+use function @id("release_stream.hex.matches") from release_stream.sha256 as digest_matches;
 use function @id("release_stream.manifest.artifact") from release_stream.manifest as artifact;
 use function @id("release_stream.manifest.fault") from release_stream.manifest as release_fault;
 use function @id("release_stream.manifest.item_size") from release_stream.manifest as item_size;
@@ -12,6 +17,30 @@ fn expected_size(doc: borrow Slice<u8>, sums: borrow Slice<u8>, pin: borrow Slic
 {
     let fault = release_fault(doc, sums, pin, name);
     if fault == 0 { item_size(doc, artifact(doc, name)) } else { 0 - fault }
+}
+
+@id("release_audit.ends_with")
+fn ends_with(name: borrow Slice<u8>, suffix: borrow str) -> bool
+{
+    let text = str_as_bytes(suffix);
+    let length = byte_len(name);
+    let size = byte_len(text);
+    length > size && bytes_at(name, length - size, text)
+}
+
+@id("release_audit.inventory")
+fn inventory(name: borrow Slice<u8>, archive: borrow Slice<u8>) -> i64
+{
+    if ends_with(name, str".zip") { zip_count(archive) } else { if ends_with(name, str".tar.gz") { tar_count(archive) } else { -7 } }
+}
+
+// Only count members after the manifest pin, release inventory, sums and
+// actual archive bytes agree. A positive result covers the whole archive.
+@id("release_audit.verify_archive")
+fn verify_archive(doc: borrow Slice<u8>, sums: borrow Slice<u8>, pin: borrow Slice<u8>, name: borrow Slice<u8>, archive: borrow Slice<u8>) -> i64
+{
+    let expected = expected_size(doc, sums, pin, name);
+    if expected < 0 { expected } else { let length = byte_len(archive); if length > 65536usize { -9 } else { if expected != i64_from_usize(length) { -5 } else { let at = item_digest(doc, artifact(doc, name)); let digest = byte_range(doc, at, at + 64usize); if digest_matches(sha256(archive), digest) { inventory(name, archive) } else { -6 } } } }
 }
 
 // A release of one three-byte archive that holds `abc`.

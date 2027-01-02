@@ -1,4 +1,5 @@
 module release_audit.tests;
+use function @id("release_audit.verify_archive") from release_audit.app as verify_archive;
 use function @id("release_audit.expected_size") from release_audit.app as expected_size;
 use function @id("release_audit.fixture.manifest") from release_audit.app as fixture_manifest;
 use function @id("release_audit.fixture.pin") from release_audit.app as fixture_pin;
@@ -74,6 +75,151 @@ fn test_missing_sums() -> i64
     let pin = fixture_pin();
     let name = "a.zip";
     if outcome(string_as_str(manifest), string_as_str(sums), string_as_str(pin), string_as_str(name)) == -4 { 0 } else { 1 }
+}
+
+// Python zipfile made the first member DEFLATE and the second stored.
+// The TAR fixtures use ustar with two trailing zero blocks and gzip mtime 0.
+// Each pin covers the literal manifest, including in the refusal cases.
+// The changed and short cases deliberately reuse the good ZIP's manifest.
+@id("release_audit.archive_tests.check")
+fn check_bundle(doc: borrow str, sums: borrow str, pin: borrow str, name: borrow str, archive: borrow Slice<u8>, expected: i64) -> i64
+{
+    let count = verify_archive(str_as_bytes(doc), str_as_bytes(sums), str_as_bytes(pin), str_as_bytes(name), archive);
+    if count == expected { 0 } else { 1 }
+}
+
+@id("release_audit.archive_tests.zip_members")
+fn test_zip_members() -> i64
+{
+    let data = [80u8, 75u8, 3u8, 4u8, 20u8, 0u8, 0u8, 0u8, 8u8, 0u8, 0u8, 0u8, 33u8, 0u8, 194u8, 65u8, 36u8, 53u8, 5u8, 0u8, 0u8, 0u8, 3u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0u8, 0u8, 97u8, 75u8, 76u8, 74u8, 6u8, 0u8, 80u8, 75u8, 3u8, 4u8, 20u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 33u8, 0u8, 97u8, 225u8, 196u8, 12u8, 3u8, 0u8, 0u8, 0u8, 3u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0u8, 0u8, 98u8, 100u8, 101u8, 102u8, 80u8, 75u8, 1u8, 2u8, 20u8, 3u8, 20u8, 0u8, 0u8, 0u8, 8u8, 0u8, 0u8, 0u8, 33u8, 0u8, 194u8, 65u8, 36u8, 53u8, 5u8, 0u8, 0u8, 0u8, 3u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 128u8, 1u8, 0u8, 0u8, 0u8, 0u8, 97u8, 80u8, 75u8, 1u8, 2u8, 20u8, 3u8, 20u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 33u8, 0u8, 97u8, 225u8, 196u8, 12u8, 3u8, 0u8, 0u8, 0u8, 3u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 128u8, 1u8, 36u8, 0u8, 0u8, 0u8, 98u8, 80u8, 75u8, 5u8, 6u8, 0u8, 0u8, 0u8, 0u8, 2u8, 0u8, 2u8, 0u8, 94u8, 0u8, 0u8, 0u8, 70u8, 0u8, 0u8, 0u8, 0u8, 0u8];
+    let doc = str"{\"schema\":\"semaprax.release-manifest.v1\",\"version\":\"1.2.3\",\"tag\":\"v1.2.3\",\"artifacts\":[{\"name\":\"a.zip\",\"size\":186,\"digest\":\"sha256:74d9d2194f8f99788bfccfaa2305f5d7cbf46389e80e4df01d2521f60e259055\"}]}";
+    let sums = str"74d9d2194f8f99788bfccfaa2305f5d7cbf46389e80e4df01d2521f60e259055  a.zip\n";
+    let pin = str"fbeb5bc965fdded45b1978ed29c6ec312c641b908e1c61813b21ac8e2ee550fc";
+    let name = str"a.zip";
+    check_bundle(doc, sums, pin, name, array_as_slice(data), 2)
+}
+
+@id("release_audit.archive_tests.tar_member")
+fn test_tar_member() -> i64
+{
+    let data = [31u8, 139u8, 8u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 255u8, 75u8, 202u8, 204u8, 211u8, 47u8, 201u8, 207u8, 207u8, 97u8, 160u8, 33u8, 48u8, 0u8, 2u8, 51u8, 19u8, 19u8, 48u8, 13u8, 4u8, 232u8, 52u8, 16u8, 24u8, 35u8, 177u8, 65u8, 226u8, 230u8, 38u8, 6u8, 102u8, 12u8, 10u8, 6u8, 180u8, 116u8, 20u8, 12u8, 148u8, 22u8, 151u8, 36u8, 22u8, 1u8, 173u8, 164u8, 135u8, 93u8, 131u8, 16u8, 36u8, 38u8, 37u8, 15u8, 180u8, 19u8, 70u8, 193u8, 40u8, 24u8, 5u8, 163u8, 96u8, 20u8, 12u8, 0u8, 0u8, 0u8, 10u8, 45u8, 226u8, 8u8, 0u8, 8u8, 0u8, 0u8];
+    let doc = str"{\"schema\":\"semaprax.release-manifest.v1\",\"version\":\"1.2.3\",\"tag\":\"v1.2.3\",\"artifacts\":[{\"name\":\"a.tar.gz\",\"size\":87,\"digest\":\"sha256:4a4c7e61607e10b7048ed129eeb23090da599f1a7f86239ee37d22fdfd4f906c\"}]}";
+    let sums = str"4a4c7e61607e10b7048ed129eeb23090da599f1a7f86239ee37d22fdfd4f906c  a.tar.gz\n";
+    let pin = str"75c11b3c3858dd1799fba37ba47a09a0ce1b427c19e844e373ec7f8ccbd7fc9e";
+    let name = str"a.tar.gz";
+    check_bundle(doc, sums, pin, name, array_as_slice(data), 1)
+}
+
+@id("release_audit.archive_tests.wrong_pin")
+fn test_wrong_pin() -> i64
+{
+    let data = [80u8, 75u8, 3u8, 4u8, 20u8, 0u8, 0u8, 0u8, 8u8, 0u8, 0u8, 0u8, 33u8, 0u8, 194u8, 65u8, 36u8, 53u8, 5u8, 0u8, 0u8, 0u8, 3u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0u8, 0u8, 97u8, 75u8, 76u8, 74u8, 6u8, 0u8, 80u8, 75u8, 3u8, 4u8, 20u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 33u8, 0u8, 97u8, 225u8, 196u8, 12u8, 3u8, 0u8, 0u8, 0u8, 3u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0u8, 0u8, 98u8, 100u8, 101u8, 102u8, 80u8, 75u8, 1u8, 2u8, 20u8, 3u8, 20u8, 0u8, 0u8, 0u8, 8u8, 0u8, 0u8, 0u8, 33u8, 0u8, 194u8, 65u8, 36u8, 53u8, 5u8, 0u8, 0u8, 0u8, 3u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 128u8, 1u8, 0u8, 0u8, 0u8, 0u8, 97u8, 80u8, 75u8, 1u8, 2u8, 20u8, 3u8, 20u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 33u8, 0u8, 97u8, 225u8, 196u8, 12u8, 3u8, 0u8, 0u8, 0u8, 3u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 128u8, 1u8, 36u8, 0u8, 0u8, 0u8, 98u8, 80u8, 75u8, 5u8, 6u8, 0u8, 0u8, 0u8, 0u8, 2u8, 0u8, 2u8, 0u8, 94u8, 0u8, 0u8, 0u8, 70u8, 0u8, 0u8, 0u8, 0u8, 0u8];
+    let doc = str"{\"schema\":\"semaprax.release-manifest.v1\",\"version\":\"1.2.3\",\"tag\":\"v1.2.3\",\"artifacts\":[{\"name\":\"a.zip\",\"size\":186,\"digest\":\"sha256:74d9d2194f8f99788bfccfaa2305f5d7cbf46389e80e4df01d2521f60e259055\"}]}";
+    let sums = str"74d9d2194f8f99788bfccfaa2305f5d7cbf46389e80e4df01d2521f60e259055  a.zip\n";
+    let pin = str"0000000000000000000000000000000000000000000000000000000000000000";
+    let name = str"a.zip";
+    check_bundle(doc, sums, pin, name, array_as_slice(data), -1)
+}
+
+@id("release_audit.archive_tests.changed")
+fn test_changed() -> i64
+{
+    let data = [80u8, 75u8, 3u8, 4u8, 20u8, 0u8, 0u8, 0u8, 8u8, 0u8, 0u8, 0u8, 33u8, 0u8, 194u8, 65u8, 36u8, 53u8, 5u8, 0u8, 0u8, 0u8, 3u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0u8, 0u8, 97u8, 75u8, 76u8, 74u8, 6u8, 0u8, 80u8, 75u8, 3u8, 4u8, 20u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 33u8, 0u8, 97u8, 225u8, 196u8, 12u8, 3u8, 0u8, 0u8, 0u8, 3u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0u8, 0u8, 98u8, 100u8, 101u8, 103u8, 80u8, 75u8, 1u8, 2u8, 20u8, 3u8, 20u8, 0u8, 0u8, 0u8, 8u8, 0u8, 0u8, 0u8, 33u8, 0u8, 194u8, 65u8, 36u8, 53u8, 5u8, 0u8, 0u8, 0u8, 3u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 128u8, 1u8, 0u8, 0u8, 0u8, 0u8, 97u8, 80u8, 75u8, 1u8, 2u8, 20u8, 3u8, 20u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 33u8, 0u8, 97u8, 225u8, 196u8, 12u8, 3u8, 0u8, 0u8, 0u8, 3u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 128u8, 1u8, 36u8, 0u8, 0u8, 0u8, 98u8, 80u8, 75u8, 5u8, 6u8, 0u8, 0u8, 0u8, 0u8, 2u8, 0u8, 2u8, 0u8, 94u8, 0u8, 0u8, 0u8, 70u8, 0u8, 0u8, 0u8, 0u8, 0u8];
+    let doc = str"{\"schema\":\"semaprax.release-manifest.v1\",\"version\":\"1.2.3\",\"tag\":\"v1.2.3\",\"artifacts\":[{\"name\":\"a.zip\",\"size\":186,\"digest\":\"sha256:74d9d2194f8f99788bfccfaa2305f5d7cbf46389e80e4df01d2521f60e259055\"}]}";
+    let sums = str"74d9d2194f8f99788bfccfaa2305f5d7cbf46389e80e4df01d2521f60e259055  a.zip\n";
+    let pin = str"fbeb5bc965fdded45b1978ed29c6ec312c641b908e1c61813b21ac8e2ee550fc";
+    let name = str"a.zip";
+    check_bundle(doc, sums, pin, name, array_as_slice(data), -6)
+}
+
+@id("release_audit.archive_tests.short")
+fn test_short() -> i64
+{
+    let data = [80u8, 75u8, 3u8, 4u8, 20u8, 0u8, 0u8, 0u8, 8u8, 0u8, 0u8, 0u8, 33u8, 0u8, 194u8, 65u8, 36u8, 53u8, 5u8, 0u8, 0u8, 0u8, 3u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0u8, 0u8, 97u8, 75u8, 76u8, 74u8, 6u8, 0u8, 80u8, 75u8, 3u8, 4u8, 20u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 33u8, 0u8, 97u8, 225u8, 196u8, 12u8, 3u8, 0u8, 0u8, 0u8, 3u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0u8, 0u8, 98u8, 100u8, 101u8, 102u8, 80u8, 75u8, 1u8, 2u8, 20u8, 3u8, 20u8, 0u8, 0u8, 0u8, 8u8, 0u8, 0u8, 0u8, 33u8, 0u8, 194u8, 65u8, 36u8, 53u8, 5u8, 0u8, 0u8, 0u8, 3u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 128u8, 1u8, 0u8, 0u8, 0u8, 0u8, 97u8, 80u8, 75u8, 1u8, 2u8, 20u8, 3u8, 20u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 33u8, 0u8, 97u8, 225u8, 196u8, 12u8, 3u8, 0u8, 0u8, 0u8, 3u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 128u8, 1u8, 36u8, 0u8, 0u8, 0u8, 98u8, 80u8, 75u8, 5u8, 6u8, 0u8, 0u8, 0u8, 0u8, 2u8, 0u8, 2u8, 0u8, 94u8, 0u8, 0u8, 0u8, 70u8, 0u8, 0u8, 0u8, 0u8];
+    let doc = str"{\"schema\":\"semaprax.release-manifest.v1\",\"version\":\"1.2.3\",\"tag\":\"v1.2.3\",\"artifacts\":[{\"name\":\"a.zip\",\"size\":186,\"digest\":\"sha256:74d9d2194f8f99788bfccfaa2305f5d7cbf46389e80e4df01d2521f60e259055\"}]}";
+    let sums = str"74d9d2194f8f99788bfccfaa2305f5d7cbf46389e80e4df01d2521f60e259055  a.zip\n";
+    let pin = str"fbeb5bc965fdded45b1978ed29c6ec312c641b908e1c61813b21ac8e2ee550fc";
+    let name = str"a.zip";
+    check_bundle(doc, sums, pin, name, array_as_slice(data), -5)
+}
+
+@id("release_audit.archive_tests.bad_second_crc")
+fn test_bad_second_crc() -> i64
+{
+    let data = [80u8, 75u8, 3u8, 4u8, 20u8, 0u8, 0u8, 0u8, 8u8, 0u8, 0u8, 0u8, 33u8, 0u8, 194u8, 65u8, 36u8, 53u8, 5u8, 0u8, 0u8, 0u8, 3u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0u8, 0u8, 97u8, 75u8, 76u8, 74u8, 6u8, 0u8, 80u8, 75u8, 3u8, 4u8, 20u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 33u8, 0u8, 97u8, 225u8, 196u8, 12u8, 3u8, 0u8, 0u8, 0u8, 3u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0u8, 0u8, 98u8, 100u8, 101u8, 103u8, 80u8, 75u8, 1u8, 2u8, 20u8, 3u8, 20u8, 0u8, 0u8, 0u8, 8u8, 0u8, 0u8, 0u8, 33u8, 0u8, 194u8, 65u8, 36u8, 53u8, 5u8, 0u8, 0u8, 0u8, 3u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 128u8, 1u8, 0u8, 0u8, 0u8, 0u8, 97u8, 80u8, 75u8, 1u8, 2u8, 20u8, 3u8, 20u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 33u8, 0u8, 97u8, 225u8, 196u8, 12u8, 3u8, 0u8, 0u8, 0u8, 3u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 128u8, 1u8, 36u8, 0u8, 0u8, 0u8, 98u8, 80u8, 75u8, 5u8, 6u8, 0u8, 0u8, 0u8, 0u8, 2u8, 0u8, 2u8, 0u8, 94u8, 0u8, 0u8, 0u8, 70u8, 0u8, 0u8, 0u8, 0u8, 0u8];
+    let doc = str"{\"schema\":\"semaprax.release-manifest.v1\",\"version\":\"1.2.3\",\"tag\":\"v1.2.3\",\"artifacts\":[{\"name\":\"a.zip\",\"size\":186,\"digest\":\"sha256:9c06c31641d44a51193c7cedc285bdb51eacbace2108a7a00cee265b887533c4\"}]}";
+    let sums = str"9c06c31641d44a51193c7cedc285bdb51eacbace2108a7a00cee265b887533c4  a.zip\n";
+    let pin = str"81ba4cd82b0d1e7d8d90135cb5e9cf03872195b913113b978194b6403c8a8bed";
+    let name = str"a.zip";
+    check_bundle(doc, sums, pin, name, array_as_slice(data), -8)
+}
+
+@id("release_audit.archive_tests.parent_path")
+fn test_parent_path() -> i64
+{
+    let data = [31u8, 139u8, 8u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 255u8, 211u8, 211u8, 211u8, 47u8, 201u8, 207u8, 207u8, 97u8, 160u8, 37u8, 48u8, 0u8, 2u8, 51u8, 19u8, 19u8, 48u8, 13u8, 4u8, 232u8, 52u8, 16u8, 24u8, 35u8, 177u8, 65u8, 226u8, 230u8, 6u8, 166u8, 134u8, 12u8, 10u8, 6u8, 52u8, 117u8, 21u8, 20u8, 148u8, 22u8, 151u8, 36u8, 22u8, 1u8, 173u8, 164u8, 135u8, 93u8, 131u8, 16u8, 36u8, 38u8, 37u8, 15u8, 180u8, 19u8, 70u8, 193u8, 40u8, 24u8, 5u8, 163u8, 96u8, 20u8, 12u8, 0u8, 0u8, 0u8, 252u8, 44u8, 86u8, 183u8, 0u8, 8u8, 0u8, 0u8];
+    let doc = str"{\"schema\":\"semaprax.release-manifest.v1\",\"version\":\"1.2.3\",\"tag\":\"v1.2.3\",\"artifacts\":[{\"name\":\"a.tar.gz\",\"size\":86,\"digest\":\"sha256:d4dc03f67b7b52a79323978ac52174e9e65c170723b1a8e0f9a08dcf9dd240c2\"}]}";
+    let sums = str"d4dc03f67b7b52a79323978ac52174e9e65c170723b1a8e0f9a08dcf9dd240c2  a.tar.gz\n";
+    let pin = str"350ca3fc385c410c8bce45824b646971863514bf529d1ccc9df8cabbbf2b18cd";
+    let name = str"a.tar.gz";
+    check_bundle(doc, sums, pin, name, array_as_slice(data), -8)
+}
+
+@id("release_audit.archive_tests.file_parent")
+fn test_file_parent() -> i64
+{
+    let data = [80u8, 75u8, 3u8, 4u8, 20u8, 0u8, 0u8, 0u8, 8u8, 0u8, 0u8, 0u8, 33u8, 0u8, 194u8, 65u8, 36u8, 53u8, 5u8, 0u8, 0u8, 0u8, 3u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0u8, 0u8, 97u8, 75u8, 76u8, 74u8, 6u8, 0u8, 80u8, 75u8, 3u8, 4u8, 20u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 33u8, 0u8, 97u8, 225u8, 196u8, 12u8, 3u8, 0u8, 0u8, 0u8, 3u8, 0u8, 0u8, 0u8, 3u8, 0u8, 0u8, 0u8, 97u8, 47u8, 98u8, 100u8, 101u8, 102u8, 80u8, 75u8, 1u8, 2u8, 20u8, 3u8, 20u8, 0u8, 0u8, 0u8, 8u8, 0u8, 0u8, 0u8, 33u8, 0u8, 194u8, 65u8, 36u8, 53u8, 5u8, 0u8, 0u8, 0u8, 3u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 128u8, 1u8, 0u8, 0u8, 0u8, 0u8, 97u8, 80u8, 75u8, 1u8, 2u8, 20u8, 3u8, 20u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 33u8, 0u8, 97u8, 225u8, 196u8, 12u8, 3u8, 0u8, 0u8, 0u8, 3u8, 0u8, 0u8, 0u8, 3u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 128u8, 1u8, 36u8, 0u8, 0u8, 0u8, 97u8, 47u8, 98u8, 80u8, 75u8, 5u8, 6u8, 0u8, 0u8, 0u8, 0u8, 2u8, 0u8, 2u8, 0u8, 96u8, 0u8, 0u8, 0u8, 72u8, 0u8, 0u8, 0u8, 0u8, 0u8];
+    let doc = str"{\"schema\":\"semaprax.release-manifest.v1\",\"version\":\"1.2.3\",\"tag\":\"v1.2.3\",\"artifacts\":[{\"name\":\"a.zip\",\"size\":190,\"digest\":\"sha256:618252162c24f49ca15819513e88b491a239eccec6537504f6c2f68d03bf3277\"}]}";
+    let sums = str"618252162c24f49ca15819513e88b491a239eccec6537504f6c2f68d03bf3277  a.zip\n";
+    let pin = str"c21e3e9215132387eac4d01a377456a94542b2e4f1231cf2a7f97d22a1463609";
+    let name = str"a.zip";
+    check_bundle(doc, sums, pin, name, array_as_slice(data), -8)
+}
+
+@id("release_audit.archive_tests.empty")
+fn test_empty() -> i64
+{
+    let data = [80u8, 75u8, 5u8, 6u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8];
+    let doc = str"{\"schema\":\"semaprax.release-manifest.v1\",\"version\":\"1.2.3\",\"tag\":\"v1.2.3\",\"artifacts\":[{\"name\":\"a.zip\",\"size\":22,\"digest\":\"sha256:8739c76e681f900923b900c9df0ef75cf421d39cabb54650c4b9ad19b6a76d85\"}]}";
+    let sums = str"8739c76e681f900923b900c9df0ef75cf421d39cabb54650c4b9ad19b6a76d85  a.zip\n";
+    let pin = str"0c5f90b4a2c20fa073ffe1e94068d6cd11db189258aadfe433a14bbc3bf35b70";
+    let name = str"a.zip";
+    check_bundle(doc, sums, pin, name, array_as_slice(data), -9)
+}
+
+@id("release_audit.archive_tests.expansion")
+fn test_expansion() -> i64
+{
+    let data = [80u8, 75u8, 3u8, 4u8, 20u8, 0u8, 0u8, 0u8, 8u8, 0u8, 0u8, 0u8, 33u8, 0u8, 243u8, 67u8, 13u8, 229u8, 79u8, 0u8, 0u8, 0u8, 1u8, 0u8, 1u8, 0u8, 1u8, 0u8, 0u8, 0u8, 97u8, 237u8, 193u8, 1u8, 1u8, 0u8, 0u8, 0u8, 130u8, 32u8, 255u8, 175u8, 174u8, 33u8, 64u8, 1u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 192u8, 13u8, 80u8, 75u8, 1u8, 2u8, 20u8, 3u8, 20u8, 0u8, 0u8, 0u8, 8u8, 0u8, 0u8, 0u8, 33u8, 0u8, 243u8, 67u8, 13u8, 229u8, 79u8, 0u8, 0u8, 0u8, 1u8, 0u8, 1u8, 0u8, 1u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 128u8, 1u8, 0u8, 0u8, 0u8, 0u8, 97u8, 80u8, 75u8, 5u8, 6u8, 0u8, 0u8, 0u8, 0u8, 1u8, 0u8, 1u8, 0u8, 47u8, 0u8, 0u8, 0u8, 110u8, 0u8, 0u8, 0u8, 0u8, 0u8];
+    let doc = str"{\"schema\":\"semaprax.release-manifest.v1\",\"version\":\"1.2.3\",\"tag\":\"v1.2.3\",\"artifacts\":[{\"name\":\"a.zip\",\"size\":179,\"digest\":\"sha256:e4b7a359b7bd8498a6c1b0823c633481b378c2dffcd53acb23fa2b85c755c1e9\"}]}";
+    let sums = str"e4b7a359b7bd8498a6c1b0823c633481b378c2dffcd53acb23fa2b85c755c1e9  a.zip\n";
+    let pin = str"c263ac6885bdfa73a930b12a85be4ef3226650abe49983b36e97d01a6d8240e1";
+    let name = str"a.zip";
+    check_bundle(doc, sums, pin, name, array_as_slice(data), -9)
+}
+
+@id("release_audit.archive_tests.unknown_format")
+fn test_unknown_format() -> i64
+{
+    let data = [80u8, 75u8, 3u8, 4u8, 20u8, 0u8, 0u8, 0u8, 8u8, 0u8, 0u8, 0u8, 33u8, 0u8, 194u8, 65u8, 36u8, 53u8, 5u8, 0u8, 0u8, 0u8, 3u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0u8, 0u8, 97u8, 75u8, 76u8, 74u8, 6u8, 0u8, 80u8, 75u8, 3u8, 4u8, 20u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 33u8, 0u8, 97u8, 225u8, 196u8, 12u8, 3u8, 0u8, 0u8, 0u8, 3u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0u8, 0u8, 98u8, 100u8, 101u8, 102u8, 80u8, 75u8, 1u8, 2u8, 20u8, 3u8, 20u8, 0u8, 0u8, 0u8, 8u8, 0u8, 0u8, 0u8, 33u8, 0u8, 194u8, 65u8, 36u8, 53u8, 5u8, 0u8, 0u8, 0u8, 3u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 128u8, 1u8, 0u8, 0u8, 0u8, 0u8, 97u8, 80u8, 75u8, 1u8, 2u8, 20u8, 3u8, 20u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 33u8, 0u8, 97u8, 225u8, 196u8, 12u8, 3u8, 0u8, 0u8, 0u8, 3u8, 0u8, 0u8, 0u8, 1u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 128u8, 1u8, 36u8, 0u8, 0u8, 0u8, 98u8, 80u8, 75u8, 5u8, 6u8, 0u8, 0u8, 0u8, 0u8, 2u8, 0u8, 2u8, 0u8, 94u8, 0u8, 0u8, 0u8, 70u8, 0u8, 0u8, 0u8, 0u8, 0u8];
+    let doc = str"{\"schema\":\"semaprax.release-manifest.v1\",\"version\":\"1.2.3\",\"tag\":\"v1.2.3\",\"artifacts\":[{\"name\":\"a.bin\",\"size\":186,\"digest\":\"sha256:74d9d2194f8f99788bfccfaa2305f5d7cbf46389e80e4df01d2521f60e259055\"}]}";
+    let sums = str"74d9d2194f8f99788bfccfaa2305f5d7cbf46389e80e4df01d2521f60e259055  a.bin\n";
+    let pin = str"2e97c9ec27bb460429eb92d71817de1413d3e1df3115715e2499fff063aee437";
+    let name = str"a.bin";
+    check_bundle(doc, sums, pin, name, array_as_slice(data), -7)
+}
+
+// Losing the last trailer byte makes the size field 0x00080008.
+// The decoder refuses that allocation before checking the payload.
+@id("release_audit.archive_tests.truncated_gzip")
+fn test_truncated_gzip() -> i64
+{
+    let data = [31u8, 139u8, 8u8, 0u8, 0u8, 0u8, 0u8, 0u8, 0u8, 255u8, 75u8, 202u8, 204u8, 211u8, 47u8, 201u8, 207u8, 207u8, 97u8, 160u8, 33u8, 48u8, 0u8, 2u8, 51u8, 19u8, 19u8, 48u8, 13u8, 4u8, 232u8, 52u8, 16u8, 24u8, 35u8, 177u8, 65u8, 226u8, 230u8, 38u8, 6u8, 102u8, 12u8, 10u8, 6u8, 180u8, 116u8, 20u8, 12u8, 148u8, 22u8, 151u8, 36u8, 22u8, 1u8, 173u8, 164u8, 135u8, 93u8, 131u8, 16u8, 36u8, 38u8, 37u8, 15u8, 180u8, 19u8, 70u8, 193u8, 40u8, 24u8, 5u8, 163u8, 96u8, 20u8, 12u8, 0u8, 0u8, 0u8, 10u8, 45u8, 226u8, 8u8, 0u8, 8u8, 0u8];
+    let doc = str"{\"schema\":\"semaprax.release-manifest.v1\",\"version\":\"1.2.3\",\"tag\":\"v1.2.3\",\"artifacts\":[{\"name\":\"a.tar.gz\",\"size\":86,\"digest\":\"sha256:d0271cf583566af9af7e52b4cfa588c57b3e646b07bf016738794909e2f510f2\"}]}";
+    let sums = str"d0271cf583566af9af7e52b4cfa588c57b3e646b07bf016738794909e2f510f2  a.tar.gz\n";
+    let pin = str"529863cd851b85f9986d729fd16697277e61e6ddff37583c0382962ba563ca04";
+    let name = str"a.tar.gz";
+    check_bundle(doc, sums, pin, name, array_as_slice(data), -9)
 }
 
 @id("release_audit.tests.main")

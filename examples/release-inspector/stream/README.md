@@ -145,7 +145,9 @@ the parser, digest helpers and policy. Its
 [`expected_size`](../audit/app.spx) checks a pinned manifest and the sums
 and returns the expected archive size or the negated fault. Its
 [tests](../audit/tests.spx) cover success, a bad pin, a replaced or malformed
-manifest, an unlisted name and missing sums.
+manifest, an unlisted name and missing sums. For small inputs the same
+Project also [checks the actual archive](../README.md#verify-small-archives-in-a-project)
+and its decoded members. The stream command does not run that check.
 
 Packaging the entire parser remains open. A subject takes one source file
 without imports. Packaging [manifest.spx](src/manifest.spx) returns

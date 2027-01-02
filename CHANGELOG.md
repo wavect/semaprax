@@ -1,3 +1,13 @@
+## Release inspection
+
+- Report changes to a locked dependency's source and checksum even when
+  its version stays the same. The [inspector](examples/release-inspector/README.md#checks)
+  omits the values from both report formats (#4168).
+
+- [Verify a ZIP or tar.gz inventory](examples/release-inspector/README.md#verify-small-archives-in-a-project)
+  against a pinned release manifest. The offline Project checks every
+  member before returning the count (#4167).
+
 ## Borrowed results
 
 - [Return a view of one of two byte inputs](docs/INLINE-BYTE-VIEWS-V1.md#select-one-of-two-inputs)

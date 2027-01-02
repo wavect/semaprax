@@ -679,6 +679,110 @@ fn lock_shape(text: borrow str) -> bool
     valid && packages > 0 && packages <= 4096 && named && versioned
 }
 
+// 1 when a line spells `key` in a form that Cargo does not write, else 0. A
+// dependency may have the same name as the key.
+@id("inspector.stray_key")
+fn stray_key(line: borrow str, key: borrow str) -> i64
+{
+    let bare = string_trim(string_from_str(line));
+    let plain = string_from_str(key);
+    let quoted = "\"" + key + "\"";
+    let listed = "\"" + key + "\",";
+    if string_starts_with(bare, plain) { return 1; }
+    if string_starts_with(bare, quoted) && bare != listed { return 1; }
+    0
+}
+
+// 0 another line, 1 malformed, 2 a git source, 3 a registry or sparse source.
+@id("inspector.source_kind")
+fn source_kind(line: borrow str) -> i64
+{
+    let entry = string_from_str(line);
+    if !string_starts_with(entry, "source = \"") { return stray_key(line, str"source"); }
+    let size = string_len(entry);
+    if size < 12 { return 1; }
+    if string_find(entry, "\"", 10) != size - 1 || string_find(entry, " ", 10) >= 0 { return 1; }
+    if string_starts_with(entry, "source = \"git+") && size > 15 { return 2; }
+    if string_starts_with(entry, "source = \"registry+") && size > 20 { return 3; }
+    if string_starts_with(entry, "source = \"sparse+") && size > 18 { return 3; }
+    1
+}
+
+// 0 another line, 1 malformed, 2 a checksum of 64 lowercase hex digits.
+@id("inspector.checksum_kind")
+fn checksum_kind(line: borrow str) -> i64
+{
+    let entry = string_from_str(line);
+    if !string_starts_with(entry, "checksum = \"") { return stray_key(line, str"checksum"); }
+    if string_len(entry) != 77 || string_find(entry, "\"", 12) != 76 { return 1; }
+    let digits = string_slice(entry, 12, 76);
+    if hex_shape(string_as_str(digits)) { 2 } else { 1 }
+}
+
+// 0 none, 1 malformed, 2 a registry package without a checksum. Fields must
+// follow Cargo's order: `name`, `version`, then at most one of each other field.
+@id("inspector.provenance_fault")
+fn provenance_fault(text: borrow str) -> i64
+{
+    let lines: Vec<string> = string_lines(text);
+    let mut malformed = false;
+    let mut missing = false;
+    let mut stage = 0;
+    let mut registry = false;
+    let mut sourced = false;
+    let mut summed = false;
+    for line in lines {
+        let entry = string_from_str(line);
+        if string_starts_with(entry, "[") {
+            if registry && !summed { missing = true; }
+            stage = 0;
+            registry = false;
+            sourced = false;
+            summed = false;
+        }
+        if entry == "[[package]]" { stage = 1; }
+        if string_starts_with(entry, "name = \"") {
+            if stage != 1 || string_find(entry, "\"", 8) != string_len(entry) - 1 || string_find(entry, " ", 8) >= 0 { malformed = true; }
+            stage = 2;
+        }
+        if string_starts_with(entry, "version = \"") {
+            if stage != 2 || string_find(entry, "\"", 11) != string_len(entry) - 1 || string_find(entry, " ", 11) >= 0 { malformed = true; }
+            stage = 3;
+        }
+        let source = source_kind(string_as_str(entry));
+        if source != 0 {
+            if source == 1 || stage != 3 || sourced { malformed = true; }
+            sourced = true;
+            registry = source == 3;
+        }
+        let checksum = checksum_kind(string_as_str(entry));
+        if checksum != 0 {
+            if checksum == 1 || stage != 3 || summed { malformed = true; }
+            summed = true;
+        }
+    }
+    if registry && !summed { missing = true; }
+    if malformed { 1 } else { if missing { 2 } else { 0 } }
+}
+
+// The exit status for the declared provenance of both locks. Messages never
+// quote a source, which may hold credentials.
+@id("inspector.provenance_status")
+fn provenance_status(baseline: borrow str, candidate: borrow str) -> i64
+{
+    let before = provenance_fault(baseline);
+    let after = provenance_fault(candidate);
+    if before == 1 || after == 1 {
+        eprintln("a dependency lock has malformed or duplicate package fields");
+        return 2;
+    }
+    if before == 2 || after == 2 {
+        eprintln("refused: a registry package has no checksum");
+        return 3;
+    }
+    0
+}
+
 // Counts for each `name` and each `name version` of a Cargo.lock.
 @id("inspector.lock_index")
 fn lock_index(text: borrow str) -> Map<string, i64>
@@ -735,6 +839,103 @@ fn lock_rows(left: borrow Map<string, i64>, right: borrow Map<string, i64>, stat
     out
 }
 
+// Whether a `name version` key stands for more than one package.
+@id("inspector.ambiguous")
+fn ambiguous(seen: borrow Map<string, i64>) -> bool
+{
+    let mut found = false;
+    for i in 0usize..map_len(seen) {
+        let key = map_key_at(seen, i);
+        if string_find(key, " ", 0) > 0 && map_value_at(seen, i) != 1 { found = true; }
+    }
+    found
+}
+
+// Counts for each `name version` with a whole source or checksum line, added to
+// `fields`. Checked locks hold each at most once.
+@id("inspector.lock_fields")
+fn lock_fields(text: borrow str, fields: own Map<string, i64>) -> Map<string, i64>
+{
+    let lines: Vec<string> = string_lines(text);
+    let mut counts = fields;
+    let mut name = "";
+    let mut identity = "";
+    for line in lines {
+        let entry = string_from_str(line);
+        if string_starts_with(entry, "name = \"") { name = string_slice(entry, 8, string_find(entry, "\"", 8)); }
+        if string_starts_with(entry, "version = \"") {
+            let version = string_slice(entry, 11, string_find(entry, "\"", 11));
+            identity = string_from_str(string_as_str(name)) + " " + version;
+        }
+        if string_starts_with(entry, "source = \"") || string_starts_with(entry, "checksum = \"") {
+            let key = string_from_str(string_as_str(identity)) + " " + string_from_str(line);
+            counts = map_add(counts, key, 1);
+        }
+    }
+    counts
+}
+
+// Adds `name version source` or `name version checksum` to `marks` for each
+// field line of `text` that only one of the two locks declares.
+@id("inspector.field_marks")
+fn field_marks(text: borrow str, fields: borrow Map<string, i64>, marks: own Map<string, i64>) -> Map<string, i64>
+{
+    let lines: Vec<string> = string_lines(text);
+    let mut changed = marks;
+    let mut name = "";
+    let mut identity = "";
+    for line in lines {
+        let entry = string_from_str(line);
+        if string_starts_with(entry, "name = \"") { name = string_slice(entry, 8, string_find(entry, "\"", 8)); }
+        if string_starts_with(entry, "version = \"") {
+            let version = string_slice(entry, 11, string_find(entry, "\"", 11));
+            identity = string_from_str(string_as_str(name)) + " " + version;
+        }
+        let key = string_from_str(string_as_str(identity)) + " " + string_from_str(line);
+        if map_get_or(fields, key, 0) == 1 {
+            let field = string_slice(entry, 0, string_find(entry, " ", 0));
+            let mark = string_from_str(string_as_str(identity)) + " " + field;
+            changed = map_add(changed, mark, 1);
+        }
+    }
+    changed
+}
+
+// Source, then checksum changes of the packages in both locks, in key order.
+// A row names the field, never its value.
+@id("inspector.changed_rows")
+fn changed_rows(base: borrow Map<string, i64>, next: borrow Map<string, i64>, marks: borrow Map<string, i64>, machine: bool) -> string
+{
+    let mut out = "";
+    for i in 0usize..map_len(base) {
+        let key = map_key_at(base, i);
+        let in_both = string_find(key, " ", 0) > 0 && map_has(next, key);
+        let source = string_from_str(string_as_str(key)) + " source";
+        let checksum = string_from_str(string_as_str(key)) + " checksum";
+        if in_both && map_has(marks, source) {
+            let line = row(str"package", string_as_str(key), str"source changed", machine);
+            out = out + line;
+        }
+        if in_both && map_has(marks, checksum) {
+            let line = row(str"package", string_as_str(key), str"checksum changed", machine);
+            out = out + line;
+        }
+    }
+    out
+}
+
+@id("inspector.provenance_rows")
+fn provenance_rows(baseline: borrow str, candidate: borrow str, base: borrow Map<string, i64>, next: borrow Map<string, i64>, machine: bool) -> string
+{
+    let empty: Map<string, i64> = map_new(16384usize);
+    let first: Map<string, i64> = lock_fields(baseline, empty);
+    let fields: Map<string, i64> = lock_fields(candidate, first);
+    let unmarked: Map<string, i64> = map_new(16384usize);
+    let some: Map<string, i64> = field_marks(baseline, fields, unmarked);
+    let marks: Map<string, i64> = field_marks(candidate, fields, some);
+    changed_rows(base, next, marks, machine)
+}
+
 @id("inspector.locks")
 fn locks() -> i64
 {
@@ -757,11 +958,17 @@ fn locks() -> i64
         eprintln("a dependency lock is malformed or has no packages");
         return 2;
     }
+    let status = provenance_status(string_as_str(baseline), string_as_str(candidate));
+    if status != 0 { return status; }
     let base: Map<string, i64> = lock_index(string_as_str(baseline));
     let next: Map<string, i64> = lock_index(string_as_str(candidate));
     if map_len(base) == 0usize || map_len(next) == 0usize {
         eprintln("a dependency lock lists no packages");
         return 2;
+    }
+    if ambiguous(base) || ambiguous(next) {
+        eprintln("refused: ambiguous package name and version");
+        return 3;
     }
     let missing = unresolved(string_as_str(baseline), base) + unresolved(string_as_str(candidate), next);
     if missing > 0 {
@@ -769,7 +976,7 @@ fn locks() -> i64
         return 3;
     }
     let machine = machine_format(3usize);
-    let rows = lock_rows(base, next, str"removed", machine) + lock_rows(next, base, str"added", machine);
+    let rows = lock_rows(base, next, str"removed", machine) + lock_rows(next, base, str"added", machine) + provenance_rows(string_as_str(baseline), string_as_str(candidate), base, next, machine);
     let report = if machine { "{\"schema\":\"semaprax.lock-inspection.v1\",\"changes\":[" + without_last(rows) + "]}\n" } else { "lock inspection\n" + rows };
     publish(target, string_as_str(report))
 }

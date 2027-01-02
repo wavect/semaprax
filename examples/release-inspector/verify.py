@@ -275,6 +275,104 @@ def dependency_locks(spx, work):
     spx.refuse(3, "unresolved", "locks", "missing.lock", "base.lock", "json")
     spx.refuse(2, "usage", "locks", "base.lock", "next.lock", "xml")
 
+    # Declared provenance of a package that both locks hold.
+    start = lock.index(block)
+    entry = lock[start : lock.index("\n\n", start) + 1]
+    source, checksum = entry[len(block) :].splitlines(keepends=True)
+    assert source.startswith('source = "registry+https://'), source
+    assert checksum.startswith('checksum = "'), checksum
+    digest = checksum.split('"')[1]
+    assert len(digest) == 64, checksum
+    other_digest = ("0" if digest[0] != "0" else "1") + digest[1:]
+    other_checksum = f'checksum = "{other_digest}"\n'
+    mirror = 'source = "registry+https://user:hidden-token@mirror.invalid/index"\n'
+    sparse = 'source = "sparse+https://index.crates.io/"\n'
+    git = 'source = "git+https://user:hidden-token@git.invalid/adler2?rev=1#' + "a" * 40 + '"\n'
+    other_git = git.replace("a" * 40, "b" * 40)
+
+    def put(name, fields, text=lock):
+        """The real lock with only adler2's provenance lines replaced."""
+        (work / name).write_text(text.replace(entry, block + fields), encoding="utf-8")
+
+    def compare(before, after, *statuses):
+        """Both formats repeat exactly, name the fields and leak no value."""
+        machine = spx.accept("locks", before, after, "json")
+        assert machine == spx.accept("locks", before, after, "json"), (before, after)
+        assert json.loads(machine) == {
+            "schema": "semaprax.lock-inspection.v1",
+            "changes": [{"package": "adler2 2.0.1", "status": s} for s in statuses],
+        }, (before, after, machine)
+        human = spx.accept("locks", before, after, "human")
+        assert human == spx.accept("locks", before, after, "human"), (before, after)
+        assert human == "lock inspection\n" + "".join(
+            f"package adler2 2.0.1: {s}\n" for s in statuses
+        ), (before, after, human)
+        for secret in ("://", "hidden-token", ".invalid", digest, other_digest, "a" * 40, "b" * 40):
+            assert secret not in machine + human, (before, after, secret)
+
+    put("checksum.lock", source + other_checksum)
+    put("source.lock", mirror + checksum)
+    put("both.lock", mirror + other_checksum)
+    put("local.lock", "")
+    put("git.lock", git)
+    put("other-git.lock", other_git)
+    compare("base.lock", "base.lock")
+    compare("local.lock", "local.lock")
+    compare("git.lock", "git.lock")
+    compare("base.lock", "checksum.lock", "checksum changed")
+    compare("base.lock", "source.lock", "source changed")
+    compare("git.lock", "other-git.lock", "source changed")
+    # An absent field differs from a present one, in either direction.
+    compare("local.lock", "git.lock", "source changed")
+    compare("git.lock", "local.lock", "source changed")
+    compare("base.lock", "git.lock", "source changed", "checksum changed")
+    compare("local.lock", "base.lock", "source changed", "checksum changed")
+    compare("base.lock", "local.lock", "source changed", "checksum changed")
+
+    # A provenance change does not hide an added or a removed package.
+    second = 'name = "aho-corasick"\nversion = "1.1.5"\n'
+    assert lock.count(second) == 1, "the lock moved on; pick another package"
+    put("mixed.lock", source + other_checksum, lock.replace(second, second.replace("1.1.5", "1.1.99")))
+    mixed = json.loads(spx.accept("locks", "base.lock", "mixed.lock", "json"))["changes"]
+    assert sorted(mixed, key=lambda change: change["package"]) == [
+        {"package": "adler2 2.0.1", "status": "checksum changed"},
+        {"package": "aho-corasick 1.1.5", "status": "removed"},
+        {"package": "aho-corasick 1.1.99", "status": "added"},
+    ], mixed
+
+    # Every refusal below must preserve this last, nonempty report.
+    compare("base.lock", "both.lock", "source changed", "checksum changed")
+
+    def refuse_either_side(status, message):
+        spx.refuse(status, message, "locks", "base.lock", "bad.lock", "json")
+        spx.refuse(status, message, "locks", "bad.lock", "base.lock", "human")
+
+    for fields in (
+        source + source + checksum,
+        source + checksum + checksum,
+        source + checksum + other_checksum,
+        source[:-2] + "\n" + checksum,
+        source + checksum[:-2] + "\n",
+        'source = ""\n' + checksum,
+        source + 'checksum = ""\n',
+        "source = 7\n" + checksum,
+        source + "checksum = 7\n",
+        source[:-1] + " junk\n" + checksum,
+        source + checksum[:-1] + " junk\n",
+        source + f'checksum = "{digest[:-1]}"\n',
+        source + f'checksum = "{digest}0"\n',
+        source + 'checksum = "' + "z" * 64 + '"\n',
+    ):
+        put("bad.lock", fields)
+        refuse_either_side(2, "malformed")
+    for fields in (source, sparse):
+        put("bad.lock", fields)
+        refuse_either_side(3, "checksum")
+    # One name and version twice, from the same source and from two sources.
+    for twin in (entry, block + git):
+        put("bad.lock", source + checksum + "\n[[package]]\n" + twin)
+        refuse_either_side(3, "ambiguous")
+
 
 def main():
     with TemporaryDirectory() as scratch:

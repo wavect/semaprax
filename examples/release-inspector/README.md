@@ -1,10 +1,11 @@
 # Release inspector
 
-The [native regression](verify.py) passed locally on macOS arm64 with a
-freshly extracted v0.15.0 compiler, synthetic release archives and the
-repository lock. It built the executable
-once and reused it across all cases. The interpreter, a maintainer pilot,
-throughput and peak memory remain untested. The v0.15.0 macOS arm64 archive
+With development compiler `8462fe1bd8` on macOS arm64, the 18 named
+release-audit cases passed on the interpreter. The lock regression in
+[`verify.py`](verify.py) passed on one native build of the standalone
+inspector using the repository's Cargo.lock. The earlier
+[cold compiler check](#cold-compiler-check) covered the standalone
+inspector before these additions. A maintainer pilot remains open. The v0.15.0 macOS arm64 archive
 is 43,930,045 bytes and exceeds the current 16 MiB input budget (#3991).
 
 Audience: release maintainers and compiler contributors.
@@ -14,7 +15,43 @@ aggregate `release-manifest.json` and `SHA256SUMS`, and compares the release
 with an earlier one. A second mode compares two `Cargo.lock` files. It works
 offline and needs the `semaprax` binary but no compiler checkout.
 
-## Use
+## Verify small archives in a Project
+
+[`verify_archive`](audit/app.spx) is an effect-free SEMAPRAX function in
+the [release-audit Project](semaprax.toml). Pass five borrowed byte slices
+in order, containing the release manifest, SHA256SUMS, the independent
+lowercase manifest pin, the artifact name and the complete archive.
+
+A positive result counts every member, including directories. The function
+checks the pin before parsing the manifest, matches the inventory and
+sums, then checks the archive's size and digest before decoding. It writes
+nothing. Publish a report only after the function succeeds.
+
+| Result | Reason |
+| --- | --- |
+| -1 through -4 | Wrong manifest pin, invalid manifest, missing artifact or inconsistent sums, respectively |
+| -5 or -6 | Size or SHA-256 mismatch, respectively |
+| -7 | Name lacks a supported lowercase suffix |
+| -8 | Invalid or unsupported archive, path or member data |
+| -9 | Empty inventory or exceeded size, count or decoder limit |
+
+The supplied archive and the accepted decoded total each fit in 65,536
+bytes. One to sixteen members are allowed. The [ZIP check](audit/zip.spx)
+preflights names and total decoded size, then reads each stored or deflated
+entry through the final CRC and extent checks. The [TAR check](audit/tar.spx)
+uses [std.tar](../../std/tar/README.md) to decode a single GZIP member
+with a 131,072-byte internal limit. Its stricter 65,536-byte acceptance
+limit includes headers and padding. It then validates the TAR inventory.
+The archive libraries compare paths by exact bytes. This check grants no
+permission to extract files or trust a publisher.
+
+Run the [pinned fixtures](audit/tests.spx) with
+`semaprax test examples/release-inspector`. They include a ZIP whose
+second member has a bad CRC even though the archive digest matches the
+manifest. For larger distributions use the [stream verifier](stream/README.md)
+for size and digest. Its results do not cover archive structure.
+
+## Use the standalone command
 
 Run it in the directory that holds the inputs. Paths are relative to it, and
 the report goes below the directory that `--allow-write` names.
@@ -66,12 +103,17 @@ Sigstore bundles and attestations are not verified; see the
   declared expansion.
 - **`tar.gz`:** gzip header and the 512 MiB limit on the declared size.
 - **Locks:** within the supported line-oriented inventory subset, each dependency
-  names exactly one locked package. The report lists added and removed
-  `name version` pairs.
+  names exactly one locked package. The report lists removed and added
+  `name version` pairs, then changes to packages in both locks in key order.
+  A changed or newly absent field produces `source changed` or
+  `checksum changed`, in that order. Both output formats omit the field
+  values because a source URL may contain credentials. An unchanged
+  name and version can still produce both rows.
 
 ## Limits
 
-- **Nothing is decompressed.** Entry names inside a `tar.gz` are not inspected,
+- **The standalone command does not decompress entries.** It skips names
+  inside a `tar.gz`,
   and the report says so with `"entry_names_checked":false`. Declared sizes can
   lie, so an extractor still needs its own limits. Archive handling from #3924
   is not used.
@@ -82,10 +124,16 @@ Sigstore bundles and attestations are not verified; see the
 - Manifests may have 131,072 bytes and 64 artifacts; a report 65,536 bytes.
 - The manifest carries no language or CLI interface data, so interface changes
   are not reported. Its `installers` are ignored.
-- The lock reader is not a TOML parser or integrity verifier. It assumes the
-  usual Cargo-generated line format; it does not authenticate package checksums,
-  validate unknown keys, or compare dependency sources. Two locked packages
-  with the same name and version but different sources are refused as ambiguous.
+- The lock reader compares declarations in Cargo-generated line format.
+  Use a `[[package]]` header, then quoted name and version, followed by
+  optional source and checksum lines. Local entries may omit both. Registry
+  and sparse sources require a checksum. Git sources may omit it. A checksum
+  has 64 lowercase hexadecimal digits. Duplicate fields or malformed lines
+  cause exit 2. A missing registry checksum or repeated name and version
+  causes exit 3. The same rules apply to both locks. This comparison does
+  not parse arbitrary TOML, validate unknown keys, or fetch or authenticate
+  package bytes. Older locks with checksums in a separate metadata table
+  are outside this subset.
 - File access of a single-file program is unavailable on Windows.
 - The single-file inspector has no fetch mode or reusable package. The
   `semaprax.toml` beside it belongs to a separate Project that
@@ -93,7 +141,8 @@ Sigstore bundles and attestations are not verified; see the
 
 ## Cold compiler check
 
-To reproduce the macOS arm64 run, use the [v0.15.0 archive](https://github.com/wavect/semaprax/releases/tag/v0.15.0)
+To reproduce the earlier macOS arm64 run, use checkout
+[`09c740b724`](https://github.com/wavect/semaprax/tree/09c740b72485b33c7eca61ca491b2267d9b46232) and the [v0.15.0 archive](https://github.com/wavect/semaprax/releases/tag/v0.15.0)
 and a private scratch parent. Run the following in a subshell from the
 repository root. The test driver needs the checkout to make fixtures. The
 released compiler builds the copied source from a fresh directory, with no

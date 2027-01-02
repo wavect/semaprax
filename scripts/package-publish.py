@@ -313,10 +313,12 @@ class Store:
         self.pinned(self.subject(release))
         return release
 
-    def pinned(self, data):
+    def pinned(self, data, revoked=None):
         """Exact objects a Project subject was built with. All must be live.
 
         Call this with the store locked. Other subject schemas pin no inputs.
+        Given a `revoked` list, collect revoked coordinates there instead of
+        refusing them. Every other check still applies to those inputs.
         """
         subject = json.loads(data)
         if subject["schema"] not in PROJECT_SCHEMAS:
@@ -344,7 +346,9 @@ class Store:
             if release is None:
                 raise Refused(f"pinned input {coordinate} is not published in this store")
             if self.revoked(coordinate + ".json"):
-                raise Refused(f"pinned input {coordinate} is revoked")
+                if revoked is None:
+                    raise Refused(f"pinned input {coordinate} is revoked")
+                revoked.append(coordinate)
             if release["subject"] != row["sha256"]:
                 raise Refused(f"pinned input {coordinate} differs from the published release")
             pinned = self.subject(release)
@@ -824,6 +828,55 @@ def revoke(args):
     return {**record, "status": "revoked"}
 
 
+def unblocked(store, names):
+    """Split releases into exportable names and explained exclusions.
+
+    Call this with the store locked. It only reads. Every release is checked,
+    including revoked and blocked ones, so damage is never taken for a block.
+    """
+    for path in sorted(store.revocations.iterdir()):
+        if not path.name.startswith("."):
+            # This refuses a revocation whose release record is missing.
+            store.revoked(path.name)
+    selections, live, excluded = {}, [], []
+    for name in names:
+        coordinate = name.removesuffix(".json")
+        release, revocation = store.release(name), store.revoked(name)
+        revoked = []
+        try:
+            data = store.subject(release)
+            store.pinned(data, revoked)
+        except Refused as error:
+            raise Refused(f"cannot check {coordinate}: {error}") from None
+        subject = json.loads(data)
+        project = subject["schema"] in PROJECT_SCHEMAS
+        payload = subject["payload"]
+        selections[coordinate] = {
+            f"{row['package']}@{row['version']}" for row in payload["inputs"]
+        } if project else set()
+        row = {"coordinate": coordinate, "namespace": release["namespace"]}
+        if revocation:
+            excluded.append({**row, "status": "revoked", "reason": revocation["reason"]})
+        elif revoked:
+            direct = {dependency["package"] for dependency in payload["dependencies"]}
+            excluded.append({**row, "status": "blocked", "revoked_inputs": [
+                {
+                    "coordinate": pin,
+                    "dependency": "direct" if pin.split("@")[0] in direct else "transitive",
+                }
+                for pin in sorted(revoked)
+            ]})
+        else:
+            live.append(name)
+    # A subject lists its whole selection. Were an input built with anything
+    # outside that list, a revocation below it could go unnoticed here.
+    for coordinate, selection in selections.items():
+        for pin in sorted(selection):
+            if not selections[pin] <= selection:
+                raise Refused(f"{coordinate} does not select every input of {pin}")
+    return live, excluded
+
+
 def snapshot(args):
     store = Store(args.store)
     out = Path(os.path.abspath(args.out))
@@ -835,9 +888,14 @@ def snapshot(args):
         names = sorted(
             p.name for p in store.releases.iterdir() if not p.name.startswith(".")
         )
-        live = [name for name in names if not store.revoked(name)]
+        excluded = []
+        if args.exclude_blocked:
+            live, excluded = unblocked(store, names)
+        else:
+            live = [name for name in names if not store.revoked(name)]
         if not 1 <= len(live) <= MAX_RELEASES:
-            raise Refused(f"a catalog needs 1 to {MAX_RELEASES} unrevoked releases")
+            kind = "unblocked, unrevoked" if args.exclude_blocked else "unrevoked"
+            raise Refused(f"a catalog needs 1 to {MAX_RELEASES} {kind} releases")
         files = []
         for index, name in enumerate(live):
             release = store.release(name)
@@ -845,6 +903,7 @@ def snapshot(args):
                 raise Refused(f"release record does not match its name: {name}")
             subject = store.subject(release)
             try:
+                # Strict in both modes: no exported release pins a revoked one.
                 store.pinned(subject)
             except Refused as error:
                 raise Refused(f"cannot include {name.removesuffix('.json')}: {error}") from None
@@ -857,7 +916,15 @@ def snapshot(args):
                 "--issued", args.issued, "--expires", args.expires, *files,
             )  # fmt: skip
         )
-    return {**receipt, "revoked": len(names) - len(live)}
+    if not args.exclude_blocked:
+        return {**receipt, "revoked": len(names) - len(live)}
+    blocked = sum(row["status"] == "blocked" for row in excluded)
+    return {
+        **receipt,
+        "revoked": len(excluded) - blocked,
+        "blocked": blocked,
+        "excluded": excluded,
+    }
 
 
 def main():
@@ -922,7 +989,11 @@ def main():
     inspection.add_argument("--target", required=True, choices=QUALITY_TARGETS)
     inspection.add_argument("--json", action="store_true")
     command("revoke", revoke, "token-file", "package", "version", "reason")
-    command("snapshot", snapshot, "compiler", "out", "issued", "expires")
+    command("snapshot", snapshot, "compiler", "out", "issued", "expires").add_argument(
+        "--exclude-blocked",
+        action="store_true",
+        help="leave out and report live releases that pin a revoked input",
+    )
     args = parser.parse_args()
     try:
         receipt = args.action(args)

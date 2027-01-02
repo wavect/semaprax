@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Namespace grants and credential replacement in the local package store.
+"""Namespace grants, credential replacement and blocked releases in the local store.
 
 These are host checks. A stub stands in for the compiler, so nothing here is
 evidence that a package compiles, passes tests or installs. The compiler-backed
@@ -256,6 +256,88 @@ class PackageAuthority(unittest.TestCase):
                 publisher.grant(args)
         self.assertEqual(self.inventory(), held)
         self.assertEqual(self.publish(self.old)["status"], "published")
+
+    def place(self, coordinate, direct=(), inputs=()):
+        """Write a release and a stub subject that pins the named releases."""
+
+        def names(coordinates):
+            return sorted(c.split("@")[0] for c in coordinates)
+
+        package, version = coordinate.split("@")
+        rows = [
+            dict(
+                zip(("package", "version"), pin.split("@")),
+                sha256=self.placed[pin][0],
+                requires=names(self.placed[pin][1]),
+            )
+            for pin in sorted(inputs)
+        ]
+        subject = publisher.encoded({
+            "schema": publisher.TRANSITIVE_SUBJECT if inputs else "fixture",
+            "payload": {
+                "package": package, "version": version, "inputs": rows,
+                "dependencies": [{"package": name} for name in names(direct)],
+            },
+        })  # fmt: skip
+        digest = sha256(subject)
+        self.placed[coordinate] = (digest, direct)
+        (self.store / "objects" / (digest[7:] + ".json")).write_bytes(subject)
+        (self.store / "releases" / (coordinate + ".json")).write_bytes(publisher.encoded({
+            "schema": publisher.RELEASE, "package": package, "version": version,
+            "namespace": package.split(".")[0], "source": sha256(b"source"),
+            "subject": digest, "compiler": sha256(b"compiler"),
+        }))  # fmt: skip
+        return subject
+
+    def test_blocked_selection_is_closed_and_checked(self):
+        self.grant("acme", self.third)
+        self.placed = {}
+        base, left = "vendor.base@1.0.0", "acme.left@1.0.0"
+        self.place(base)
+        kept = self.place("vendor.base@1.1.0")
+        self.place(left, [base], [base])
+        self.place("acme.top@1.0.0", [left], [base, left])
+        self.cli(
+            "revoke", "--token-file", str(self.old), "--package", "vendor.base",
+            "--version", "1.0.0", "--reason", "fixture",
+        )  # fmt: skip
+        held, catalogs = self.inventory(), []
+
+        def catalog(_compiler, work, *args):
+            self.assertEqual(args[:2], ("package", "catalog"))
+            catalogs.append([(work / name).read_bytes() for name in args[8:]])
+            return b"{}"
+
+        args = SimpleNamespace(
+            store=self.store, compiler=SCRIPT, out=self.root / "out",
+            issued="0", expires="1", exclude_blocked=False,
+        )  # fmt: skip
+        with mock.patch.object(publisher, "run_compiler", catalog):
+            with self.assertRaisesRegex(publisher.Refused, "vendor.base@1.0.0 is revoked"):
+                publisher.snapshot(args)
+            self.assertEqual(catalogs, [])
+            args.exclude_blocked = True
+            receipt = publisher.snapshot(args)
+            self.assertEqual(catalogs, [[kept]])
+            self.assertEqual((receipt["revoked"], receipt["blocked"]), (1, 2))
+            self.assertEqual(
+                [
+                    (r["coordinate"], r["status"], [p["dependency"] for p in r.get("revoked_inputs", [])])
+                    for r in receipt["excluded"]
+                ],
+                [
+                    (left, "blocked", ["direct"]),
+                    ("acme.top@1.0.0", "blocked", ["transitive"]),
+                    (base, "revoked", []),
+                ],
+            )
+            self.assertEqual(self.inventory(), held)
+
+            # This names no revoked input, but left was built with one.
+            self.place("acme.mixed@1.0.0", [left], ["vendor.base@1.1.0", left])
+            with self.assertRaisesRegex(publisher.Refused, "does not select every input of acme.left"):
+                publisher.snapshot(args)
+            self.assertEqual(len(catalogs), 1)
 
     def test_grants_cannot_outgrow_the_readable_record(self):
         held = self.inventory()

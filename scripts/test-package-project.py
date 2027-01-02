@@ -247,10 +247,10 @@ class PackageProject(unittest.TestCase):
         self.assertEqual(receipt["status"], "published")
         self.assertEqual(inventory(project), before)
 
-    def snapshot(self, name, **kw):
+    def snapshot(self, name, *more, **kw):
         return self.tool(
             "snapshot", "--compiler", SPX, "--out", self.producer / name,
-            "--issued", "1000", "--expires", "2000", **kw,
+            "--issued", "1000", "--expires", "2000", *more, **kw,
         )  # fmt: skip
 
     def write_project(self, root, manifest, sources):
@@ -687,6 +687,162 @@ class PackageProject(unittest.TestCase):
             self.spx("lock", name, "--verify")
             self.assertEqual(self.spx("run", name).stdout, value)
             self.assertEqual(inventory(self.consumer / name), tree)
+
+    def test_blocked_releases_can_be_left_out_of_a_closed_catalog(self):
+        # framework -> left -> base 1.0.0, while right was tested with 1.1.0.
+        self.publish_library("left", 1)
+        self.library("right", 2)
+        self.publish_base("1.1.0")
+        libraries = (self.producer / "libraries", self.snapshot("libraries")["pin"])
+        self.produce("framework", "left", FRAMEWORK_LEFT, 41, libraries)
+        self.release("framework", {"left": "^1.0.0"})
+        moved = self.producer / "right-moved"
+        self.adopt(self.producer / "right", "base@1.1.0", moved, libraries)
+        self.release("right", {"base": "^1.0.0"}, project=moved)
+
+        # With nothing revoked, the option changes no catalog byte.
+        strict = self.snapshot("strict")
+        same = self.snapshot("same", "--exclude-blocked")
+        self.assertEqual(same["pin"], strict["pin"])
+        self.assertEqual(
+            (same["count"], same["revoked"], same["blocked"], same["excluded"]),
+            (5, 0, 0, []),
+        )
+
+        # Another author owns base, so the library author cannot withdraw it.
+        owner = self.producer / "base.token"
+        owner.write_bytes(secrets.token_bytes(32))
+        owner.chmod(0o600)
+        old, new = (
+            "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest()
+            for path in (self.token, owner)
+        )
+        self.tool("grant", "--namespace", "base", "--digest", new, "--replaces", old)
+
+        def revoke(version, token, **kw):
+            self.tool(
+                "revoke", "--token-file", token, "--package", "base",
+                "--version", version, "--reason", "wrong value", **kw,
+            )  # fmt: skip
+
+        revoke("1.0.0", self.token, refuse="does not authorize")
+        revoke("1.0.0", owner)
+        held = inventory(self.store)
+
+        # The default still refuses the whole export.
+        self.snapshot(
+            "refused",
+            refuse="cannot include framework@1.0.0: pinned input base@1.0.0 is revoked",
+        )
+        self.assertFalse((self.producer / "refused").exists())
+        receipt = self.snapshot("catalog", "--exclude-blocked")
+        self.assertEqual(
+            (receipt["count"], receipt["revoked"], receipt["blocked"]), (2, 1, 2)
+        )
+
+        def blocked(name, dependency):
+            return {
+                "coordinate": name + "@1.0.0",
+                "namespace": name,
+                "status": "blocked",
+                "revoked_inputs": [
+                    {"coordinate": "base@1.0.0", "dependency": dependency}
+                ],
+            }
+
+        self.assertEqual(
+            receipt["excluded"],
+            [
+                {
+                    "coordinate": "base@1.0.0",
+                    "namespace": "base",
+                    "status": "revoked",
+                    "reason": "wrong value",
+                },
+                blocked("framework", "transitive"),
+                blocked("left", "direct"),
+            ],
+        )
+        catalog = inventory(self.producer / "catalog")
+        index = json.loads(catalog["index.json"])
+        self.assertEqual(
+            {(r["package"], r["version"], r["digest"]) for r in index["packages"]},
+            {
+                ("base", "1.1.0", self.published("base", "1.1.0")[1]),
+                ("right", "1.0.0", self.published("right")[1]),
+            },
+        )
+        again = self.snapshot("again", "--exclude-blocked")
+        self.assertEqual(
+            (again["pin"], again["excluded"]), (receipt["pin"], receipt["excluded"])
+        )
+        self.assertEqual(inventory(self.producer / "again"), catalog)
+
+        # Damage to a revoked, blocked or retained release refuses the export.
+        def refuse_damage(path, data, refusal):
+            original = path.read_bytes()
+            path.unlink()
+            if data is not None:
+                path.write_bytes(data)
+            self.snapshot("damaged", "--exclude-blocked", refuse=refusal)
+            self.assertFalse((self.producer / "damaged").exists())
+            path.write_bytes(original)
+
+        for name, version in (("base", "1.0.0"), ("left", "1.0.0"), ("right", "1.0.0")):
+            raw, digest = self.published(name, version)
+            path = self.store / "objects" / (digest[7:] + ".json")
+            with self.subTest(name):
+                refuse_damage(path, None, path.name)
+                refuse_damage(path, raw + b"\n", "stored package bytes changed")
+        refuse_damage(
+            self.store / "releases/left@1.0.0.json", None,
+            "pinned input left@1.0.0 is not published in this store",
+        )  # fmt: skip
+        refuse_damage(
+            self.store / "releases/base@1.0.0.json", None,
+            "revocation does not match release",
+        )  # fmt: skip
+        refuse_damage(
+            self.store / "revocations/base@1.0.0.json", b"{}\n",
+            "unexpected record schema",
+        )  # fmt: skip
+        self.assertEqual(inventory(self.store), held)
+
+        # An occupied destination keeps its bytes.
+        self.snapshot("catalog", "--exclude-blocked", refuse="compiler refused")
+        self.assertEqual(inventory(self.producer / "catalog"), catalog)
+
+        # Once every release is revoked or blocked there is nothing to export.
+        live, self.store = self.store, self.producer / "emptied-store"
+        shutil.copytree(live, self.store)
+        revoke("1.1.0", owner)
+        self.snapshot("empty", "--exclude-blocked", refuse="a catalog needs 1 to 64")
+        self.assertFalse((self.producer / "empty").exists())
+        self.store = live
+        self.assertEqual(inventory(self.store), held)
+
+        # The consumer has only the catalog and its pin.
+        selected = (self.consumer / "catalog", receipt["pin"])
+        shutil.copytree(self.producer / "catalog", selected[0])
+        shutil.rmtree(self.producer)
+        self.write_project(
+            self.consumer / "app",
+            APP_MANIFEST,
+            {"app.spx": APP_LEFT.replace("left", "right"), "tests.spx": APP_TESTS},
+        )
+        for name in ("left", "framework"):
+            self.select(
+                "install", "app", name + "@1.0.0", "denied", *selected, success=False
+            )
+            self.assertFalse((self.consumer / "denied").exists())
+        result = self.select("install", "app", "right@1.0.0", "ready", *selected)
+        self.assertEqual(
+            [(r["package"], r["version"]) for r in json.loads(result.stdout)["packages"]],
+            [("base", "1.1.0"), ("right", "1.0.0")],
+        )
+        shutil.rmtree(selected[0])
+        self.spx("lock", "ready", "--verify")
+        self.assertEqual(self.spx("run", "ready").stdout, b"42\n")
 
     def test_replay_rebuilds_every_input_of_a_two_level_producer(self):
         self.publish_library("left", 1)

@@ -626,7 +626,9 @@ its direct dependency names in `requires`.
 
 The publisher checks all selected releases against its live store again
 before publication and snapshot export. A revoked shared input blocks
-both. To change the shared release, review and republish every dependent
+both by default. An operator can
+[export the unaffected releases](#export-around-blocked-releases) without
+waiting for the dependents. To change the shared release, review and republish every dependent
 library with the same new selection before publishing the next framework.
 Two incompatible selections cannot be combined, even when both versions
 fit an authored range. Consumers install just the framework and receive
@@ -857,6 +859,48 @@ with a new output directory and distribute the new pin. An older pin still
 installs the version until that catalog expires, so choose a short window.
 Existing installations keep working and receive no notice.
 
+### Export around blocked releases
+
+A live release that pins a revoked input is **blocked**. By default one
+blocked release refuses the whole snapshot. To distribute a revocation before
+the authors of its dependents have acted, export the remaining releases.
+
+```sh
+now=$(date +%s)
+python3 -IB scripts/package-publish.py snapshot --store store \
+  --compiler /absolute/path/to/semaprax --out catalog-after-revocation \
+  --issued "$now" --expires "$((now + 86400))" --exclude-blocked
+```
+
+The catalog omits every revoked release and every release that pins one,
+directly or through another library. Each release it holds has all its pinned
+inputs there too. The receipt keeps the two cases apart. `revoked` and
+`blocked` are counts, and `excluded` lists each omitted release in file name
+order.
+
+| `status` | Meaning | Further fields |
+|---|---|---|
+| `revoked` | The namespace holder withdrew this version. This is permanent. | `reason` from the revocation record |
+| `blocked` | The release is live but was built with a revoked input. | `revoked_inputs`, each with a `coordinate` and a `dependency` of `direct` or `transitive` |
+
+Read the receipt before you distribute the pin. Consumers cannot install or
+update to an omitted version from the new catalog, and the catalog itself does
+not say what was left out.
+
+**Exclusion is a property of one export.** It writes nothing to the store, needs
+no credential and revokes nothing. Each snapshot works it out again. Because
+revocation is permanent and a release keeps its exact inputs, a blocked version
+stays blocked. Its author restores the package by publishing a new version
+built with a live input. That version then enters later snapshots, and the
+blocked one still needs `--exclude-blocked` or its own revocation. Authors
+should revoke a version only if they want to withdraw it themselves.
+
+The option does not skip damaged packages. It checks the record, object and
+pins of every release, including revoked and blocked ones, and that each
+revocation has its release. Any missing, changed or inconsistent entry refuses
+the export and creates no catalog. So does a store with no release left to
+export.
+
 ## Limits
 
 - The credential check guards against mistakes between cooperating authors.
@@ -879,16 +923,29 @@ Existing installations keep working and receive no notice.
   For `publish-project`, the combined sources and input objects and the final
   encoded subject must each fit 4 MiB. Replay limits may reduce this further.
 - Source is limited to 4 MiB and a subject to 16 MiB. A snapshot holds 1 to 64
-  unrevoked releases.
+  unrevoked releases. With `--exclude-blocked`, blocked releases do not count.
 - The compiler you select is trusted. Its digest is recorded as information.
 
 ## Focused check
 
-The grant checks need neither a compiler nor the variables below. They use a
-stub compiler, so they cover store authority and not package validity.
+The grant and blocked-selection checks need neither a compiler nor the
+variables below. They use a stub compiler, so they cover store rules and not
+package validity.
 
 ```sh
 python3 -IB scripts/test-package-authority.py -v
+```
+
+To check only the [export around blocked releases](#export-around-blocked-releases),
+run its stub test and its compiler-backed test. The second publishes a
+three-level chain and an unaffected library, revokes the shared release with
+another credential, damages the store in turn and installs the unaffected
+library from the copied catalog.
+
+```sh
+python3 -IB scripts/test-package-authority.py -v PackageAuthority.test_blocked_selection_is_closed_and_checked
+SPX=/absolute/path/to/semaprax TMPDIR=/absolute/scratch python3 -IB scripts/test-package-project.py -v \
+  PackageProject.test_blocked_releases_can_be_left_out_of_a_closed_catalog
 ```
 
 The remaining checks run the real compiler.

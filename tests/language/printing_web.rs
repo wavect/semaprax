@@ -1199,6 +1199,8 @@ mod statistics;
 mod taken_values;
 #[path = "printing_web/task_captures.rs"]
 mod task_captures;
+#[path = "printing_web/task_reader_cleanup.rs"]
+mod task_reader_cleanup;
 #[path = "printing_web/task_reader_parity.rs"]
 mod task_reader_parity;
 #[path = "printing_web/task_reader_workers.rs"]

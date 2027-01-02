@@ -132,6 +132,37 @@ fn graph<'x>(
     }
 }
 
+/// Reader arguments only snapshot descriptors. No task owns a buffer or
+/// changes its cleanup flags. In a caller retaining byte owners, require
+/// every possible failing call to select the same ordered finalizers. The
+/// parent can then use its existing shared epilogue after the queue drains.
+fn shared_reader_cleanup(
+    function: &ResolvedFunction,
+    statements: &[ResolvedStatement],
+    nodes: &[Node<'_>],
+) -> bool {
+    let plan = &function.cleanup_plan;
+    if plan.lexical_control.is_some()
+        || function
+            .cleanup
+            .slots
+            .iter()
+            .any(|slot| slot.ty != ResolvedType::Bytes)
+        || !nodes
+            .iter()
+            .any(|node| node.target.params.as_slice() == [ResolvedType::SliceU8])
+    {
+        return false;
+    }
+    let mut exits = statements
+        .iter()
+        .map(|statement| plan.operation_failure_exit(&statement.value().id, None));
+    let Some(Some(first)) = exits.next() else {
+        return false;
+    };
+    exits.all(|exit| exit.is_some_and(|exit| exit.finalize_in_order == first.finalize_in_order))
+}
+
 /// An expression identity is unique in the program. Hex keeps it so in C.
 fn graph_symbol(id: &ExpressionId) -> String {
     let mut symbol = crate::bounded_output::CappedString::new();
@@ -259,7 +290,6 @@ impl<O: COutput> CEmitter<'_, O> {
         statements: &[ResolvedStatement],
     ) -> Result<bool, Diagnostic> {
         if !scoped_pair::available(self.output_profile)
-            || self.bytes_plan.is_some()
             || self.program_metered
             || self.exact_terminal_routes()
         {
@@ -274,6 +304,11 @@ impl<O: COutput> CEmitter<'_, O> {
         ) else {
             return Ok(false);
         };
+        if self.bytes_plan.is_some()
+            && (split || !shared_reader_cleanup(self.function, statements, &nodes))
+        {
+            return Ok(false);
+        }
         if !self.has_task_thunk(expr) {
             return Ok(false);
         }

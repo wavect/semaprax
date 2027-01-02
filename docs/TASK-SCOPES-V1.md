@@ -123,7 +123,8 @@ measurements of stack bytes or elapsed time.
 
 A graph outside those bounds keeps ordinary checked execution. Other
 serial cases include metered programs, active runtime tracing, contexts
-over 16 KiB, ownership cleanup routes and non-POSIX builds. A worker
+over 16 KiB, cleanup routes requiring a separate exit selection and
+non-POSIX builds. A worker
 inherits invocation identity and call depth. It receives no imports,
 capabilities, provider state or trace buffer. The queue is local to one
 graph. Mixed programs do not retain an idle pair worker across graphs.
@@ -268,6 +269,28 @@ the bytes live and immutable through the join, including when a reader
 fails. For an external root the host must already guarantee a valid,
 immutable buffer for the entire call.
 
+A function can own the buffer and start its readers directly. For example,
+after `let view = bytes_as_slice(owner);`, bind a range and pass it to
+two readers.
+
+```spx
+let window = byte_range(view, 1usize, 4usize);
+tasks {
+    let a = sum(window);
+    let b = sum(window);
+    let c = add(a, b);
+    join c
+}
+```
+
+With a native byte cleanup plan, the queued scope must have at least one
+eligible reader. The caller's owned slots must all be `Bytes`. The compiler
+requires the ordinary shared epilogue and checks that every task call has
+a failure exit with the same ordered finalizers. A missing exit, different
+order, lexical cleanup context or transfer in the scope keeps it serial.
+A worker never owns the allocation or changes a cleanup flag. The parent
+runs the existing cleanup after the last join.
+
 The native worker accepts the exact indexed fold in `sum` above. The
 index starts at zero and advances by one while below `byte_len(view)`.
 Each iteration matches `byte_get` at that index, converts the byte to
@@ -284,6 +307,14 @@ cancellation. The parent publishes the earliest failure after joining.
 check overlapping execution, descriptor identity and joins, including
 denied startup and a single worker. [Backend cases](../tests/language/printing_web/task_reader_parity.rs)
 cover results, failure, a different stride and native oversized fallback.
+
+The [owned-buffer probe](../tests/language/printing_web/task_reader_cleanup.rs)
+uses three readers of one range. Test-only wrappers compare each byte load
+with its original allocation address, hold the readers between loads and
+require a single release after all started threads join. The cases include
+a denied second thread start and a division by zero while other readers
+are active. A later addition overflow cannot replace the earlier failure.
+Only the instrumented native run observes physical reads, joins and frees.
 
 The existing loan and cleanup plans remain authoritative.
 Moving an owner twice or failing the mixed-scope check produces `SPX-T399` with

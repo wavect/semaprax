@@ -101,28 +101,51 @@ fn forwarded_view_report_authenticates_the_composed_input_and_range() {
     assert_origin_forgery_rejected(&envelope, "[1,2]", "[0,2]");
 }
 
+#[test]
+fn nested_view_report_replays_each_relative_range_in_order() {
+    let fixture = ProjectFixture::new("view-report-nested");
+    let source = crate::returned_views::FORWARDING_PROVIDER.replace(
+        "view_swap(b, a)",
+        "byte_range(view_swap(b, a), 0usize, 1usize)",
+    );
+    fixture.write_source("views.spx", &source);
+    let envelope = report(fixture.path().join("views.spx"));
+    verify_envelope(&envelope).unwrap();
+    let parsed: Value = serde_json::from_str(&envelope).unwrap();
+    assert_eq!(
+        parsed["payload"]["unproven_exports"][0],
+        json!({"stable_id":"acme.bytes.pick","name":"view_pick","reason":"inline_byte_view",
+               "arity":2,"input":1,"ranges":[[1,2],[0,1]]})
+    );
+    for forged in ["[[0,2],[0,1]]", "[[1,2],[0,0]]", "[[0,1],[1,2]]"] {
+        assert_payload_forgery_rejected(&envelope, "[[1,2],[0,1]]", forged);
+    }
+}
+
 fn assert_origin_forgery_rejected(envelope: &str, range: &str, forged_range: &str) {
+    assert_payload_forgery_rejected(envelope, "\"input\":1", "\"input\":0");
+    assert_payload_forgery_rejected(
+        envelope,
+        &format!("\"range\":{range}"),
+        &format!("\"range\":{forged_range}"),
+    );
+}
+
+fn assert_payload_forgery_rejected(envelope: &str, before: &str, after: &str) {
     let (header, body) = envelope.split_once("\"payload\":").unwrap();
     let payload = body.strip_suffix('}').unwrap();
     let digest =
         |text: &str| domain_digest(b"semaprax.package-report-v2.payload.v1\0", text.as_bytes());
     assert!(header.contains(&digest(payload)));
-    let actual = format!("\"range\":{range}");
-    let forged = format!("\"range\":{forged_range}");
-    for (before, after) in [
-        ("\"input\":1", "\"input\":0"),
-        (actual.as_str(), forged.as_str()),
-    ] {
-        let edited = payload.replacen(before, after, 1);
-        assert_ne!(edited, payload);
-        assert_eq!(edited.len(), payload.len());
-        let header = header.replace(&digest(payload), &digest(&edited));
-        let forged = format!("{header}\"payload\":{edited}}}");
-        let error = verify_envelope(&forged).unwrap_err();
-        assert_eq!(error.code, "SPX-P403");
-        assert!(
-            error.message.contains("does not exactly replay"),
-            "{error:?}"
-        );
-    }
+    let edited = payload.replacen(before, after, 1);
+    assert_ne!(edited, payload);
+    assert_eq!(edited.len(), payload.len());
+    let header = header.replace(&digest(payload), &digest(&edited));
+    let forged = format!("{header}\"payload\":{edited}}}");
+    let error = verify_envelope(&forged).unwrap_err();
+    assert_eq!(error.code, "SPX-P403");
+    assert!(
+        error.message.contains("does not exactly replay"),
+        "{error:?}"
+    );
 }

@@ -5,6 +5,8 @@ mod forwarding;
 mod ordinary;
 #[path = "inline_views/ordinary_errors.rs"]
 mod ordinary_errors;
+#[path = "inline_views/ranges.rs"]
+mod ranges;
 #[path = "inline_views/record_errors.rs"]
 mod record_errors;
 #[path = "inline_views/records.rs"]

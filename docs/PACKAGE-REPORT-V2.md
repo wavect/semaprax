@@ -47,6 +47,22 @@ position that supplies the result. `range` is `null` for the whole input
 or a pair of literal start and exclusive end offsets in bytes, relative
 to that input. Execution still checks the bounds.
 
+A helper that takes a [range of a forwarded
+result](INLINE-BYTE-VIEWS-V1.md#take-a-range-of-a-forwarded-result) can
+resolve to several range steps. Its row carries `ranges` in place of
+`range`.
+
+```json
+{"stable_id":"acme.packet.field","name":"view_field","reason":"inline_byte_view","arity":2,"input":1,"ranges":[[2,8],[1,3]]}
+```
+
+`ranges` lists 2 to 16 pairs in evaluation order. The first pair is
+relative to the selected input and each later pair is relative to the
+preceding view. The report keeps the chain unflattened because execution
+checks every step. Rows with zero or one step keep the `range` form
+above. Replay recomputes the whole chain from source, so an edited,
+reordered or flattened `ranges` value fails like an edited `range`.
+
 The report and the call projection use the same definition of the result
 origin. [Replay cases](../tests/project/view_report.rs) change the selected
 input in source, then separately edit the claimed input and range in a

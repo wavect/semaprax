@@ -96,7 +96,7 @@ parameter of that wrapper, including arguments the callee discards.
 The compiler follows each helper's single outgoing call to its terminal
 parameter or range. It resolves every declaration once and maps the
 selected input back through each call. There is one runtime bounds check
-for the terminal range. The graph and [package
+for each range step. The graph and [package
 report](../tests/project/view_report.rs) show the resulting input and
 range on each helper. The [locked import](../tests/project/returned_views.rs)
 uses the same rules. Helpers remain source-only.
@@ -104,6 +104,53 @@ uses the same rules. Helpers remain source-only.
 Cycles, missing helpers, shadowed names, wrong arity, computed arguments
 and generic forwarding fail with `SPX-Y107` even in unused helpers. See
 the [standalone examples](../tests/language/printing_web/inline_views/forwarding.rs).
+
+## Take a range of a forwarded result
+
+A wrapper can apply one literal range to the result of its forwarding
+call. For example, a packet decoder can trim a header in one helper and
+extract a bounded field in another. The caller sees only the final view.
+
+```text
+@id("acme.packet.field")
+fn view_field(a: borrow Slice<u8>, b: borrow Slice<u8>) -> Slice<u8> {
+    byte_range(view_inner(b, a), 1usize, 3usize)
+}
+
+@id("acme.packet.inner")
+fn view_inner(x: borrow Slice<u8>, y: borrow Slice<u8>) -> Slice<u8> {
+    byte_range(x, 2usize, 8usize)
+}
+```
+
+With `let field = view_field(header, payload);`, the result borrows bytes
+3 and 4 of `payload`. The compiler resolves the ultimate input and keeps
+the ranges as an ordered chain. Execution checks the inner bounds 2 to 8
+against `payload` first, then checks 1 to 3 against that six-byte view.
+A five-byte `payload` fails at the inner step even though a
+flattened range of 3 to 5 would fit. A later range that widens past the
+preceding view fails its own check. Empty and reversed literal ranges
+follow the ordinary `byte_range` behavior at execution.
+
+Each wrapper adds at most one step. The callee may be a ranged helper,
+another ranged wrapper or a helper that returns a parameter unchanged.
+A declaration may accumulate up to 16 steps including those of the
+helpers it forwards to. The first declaration that exceeds this total
+gets `SPX-Y107`, even when it is unused. The forwarding rules above
+apply unchanged, including named arguments, expired inputs and cycles.
+Writing `byte_range(byte_range(...), ...)` directly in a helper,
+computed bounds and a range expression in a helper argument remain
+outside this profile.
+
+In the private copy, each step before the last binds a fresh immutable
+alias in execution order. The compiler authenticates every intermediate
+alias against the checked slice provenance and the ultimate root. The
+chain uses the existing `byte_range` operation, so there is no new
+runtime ABI and no ownership transfer. Moving the owner before the last
+read of the final view is still `SPX-T265`.
+
+[Range tests](../tests/language/printing_web/inline_views/ranges.rs) cover
+relative bounds, failure order, the depth limit and lifetimes.
 
 ## Select a field of an owned record
 
@@ -189,8 +236,10 @@ the [Project linker](PROJECT-PROGRAM-V1.md#dependencies) joins the sources.
 - A template has an explicit `@id`, a name beginning with `view_` and a
   nonempty suffix, one or two distinctly named borrowed byte slices and
   a byte slice result. The expression is a parameter, its range with two
-  literal `usize` bounds or a forwarding call as described above. The
-  ordinary range operation checks bounds at execution.
+  literal `usize` bounds, a forwarding call or one such range of a
+  forwarding call as described above. A declaration resolves to at most
+  16 range steps. The ordinary range operation checks each step's bounds
+  at execution.
   Contracts, effects, generics, local owners and computed bounds on a
   template are outside this profile. Invalid declarations use `SPX-Y107`.
 - Supply 1 to 256 applications. Each initializes one immutable `let` in
@@ -210,7 +259,11 @@ the [Project linker](PROJECT-PROGRAM-V1.md#dependencies) joins the sources.
 ## Inspect the result
 
 For a module using these helpers, `graph` adds an `inline_views` object.
-Its `views` array identifies the authored declarations. Its `calls` array
+Its `views` array identifies the authored declarations. A view with no
+range step has `"range":null` and a view with one step has
+`"range":[lo,hi]`. A view with several steps replaces that property with
+`"ranges":[[lo,hi],[lo,hi]]`, listing each step in evaluation order
+relative to the preceding view. Its `calls` array
 links each helper to the checked caller, result and owner. For a field,
 `projections` lists the stable field IDs from that owner to its borrowed
 leaf, in order. A whole buffer omits this key. The explicit report below
@@ -226,7 +279,8 @@ again. Adding `--json` emits `semaprax.inline-views.v1`, including the
 original byte spans that the ordinary graph omits.
 The two SHA-256 digests identify
 the exact input and output bytes. `views` lists the helper identities and
-their arity and zero-based result input, with a null range for an alias. In source order,
+their arity, zero-based result input and the same `range` or `ranges` facts
+as the authored graph. In source order,
 `calls` records each caller, helper, argument list in source order, selected
 input index and argument name, binding, original call byte
 span, result ID, root ID and number of range steps. `graph` describes the

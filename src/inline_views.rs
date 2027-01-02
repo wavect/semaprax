@@ -24,11 +24,11 @@ struct Template {
 
 /// A source-only relationship shared by projection and verified package
 /// reporting. This does not establish an executable export.
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) struct ViewOrigin {
     pub(crate) arity: usize,
     pub(crate) input: usize,
-    pub(crate) range: Option<(u64, u64)>,
+    pub(crate) ranges: Vec<(u64, u64)>,
 }
 
 struct Site {
@@ -37,6 +37,7 @@ struct Site {
     argument: String,
     arguments: Vec<String>,
     aliases: Vec<String>,
+    range_aliases: Vec<String>,
     input: usize,
     binding: String,
     span: Span,
@@ -47,11 +48,14 @@ fn refusal(span: Span, message: &str) -> Diagnostic {
         "use one explicitly identified view_ helper taking one or two borrowed byte slices and returning one input, its constant byte_range or a checked view_ call on named inputs")
 }
 
+const MAX_TEMPLATE_RANGES: usize = 16;
+
 enum ResultBody<'a> {
     Terminal(ViewOrigin),
     Forward {
         callee: &'a Function,
         inputs: [usize; 2],
+        range: Option<(u64, u64)>,
     },
 }
 
@@ -87,8 +91,9 @@ fn result_body<'a>(
     if !statements.is_empty() {
         return None;
     }
-    let (source, range) = match &tail.kind {
-        ExprKind::Var(v) => (v, None),
+    // A wrapper may add one check around the selected result of another
+    // helper. Do not combine offsets, even for statically nested intervals.
+    let (base, range) = match &tail.kind {
         ExprKind::Call {
             name,
             type_arguments,
@@ -97,13 +102,19 @@ fn result_body<'a>(
             let [source, start, end] = args.as_slice() else {
                 return None;
             };
-            let (ExprKind::Var(v), ExprKind::Usize(lo), ExprKind::Usize(hi)) =
-                (&source.kind, &start.kind, &end.kind)
-            else {
+            let (ExprKind::Usize(lo), ExprKind::Usize(hi)) = (&start.kind, &end.kind) else {
                 return None;
             };
-            (v, Some((*lo, *hi)))
+            (&source.kind, Some((*lo, *hi)))
         }
+        kind => (kind, None),
+    };
+    match base {
+        ExprKind::Var(source) => Some(ResultBody::Terminal(ViewOrigin {
+            arity: f.params.len(),
+            input: f.params.iter().position(|p| &p.name == source)?,
+            ranges: range.into_iter().collect(),
+        })),
         ExprKind::Call {
             name,
             type_arguments,
@@ -121,15 +132,14 @@ fn result_body<'a>(
                 };
                 *slot = f.params.iter().position(|p| &p.name == v)?;
             }
-            return Some(ResultBody::Forward { callee, inputs });
+            Some(ResultBody::Forward {
+                callee,
+                inputs,
+                range,
+            })
         }
-        _ => return None,
-    };
-    Some(ResultBody::Terminal(ViewOrigin {
-        arity: f.params.len(),
-        input: f.params.iter().position(|p| &p.name == source)?,
-        range,
-    }))
+        _ => None,
+    }
 }
 
 // Each helper has at most one outgoing edge. Removing it from pending
@@ -145,7 +155,7 @@ fn resolve_templates(
         let mut path = Vec::new();
         let mut origin = loop {
             if let Some(template) = resolved.get(&current.name) {
-                break template.origin;
+                break template.origin.clone();
             }
             if pending.remove(current.name.as_str()).is_none() {
                 return Err(refusal(current.span, "cyclic inline view forwarding"));
@@ -161,28 +171,35 @@ fn resolve_templates(
                         current.name.clone(),
                         Template {
                             id: current.stable_id.clone(),
-                            origin,
+                            origin: origin.clone(),
                         },
                     );
                     break origin;
                 }
-                ResultBody::Forward { callee, inputs } => {
-                    path.push((current, inputs));
+                ResultBody::Forward {
+                    callee,
+                    inputs,
+                    range,
+                } => {
+                    path.push((current, inputs, range));
                     current = callee;
                 }
             }
         };
-        for (wrapper, inputs) in path.into_iter().rev() {
-            origin = ViewOrigin {
-                arity: wrapper.params.len(),
-                input: inputs[origin.input],
-                range: origin.range,
-            };
+        for (wrapper, inputs, range) in path.into_iter().rev() {
+            origin.arity = wrapper.params.len();
+            origin.input = inputs[origin.input];
+            if let Some(bounds) = range {
+                if origin.ranges.len() == MAX_TEMPLATE_RANGES {
+                    return Err(refusal(wrapper.span, "inline view exceeds 16 range steps"));
+                }
+                origin.ranges.push(bounds);
+            }
             resolved.insert(
                 wrapper.name.clone(),
                 Template {
                     id: wrapper.stable_id.clone(),
-                    origin,
+                    origin: origin.clone(),
                 },
             );
         }
@@ -389,32 +406,34 @@ impl Projection {
         report: bool,
         spans: bool,
     ) -> Result<Vec<serde_json::Value>, Vec<Diagnostic>> {
-        let sites = &self.sites;
-        let mut calls = Vec::new();
-        for site in sites {
-            let function = checked
-                .functions
-                .iter()
-                .find(|f| f.id.as_str() == site.caller);
-            let slice = |name: &str| {
-                let ResolvedExprKind::Block { statements, .. } = &function?.body.kind else {
-                    return None;
-                };
-                let mut matching = statements.iter().filter_map(|s| match s {
-                    ResolvedStatement::Let {
-                        binding,
-                        value,
-                        mutable: false,
-                        ..
-                    } if binding.name == name && binding.ty == ResolvedType::SliceU8 => {
-                        Some((binding, value))
+        // A chain can introduce many intermediate ranges. Index bindings once
+        // per module and fail closed on ambiguous names in the same caller.
+        let mut slices = BTreeMap::new();
+        for function in &checked.functions {
+            let ResolvedExprKind::Block { statements, .. } = &function.body.kind else {
+                continue;
+            };
+            for stmt in statements {
+                if let ResolvedStatement::Let {
+                    binding,
+                    value,
+                    mutable: false,
+                    ..
+                } = stmt
+                {
+                    if binding.ty == ResolvedType::SliceU8 {
+                        slices
+                            .entry((function.id.as_str(), binding.name.as_str()))
+                            .and_modify(|pair| *pair = None)
+                            .or_insert(Some((binding, value)));
                     }
-                    _ => None,
-                });
-                let (binding, value) = matching.next()?;
-                if matching.next().is_some() {
-                    return None;
                 }
+            }
+        }
+        let mut calls = Vec::new();
+        for site in &self.sites {
+            let slice = |name: &str| {
+                let (binding, value) = (*slices.get(&(site.caller.as_str(), name))?)?;
                 let origin = checked.declarations.byte_slice_provenance(&binding.id)?;
                 Some((binding, value, origin))
             };
@@ -424,41 +443,73 @@ impl Projection {
                     "inline view requires live byte slice inputs and a result with known provenance",
                 )]
             };
-            if site.aliases.len() != site.arguments.len() || site.input >= site.aliases.len() {
+            let expected = &self
+                .templates
+                .values()
+                .find(|t| t.id == site.helper)
+                .ok_or_else(invalid)?
+                .origin;
+            if site.aliases.len() != site.arguments.len()
+                || site.aliases.len() != expected.arity
+                || site.input != expected.input
+                || site.input >= site.aliases.len()
+                || site.range_aliases.len() != expected.ranges.len().saturating_sub(1)
+            {
                 return Err(invalid());
             }
+            // Even the discarded input must be live at the call.
+            for alias in &site.aliases {
+                slice(alias).ok_or_else(invalid)?;
+            }
             let (binding, value, origin) = slice(&site.binding).ok_or_else(invalid)?;
-            // Both actuals must be valid at the call. Only one supplies the
-            // result, so the other root may be released immediately afterwards.
-            for (index, alias) in site.aliases.iter().enumerate() {
-                let (argument, _, actual) = slice(alias).ok_or_else(invalid)?;
-                if index != site.input {
-                    continue;
-                }
-                // Two different ranges may share a root. Check the immediate
-                // source as well, so switching between those aliases is visible.
-                let supplied = match &value.kind {
-                    ResolvedExprKind::Place(place) => {
-                        place.root == argument.id && place.projections.is_empty()
-                    }
-                    ResolvedExprKind::ByteRange { operation, .. }
-                        if operation.as_str() == crate::byte_ops::RANGE_ID =>
-                    {
-                        origin
-                            .ranges
-                            .last()
-                            .is_some_and(|step| step.source == argument.id)
-                    }
-                    _ => false,
-                };
-                if !supplied
-                    || actual.root != origin.root
-                    || actual.projections != origin.projections
-                    || actual.projected_type != origin.projected_type
-                    || actual.vector_field != origin.vector_field
+            let (argument, _, actual) = slice(&site.aliases[site.input]).ok_or_else(invalid)?;
+            if expected.ranges.is_empty() {
+                if !matches!(&value.kind, ResolvedExprKind::Place(place)
+                    if place.root == argument.id && place.projections.is_empty())
+                    || actual != origin
                 {
                     return Err(invalid());
                 }
+            }
+            let mut previous = &argument.id;
+            let mut prior = actual;
+            for (index, &(lo, hi)) in expected.ranges.iter().enumerate() {
+                let name = site.range_aliases.get(index).unwrap_or(&site.binding);
+                let (next, expr, derived) = slice(name).ok_or_else(invalid)?;
+                let ResolvedExprKind::ByteRange {
+                    operation,
+                    source,
+                    start,
+                    end,
+                } = &expr.kind
+                else {
+                    return Err(invalid());
+                };
+                // Overlapping ranges can have identical roots. Authenticate
+                // the immediate source and each literal as well as that root.
+                let Some((step, prefix)) = derived.ranges.split_last() else {
+                    return Err(invalid());
+                };
+                if operation.as_str() != crate::byte_ops::RANGE_ID
+                    || !matches!(&source.kind, ResolvedExprKind::Place(p)
+                        if &p.root == previous && p.projections.is_empty())
+                    || !matches!(start.kind, ResolvedExprKind::Usize(n) if n == lo)
+                    || !matches!(end.kind, ResolvedExprKind::Usize(n) if n == hi)
+                    || &step.source != previous
+                    || step.producer != expr.id
+                    || step.start != start.id
+                    || step.end != end.id
+                    || prefix != prior.ranges
+                    || derived.root != actual.root
+                    || derived.root_kind != actual.root_kind
+                    || derived.projections != actual.projections
+                    || derived.projected_type != actual.projected_type
+                    || derived.vector_field != actual.vector_field
+                {
+                    return Err(invalid());
+                }
+                previous = &next.id;
+                prior = derived;
             }
             if report {
                 let mut row = json!({"caller":site.caller,"helper":site.helper,"argument":site.argument,"arguments":site.arguments,"input":site.input,
@@ -485,8 +536,18 @@ impl Projection {
     }
 
     fn views(&self) -> Vec<serde_json::Value> {
-        self.templates.iter()
-            .map(|(name, v)| json!({"id":v.id,"name":name,"arity":v.origin.arity,"input":v.origin.input,"range":v.origin.range}))
+        self.templates
+            .iter()
+            .map(|(name, v)| {
+                let mut row =
+                    json!({"id":v.id,"name":name,"arity":v.origin.arity,"input":v.origin.input});
+                if v.origin.ranges.len() > 1 {
+                    row["ranges"] = json!(v.origin.ranges);
+                } else {
+                    row["range"] = json!(v.origin.ranges.first());
+                }
+                row
+            })
             .collect()
     }
 }

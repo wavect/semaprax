@@ -3,14 +3,17 @@
 //! The one accepted shape is the whole initializer of an authored immutable
 //! `let` directly in the function body: `let part = view_prefix(input);`.
 //! Each such initializer is rewritten in the parsed tree to the alias `input`
-//! or to `byte_range(input, <start>usize, <end>usize)`. Every other mention of
+//! or to `byte_range(input, <start>usize, <end>usize)`. A helper with several
+//! range steps gets one fresh immutable alias for each step before the last,
+//! and each step ranges over the preceding alias. Every other mention of
 //! a helper's name in the body or the contracts is refused, and so is every
 //! local that takes a helper's name. Nothing is rewritten and no site is
 //! recorded unless the whole function is accepted.
 //!
 //! Each helper gets one fresh immutable alias per argument, in
-//! source order, directly before the `let`. The initializer then reads only
-//! the alias of the input that the result borrows. The other alias keeps its
+//! source order, before any range alias and the `let`. The range chain or the
+//! initializer then reads only the alias of the input that the result
+//! borrows. The other alias keeps its
 //! argument in the checked tree, and its borrow ends before the next use.
 
 use std::collections::BTreeMap;
@@ -34,16 +37,18 @@ const SHADOW_HELP: &str = "rename the local; inside a function that is projected
 /// One accepted call: the statement it initializes and its lowering.
 struct Planned {
     statement: usize,
-    range: Option<(u64, u64)>,
+    /// The range steps in evaluation order, empty for a plain alias.
+    ranges: Vec<(u64, u64)>,
     site: Site,
 }
 
 impl Planned {
-    /// Rewrites the accepted initializer. The aliases of a helper of two views
-    /// go to `lowered`, ahead of the statement that owns `value`.
+    /// Rewrites the accepted initializer. The argument aliases and then the
+    /// intermediate ranges go to `lowered`, ahead of the statement that owns
+    /// `value`.
     fn apply(self, value: &mut Expr, alias_prefix: &str, lowered: &mut Vec<Statement>) -> Site {
         let Self {
-            range, mut site, ..
+            ranges, mut site, ..
         } = self;
         let span = value.span;
         let ExprKind::Call { name, args, .. } = &mut value.kind else {
@@ -71,27 +76,55 @@ impl Planned {
         }
         args.swap(0, site.input);
         args.truncate(1);
-        match range {
-            None => {
-                let selected = site.aliases.get(site.input).unwrap_or(&site.argument);
-                value.kind = ExprKind::Var(selected.clone());
-            }
-            Some((start, end)) => {
-                RANGE_NAME.clone_into(name);
-                for bound in [start, end] {
-                    args.push(Expr {
-                        kind: ExprKind::Usize(bound),
-                        span,
-                    });
-                }
-            }
+        let Some((&last, earlier)) = ranges.split_last() else {
+            let selected = site.aliases.get(site.input).unwrap_or(&site.argument);
+            value.kind = ExprKind::Var(selected.clone());
+            return site;
+        };
+        // Every step keeps its own bounds check against the view before it.
+        // Flattening the chain would accept an inner range that must fail.
+        for (step, &bounds) in earlier.iter().enumerate() {
+            let alias = format!("{alias_prefix}_r{step}");
+            let read = Expr {
+                kind: ExprKind::Var(alias.clone()),
+                span,
+            };
+            let mut step_args = std::mem::replace(args, vec![read]);
+            push_bounds(&mut step_args, bounds, span);
+            lowered.push(Statement::Let {
+                syntax: LetSyntax::Authored,
+                name: alias.clone(),
+                name_span: span,
+                mutable: false,
+                declared: Some(Type::SliceU8),
+                value: Expr {
+                    kind: ExprKind::Call {
+                        name: RANGE_NAME.to_owned(),
+                        type_arguments: Vec::new(),
+                        args: step_args,
+                    },
+                    span,
+                },
+                span,
+            });
+            site.range_aliases.push(alias);
         }
+        RANGE_NAME.clone_into(name);
+        push_bounds(args, last, span);
         site
     }
 }
 
+fn push_bounds(args: &mut Vec<Expr>, (start, end): (u64, u64), span: Span) {
+    args.extend([start, end].map(|bound| Expr {
+        kind: ExprKind::Usize(bound),
+        span,
+    }));
+}
+
 /// `fresh_prefix` is a valid start of a local name that occurs nowhere in the
-/// authored source. An alias appends the site index and the input index.
+/// authored source. An argument alias appends the site index and the input
+/// index. An intermediate range alias appends the site index and `r<step>`.
 pub(super) fn lower(
     function: &mut Function,
     templates: &BTreeMap<String, Template>,
@@ -117,7 +150,7 @@ pub(super) fn lower(
     if let ExprKind::Block { statements, tail } = &function.body.kind {
         for (index, statement) in statements.iter().enumerate() {
             scan.statement_binders(statement)?;
-            if let Some((range, site)) = accepted(statement, &function.stable_id, templates)? {
+            if let Some((ranges, site)) = accepted(statement, &function.stable_id, templates)? {
                 if sites.len() + planned.len() >= 256 {
                     return Err(refuse(
                         "too many inline view calls".to_owned(),
@@ -127,7 +160,7 @@ pub(super) fn lower(
                 }
                 planned.push(Planned {
                     statement: index,
-                    range,
+                    ranges,
                     site,
                 });
                 continue;
@@ -146,7 +179,7 @@ pub(super) fn lower(
     // A ranged lowering names the compiler's `byte_range`. A local of that
     // name would receive the call instead.
     if let Some(span) = scan.range_binder {
-        if planned.iter().any(|plan| plan.range.is_some()) {
+        if planned.iter().any(|plan| !plan.ranges.is_empty()) {
             return Err(refuse(
                 format!(
                     "local `{RANGE_NAME}` hides the operation that a ranged view helper lowers to"
@@ -186,7 +219,7 @@ fn accepted(
     statement: &Statement,
     caller: &str,
     templates: &BTreeMap<String, Template>,
-) -> Result<Option<(Option<(u64, u64)>, Site)>, Diagnostic> {
+) -> Result<Option<(Vec<(u64, u64)>, Site)>, Diagnostic> {
     let Statement::Let {
         syntax,
         name: binding,
@@ -280,7 +313,7 @@ fn accepted(
         ));
     };
     Ok(Some((
-        template.origin.range,
+        template.origin.ranges.clone(),
         Site {
             caller: caller.to_owned(),
             helper: template.id.clone(),
@@ -288,6 +321,7 @@ fn accepted(
             arguments,
             input: template.origin.input,
             aliases: Vec::new(),
+            range_aliases: Vec::new(),
             binding: binding.clone(),
             span: value.span,
         },

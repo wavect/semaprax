@@ -191,14 +191,22 @@ pub(super) fn render_payload(
         // A projected helper has no callable result ABI. The consumer must
         // replay the canonical source and its own loans before using it.
         if let Some(origin) = view_origins.get(&source.stable_id) {
-            let range = match origin.range {
-                Some((lo, hi)) => bf!("[{lo},{hi}]"),
-                None => bounded_output::budgeted_clone("null"),
+            let (field, range) = match origin.ranges.as_slice() {
+                [] => ("range", bounded_output::budgeted_clone("null")),
+                [(lo, hi)] => ("range", bf!("[{lo},{hi}]")),
+                ranges => {
+                    let steps = ranges
+                        .iter()
+                        .map(|(lo, hi)| bf!("[{lo},{hi}]"))
+                        .collect::<Vec<_>>()
+                        .budgeted_join(",");
+                    ("ranges", bf!("[{steps}]"))
+                }
             };
             unproven.insert(
                 bounded_output::budgeted_clone(&source.stable_id),
                 bf!(
-                    "{{\"stable_id\":{},\"name\":{},\"reason\":\"inline_byte_view\",\"arity\":{},\"input\":{},\"range\":{}}}",
+                    "{{\"stable_id\":{},\"name\":{},\"reason\":\"inline_byte_view\",\"arity\":{},\"input\":{},\"{field}\":{}}}",
                     quote_json(&source.stable_id),
                     quote_json(&source.name),
                     origin.arity,

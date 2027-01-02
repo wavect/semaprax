@@ -6,6 +6,8 @@ each request in its own VM through Apple `container` in its
 starts no listener. It reads one request from the command line and standard
 input, prints one receipt and exits.
 
+To grant an agent access to an exact source and operation, see the [local MCP stdio guide](MCP.md).
+
 ## Files
 
 | File | Role |

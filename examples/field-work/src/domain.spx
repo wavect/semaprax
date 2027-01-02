@@ -80,7 +80,7 @@ fn outbox_acknowledge(state: i64, sequence: i64) -> i64
 fn outbox_requeue(state: i64, sequence: i64, lookup: i64) -> i64
     requires outbox_valid(state)
     requires sequence >= 0 && sequence < outbox_next(state)
-    requires lookup == 5
+    requires lookup == 5 || lookup == 6 && outbox_pending(state) > 1
     requires outbox_next(state) < 1073741824
     ensures outbox_valid(result)
     ensures outbox_pending(result) == outbox_pending(state)
@@ -141,6 +141,27 @@ fn entry_condition(word: i64) -> i64
     requires entry_valid(word)
 {
     i64_bit_and(i64_ushr(word, 48), 3)
+}
+
+// One indexed reader keeps the web package within its 32 exports.
+@id("fieldwork.entry.field")
+fn entry_field(word: i64, field: i64) -> i64
+    requires entry_valid(word)
+    requires field >= 0 && field <= 2
+{
+    if field == 0 { entry_assignment(word) } else { if field == 1 { entry_reading(word) } else { entry_condition(word) } }
+}
+
+// Only a refused entry may change assignment. Its reading and condition stay.
+@id("fieldwork.entry.reassign")
+fn entry_reassign(word: i64, assignment: i64, decision: i64) -> i64
+    requires entry_valid(word)
+    requires assignment > 0 && assignment <= 16777215
+    requires decision == 6
+    ensures entry_valid(result)
+    ensures entry_matches(result, assignment, entry_reading(word), entry_condition(word))
+{
+    entry_pack(assignment, entry_reading(word), entry_condition(word))
 }
 
 @id("fieldwork.entry.upgrade")
@@ -207,6 +228,19 @@ fn sync_reconcile(status: i64, found: bool, same: bool) -> i64
     ensures result == 5 == (status == 200 && found && !same)
 {
     if status == 200 { sync_lookup(found, same) } else { sync_reply(sync_preflight(status)) }
+}
+
+// Decision 6 needs both a refused submission and a completed read without a
+// row. Anything else keeps the meaning it has for an ordinary lookup.
+@id("fieldwork.sync.recover")
+fn sync_recover(submitted: i64, status: i64, found: bool, same: bool) -> i64
+    requires submitted >= 0 && submitted <= 599
+    requires status >= 0 && status <= 599
+    ensures result >= 0 && result <= 6 && result != 1
+    ensures result == 0 == (status == 200 && found && same)
+    ensures result == 6 == (submitted == 400 && status == 200 && !found)
+{
+    if submitted == 400 && status == 200 && !found { 6 } else { sync_reconcile(status, found, same) }
 }
 
 @id("fieldwork.snapshot.access")

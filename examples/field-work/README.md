@@ -91,6 +91,9 @@ a second source of application authority. It covers
 - a server restart
 - [assignments fetched once](#offline-assignments), then reopened and used
   with the server stopped
+- a reading refused because its assignment was deleted, then
+  [moved back or reassigned](#recover-a-refused-reading), including an
+  interrupted write, a restart, a hold and a late reply
 
 `loopbackSyncMs` is the time for eight sequential entries on loopback. It
 says nothing about a mobile network.
@@ -354,11 +357,13 @@ its separate simulator and emulator evidence.
   row signals conflict. A missing row or an unexpected 201 leaves the
   reading queued for review, including during **Keep both**.
   The Web build keeps the lower-level `sync.lookup` comparison and
-  `may_submit` internal. The mobile bindings still expose both.
+  `may_submit` internal. The mobile bindings still expose both. The Web
+  build uses all 32 exports a package may have, so it reads entries through
+  `fieldwork.entry.field` instead of three separate functions.
 - **Keep both.** `fieldwork.outbox.requeue` moves the oldest entry to a new
   sequence number behind the others, even when the queue is full. It accepts
-  only a conflict on the oldest entry, and an outdated local choice changes
-  nothing. The host reads the server row again first and stores the moved entry
+  a conflict on the oldest entry, or a [refused entry](#recover-a-refused-reading)
+  with others waiting behind it. An outdated local choice changes nothing. The host reads the server row again first and stores the moved entry
   and the new state in one write. A subsequent server change can race that read.
   The server row is not changed. After the next sync the supervisor sees both.
   At the sequence limit the choice returns `exhausted` and retains the entry;
@@ -398,6 +403,37 @@ and captures by title. It also supplies scripted replies to exercise late
 delivery, invalid titles, a foreign team, the 32-row limit and a missing
 device.
 
+## Recover a refused reading
+
+The server refuses a reading whose assignment was deleted. The domain rules
+and the test driver give the worker two choices, so that it does not block the
+readings behind it. The generated `/offline/` screen does not offer them yet.
+The Node workload covers both choices. It has not been run since they were
+added.
+
+1. Sync. The result `review` leaves the queue unchanged.
+2. To let the other readings through, call `outbox.defer(sequence, transport)`.
+   The refused reading moves to the back under a new number. With nothing
+   behind it the result is `only`.
+3. To deliver it, have a supervisor create a replacement assignment and refresh
+   the assignments. Then call
+   `assignments.reassign(outbox, sequence, assignment, transport)` and sync. The
+   reading and condition stay the same.
+
+- **Evidence.** `fieldwork.sync.recover` allows either choice only after a 400
+  from the submission and a 200 read that finds no row. A lost connection, a
+  lost session or a 403 changes nothing. The refusal is not stored, so sync
+  again after a restart.
+- **Target.** A reading can move only to an assignment that could be captured
+  now. This is checked again after the read, in case access was held meanwhile.
+- **Numbers.** Reassigning keeps the entry number. If the first submission is
+  stored late, the next sync reports a conflict instead of losing either one.
+  Deferring uses a new number, so a late first submission can leave two rows
+  for the supervisor to compare.
+- **Storage.** Each choice is one atomic write in the existing format 3. An
+  interrupted write keeps the earlier record. The earlier assignment number is
+  not kept after a reassignment.
+
 ## Operate and recover
 
 Follow [offline account setup](../../docs/WEBAPP-PROJECTION-V3.md#initialize-the-first-account-offline)
@@ -430,7 +466,8 @@ supervisors and workers. Supervisors create assignments and devices.
   without their review state.
 - An offline device cannot learn about a revocation, deletion or renamed
   title. The snapshot has no age limit because no rule reads a clock. A reading
-  for a deleted assignment is refused by the server and then blocks the queue.
+  for a deleted assignment is refused by the server and blocks the queue until
+  it is [recovered](#recover-a-refused-reading).
 - A team with more than 32 assignments, or one title over 120 bytes, cannot
   refresh. The workload caps server responses at 256 KiB and device records at
   64 KiB before decoding. Real hosts must provide their own bounds. The three
@@ -439,16 +476,19 @@ supervisors and workers. Supervisors create assignments and devices.
   the next contact. The generated client encrypts its record and removes
   the cached titles on a successful hold. The synthetic snapshot driver
   keeps the original unencrypted titles.
-- The mobile bindings expose the snapshot decisions. Only the Node and
+- The mobile bindings expose the snapshot decisions but not yet
+  `fieldwork.sync.recover` or `fieldwork.entry.reassign`. Only the Node and
   Chromium tests exercise snapshot storage. There is no native capture screen.
 - An observation carries a number and a condition, without text or photos.
 - The generated browser client uses the server's origin. Its encrypted
   queue is independent of the legacy test records. It accepts no imports
   of untrusted test data. There is no packaged mobile application.
 - An entry in conflict blocks the entries behind it until someone chooses to
-  keep both. An entry held for review
-  for another reason, such as a deleted assignment, still blocks the queue and
-  cannot be corrected or discarded on the device.
+  keep both. In the generated client, an entry refused for another reason, such
+  as a deleted assignment, still blocks the queue. The test driver can
+  [move or reassign it](#recover-a-refused-reading), but not discard it. Eight
+  refused entries fill the queue until they are reassigned. An entry refused
+  with 403 cannot be recovered this way.
 - The synthetic driver uses Web Locks to compare the exact stored bytes
   with the bytes last read before replacing the outbox. A stale write fails.
   Reload before retrying. The lock covers queue mutations, including

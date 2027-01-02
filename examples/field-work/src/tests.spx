@@ -9,12 +9,15 @@ use function @id("fieldwork.outbox.admit") from fieldwork.domain as outbox_admit
 use function @id("fieldwork.outbox.advance") from fieldwork.domain as outbox_advance;
 use function @id("fieldwork.entry.valid") from fieldwork.domain as entry_valid;
 use function @id("fieldwork.entry.pack") from fieldwork.domain as entry_pack;
+use function @id("fieldwork.entry.field") from fieldwork.domain as entry_field;
+use function @id("fieldwork.entry.reassign") from fieldwork.domain as entry_reassign;
 use function @id("fieldwork.entry.upgrade") from fieldwork.domain as entry_upgrade;
 use function @id("fieldwork.entry.matches") from fieldwork.domain as entry_matches;
 use function @id("fieldwork.seal.step") from fieldwork.domain as seal_step;
 use function @id("fieldwork.sync.reply") from fieldwork.domain as sync_reply;
 use function @id("fieldwork.sync.lookup") from fieldwork.domain as sync_lookup;
 use function @id("fieldwork.sync.reconcile") from fieldwork.domain as sync_reconcile;
+use function @id("fieldwork.sync.recover") from fieldwork.domain as sync_recover;
 use function @id("fieldwork.sync.preflight") from fieldwork.domain as sync_preflight;
 use function @id("fieldwork.snapshot.valid") from fieldwork.domain as snapshot_valid;
 use function @id("fieldwork.snapshot.refresh") from fieldwork.domain as snapshot_refresh;
@@ -57,6 +60,41 @@ fn test_conflict() -> i64
     let full = outbox_valid(moved) && outbox_pending(moved) == 8 && !outbox_can_capture(moved);
     let stale = outbox_requeue(moved, 0, conflict) == moved && outbox_acknowledge(moved, 0) == moved;
     if conflict == 5 && full && stale && outbox_pending(outbox_acknowledge(moved, 1)) == 7 { 0 } else { 1 }
+}
+
+@id("fieldwork.tests.refused_decision")
+fn test_refused_decision() -> i64
+{
+    let refused = sync_recover(400, 200, false, false) == 6;
+    let unproved = sync_recover(0, 200, false, false) == 3 && sync_recover(201, 200, false, false) == 3 && sync_recover(403, 200, false, false) == 3;
+    let replies = sync_recover(400, 0, false, false) == 4 && sync_recover(400, 401, false, false) == 2 && sync_recover(400, 403, false, false) == 3 && sync_recover(400, 503, false, false) == 4;
+    let stored = sync_recover(400, 200, true, true) == 0 && sync_recover(400, 200, true, false) == 5;
+    if refused && unproved && replies && stored { 0 } else { 1 }
+}
+
+@id("fieldwork.tests.refused_defer")
+fn test_refused_defer() -> i64
+{
+    let mut state = 0;
+    let mut captured = 0;
+    while captured < 8 {
+        state = outbox_capture(state);
+        captured = captured + 1;
+        0
+    }
+    let moved = outbox_requeue(state, 0, 6);
+    let full = outbox_valid(moved) && outbox_pending(moved) == 8 && !outbox_can_capture(moved);
+    let order = outbox_requeue(moved, 0, 6) == moved && outbox_requeue(state, 1, 6) == state;
+    if full && order && outbox_pending(outbox_acknowledge(moved, 1)) == 7 { 0 } else { 1 }
+}
+
+@id("fieldwork.tests.refused_reassign")
+fn test_refused_reassign() -> i64
+{
+    let word = entry_pack(7, 42, 2);
+    let changed = entry_reassign(word, 16777215, 6);
+    let fields = entry_field(changed, 0) == 16777215 && entry_field(changed, 1) == 42 && entry_field(changed, 2) == 2;
+    if fields && changed != word && entry_reassign(word, 7, 6) == word { 0 } else { 1 }
 }
 
 @id("fieldwork.tests.entries")
@@ -209,5 +247,5 @@ fn test_outbox_revision() -> i64
 @id("fieldwork.tests.main")
 fn main() -> i64
 {
-    test_queue() + test_conflict() + test_entries() + test_sync() + test_sync_submission() + test_sync_reconcile() + test_sync_reconcile_range() + test_sync_preflight() + test_sync_preflight_range() + test_authorization() + test_snapshot_state() + test_snapshot_admission() + test_outbox_owner() + test_outbox_legacy() + test_outbox_revision()
+    test_queue() + test_conflict() + test_refused_decision() + test_refused_defer() + test_refused_reassign() + test_entries() + test_sync() + test_sync_submission() + test_sync_reconcile() + test_sync_reconcile_range() + test_sync_preflight() + test_sync_preflight_range() + test_authorization() + test_snapshot_state() + test_snapshot_admission() + test_outbox_owner() + test_outbox_legacy() + test_outbox_revision()
 }

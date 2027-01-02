@@ -519,6 +519,15 @@ try {
     }
   }
 
+  for (const [expected, ...args] of [
+    [6n, 400n, 200n, false, false], [5n, 400n, 200n, true, false], [0n, 400n, 200n, true, true], [4n, 400n, 0n, false, false],
+    [2n, 400n, 401n, false, false], [3n, 400n, 404n, false, false], [3n, 0n, 200n, false, false], [3n, 403n, 200n, false, false],
+  ]) assert.equal(functions["fieldwork.sync.recover"](...args).value, expected, "recover " + args.join(", "));
+  const sample = functions["fieldwork.entry.pack"](7n, 42n, 2n).value;
+  refused("fieldwork.entry.reassign", sample, 8n, 3n);
+  refused("fieldwork.entry.reassign", sample, 0n, 6n);
+  refused("fieldwork.entry.field", sample, 3n);
+  refused("fieldwork.outbox.requeue", 1n << 31n, 0n, 6n);
   refused("fieldwork.outbox.requeue", 1n << 31n, 0n, 3n);
   refused("fieldwork.outbox.capture", 8n << 31n);
   refused("fieldwork.outbox.acknowledge", 1n << 31n, 1n);
@@ -534,7 +543,7 @@ try {
 
   await assignmentWorkload({ functions, root, fileStorage, request, expect, create, open, signIn, transport, revoke,
     address: () => server.base, stop, start, people, pump, meter });
-  console.log(JSON.stringify({ status: "passed", observations: rows.length, loopbackSyncMs: syncMs, entriesSynced: 8, offlineAssignments: "passed" }));
+  console.log(JSON.stringify({ status: "passed", observations: rows.length, loopbackSyncMs: syncMs, entriesSynced: 8, offlineAssignments: "passed", refusedEntryRecovery: "passed" }));
 } finally {
   await stop();
   rmSync(root, { recursive: true, force: true });

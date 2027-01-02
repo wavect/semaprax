@@ -213,6 +213,84 @@ export async function assignmentWorkload(context) {
   assert.deepEqual(open(ana, tablet).pending().map(item => item.reading), [402n]);
   assert.deepEqual(await mine(), [[meter, 401]]);
 
+  // A refused reading no longer blocks the ones behind it. After a restart the
+  // refusal must be seen again before the worker can move or change the entry.
+  const link = transport(ana, tablet);
+  const waiting = (device = open(ana, tablet)) => device.pending()
+    .map(item => [item.sequence, item.assignment, item.reading, item.condition].map(Number));
+  const delivered = async () => (await mine()).sort((a, b) => a[1] - b[1]);
+  outbox = open(ana, tablet);
+  assert.equal(cache.capture(outbox, note(meter, 404n)), "stored");
+  assert.deepEqual(waiting(), [[1, added, 402, 1], [2, meter, 404, 1]]);
+  const stuck = queued();
+  const choices = (device, via) => [() => device.defer(1n, via), () => cache.reassign(device, 1n, BigInt(meter), via)];
+  for (const choose of choices(outbox, link)) assert.equal(await choose(), "review");
+  assert.equal(await outbox.sync(link), "review");
+
+  // Scripted: without a completed read that finds no row, nothing changes.
+  for (const [status, expected] of [[0, "retry"], [401, "sign-in"], [403, "review"], [503, "retry"]]) {
+    for (const choose of choices(outbox, { lookup: async () => ({ status, row: null }) })) assert.equal(await choose(), expected, "lookup " + status);
+  }
+  const different = { lookup: async () => ({ status: 200, row: { assignment: BigInt(added), reading: 499n, condition: 1n } }) };
+  for (const choose of choices(outbox, different)) assert.equal(await choose(), "conflict");
+  assert.equal(await outbox.defer(2n, link), "stale");
+  for (const target of [valve, added]) assert.equal(await cache.reassign(outbox, 1n, BigInt(target), link), "not-assigned");
+  assert.equal(queued(), stuck);
+
+  // An interrupted write keeps every stored byte for either choice.
+  const failing = open(ana, tablet, fileStorage(outboxPath, () => { throw new Error("power lost"); }));
+  assert.equal(await failing.sync(link), "review");
+  for (const choose of choices(failing, link)) await assert.rejects(choose(), /power lost/);
+  assert.equal(queued(), stuck);
+
+  // Deferring moves the reading behind the other one, which then gets through.
+  assert.equal(await outbox.defer(1n, link), "deferred");
+  assert.equal(await outbox.defer(1n, link), "stale");
+  assert.deepEqual(waiting(), [[2, meter, 404, 1], [3, added, 402, 1]]);
+  outbox = open(ana, tablet);
+  assert.equal(await outbox.sync(link), "review");
+  assert.deepEqual(await delivered(), [[meter, 401], [meter, 404]]);
+  const alone = queued();
+  assert.equal(await outbox.defer(3n, link), "only");
+
+  // The supervisor replaces the assignment. It can be chosen only after a
+  // refresh, and not when a hold arrives while the server is being read.
+  const gate = await create(north, "assignment", { title: "Check gate" });
+  assert.equal(await cache.reassign(outbox, 3n, BigInt(gate), link), "not-assigned");
+  assert.equal(await cache.refresh(online), "updated");
+  let answer;
+  const overtaken = cache.reassign(outbox, 3n, BigInt(gate), { lookup: () => new Promise(resolve => { answer = resolve; }) });
+  assert.equal(await cache.refresh(async () => ({ status: 401 })), "held");
+  answer({ status: 200, row: null });
+  assert.equal(await overtaken, "not-assigned");
+  assert.equal(queued(), alone);
+  assert.equal(await cache.refresh(online), "updated");
+
+  // Scripted: a retry of the old content is still under way when the worker
+  // reassigns the reading. Its late 201 must not acknowledge the new content.
+  const racedStore = { text: alone, read() { return this.text; }, write(text) { this.text = text; } };
+  const raced = open(ana, tablet, racedStore);
+  assert.equal(await raced.sync(link), "review");
+  let confirm;
+  const slowRetry = raced.sync({ submit: () => new Promise(resolve => { confirm = resolve; }) });
+  assert.equal(await cache.reassign(raced, 3n, BigInt(gate), link), "reassigned");
+  const reassigned = racedStore.text;
+  confirm(201);
+  assert.equal(await slowRetry, "stale");
+  assert.equal(racedStore.text, reassigned);
+  assert.deepEqual(waiting(raced), [[3, gate, 402, 1]]);
+
+  // The reading and condition move to the new assignment under the same
+  // number, and a lost reply afterwards still delivers them once.
+  assert.equal(await cache.reassign(outbox, 3n, BigInt(gate), link), "reassigned");
+  assert.deepEqual(waiting(), [[3, gate, 402, 1]]);
+  outbox = open(ana, tablet);
+  assert.equal(await outbox.sync(transport(ana, tablet, { loseReplies: 1 })), "retry");
+  assert.deepEqual(waiting(), [[3, gate, 402, 1]]);
+  assert.equal(await open(ana, tablet).sync(link), "synced");
+  assert.deepEqual(waiting(), []);
+  assert.deepEqual(await delivered(), [[meter, 401], [gate, 402], [meter, 404]]);
+
   // Accidental damage to a label is refused and left for recovery.
   const good = bytes(), damaged = good.replace("Read meter", "Read motor");
   assert.notEqual(damaged, good);
@@ -220,5 +298,5 @@ export async function assignmentWorkload(context) {
   assert.throws(() => load(ana, tablet), /seal mismatch/);
   assert.equal(bytes(), damaged);
   writeFileSync(path, good);
-  assert.deepEqual(labels(load(ana, tablet)), initial);
+  assert.deepEqual(labels(load(ana, tablet)), [...initial, [gate, "Check gate"]]);
 }

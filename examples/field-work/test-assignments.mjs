@@ -78,6 +78,11 @@ export function openAssignments(functions, storage, identity) {
 
   const access = () => !current() ? "held" : ACCESS[Number(call("snapshot.access", state))];
   let refreshOrder = 0n;
+  // The stored row a capture or reassignment may use, or null.
+  const admit = (outbox, assignment) => {
+    if (!current() || typeof outbox?.matchesIdentity !== "function" || !outbox.matchesIdentity(identity)) return null;
+    return rows.find(item => call("snapshot.may_capture", state, item.assignment, assignment, item.team, team)) ?? null;
+  };
 
   return {
     access,
@@ -129,9 +134,12 @@ export function openAssignments(functions, storage, identity) {
     // Queues a reading in the separate outbox. Returns "not-assigned" or the
     // result of the outbox capture.
     capture(outbox, { assignment, reading, condition }) {
-      if (!current() || typeof outbox?.matchesIdentity !== "function" || !outbox.matchesIdentity(identity)) return "not-assigned";
-      const row = rows.find(item => call("snapshot.may_capture", state, item.assignment, assignment, item.team, team));
+      const row = admit(outbox, assignment);
       return row ? outbox.capture({ assignment: row.assignment, team: row.team, reading, condition }) : "not-assigned";
+    },
+    // Moves a refused reading to an assignment that could be captured now.
+    async reassign(outbox, sequence, assignment, transport) {
+      return admit(outbox, assignment) ? outbox.reassign(sequence, () => admit(outbox, assignment), transport) : "not-assigned";
     },
   };
 }

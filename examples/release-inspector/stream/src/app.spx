@@ -34,6 +34,8 @@ use function @id("release_stream.manifest.item_size") from release_stream.manife
 use function @id("release_stream.manifest.fault") from release_stream.manifest as release_fault;
 use function @id("release_stream.manifest.receipt_ok") from release_stream.manifest as receipt_ok;
 use function @id("release_stream.manifest.receipt") from release_stream.manifest as receipt;
+use function @id("release_stream.manifest.archive_receipt") from release_stream.manifest as archive_receipt;
+use function @id("release_stream.manifest.bytes_at") from release_stream.manifest as bytes_at;
 
 permit { process.args.read, process.stderr.write, process.stdin.read, process.stdout.write }
 
@@ -108,6 +110,18 @@ fn release_receipt(digest: Sha, length: i64) -> string
     receipt(str_as_bytes(manifest), str_as_bytes(name), str_as_bytes(pin), length, string_as_str(hash))
 }
 
+// The member totals are final: the archive passed its structure check too.
+@id("release_stream.release_archive_receipt")
+fn release_archive_receipt(digest: Sha, length: i64, entries: i64, file_bytes: i64) -> string
+    uses { process.args.read }
+{
+    let pin = arg_utf8(0usize);
+    let manifest = arg_utf8(1usize);
+    let name = arg_utf8(3usize);
+    let hash = to_hex(digest);
+    archive_receipt(str_as_bytes(manifest), str_as_bytes(name), str_as_bytes(pin), length, string_as_str(hash), entries, file_bytes)
+}
+
 // A mismatch report goes to stderr, so stdout holds accepted results only.
 @id("release_stream.publish")
 fn publish(digest: Sha, length: i64) -> i64
@@ -124,7 +138,7 @@ fn publish(digest: Sha, length: i64) -> i64
 fn usage() -> i64
     uses { process.stderr.write }
 {
-    let message = "usage: release-stream-verifier [download LIMIT SHA256_OR_DASH | SHA256 SIZE [tar.gz] | MANIFEST_SHA256 MANIFEST_TEXT SUMS_TEXT NAME [receipt]] < ARCHIVE\n";
+    let message = "usage: release-stream-verifier [download LIMIT SHA256_OR_DASH | SHA256 SIZE [tar.gz] | MANIFEST_SHA256 MANIFEST_TEXT SUMS_TEXT NAME [receipt | archive-receipt]] < ARCHIVE\n";
     let view = string_as_str(message);
     let written = stderr_write(str_as_bytes(view));
     2
@@ -199,6 +213,24 @@ fn verify() -> i64
     if within { publish(finish(hash, low, high, length), length) } else { refuse_excess(limit) }
 }
 
+// Whether the release form also checks the archive structure.
+@id("release_stream.archive_mode")
+fn archive_mode() -> bool
+    uses { process.args.read }
+{
+    if args_len() == 5usize { let mode = arg_utf8(4usize); str_len_bytes(mode) == 15 && str_starts_with(mode, str"archive-receipt") } else { false }
+}
+
+@id("release_stream.name_ends_with")
+fn name_ends_with(name: borrow Slice<u8>, suffix: borrow str) -> bool
+{
+    let text = str_as_bytes(suffix);
+    let length = byte_len(name);
+    let size = byte_len(text);
+    length > size && bytes_at(name, length - size, text)
+}
+
+// The structure check supports only TAR.GZ, so another name is unsupported.
 @id("release_stream.release_check")
 fn release_check() -> i64
     uses { process.args.read }
@@ -210,7 +242,8 @@ fn release_check() -> i64
     let doc = str_as_bytes(manifest);
     let archive = str_as_bytes(name);
     let fault = release_fault(doc, str_as_bytes(sums), str_as_bytes(pin), archive);
-    if fault == 0 && args_len() == 5usize && !receipt_ok(doc, archive) { 2 } else { fault }
+    let named = !archive_mode() || name_ends_with(archive, str".tar.gz");
+    if fault == 0 && args_len() == 5usize && !(named && receipt_ok(doc, archive)) { 2 } else { fault }
 }
 
 @id("release_stream.fault_text")
@@ -234,7 +267,7 @@ fn release() -> i64
     uses { process.args.read, process.stderr.write, process.stdin.read, process.stdout.write }
 {
     let fault = release_check();
-    if fault == 0 { verify() } else { refuse(fault) }
+    if fault == 0 { if archive_mode() { inspect_archive() } else { verify() } } else { refuse(fault) }
 }
 
 // Ask the host for one bounded download by role. Only the host can supply
@@ -267,15 +300,14 @@ fn feed(state: own TarStream, cursor: borrow Stream) -> TarStream
 }
 
 // Integrity and structure are independent. Never publish provisional counts
-// as accepted entries when a late trailer or header check fails.
-@id("release_stream.archive.publish")
-fn publish_archive(digest: Sha, length: i64, compression: i64, state: borrow TarStream) -> i64
-    uses { process.args.read, process.stderr.write, process.stdout.write }
+// as accepted entries when a late trailer or header check fails. The status
+// covers the compressed bytes alone, so it never says `release-verified`.
+@id("release_stream.archive.report")
+fn archive_report(digest: Sha, length: i64, verdict: i64, compression: i64, state: borrow TarStream) -> string
 {
-    let verdict = pinned_outcome(digest, length);
     let structure = tar_fault(state);
     let complete = compression == 0 && structure == 0;
-    let status = string_concat("{\"schema\":\"semaprax.stream-archive.v1\",\"status\":\"", status_text(verdict));
+    let status = string_concat("{\"schema\":\"semaprax.stream-archive.v1\",\"status\":\"", status_text(if verdict == 2 { 1 } else { verdict }));
     let size = string_concat("\",\"bytes\":", string_from_i64(length));
     let hash = string_concat(",\"sha256\":\"", to_hex(digest));
     let gzip = string_concat("\",\"gzip_fault\":", string_from_i64(compression));
@@ -284,9 +316,20 @@ fn publish_archive(digest: Sha, length: i64, compression: i64, state: borrow Tar
     let files = string_concat(",\"file_bytes\":", string_from_i64(if complete { tar_bytes(state) } else { 0 }));
     let prefix = string_concat(string_concat(status, size), string_concat(hash, gzip));
     let suffix = string_concat(string_concat(tar, entries), string_concat(files, "}\n"));
-    let text = string_concat(prefix, suffix);
+    string_concat(prefix, suffix)
+}
+
+// A release receipt needs matching bytes and a sound archive. Every refusal
+// reports the separate findings on stderr instead.
+@id("release_stream.archive.publish")
+fn publish_archive(digest: Sha, length: i64, compression: i64, state: borrow TarStream) -> i64
+    uses { process.args.read, process.stderr.write, process.stdout.write }
+{
+    let verdict = outcome(digest, length);
+    let complete = compression == 0 && tar_fault(state) == 0;
+    let text = if verdict == 2 && complete { release_archive_receipt(digest, length, tar_entries(state), tar_bytes(state)) } else { archive_report(digest, length, verdict, compression, state) };
     let bytes = string_as_str(text);
-    if verdict == 1 && complete { let written = stdout_write(str_as_bytes(bytes)); 0 } else { let refused = stderr_write(str_as_bytes(bytes)); 3 }
+    if (verdict == 1 || verdict == 2) && complete { let written = stdout_write(str_as_bytes(bytes)); 0 } else { let refused = stderr_write(str_as_bytes(bytes)); 3 }
 }
 
 // The same input drives the byte check and the independent archive check.
@@ -296,7 +339,7 @@ fn publish_archive(digest: Sha, length: i64, compression: i64, state: borrow Tar
 fn inspect_archive() -> i64
     uses { process.args.read, process.stderr.write, process.stdin.read, process.stdout.write }
 {
-    let limit = pinned_limit();
+    let limit = declared_limit();
     let mut reader = stdin_stream_open();
     let mut hash = initial();
     let mut low = zeros();
@@ -327,7 +370,7 @@ fn command() -> i64
 {
     let count = args_len();
     let accepted = if count == 2usize { pin_ok() } else { count == 0usize };
-    if count == 5usize { let mode = arg_utf8(4usize); if str_len_bytes(mode) == 7 && str_starts_with(mode, str"receipt") { release() } else { usage() } } else { if count == 3usize { let kind = arg_utf8(2usize); if str_len_bytes(kind) == 6 && str_starts_with(kind, str"tar.gz") && pin_ok() { inspect_archive() } else { download_request() } } else { if count == 4usize { release() } else { if accepted { verify() } else { usage() } } } }
+    if count == 5usize { let mode = arg_utf8(4usize); if str_len_bytes(mode) == 7 && str_starts_with(mode, str"receipt") || archive_mode() { release() } else { usage() } } else { if count == 3usize { let kind = arg_utf8(2usize); if str_len_bytes(kind) == 6 && str_starts_with(kind, str"tar.gz") && pin_ok() { inspect_archive() } else { download_request() } } else { if count == 4usize { release() } else { if accepted { verify() } else { usage() } } } }
 }
 
 @id("release_stream.app.main")

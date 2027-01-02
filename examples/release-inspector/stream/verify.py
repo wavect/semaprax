@@ -5,7 +5,7 @@ all hashing, pin parsing and reporting itself.
 
     SPX=/path/to/semaprax python3 examples/release-inspector/stream/verify.py --scratch DIR \
         [--archive FILE --sha256 TRUSTED_DIGEST --size TRUSTED_SIZE [--tar-totals ENTRIES:FILE_BYTES]]
-        [--release DIR --manifest-sha256 TRUSTED_MANIFEST_DIGEST]
+        [--release DIR --manifest-sha256 TRUSTED_MANIFEST_DIGEST [--receipt | --archive-receipt ENTRIES:FILE_BYTES]]
     SPX=/path/to/semaprax python3 examples/release-inspector/stream/verify.py --scratch DIR --consumer-only
 """
 
@@ -444,10 +444,10 @@ def real_archive(binary, path, digest, size, release=None, *, receipt=False, tar
     """Use the supplied pin. On macOS/Linux measure only the verifier process."""
     args = [binary, *(release or [digest, str(size)])]
     if tar_totals is not None:
-        # Structure mode. The trusted member totals come from the caller.
-        assert not release and not receipt, "structure mode takes only the digest and size pin"
+        # Member totals come from an independent listing in both modes.
         entries, file_bytes = tar_totals
-        args.append("tar.gz")
+        assert not receipt
+        args.append("archive-receipt" if release else "tar.gz")
     if receipt:
         assert release and release[3] == path.name
         args.append("receipt")
@@ -477,7 +477,7 @@ def real_archive(binary, path, digest, size, release=None, *, receipt=False, tar
             done = subprocess.run(args, stdin=archive, capture_output=True, timeout=1800)
             elapsed = time.monotonic() - started
     status = "release-verified" if release else "verified"
-    if receipt:
+    if receipt or (release and tar_totals is not None):
         doc = json.loads(release[1])
         [entry] = [row for row in doc["artifacts"] if row["name"] == path.name]
         wanted = {
@@ -487,6 +487,8 @@ def real_archive(binary, path, digest, size, release=None, *, receipt=False, tar
             "changelog_section_digest": doc["changelog_section_digest"],
             "bytes": size, "sha256": digest,
         }
+        if tar_totals is not None:
+            wanted.update(schema="semaprax.release-archive-receipt.v1", entries=entries, file_bytes=file_bytes)
         wire = (json.dumps(wanted, separators=(",", ":")) + "\n").encode()
         assert done.returncode == 0 and not done.stderr and done.stdout == wire, done
         print(done.stdout.decode().rstrip())
@@ -511,6 +513,8 @@ def main():
     parser.add_argument("--tar-totals", type=tar_totals_pair, action="append", metavar="ENTRIES:FILE_BYTES",
                         help="trusted member totals; inspect each --archive group as tar.gz")
     parser.add_argument("--release", type=Path, help="directory with release-manifest.json and SHA256SUMS")
+    parser.add_argument("--archive-receipt", type=tar_totals_pair, action="append", metavar="ENTRIES:FILE_BYTES",
+                        help="compare a manifest-backed structure receipt with independent totals")
     parser.add_argument("--receipt", action="store_true", help="compare a full receipt for each --release archive")
     parser.add_argument("--manifest-sha256", help="trusted manifest digest for --release")
     parser.add_argument("--scratch", required=True, type=Path, help="existing external scratch directory")
@@ -521,6 +525,12 @@ def main():
     totals = options.tar_totals
     if totals is not None and (options.consumer_only or options.release or options.manifest_sha256 or options.receipt):
         parser.error("--tar-totals takes no --release, --receipt or --consumer-only")
+    if options.archive_receipt is not None:
+        if not options.release or options.receipt or options.consumer_only:
+            parser.error("--archive-receipt requires --release without --receipt or --consumer-only")
+        if len(options.archive_receipt) != len(options.archive or []):
+            parser.error("--archive-receipt is given once for every --archive group")
+        totals = options.archive_receipt
     if totals is not None and len(totals) != len(options.archive or []):
         parser.error("--tar-totals is given once for every --archive group")
     if options.receipt and not options.release:

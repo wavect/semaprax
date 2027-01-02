@@ -51,7 +51,8 @@ Run the [pinned fixtures](audit/tests.spx) with
 `semaprax test examples/release-inspector`. They include a ZIP whose
 second member has a bad CRC even though the archive digest matches the
 manifest. For larger distributions use the [stream verifier](stream/README.md)
-for size and digest. Its results do not cover archive structure.
+for size and digest. Its [archive receipt](stream/README.md#verify-release-identity-and-archive-structure-together)
+also checks GZIP integrity and TAR members in the same pass.
 
 ## Use the standalone command
 
@@ -122,7 +123,8 @@ Sigstore bundles and attestations are not verified; see the
 - Standard input is read whole, up to 16 MiB with the arguments. This is a bound,
   not streaming. Larger archives are refused with exit 2. The
   [streaming verifier](stream/README.md) checks their size and digest against a
-  pinned manifest and `SHA256SUMS`, without the structure or change reports.
+  pinned manifest and `SHA256SUMS`. It can check TAR structure too.
+  Comparing changes between two releases still needs the standalone command.
 - Manifests may have 131,072 bytes and 64 artifacts; a report 65,536 bytes.
 - The manifest carries no language or CLI interface data, so interface changes
   are not reported. Its `installers` are ignored.

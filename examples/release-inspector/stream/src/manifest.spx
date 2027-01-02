@@ -351,12 +351,14 @@ fn receipt_json_field(doc: borrow Slice<u8>, object: usize, key: borrow str) -> 
     string_from_utf8(byte_range(doc, at, end))
 }
 
-@id("release_stream.manifest.receipt")
-fn receipt(doc: borrow Slice<u8>, name: borrow Slice<u8>, pin: borrow Slice<u8>, length: i64, hash: borrow str) -> string
+// The fields that both receipts share, without the closing brace.
+@id("release_stream.manifest.receipt_fields")
+fn receipt_fields(schema: borrow str, doc: borrow Slice<u8>, name: borrow Slice<u8>, pin: borrow Slice<u8>, length: i64, hash: borrow str) -> string
 {
     let top = root(doc);
     let item = artifact(doc, name);
-    let head = "{\"schema\":\"semaprax.release-receipt.v1\",\"status\":\"release-verified\",\"manifest_sha256\":\"";
+    let kind_field = string_concat("{\"schema\":\"", string_from_utf8(str_as_bytes(schema)));
+    let head = string_concat(kind_field, "\",\"status\":\"release-verified\",\"manifest_sha256\":\"");
     let pinned = string_concat(head, string_from_utf8(pin));
     let archive = string_concat("\",\"archive\":\"", string_from_utf8(name));
     let platform = string_concat("\",\"platform\":", receipt_json_field(doc, item, str"platform"));
@@ -368,6 +370,23 @@ fn receipt(doc: borrow Slice<u8>, name: borrow Slice<u8>, pin: borrow Slice<u8>,
     let metadata = string_concat(string_concat(tag, version), string_concat(commit, changelog));
     let size = string_concat(",\"bytes\":", string_from_i64(length));
     let digest = string_concat(",\"sha256\":\"", string_from_utf8(str_as_bytes(hash)));
-    let suffix = string_concat(size, string_concat(digest, "\"}\n"));
+    let suffix = string_concat(size, string_concat(digest, "\""));
     string_concat(string_concat(selected, metadata), suffix)
+}
+
+@id("release_stream.manifest.receipt")
+fn receipt(doc: borrow Slice<u8>, name: borrow Slice<u8>, pin: borrow Slice<u8>, length: i64, hash: borrow str) -> string
+{
+    string_concat(receipt_fields(str"semaprax.release-receipt.v1", doc, name, pin, length, hash), "}\n")
+}
+
+// Only after the archive structure check also passed: `entries` counts its
+// members and `file_bytes` sums its regular files.
+@id("release_stream.manifest.archive_receipt")
+fn archive_receipt(doc: borrow Slice<u8>, name: borrow Slice<u8>, pin: borrow Slice<u8>, length: i64, hash: borrow str, entries: i64, file_bytes: i64) -> string
+{
+    let fields = receipt_fields(str"semaprax.release-archive-receipt.v1", doc, name, pin, length, hash);
+    let members = string_concat(",\"entries\":", string_from_i64(entries));
+    let files = string_concat(",\"file_bytes\":", string_from_i64(file_bytes));
+    string_concat(fields, string_concat(members, string_concat(files, "}\n")))
 }

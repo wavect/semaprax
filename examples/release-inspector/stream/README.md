@@ -37,7 +37,7 @@ The [release inspector](../README.md) reads a whole archive and stops at 16 MiB.
 This Project checks the size and SHA-256 of a streamed archive through one
 reused 4096-byte buffer, against a direct pin or a pinned release manifest. It
 can also [check compressed TAR structure](#check-a-compressed-tar-archive)
-when given a direct pin.
+under either a direct pin or a [manifest-backed archive receipt](#verify-release-identity-and-archive-structure-together).
 
 ## Use
 
@@ -130,6 +130,43 @@ The writer may then get a broken pipe (`SIGPIPE`).
 
 `measured` is not a verification. The pin is the only trust provider: take it
 from a manifest that you authenticated separately, not from the same download.
+
+### Verify release identity and archive structure together
+
+For a listed `.tar.gz` file, pass `archive-receipt` as the fifth
+argument. Supply the manifest text and sums exactly as in [Use](#use).
+
+```sh
+"$SSD_TMP/release-stream-verifier" "$MANIFEST_SHA256" "${MANIFEST%.}" "${SUMS%.}" \
+  "$ARCHIVE" archive-receipt < "$ARCHIVE"
+```
+
+This form checks the pin, metadata, exact filename, suffix and sums
+before reading stdin. It verifies the size and SHA-256 of the same
+compressed bytes it feeds to the [bounded GZIP and TAR checks](#check-a-compressed-tar-archive).
+On success it prints one `semaprax.release-archive-receipt.v1` line.
+The line includes all release receipt fields, plus `entries` and
+`file_bytes` for the member count and total regular-file size.
+No files are extracted. An earlier `receipt` alone attests only the
+release metadata and compressed bytes.
+
+Check the exit code before accepting a receipt. A failure leaves
+stdout empty. A malformed name or unsupported suffix gives exit 2.
+Integrity or structure failure gives exit 3. In particular, a
+`semaprax.stream-archive.v1` diagnostic on stderr can say `verified`
+for the byte check while a nonzero GZIP or TAR fault prevents issuance.
+An overlong stream gives the size-exceeded diagnostic. The same
+independent trust requirement for the manifest pin applies.
+
+A local macOS arm64 run on the [published v0.15.0 archive](#local-archive-results)
+verified 43,930,045 compressed bytes in 7.773 s. The native process
+used 1,998,848 bytes peak RSS by `wait4`. Its eight entries and
+99,890,722 regular-file bytes matched an independent Python `tarfile`
+listing. The manifest pin came from saved GitHub asset metadata.
+All 43 [combined cases](archive_receipt_cases.py) passed, including a
+correctly pinned archive containing an unsafe path, a split header,
+a damaged trailer and refusals with stdin held open. The local timing
+excludes build, transfer and independent listing.
 
 ## Check a compressed TAR archive
 
@@ -282,7 +319,7 @@ subjects with `SPX-J100`.
 - The program has no filesystem grant. Its optional publication adapter
   handles the selected report path.
 - The four-argument release form omits the archive name and ignores the
-  commit, changelog digest and platforms. Neither release form checks
+  commit, changelog digest and platforms. No release form checks
   installers or required checks, or compares an earlier release.
 - One run checks one archive.
 
@@ -290,8 +327,7 @@ subjects with `SPX-J100`.
 
 - Lock checks and the comparison with an earlier release joined to this stream.
   The existing inspector still refuses archives over its limit.
-- Streaming ZIP structure checks and integration of TAR inspection with
-  the manifest and receipt forms.
+- Streaming ZIP structure checks.
 - Sigstore or attestation checks, authorized fetches, interface and provenance
   changes, and human-readable reports.
 - Packaging the parser and digest helpers, a cold install of the stream
@@ -308,12 +344,15 @@ storage on the external SSD.
 ```sh
 export TMPDIR="$SSD_TMP"
 python3 archive_cases.py "$SSD_TMP/release-stream-verifier"
+python3 archive_receipt_cases.py "$SSD_TMP/release-stream-verifier"
 python3 test_publish_archive.py "$SSD_TMP/release-stream-verifier" --scratch "$SSD_TMP"
 ```
 
 For a measured structure check, pass `--tar-totals ENTRIES:FILE_BYTES`
 once per archive to `verify.py`. Supply independently established totals.
-The option is separate from the release manifest and receipt checks.
+For a manifest-backed structure check, use `--archive-receipt ENTRIES:FILE_BYTES`
+with `--release DIR --manifest-sha256 "$MANIFEST_SHA256"`. Give one pair of
+totals per archive and omit `--receipt` and `--tar-totals`.
 
 ```sh
 SPX=/path/to/semaprax python3 examples/release-inspector/stream/verify.py --scratch "$SSD_TMP"
